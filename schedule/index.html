@@ -3,7 +3,7 @@
 <head><script src="../assets/port79-official-calendar.js?v=20261023-1"></script><script>window.P79ManagementOptimizationMode=true;</script>
 <script src="../assets/port79-special-overtime.js?v=20261023-date-editor&election=20261129-v140b"></script><script src="../assets/port79-special-days-editor.js?v=20261027-cloud-v60"></script><script src="../assets/port79-typhoon-leave-sync.js?v=20261025-1"></script>
 <script src="../assets/port79-messages.js?v=20261018-chinese"></script>
-<script src="../assets/port79-overtime-report.js?v=20261108-config-authority-v2&recovery=20261113-r3&monthlyPlan=20261124-v4&punchTime=20261126-v1&deletedLeave=20261126-v1&electionPunch=20261129-v145c&specialColors=20261129-v1"></script>
+<script src="../assets/port79-overtime-report.js?v=20261108-config-authority-v2&recovery=20261113-r3&monthlyPlan=20261124-v4&punchTime=20261126-v1&deletedLeave=20261126-v1&electionPunch=20261129-v146&specialColors=20261129-v1"></script>
 <!-- PORT79 Schedule V10.31 AUTO-EDIT-LEASE：管理者進入頁面自動取得編輯租約，無需手動鎖定或解鎖；保留多人寫入防覆蓋保護。 -->
 <!-- PORT79 Schedule V10.30 LIVE-ATTENDANCE-STATUS：即時燈號錯誤顯示、更新時間與出勤人數。 -->
 <!-- PORT79 Schedule V10.29 SINGLE-SAVE：移除排班功能選單重複的「儲存雲端」入口；月班表儲存按鈕統一名稱為「儲存排班」，實際仍寫入 Google 雲端。 -->
@@ -2863,6 +2863,7 @@ document.documentElement.dataset.p79SchedulePage=new URLSearchParams(location.se
     let p79ScheduleHiddenJobTitles=new Set(),p79ScheduleTitleVisibilityCheckedAt=0;
     let p79SpecialWorkTimes={election:{},typhoon:{}};
     let p79SpecialOvertimeRows=[];
+    let p79SpecialOvertimeSettings={};
     function p79ReadSpecialWorkTimes(config){
       const out={election:{},typhoon:{}},src=config?.p79SystemSettingsV1?.specialWorkTimes;
       for(const kind of ['election','typhoon']){
@@ -2905,6 +2906,7 @@ document.documentElement.dataset.p79SchedulePage=new URLSearchParams(location.se
         if(auth!==currentPort79SsoToken())return false;
         p79ScheduleHiddenJobTitles=new Set((raw||[]).map(p79ScheduleTitleKey).filter(Boolean));
         p79SpecialWorkTimes=p79ReadSpecialWorkTimes(data.config);
+        p79SpecialOvertimeSettings=data.config;
         p79SpecialOvertimeRows=P79Overtime.activeReportRows(data.config.overtimeConversionRowsV1||[],data.config);
         if(p79ScheduleTitleHidden(activeRoleTab)){
           activeRoleTab='';
@@ -6253,9 +6255,10 @@ async function p79SaveScheduleOvertimeDraft(draft){
           end:p79DirectAttendanceTimestamp({timeStr:details[0].end})
         }:null;
         const active=P79Overtime.activeReportRows(loaded.rows,loaded.config);
-        const nextSpecial=!target&&attendance?P79Overtime.specialSplit(attendance.start,attendance.end,dayStr,active)
+        const priorityChoice=!target&&attendance&&!meta.overtimeReport?P79Overtime.specialPriorityPart(attendance.start,attendance.end,dayStr,{[dayStr]:originalShift},active,loaded.config):null;
+        const nextSpecial=priorityChoice||(!target&&attendance?P79Overtime.specialSplit(attendance.start,attendance.end,dayStr,active)
           .find(part=>part.minutes===Number(part.row[2])*60&&![meta.overtimeReport,...(meta.overtimeReports||[])]
-            .some(r=>r?.id&&r.code===part.row[1]&&r.category===part.row[0])):null;
+            .some(r=>r?.id&&r.code===part.row[1]&&r.category===part.row[0])):null);
         const category=nextSpecial?.row[0]||meta.overtimeReport?.category||(target?'代':meta.restCategory||
           (meta.overtimeType==='extended'||/^(早|中|晚)$/.test(originalShift)?'延':'休'));
         const reportedCode=nextSpecial?.row[1]||meta.overtimeReport?.code||p79SubstituteShiftLabel(worker,dayStr,meta);
@@ -7087,9 +7090,13 @@ async function p79SaveScheduleOvertimeDraft(draft){
             p79SpecialDayLate(dayStr,specialStart,pairedDetails);
           const specialKind=typhoonDays.has(dayStr)?'typhoon':
             (electionDays.has(dayStr)||/選舉|投票/.test(String(window.P79OfficialCalendar?.get(dayStr)?.name||'')))?'election':'';
+          const specialIn=p79DirectAttendanceTimestamp({timeStr:pairedDetails?.[0]?.start});
+          const specialOut=p79DirectAttendanceTimestamp({timeStr:pairedDetails?.[0]?.end});
+          const priorityPart=specialKind&&pairedDetails?.length===1&&!selected.punchPending&&!dayMeta?.overtimeReport?
+            P79Overtime.specialPriorityPart(specialIn,specialOut,dayStr,{[dayStr]:rosterShift},
+              p79SpecialOvertimeRows,p79SpecialOvertimeSettings):null;
           const pendingSpecial=specialKind&&pairedDetails?.length===1&&!selected.punchPending?
-            P79Overtime.specialSplit(p79DirectAttendanceTimestamp({timeStr:pairedDetails[0].start}),
-              p79DirectAttendanceTimestamp({timeStr:pairedDetails[0].end}),dayStr,p79SpecialOvertimeRows,specialKind)
+            (priorityPart?[priorityPart]:P79Overtime.specialSplit(specialIn,specialOut,dayStr,p79SpecialOvertimeRows,specialKind))
               .filter(part=>![dayMeta?.overtimeReport,...(dayMeta?.overtimeReports||[])].some(r=>
                 r?.id&&r.code===part.row[1]&&r.category===part.row[0]&&!r.revoked&&!r.deleted&&
                 !dayMeta?.overtimeRevocations?.some(v=>v.confirmed&&v.reportId===r.id))):[];
