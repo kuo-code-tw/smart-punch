@@ -1,6 +1,26 @@
 (function(g){
 'use strict';
 const directFetch=g.fetch?.bind(g);
+// GAS roster and attendance reads can contend for the same server lock.
+// Keep one fresh read in flight per page; retry only transient lock errors,
+// never a denied permission, an expired session or a write operation.
+function createReadLane(sleep=ms=>new Promise(resolve=>g.setTimeout(resolve,ms))){
+ let tail=Promise.resolve();
+ return operation=>{
+  const run=tail.then(async()=>{
+   for(let attempt=0;;attempt++){
+    try{return await operation();}
+    catch(error){
+     const lockBusy=/未取得鎖|未能取得鎖|雲端正處理其他操作|排班讀取.*等候.*鎖|暫時忙碌/.test(String(error?.message||error));
+     if(!lockBusy||attempt>=2)throw error;
+     await sleep(1200*(attempt+1));
+    }
+   }
+  });
+  tail=run.catch(()=>{});return run;
+ };
+}
+const freshRead=createReadLane();
 const labels={reported:'已申報',amended:'已修改・有效',review:'休假超額・待核對',revoked:'已取消／撤銷',unverified:'核對未完成'},uid=x=>String(x||'').trim().toUpperCase(),cats=['例','休','國'];
 const esc=x=>String(x??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 // Cloud responses may serialize the same object with different key order.
@@ -40,7 +60,7 @@ function employeeFilterOptions(people,dept='',job=''){
  return {departments,jobs,employees};
 }
 function collect(snapshot,people,month,balance,readOnlyOnIncomplete=false){
- const verified=snapshot?.attendanceEvidence?.complete===true&&snapshot.attendanceEvidence.month===month;
+ const verified=snapshot?.attendanceEvidence?.complete===true&&snapshot.attendanceEvidence.month===month&&(!snapshot.requiresVerifiedAbsence||snapshot.attendanceEvidence.absenceAuditReady===true);
  if(!Array.isArray(snapshot?.schedules)||!verified&&!readOnlyOnIncomplete)throw Error('考勤或班表尚未完整核對，不能判定休假超額');
  const employees=new Map(people.map(e=>[uid(e.empId),e])),rows=[],issues=[],seen=new Set();
  const R=g.P79OvertimeReason;
@@ -265,10 +285,10 @@ function open(options={}){
   visible=criteria.status==='all'?base:criteria.status==='attention'?base.filter(r=>status(r)!=='reported'):filter(data?.rows||[],criteria);
   el.querySelectorAll('[data-state]').forEach(b=>{
    b.setAttribute('aria-pressed',String(b.dataset.state===criteria.status));
-   b.querySelector('span').textContent=base.filter(r=>b.dataset.state==='all'||(b.dataset.state==='attention'?status(r)!=='reported':status(r)===b.dataset.state)).length;
+   b.querySelector('span').textContent=b.dataset.state==='review'&&data?.limited===true?'待核':base.filter(r=>b.dataset.state==='all'||(b.dataset.state==='attention'?status(r)!=='reported':status(r)===b.dataset.state)).length;
   });
   const selectedStaff=staff.find(e=>e.empId===criteria.employee);
-  q('#osCount').textContent=(selectedStaff?'姓名：'+selectedStaff.name+'（'+selectedStaff.empId+'）｜':'')+'符合條件 '+visible.length+' 筆';
+  q('#osCount').textContent=(selectedStaff?'姓名：'+selectedStaff.name+'（'+selectedStaff.empId+'）｜':'')+(criteria.status==='review'&&data?.limited===true?'休假超額尚未核對（非 0 筆）':'符合條件 '+visible.length+' 筆');
   q('#osAccountingExport').disabled=busy||!data?.rows?.length||data?.limited===true||!ctx.canExport?.();
   q('#osRows').innerHTML=visible.map((r,i)=>{
    const st=status(r);
@@ -289,7 +309,7 @@ function open(options={}){
     '<td>'+esc(reviewText)+'</td><td>'+(st==='review'?'<small>'+(r.report.planned?'已預排 ':'已申報 ')+'</small>':'')+
     '<span class="badge '+st+'">'+(st==='reported'&&r.report.planned?'已預排・占額度':labels[st])+'</span></td>'+
     '<td><button data-detail="'+i+'">'+(st==='revoked'?'查看取消紀錄':st==='amended'?'查看修改紀錄':'查看申報')+'</button></td></tr>';
-  }).join('')||'<tr><td colspan="10">'+(loaded?(selectedStaff?'「'+esc(selectedStaff.name)+'」在目前月份及篩選條件下沒有符合的申報':'沒有符合條件的申報'):'請先讀取月份資料')+'</td></tr>';
+  }).join('')||'<tr><td colspan="10">'+(loaded?(criteria.status==='review'&&data?.limited===true?'雲端核對未完成，無法判定超額；請重新讀取，或選核對未完成查看原申報。':selectedStaff?'「'+esc(selectedStaff.name)+'」在目前月份及篩選條件下沒有符合的申報':'沒有符合條件的申報'):'請先讀取月份資料')+'</td></tr>';
   const eligible=visible.filter(r=>status(r)==='review'&&!r.linked&&r.batchSafe);
   q('#osAll').disabled=busy||!eligible.length;
   q('#osAll').checked=eligible.length>0&&eligible.every(r=>selected.has(r.id));
@@ -393,5 +413,5 @@ function open(options={}){
  }
  paint();q('#osLoad').click();
 }
-g.P79OvertimeStatus={labels,status,filter,sameReport,changedReportFields,sortEmployeesByStroke,employeeFilterOptions,collect,accountingCsv,auditSummary,updateBanner,open,fetch:directFetch};
+g.P79OvertimeStatus={labels,status,filter,sameReport,changedReportFields,sortEmployeesByStroke,employeeFilterOptions,collect,accountingCsv,auditSummary,updateBanner,open,createReadLane,freshRead,fetch:directFetch};
 })(window);
