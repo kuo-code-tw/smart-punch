@@ -18,7 +18,7 @@
 <!-- PORT79 Schedule V10.20 ROSTER-FIRST：今日面板恢復以正式班表為唯一名單來源；早/中/晚/休假四區分開，請假假別直接標示；考勤「出勤中」只做附加提示，不參與排班人數與分組。 -->
 <!-- PORT79 Schedule V10.19 ACTUAL-ATTENDANCE-FIX：修正目前出勤誤把前36小時舊IN算入；改以今日完整原始考勤為主，僅合理晚班跨日可承接；身份以考勤號/姓名核對後才採工號，與考勤頁一致。 -->
 <!-- PORT79 Schedule V10.18 ATTENDANCE-LEAVE-LIVE：今日面板分開顯示排班/目前出勤/請假；出勤中改依正式考勤最新 IN/OUT 判斷，簽退立即消失；今日已核准假別置頂顯示並同步標在姓名旁。 -->
-<!-- PORT79 Schedule V10.17 RESIGNED-SHIFT：新增每日班別「離職」；0工時、不算今日出勤、不顯示代班；試算表 匯入支援離/離職，匯出顯示離職；智慧排班保留已標記離職日。 -->
+<!-- PORT79 Schedule V10.17 RESIGNED-SHIFT：新增每日班別「離職」；0工時、不算今日出勤、不顯示代班；試算表 匯入支援離/離職，匯出顯示離；智慧排班保留已標記離職日。 -->
 <!-- PORT79 Schedule V10.16 FAST START：同一登入沿用已驗證 SSO；排班先顯示、雲端背景載入；getScheduleDataSecure 加 10 秒逾時，避免 GAS 慢時卡住進頁。 -->
 <!-- PORT79 SCHEDULE V10.16：班表匯出固定保留工號／姓名／職稱／組別／排班屬性＋1日至月底。 -->
 <!-- PORT79 SCHEDULE V10.15：雲端舊GET不可覆蓋新修改；儲存後本機保護；編輯鎖快速背景確認。 -->
@@ -1736,7 +1736,7 @@ document.documentElement.dataset.p79SchedulePage=new URLSearchParams(location.se
             </div>
             <div>
               <h1 class="text-lg font-black text-slate-800 dark:text-slate-100">全月智慧排班管理系統</h1>
-              <p class="text-[11px] text-slate-500 dark:text-slate-400">79號碼頭雲端智慧系統｜人資主檔共用｜版本 2026.11.29.161（兩系統正式班表共用匯出）</p>
+              <p class="text-[11px] text-slate-500 dark:text-slate-400">79號碼頭雲端智慧系統｜人資主檔共用｜版本 2026.11.29.162（班表離職簡碼統一）</p>
             </div>
           </div>
           <div id="scheduleEditLockStatus" class="px-3 py-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-xs font-black text-slate-600 dark:text-slate-300">
@@ -7161,7 +7161,7 @@ async function p79SaveScheduleOvertimeDraft(draft){
                 <option value="例" ${!visibleSubstituteLabel && shownShift==='例'?'selected':''}>例</option>
                 ${p79RestQuota(yearMonth).counts.國>0 ? `<option value="國" ${!visibleSubstituteLabel && shownShift==='國'?'selected':''}>國</option>` : ''}
                 ${p79EditorLeaveKinds.map(type=>`<option value="${type}" ${!visibleSubstituteLabel&&shownShift===type?'selected':''}>${type}</option>`).join('')}
-                <option value="離" ${!visibleSubstituteLabel && !approvedLeaveCode && (approvedLeaveCode ? approvedLeaveCode==='離' : shiftVal==='離')?'selected':''}>離職</option>
+                <option value="離" ${!visibleSubstituteLabel && !approvedLeaveCode && (approvedLeaveCode ? approvedLeaveCode==='離' : shiftVal==='離')?'selected':''}>離</option>
               </select>
               ${earlyExtensionWithRegularShift?
                 '<span class="block text-[9px] font-bold text-indigo-700 leading-tight" title="延04–08｜早08–16｜已核對">延04-08</span>':''}
@@ -8068,7 +8068,7 @@ async function p79SaveScheduleOvertimeDraft(draft){
       const ctx=context||p79ScheduleDisplayContext(emp,dayStr.slice(0,7));
       const automaticRestMeta=ctx.automaticRestMeta;
       const rawRosterShift=String(monthlyScheduleData[emp.id]?.[dayStr]??'').trim()||'待排班';
-      const rosterShift=/^[選颱](?:時段待核|已出勤)$/.test(rawRosterShift)?rawRosterShift[0]:rawRosterShift;
+      const rosterShift=rawRosterShift==='離職'?'離':/^[選颱](?:時段待核|已出勤)$/.test(rawRosterShift)?rawRosterShift[0]:rawRosterShift;
       const ownApprovedLeave=approvedLeaveForEmployee(emp.id,dayStr);
       const attendanceState=window.P79RestAttendance.state(ctx.attendanceSnapshot,emp.id,dayStr);
       // The actual early/middle/night shift from complete paired cloud punches
@@ -9129,7 +9129,7 @@ async function p79SaveScheduleOvertimeDraft(draft){
     }
     // Export-only presentation: keep attendance and stored reports untouched.
     function p79ScheduleExportCellCode(selected,showOvertime=true){
-      const visible=String(selected?.visibleCode||'').trim();
+      const visible=String(selected?.visibleCode||'').trim().replace(/^離職$/,'離');
       if(showOvertime||!visible||selected.specialAttendancePreview)return visible;
       const timeCode=/^[代休國例延颱選]?\d{1,2}(?::\d{2})?-\d{1,2}(?::\d{2})?$/;
       const parts=value=>String(value||'').split(/[＋+]/).map(x=>x.trim()).filter(Boolean);
