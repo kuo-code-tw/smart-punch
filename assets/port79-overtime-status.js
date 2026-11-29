@@ -75,7 +75,7 @@ function collect(snapshot,people,month,balance,readOnlyOnIncomplete=false){
     const batchSafe=!audit&&verified&&b?.quotaAudit?.excessPlanIds?.includes(String(report.id))===true;
     const quotaReview=!audit&&verified&&(b?.quotaAudit?.totalExcess>0||excess[report.category]>0)&&cats.includes(report.category)&&!reason.exempt&&
       !/^[選颱]/.test(String(report.code||''))&&b.ledger.some(x=>x.date===date&&String(x.reportId)===String(report.id)&&['reported','reportedPendingAttendance'].includes(x.kind));
-    rows.push({...common,id:report.id,date,report:JSON.parse(JSON.stringify(report)),batchSafe,quotaReview,batchBlockReason:!batchSafe&&quotaReview?(b?.quotaAudit?.excessPlanBlockReasons?.[String(report.id)]||(!b?.quotaAudit?.totalExcess?'單一假別超額，總額未超；須核對假別配置':'保留原申報，待核對')):'',
+    rows.push({...common,id:report.id,date,report:JSON.parse(JSON.stringify(report)),batchSafe,quotaReview,batchBlockReason:!batchSafe&&quotaReview?(b?.quotaAudit?.excessPlanBlockReasons?.[String(report.id)]||'保留原申報，待核對'):'',
       category:report.category,type:(report.typeName==='平日延長加班'?'平日延時加班':report.typeName)||({例:'例假加班',休:'休息日加班',國:'國定假日加班',延:'平日延時加班',代:'休假代班加班'}[report.category])||report.code,
       period:String(report.overtimeStart||'')+'–'+String(report.overtimeEnd||''),hours:report.declaredHours,
       excessDays:!audit&&!reason.exempt&&!/^[選颱]/.test(String(report.code||''))?Math.max(excess[report.category]||0,quotaReview?(b.quotaAudit?.totalExcess||0):0):0,issue:!audit?error:'',
@@ -161,7 +161,7 @@ function updateBanner(summary=null,options={}){
 function accountingCsv(rows){
   const cols=['申報日期','姓名','工號','部門','職稱','申報編號','申報類型','加班時段','申報時數','備註','超額排除原因','會計狀態','修改日期','取代原編號','取消原因','取消人','取消時間'];
   const values=rows.map(r=>[r.date,r.name,r.empId,r.dept,r.job,r.id,r.type,r.period,r.hours,
-   r.note,r.exemptionNote||'',status(r)==='revoked'?'已取消（請勿付款）':status(r)==='amended'?'已修改（依目前有效版本）':status(r)==='review'?'已申報待核對':status(r)==='unverified'?'核對未完成':'已申報有效',
+   r.note,r.exemptionNote||'',status(r)==='revoked'?'已取消（請勿付款）':r.report?.planned===true?'已預排（未正式申報，不得請款）':status(r)==='amended'?'已修改（依目前有效版本）':status(r)==='review'?'已申報待核對':status(r)==='unverified'?'核對未完成':'已申報有效',
    r.amendment?.modifiedAt||'',r.amendment?.priorId||'',r.revocation?.reason||'',r.revocation?.actor||'',r.revocation?.at||'']);
   const safe=v=>{const t=String(v??'');return '"'+(/^[=+@\-]/.test(t)?"'"+t:t).replace(/"/g,'""')+'"';};
   return '\ufeff'+[cols,...values].map(line=>line.map(safe).join(',')).join('\r\n');
