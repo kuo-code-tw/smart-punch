@@ -205,6 +205,9 @@ function open(options={}){
   q('#osAccountingExport').disabled=busy||!data?.rows?.length||data?.limited===true||!ctx.canExport?.();
   q('#osRows').innerHTML=visible.map((r,i)=>{
    const st=status(r);
+   const code=String(r.report?.code||'').trim(),name=String(r.type||'');
+   const specialStyle=/^選/.test(code)||/選舉|投票/.test(name)?' style="background:#ffebbf!important;color:#975600!important"':/^颱/.test(code)||/颱風|颱假/.test(name)?' style="background:#e9ddfa!important;color:#7040a0!important"':'';
+
    const reviewText=st==='review'?r.category+' 超額 '+r.excessDays+' 天'+(r.linked?'；仍有請假代班連結':r.report.planned?'（含預排）':'')
     :st==='unverified'?r.issue:st==='revoked'?'已取消；不計有效申報'
     :st==='amended'?(r.issue?'已修改；休假核對未完成：'+r.issue:
@@ -214,7 +217,7 @@ function open(options={}){
    const checkbox=st==='review'&&!r.linked
     ?'<input type="checkbox" data-pick="'+i+'" aria-label="勾選 '+esc(r.name)+' '+r.date+'" '+(selected.has(r.id)?'checked':'')+(busy?' disabled':'')+'>':'';
    return '<tr><td>'+checkbox+'</td><td>'+esc(r.date)+'</td><td>'+esc(r.name)+'<br><small>'+esc(r.empId)+'</small></td>'+
-    '<td>'+esc(r.type)+'</td><td>'+esc(r.period)+'</td><td>'+esc(r.hours)+' 小時</td>'+
+    '<td'+specialStyle+'>'+esc(r.type)+'</td><td'+specialStyle+'>'+esc(r.period)+'</td><td>'+esc(r.hours)+' 小時</td>'+
     '<td>'+esc(r.note)+'<br><small>'+esc(r.exemptionNote)+'</small></td>'+
     '<td>'+esc(reviewText)+'</td><td>'+(st==='review'?'<small>已申報 </small>':'')+
     '<span class="badge '+st+'">'+labels[st]+'</span></td>'+
