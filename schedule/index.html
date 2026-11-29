@@ -32,7 +32,7 @@
 <script src="../assets/port79-overtime-reason.js?v=20261030-readonly-audit-v4"></script>
 <script src="../assets/port79-monthly-rest-overtime.js?v=20261123-true-simple-official-v2&fullRoster=20261124-v21&reconcile=20261028-shared-v2&exempt=20261028-typhoon-v3&tdz=20261030-options-v1&noWork=20261106&result=20261125-confirmed-popup-v1&electionGuard=20261127-v1&leaveQuota=20261127-v139&actualElection=20261129-v140b&electionQuota=20261129-v141"></script>
 <script src="../assets/port79-schedule-rest-summary.js?v=20261030-confirmed-rest-count&leaveQuota=20261127-v139"></script>
-<script src="../assets/port79-schedule-rest-evidence.js?v=20261109-month-to-date-no-card-v1"></script>
+<script src="../assets/port79-schedule-rest-evidence.js?v=20261129-calendar-pairs-v152"></script>
 <script src="../assets/port79-schedule-transfer-roles.js?v=20261125-export-overtime-option-v1"></script>
 <script id="p79-default-light-v20261001">
 (function(){
@@ -1736,7 +1736,7 @@ document.documentElement.dataset.p79SchedulePage=new URLSearchParams(location.se
             </div>
             <div>
               <h1 class="text-lg font-black text-slate-800 dark:text-slate-100">全月智慧排班管理系統</h1>
-              <p class="text-[11px] text-slate-500 dark:text-slate-400">79號碼頭雲端智慧系統｜人資主檔共用｜版本 2026.11.29.151（特殊日標準班段）</p>
+              <p class="text-[11px] text-slate-500 dark:text-slate-400">79號碼頭雲端智慧系統｜人資主檔共用｜版本 2026.11.29.152（特殊日完整考勤時段）</p>
             </div>
           </div>
           <div id="scheduleEditLockStatus" class="px-3 py-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-xs font-black text-slate-600 dark:text-slate-300">
@@ -7771,6 +7771,8 @@ async function p79SaveScheduleOvertimeDraft(draft){
       if(evidence?.complete!==true)return '';
       const state=knownState!==null?knownState:window.P79RestAttendance.state({attendanceEvidence:evidence},empId,date);
       if(state!=='rest'&&state!=='open')return '';
+      const key=String(empId).trim().toUpperCase()+'|'+date;
+      if(evidence.calendarPairedDetails?.[key]?.length)return '';
       const typhoon=specialDates?.typhoon||new Set(p79TyphoonDates());
       if(typhoon.has(date))return '颱';
       const election=specialDates?.election||new Set(window.P79SpecialOvertime?.electionDates?.()||[]);
@@ -7904,20 +7906,21 @@ async function p79SaveScheduleOvertimeDraft(draft){
       const kind=ctx.typhoonDays.has(date)?'typhoon':
         (ctx.electionDays.has(date)||/選舉|投票/.test(String(window.P79OfficialCalendar?.get?.(date)?.name||'')))?'election':'';
       if(!kind||ctx.attendanceEvidence?.complete!==true)return '';
-      const details=ctx.attendanceEvidence.actualShiftDetails?.[String(empId).trim().toUpperCase()+'|'+date];
+      const key=String(empId).trim().toUpperCase()+'|'+date;
+      const details=ctx.attendanceEvidence.calendarPairedDetails?.[key]||ctx.attendanceEvidence.actualShiftDetails?.[key];
       if(!Array.isArray(details)||!details.length)return '';
       const day=Date.parse(date+'T00:00:00+08:00'),next=day+86400000,prefix=kind==='election'?'選':'颱';
-      const roster={[date]:rosterShift,__meta:{[date]:originalMeta}};
+      const roster={...(monthlyScheduleData[empId]||{}),[date]:rosterShift,__meta:{...(monthlyScheduleMeta[empId]||{}),[date]:originalMeta}};
       const fmt=m=>String(Math.floor(m/60)).padStart(2,'0')+(m%60?':'+String(m%60).padStart(2,'0'):'');
       const labels=[];
       for(const detail of details){
         let start,end;
-        try{start=p79DirectAttendanceTimestamp({timeStr:detail.start});end=p79DirectAttendanceTimestamp({timeStr:detail.end});}catch(_){continue;}
+        try{start=Number.isFinite(detail.startEpoch)?detail.startEpoch:p79DirectAttendanceTimestamp({timeStr:detail.start});end=Number.isFinite(detail.endEpoch)?detail.endEpoch:p79DirectAttendanceTimestamp({timeStr:detail.end});}catch(_){continue;}
         if(!Number.isFinite(start)||!Number.isFinite(end)||end<=start)continue;
         const a=Math.max(day,start),b=Math.min(next,end);
         if(b<=a)continue;
         if(kind==='election'&&typeof P79Overtime.electionWorkParts==='function'&&
-          !P79Overtime.electionWorkParts(start,end,date,roster).some(p=>p.date===date))continue;
+          !P79Overtime.electionWorkParts(start,end,detail.workday||date,roster).some(p=>p.date===date))continue;
         let label='';
         try{
           const matched=kind==='election'?P79Overtime.matchElectionRule(start,end,date,roster,p79SpecialOvertimeRows):
@@ -8046,11 +8049,15 @@ async function p79SaveScheduleOvertimeDraft(draft){
         ?reclassifiedLegacyNational:shiftVal);
       const substituteLabel=ownApprovedLeave||noPunchRest||unworkedOvertime?'':p79SubstituteShiftLabel(emp.id,dayStr,dayMeta);
       const approvedLeaveCode=ownApprovedLeave?p79ScheduleLeaveExportCode(scheduleLeaveTypeText(ownApprovedLeave)):'';
-      const specialCandidate=p79ScheduleSpecialNoPunchCode(emp.id,dayStr,rosterShift,ownApprovedLeave,
+      // Resolve calendar-day attendance BEFORE any accounting-day no-punch
+      // or ordinary shift classification can hide its special-day label.
+      const specialAttendanceLabel=!ownApprovedLeave&&!['離','離職'].includes(rosterShift)?
+        p79SpecialAttendanceLabel(emp.id,dayStr,ctx,rosterShift,originalMeta):'';
+      const specialCandidate=specialAttendanceLabel?'':p79ScheduleSpecialNoPunchCode(emp.id,dayStr,rosterShift,ownApprovedLeave,
         attendanceState,ctx.attendanceEvidence,{typhoon:ctx.typhoonDays,election:ctx.electionDays},ctx.typhoonToday);
       // 颱風日原本排休也必須固定顯示「颱」；不准被例／休／國配額覆蓋。
       // 只改顯示，不覆寫原始排班、加班申報、代班及人工鎖定資料。
-      const typhoonScheduledRest=ctx.typhoonDays.has(dayStr)&&['休','例','國'].includes(String(rosterShift).trim())&&!ownApprovedLeave&&!actualShift&&!hasOfficialOvertimeReport;
+      const typhoonScheduledRest=!specialAttendanceLabel&&ctx.typhoonDays.has(dayStr)&&['休','例','國'].includes(String(rosterShift).trim())&&!ownApprovedLeave&&!actualShift&&!hasOfficialOvertimeReport;
       const specialNoPunch=specialCandidate;
       const autoRestLabel=(
         ['休','例','國'].includes(shiftVal)&&
@@ -8070,11 +8077,8 @@ async function p79SaveScheduleOvertimeDraft(draft){
         workDate!==dayStr&&m?.overtimeReport?.overtimeDate===dayStr&&p79ConfirmedOvertimeReport(m))
         ?p79SubstituteShiftLabel(emp.id,dayStr):'';
       const officialDisplayLabel=creditedOvertime||nightSplitLabel||overtimeLabel;
-       const specialAttendanceLabel=pairedWork&&!ownApprovedLeave&&!punchPending&&!unworkedOvertime&&
-         !['離','離職'].includes(rosterShift)&&!specialNoPunch?
-         p79SpecialAttendanceLabel(emp.id,dayStr,ctx,rosterShift,originalMeta):'';
-       const specialAttendancePreview=!!specialAttendanceLabel&&!officialDisplayLabel;
-       const visibleSubstituteLabel=officialDisplayLabel||specialAttendanceLabel;
+      const specialAttendancePreview=!!specialAttendanceLabel&&!/^[選颱]\d/.test(officialDisplayLabel||'');
+      const visibleSubstituteLabel=specialAttendancePreview?specialAttendanceLabel:officialDisplayLabel||specialAttendanceLabel;
       // A verified 03–16 pair can contain both 延04-08 and regular 早08-16.
       // Do not allow the saved overtime code to hide the regular shift.
       // Never synthesize a 代/延 report or move a different day's report.
