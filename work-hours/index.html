@@ -14388,6 +14388,24 @@ function p79WorkOvertimeColorClass(row,inlineRule=null){
  if(category==='例'||/^例/.test(code))return 'bg-rose-100 text-rose-900';
  return '';
 }
+// One compact extension label for pending, proposed and saved periods.
+ // Display only: never turn a suggestion or a stored plan into a confirmed filing.
+function p79WorkExtensionDisplay(row,{savedPlan=false,wrongDate=false,changingPeriod=false,noPunchRest=false,crossDayMismatch=false}={}){
+ if(wrongDate||noPunchRest||crossDayMismatch||row.timeCheckRequired)return '';
+ const report=row.overtimeReport,proposal=row.specialPriorityReviewPart,split=row.specialSplitPart;
+ const part=proposal||(!report?split:null),rule=part?.row;
+ const category=rule?.[0]||report?.category;
+ if(category!=='延')return '';
+ const code=String(rule?.[1]||report?.code||'').trim();
+ const hours=rule?.[2]??report?.declaredHours;
+ if(!code||hours==null||hours===''||!Number.isFinite(Number(hours))||Number(hours)<=0)return '';
+ const needsReview=!!(report?.attendanceReview||changingPeriod||row.electionConflict);
+ if(!proposal&&needsReview)return ''; // Preserve the existing explicit anomaly wording.
+ const status=proposal?'原申報待核':savedPlan?(row.clockIn&&row.clockOut?'預排待核':'預排'):row.reportVerified&&report?'已申報':'待申報';
+ const converted=part?part.convertedHours:report?.convertedHours;
+ const conversion=converted==null||converted===''?'換算待核對':(proposal||savedPlan||!row.reportVerified&&report?'建議換 ':'換 ')+converted+'h';
+ return ['平日延時加班',code+' '+hours+'h',status,conversion].join('｜');
+}
 function p79WorkSpecialPendingText(name,code,hours,converted,status){
  return [name,code+' '+hours+'h',status,converted==null||converted===''?'換算待核對':'換 '+converted+'h'].filter(Boolean).join('｜');
 }
@@ -15576,7 +15594,8 @@ function p79OvertimePeriodLabel(report){
                 const splitPreview=splitPart&&specialPartName&&!row.overtimeReport
                     ?p79WorkSpecialPendingText(specialPartName,splitPart.row[1],splitPart.minutes/60,splitPart.convertedHours,'待申報'):'';
                 const overtimeColorClass=p79WorkOvertimeColorClass(row,inlineCandidate?.rule);
-                const overtimeShortText=priorityReviewText||splitPreview||[
+                const extensionDisplay=p79WorkExtensionDisplay(row,{savedPlan,wrongDate:!!p79WrongCoverDate,changingPeriod,noPunchRest,crossDayMismatch:p79CrossDayPunchMismatch});
+                const overtimeShortText=extensionDisplay||priorityReviewText||splitPreview||[
                     row.timeCheckRequired?(noPunchRest?'疑似多報・無卡':'出勤待核'):'',
                     !row.timeCheckRequired&&row.overtimeReport?.attendanceReview?'已出勤・申報時段待核':'',
                     p79WrongCoverDate?'歸屬待核→'+p79WrongCoverDate.date:'',
@@ -15595,7 +15614,8 @@ function p79OvertimePeriodLabel(report){
                     inlineCandidate?'可申報 '+inlineCandidate.rule[1]+' '+inlineCandidate.rule[2]+'h':changingPeriod?'時段待核':''
                 ].filter(Boolean).join('｜')||'—';
                 const overtimeFullTitle=[
-                    priorityReviewText||splitPreview||electionPreview,
+                    extensionDisplay||priorityReviewText||splitPreview||electionPreview,
+                    priorityReview?.row[0]==='延'?'建議正常班 '+priorityReview.row[4]+'-'+priorityReview.row[5]+'／加班 '+priorityReview.row[6]+'-'+priorityReview.row[7]:'',
                     row.timeCheckRequired?String(row.attendanceIssue||'出勤待核對'):'',
                     !row.timeCheckRequired?String(row.overtimeReport?.attendanceReview||''):'',
                     savedPlan&&!noPunchRest?(row.clockIn&&row.clockOut?'已儲存申報｜出勤已完成，時段待核對':row.clockIn?'已儲存申報｜待簽退':'已儲存申報｜預排未出勤'):'',
