@@ -2188,7 +2188,7 @@ body[data-p79-system="attendance"] #attendanceRecordsToolbar #attendanceExcelLoa
 
             <label class="flex items-center gap-3 rounded-xl border border-indigo-100 p-3 text-sm"><input id="exportPreferCache" type="checkbox" checked class="w-4 h-4">優先使用本機快取（含已連接的電腦資料夾）</label>
             <p class="text-[11px] text-slate-500">單獨匯出考勤時可使用快取；如一併匯出正式排班表，排班與相關考勤一律讀取最新雲端資料，避免與排班系統不一致。</p>
-            <label class="flex items-center gap-3 rounded-xl border border-indigo-100 p-3 text-sm"><input id="exportIncludeSchedule" type="checkbox" class="w-4 h-4">一併匯出正式排班表（比照排班系統匯出格式）</label>
+            <label class="flex items-center gap-3 rounded-xl border border-indigo-100 p-3 text-sm"><input id="exportIncludeSchedule" type="checkbox" class="w-4 h-4">一併匯出正式排班表（直接採用排班系統完整時段班表）</label>
             <div class="flex flex-wrap items-center justify-between gap-2">
                 <div class="flex items-center gap-2">
                     <button type="button" onclick="selectAllExportFields(true)" class="px-3 py-1.5 bg-indigo-50 dark:bg-indigo-950/40 text-indigo-600 dark:text-indigo-300 rounded-xl text-xs font-semibold hover:bg-indigo-100 dark:hover:bg-indigo-900/50">☑️ 全部選取</button>
@@ -22815,197 +22815,47 @@ function p79EmployeeDateEligible(emp,date) {
             const build=window.P79AttendanceV6?.buildShifts||buildDailyAttendanceRows,shifts=build(source);
             return {records:p79SelectAttendanceExportShifts(source,month,undefined,undefined,shifts),source,shifts};
         }
-        function p79AttendanceExportScheduleLabel(raw,meta,emp,date,roster) {
-            if(!p79EmployeeDateEligible(emp,date))return '';
-            const approved=(roster.leaveRecords||[]).find(leave=>String(leave.empId||'').trim().toUpperCase()===String(emp.empId).trim().toUpperCase()&&String(leave.status||'')==='已核准'&&normalizeScheduleDateKey(leave.startTime||leave.startDate)&&normalizeScheduleDateKey(leave.endTime||leave.endDate)&&normalizeScheduleDateKey(leave.startTime||leave.startDate)<=date&&normalizeScheduleDateKey(leave.endTime||leave.endDate)>=date);
-            if(approved)return p79AttendanceLeaveReportCode(approved.leaveType||approved.type||approved.category||'請假');
-            const compact=p79AttendanceLeaveReportCode(raw);
-            if(compact!==raw)return compact;
-            const report=meta?.overtimeReport;
-            const confirmed=!!String(report?.id||'').trim()&&report.planned!==true&&
-                meta?.overtimeExcluded!==true&&
-                !(meta?.overtimeRevocations||[]).some(v=>v?.confirmed===true&&
-                    String(v.reportId)===String(report.id));
-            if(confirmed&&report?.code){
-                if((report.category==='延'||['before','after'].includes(report.position))&&report.overtimeStart&&report.overtimeEnd)return report.overtimeStart+'-'+report.overtimeEnd;
-                return String(report.code);
-            }
-            if(meta?.overtimeStart&&meta?.overtimeEnd&&(meta.overtime||meta.type==='substitute'||meta.overtimeType)){
-                const prefix=meta.type==='substitute'||meta.forEmpId?'代':meta.overtimeType==='extended'?'延':meta.restCategory||'休';
-                return prefix+meta.overtimeStart+'-'+meta.overtimeEnd;
-            }
-            if(meta?.restQuotaOvertime&&meta.restCategory&&meta?.overtimeExcluded!==true)return raw+'（'+meta.restCategory+'加）';
-            return raw==='休'&&meta?.restCategory?meta.restCategory:raw;
-        }
-        async function p79ReadAttendanceExportSpecialDays() {
-            const token=getAttendanceEmployeeMasterToken();
-            if(!token)throw Error('排班登入已過期，未產生可能與排班系統不一致的班表');
-            const url=new URL(getActiveGasUrl());
-            for(const [k,v] of Object.entries({action:'getScheduleSpecialDays',gcToken:token,_:Date.now()}))
-                url.searchParams.set(k,String(v));
-            const result=await fetchGasJsonWithRetry(url.toString(),'正式排班特殊日期讀取',1,20000);
-            if(result?.ok!==true||result.source!=='cloud'||result.schemaVersion!==1||
-                !Array.isArray(result.rows)||!result.revision)
-                throw Error(result?.error||'颱風／選舉日期未完成雲端核對，已停止匯出以免與排班系統不同');
-            if(token!==getAttendanceEmployeeMasterToken())throw Error('登入狀態已變更，請重新匯出');
-            return result.rows;
-        }
-        function p79BuildScheduleAttendanceExport(month,people,source,roster) {
-            // Match 排班系統 → 匯出排班: one employee per row, A~E are
-            // 工號、姓名、職稱、組別、排班屬性; F onward are day 1..month end.
-            // Never export the unrelated "排班與每日考勤" sheet.
-            const days=new Date(Number(month.slice(0,4)),Number(month.slice(5)),0).getDate();
-            const headers=['工號','姓名','職稱','組別','排班屬性',
-                ...Array.from({length:days},(_,i)=>String(i+1))];
-            const scheduleRows=[headers];
-            const official=(roster?.schedules||[]).filter(r=>String(r.month||'').trim()===month);
-            const id=x=>String(x||'').trim().toUpperCase();
-            const peopleById=new Map(people.map(emp=>[id(emp.empId),emp]));
-            const groups=new Map();
-            for(const row of official){
-                const key=id(row.empId);
-                if(!key||!peopleById.has(key))continue;
-                if(!groups.has(key))groups.set(key,[]);
-                groups.get(key).push(row);
-            }
-            // The official schedule grid derives actual 早／中／晚 from complete
-            // paired punches. Reuse its exact recognition helper when available.
-            const shifts=(window.P79AttendanceV6?.buildShifts||buildDailyAttendanceRows)(source);
-            const actual=new Map(),ambiguous=new Set(),sessions=[];
-            for(const shift of shifts){
-                const emp=findEmployeeForAttendanceIdentity(shift,people);
-                if(!emp)continue;
-                const keyId=id(emp.empId),start=shift.clockIn,end=shift.clockOut;
-                const paired=start&&end&&!shift.timePrecisionIssue&&!shift.pairingIssue;
-                const first=paired?getAttendanceTimestamp(start):NaN;
-                const last=paired?getAttendanceTimestamp(end):NaN;
-                if(paired&&Number.isFinite(first)&&Number.isFinite(last)&&last>first){
-                    const restored=window.P79SchedulePunchRestore?.displayShiftFromClockIn?.(start,end);
-                    if(restored&&restored.date?.startsWith(month+'-')&&['早','中','晚'].includes(restored.shift)){
-                        const key=keyId+'|'+restored.date;
-                        if(actual.has(key)){actual.delete(key);ambiguous.add(key);}
-                        else if(!ambiguous.has(key))actual.set(key,restored.shift);
-                    }
-                }
-                const stamp=getAttendanceTimestamp(start||end||shift.records?.[0]||{});
-                if(Number.isFinite(stamp))sessions.push({empId:keyId,
-                    start:paired&&Number.isFinite(first)?first:start?getAttendanceTimestamp(start):null,
-                    end:paired&&Number.isFinite(last)?last:end?getAttendanceTimestamp(end):null,
-                    time:stamp});
-            }
-            // A full, authenticated export month is used for the same no-punch
-            // / statutory rest classification as the schedule's day display.
-            const evidence=window.P79RestAttendance?.build?.({
-                complete:true,month,now:Date.now(),schedules:official,sessions,
-                leaveDates:(roster.leaveRecords||[]).flatMap(leave=>{
-                    if(!['已核准','已核準'].includes(String(leave.status||'')))return [];
-                    const start=normalizeScheduleDateKey(leave.startTime||leave.startDate||'');
-                    const end=normalizeScheduleDateKey(leave.endTime||leave.endDate||'');
-                    if(!start||!end||end<start)return [];
-                    const keys=[];
-                    for(let i=0;i<days;i++){
-                        const date=month+'-'+String(i+1).padStart(2,'0');
-                        if(date>=start&&date<=end)keys.push(id(leave.empId)+'|'+date);
-                    }
-                    return keys;
-                })
-            });
-            const observed=(empId,date)=>evidence?.complete===true
-                ?window.P79RestAttendance.state({attendanceEvidence:evidence},empId,date):'unknown';
-            const specialRows=roster.specialDays||[];
-            const specialDates={
-                typhoon:new Set(specialRows.filter(r=>r.kind==='typhoon'&&String(r.date).startsWith(month+'-')).map(r=>r.date)),
-                election:new Set([...specialRows.filter(r=>r.kind==='election').map(r=>r.date),
-                    ...(window.P79SpecialOvertime?.electionDates?.()||[])])
-            };
-            const today=getTodayAttendanceIso();
-            for(const emp of people){
-                const entries=groups.get(id(emp.empId))||[];
-                if(!entries.length)continue;
-                const sourceRow=entries[0],personnel=sourceRow.schedule?.__personnel||{};
-                const role=String(personnel.role||sourceRow.role||emp.jobTitle||emp.deptDetail||'').trim();
-                const group=String(personnel.group??sourceRow.group??emp.group??'').trim();
-                const lock=String(personnel.lockType||sourceRow.lockType||emp.lockType||'');
-                const line=[String(emp.empId||''),String(emp.name||''),
-                    role,group,lock==='FIXED_LOCKED'?'固定鎖定':'自動輪班'];
-                const recorded=Object.fromEntries(entries.flatMap(item=>Object.entries(item.schedule||{})
-                    .filter(([key])=>/^\d{4}-\d{2}-\d{2}$/.test(key))));
-                const storedMeta=Object.assign({},...entries.map(item=>item.schedule?.__meta||{}));
-                const monthDates=Array.from({length:days},(_,n)=>month+'-'+String(n+1).padStart(2,'0'));
-                const approvedOn=date=>(roster.leaveRecords||[]).some(r=>
-                    id(r.empId)===id(emp.empId)&&['已核准','已核準'].includes(String(r.status||''))&&
-                    normalizeScheduleDateKey(r.startTime||r.startDate||'')<=date&&
-                    normalizeScheduleDateKey(r.endTime||r.endDate||'')>=date);
-                const coversOn=date=>(roster.leaveCoverAssignments||[]).some(v=>
-                    id(v.workerEmpId||v.coverEmpId||v.empId)===id(emp.empId)&&
-                    String(v.date||v.workDate||'')===date);
-                const excluded=monthDates.filter(date=>approvedOn(date)||coversOn(date)||
-                    actual.has(id(emp.empId)+'|'+date)||
-                    ['休','例','國'].includes(String(recorded[date]||'').trim())&&observed(emp.empId,date)==='worked'||
-                    specialDates.typhoon.has(date)||specialDates.election.has(date)||
-                    recorded[date]==='颱');
-                const observedOff=monthDates.filter(date=>{
-                    const item=storedMeta[date]||{};
-                    return ['早','中','晚'].includes(String(recorded[date]||'').trim())&&
-                        observed(emp.empId,date)==='rest'&&!item.manualRosterShift&&
-                        !item.overtime&&!item.overtimeReport&&!item.overtimeReports?.length&&
-                        !item.forEmpId&&item.type!=='substitute'&&!approvedOn(date)&&
-                        !coversOn(date)&&!specialDates.typhoon.has(date)&&!specialDates.election.has(date);
+        // The attendance export never reclassifies the roster. The official schedule
+        // page loads its own authenticated month and runs its canonical export model.
+        async function p79ReadOfficialRosterExport(month,allowedIds){
+            const frame=document.createElement('iframe');
+            frame.hidden=true;
+            frame.title='正式排班匯出（唯讀）';
+            frame.setAttribute('aria-hidden','true');
+            const url=new URL('../schedule/',location.href);
+            url.searchParams.set('v','20261129-roster-export-v161');
+            url.searchParams.set('p79RosterExport','1');
+            url.searchParams.set('month',month);
+            frame.src=url.href;
+            let timer,poll;
+            try{
+                const ready=await new Promise((resolve,reject)=>{
+                    timer=setTimeout(()=>reject(Error('正式排班讀取逾時，未產生不一致班表')),150000);
+                    poll=setInterval(()=>{
+                        try{
+                            const task=frame.contentWindow?.P79OfficialRosterExportReady;
+                            if(task){
+                                clearInterval(poll);
+                                Promise.resolve(task).then(resolve,reject);
+                            }
+                        }catch(error){reject(Error('正式排班匯出服務無法讀取'));}
+                    },200);
+                    frame.onerror=()=>reject(Error('正式排班匯出頁面載入失敗'));
+                    document.body.appendChild(frame);
                 });
-                // Match the schedule screen's shared 例／休／國 allocator, but
-                // only on a temporary copy. Never alter cloud roster or reports.
-                let allocated=storedMeta;
-                if(typeof window.p79AllocateRestMonth==='function'){
-                    try{
-                        const startDate=p79EmploymentStartDate(emp);
-                        const last=String(emp.lastWorkDate||emp.terminationDate||'').replaceAll('/','-').slice(0,10);
-                        allocated=window.p79AllocateRestMonth(recorded,storedMeta,month,
-                            excluded,startDate,/^\d{4}-\d{2}-\d{2}$/.test(last)?last:'',
-                            [...new Set([...specialDates.typhoon,...specialDates.election])],
-                            [...specialDates.typhoon],observedOff).meta;
-                    }catch(error){console.warn('匯出休假分類採用正式儲存版本：',error);}
-                }
-                for(let i=1;i<=days;i++){
-                    const date=month+'-'+String(i).padStart(2,'0');
-                    const entriesForDay=entries.filter(r=>Object.prototype.hasOwnProperty.call(r.schedule||{},date));
-                    const versions=[...new Set(entriesForDay.map(r=>String(r.schedule[date]??'').trim()))];
-                    if(versions.length>1)throw Error(emp.empId+' '+date+' 存在不同版本班表，已停止匯出，請先核對排班');
-                    const record=entriesForDay[0]||sourceRow;
-                    const raw=String(record.schedule?.[date]??'').trim();
-                    const meta={...(record.schedule?.__meta?.[date]||{}),...(allocated[date]||{})};
-                    let label=p79AttendanceExportScheduleLabel(raw,meta,emp,date,roster);
-                    const leave=(roster.leaveRecords||[]).some(r=>
-                        id(r.empId)===id(emp.empId)&&['已核准','已核準'].includes(String(r.status||''))&&
-                        normalizeScheduleDateKey(r.startTime||r.startDate||'')<=date&&
-                        normalizeScheduleDateKey(r.endTime||r.endDate||'')>=date);
-                    const state=observed(emp.empId,date);
-                    const worked=state==='worked';
-                    const hasOvertime=!!String(meta.overtimeReport?.id||'').trim()&&
-                        meta.overtimeExcluded!==true&&
-                        !(meta.overtimeRevocations||[]).some(v=>v.confirmed===true&&
-                            String(v.reportId)===String(meta.overtimeReport.id));
-                    const hasCover=(roster.leaveCoverAssignments||[]).some(v=>
-                        id(v.workerEmpId||v.coverEmpId||v.empId)===id(emp.empId)&&
-                        String(v.date||v.workDate||'')===date);
-                    if(!leave&&!hasOvertime&&!hasCover&&!meta.forEmpId&&!meta.manualRosterShift){
-                        const actualShift=actual.get(id(emp.empId)+'|'+date);
-                        if(actualShift)label=actualShift;
-                        else if(state==='rest'&&['早','中','晚'].includes(raw))
-                            label=String(meta.restCategory||'休');
-                    }
-                    if(!leave&&!hasOvertime&&!worked&&date<=today&&
-                        (state==='rest'||state==='open')&&
-                        !/^(?:[代休國例延颱選]?\d{2}-\d{2})$/.test(raw)){
-                        if(specialDates.typhoon.has(date))label='颱';
-                        else if(specialDates.election.has(date)||
-                            /選舉|投票/.test(String(window.P79OfficialCalendar?.get?.(date)?.name||'')))label='選';
-                    }
-                    if(!p79EmployeeDateEligible(emp,date))label='';
-                    line.push(label);
-                }
-                scheduleRows.push(line);
+                if(ready?.error)throw Error(ready.error);
+                if(ready?.month!==month||typeof ready.build!=='function')throw Error('正式排班匯出版本或月份不符');
+                if(!requireAdminAction('attendanceExport','匯出考勤')||!p79RequireScheduleExport())throw Error('匯出權限已變更');
+                const report=ready.build(allowedIds);
+                if(report?.month!==month||!Array.isArray(report.headers)||!Array.isArray(report.rows)||!Array.isArray(report.notes))throw Error('正式排班匯出資料不完整');
+                const allowed=new Set(allowedIds.map(id=>String(id).trim().toUpperCase()));
+                const days=new Date(Number(month.slice(0,4)),Number(month.slice(5)),0).getDate();
+                const headers=['工號','姓名','職稱','組別','排班屬性',...Array.from({length:days},(_,i)=>String(i+1))];
+                if(JSON.stringify(report.headers)!==JSON.stringify(headers)||report.rows.some(row=>!allowed.has(String(row['工號']).trim().toUpperCase())||headers.some(h=>!Object.prototype.hasOwnProperty.call(row,h))))throw Error('正式排班匯出欄位或人員範圍不符');
+                return report;
+            }finally{
+                clearTimeout(timer);clearInterval(poll);frame.remove();
             }
-            return {scheduleRows};
         }
 
         function p79AuditAttendanceExportPairs(source,month = '') {
@@ -23060,15 +22910,10 @@ function p79EmployeeDateEligible(emp,date) {
             const preferCache=document.getElementById('exportPreferCache')?.checked!==false,sources=[];
             const readOptions={preferCache,sources,start,end};
             update((preferCache?'正在優先讀取本機快取，缺少資料才讀取雲端：':'正在讀取雲端最新資料：')+exportMonth+' 考勤'+(includeSchedule?'與排班':'')+'（連線逾時會顯示錯誤，不會無限等待）…');
-            const [exportScope,roster]=await Promise.all([
+            const [exportScope]=await Promise.all([
                 p79ReadAttendanceExportScope(exportMonth,includeSchedule?{...readOptions,preferCache:false}:readOptions),
-                // 排班必須讀當下正式雲端版本，不能把舊的本機快取當成排班系統現況。
-                includeSchedule?p79ReadAttendanceExportSource('getScheduleDataSecure',exportMonth,{...readOptions,preferCache:false}):Promise.resolve(null),
                 window.p79LoadXlsxLibrary()
             ]);
-            // The special-day cloud version is part of the roster display
-            // semantics. Fail closed rather than exporting stale 颱／選 cells.
-            const specialDays=includeSchedule?await p79ReadAttendanceExportSpecialDays():[];
             if(!window.XLSX?.utils)throw Error('試算表 元件未成功載入，請再試一次');
             if (!requireAdminAction('attendanceExport', '匯出考勤')) return;
             update('正在整理原始考勤與選取欄位…');
@@ -23111,13 +22956,17 @@ function p79EmployeeDateEligible(emp,date) {
             const workbook = XLSX.utils.book_new();
             XLSX.utils.book_append_sheet(workbook, worksheet, '考勤紀錄');
             if(includeSchedule){
-                update('正在建立與排班系統格式一致的整月正式班表…');
+                update('正在讀取排班系統最新正式班表（整月、完整加班時段）…');
                 const people=getAdminAttendanceEmployees().filter(emp=>companyFilter==='ALL'||String(emp.empId||'').toUpperCase().startsWith(companyFilter));
-                const pairedSource=exportScope.source.filter(canCurrentAdminViewDataRow);
                 if(!requireAdminAction('attendanceExport','匯出考勤')||!p79RequireScheduleExport())return;
-                const report=p79BuildScheduleAttendanceExport(exportMonth,people,pairedSource,{...roster,specialDays});
-                const scheduleSheet=XLSX.utils.aoa_to_sheet(report.scheduleRows);
-                scheduleSheet['!cols']=[16,12,12,10,14,...Array(report.scheduleRows[0].length-5).fill(6)].map(wch=>({wch}));
+                const report=await p79ReadOfficialRosterExport(exportMonth,people.map(emp=>emp.empId));
+                if(!requireAdminAction('attendanceExport','匯出考勤')||!p79RequireScheduleExport())return;
+                const scheduleSheet=XLSX.utils.json_to_sheet(report.rows,{header:report.headers,skipHeader:false});
+                scheduleSheet['!cols']=[16,12,12,10,14,...Array(report.headers.length-5).fill(6)].map(wch=>({wch}));
+                for(const note of report.notes){
+                    const address=XLSX.utils.encode_cell({r:note.row,c:note.col});
+                    if(scheduleSheet[address])scheduleSheet[address].c=[{a:'排班系統',t:note.text}];
+                }
                 XLSX.utils.book_append_sheet(workbook,scheduleSheet,exportMonth+'職稱班表');
             }
             const missingPairs=p79AuditAttendanceExportPairs(visibleRecords,exportMonth);
