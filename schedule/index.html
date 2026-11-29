@@ -1736,7 +1736,7 @@ document.documentElement.dataset.p79SchedulePage=new URLSearchParams(location.se
             </div>
             <div>
               <h1 class="text-lg font-black text-slate-800 dark:text-slate-100">全月智慧排班管理系統</h1>
-              <p class="text-[11px] text-slate-500 dark:text-slate-400">79號碼頭雲端智慧系統｜人資主檔共用｜版本 2026.11.29.159（正式考勤與國假時段核對）</p>
+              <p class="text-[11px] text-slate-500 dark:text-slate-400">79號碼頭雲端智慧系統｜人資主檔共用｜版本 2026.11.29.160（特殊日跨日歸屬）</p>
             </div>
           </div>
           <div id="scheduleEditLockStatus" class="px-3 py-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-xs font-black text-slate-600 dark:text-slate-300">
@@ -6065,6 +6065,13 @@ function p79EmployeeDateEligible(emp,date) {
  return period?'延'+period:'';
 }
 
+    function p79SpecialNightRosterDate(report,workDate){
+      const label=p79OvertimePeriodLabel(report);
+      if(!/^[選颱]24-08$/.test(label))return '';
+      const next=new Date(Date.parse(workDate+'T00:00:00+08:00')+86400000+8*3600000);
+      if(!Number.isFinite(next.getTime()))return '';
+      return String(report?.overtimeDate||'')===next.toISOString().slice(0,10)?workDate:'';
+    }
     function p79SubstituteShiftLabel(empId,dayStr,meta){
       // Render the accounting date without moving the physical roster/report.
       // A leave-cover assignment alone is not an overtime declaration.
@@ -6073,14 +6080,14 @@ function p79EmployeeDateEligible(emp,date) {
         const report=record?.overtimeReport;
         if(!String(report?.id||'').trim()||record.overtimeExcluded===true||
           (record.overtimeRevocations||[]).some(r=>r?.confirmed===true&&String(r.reportId)===String(report.id)))continue;
-        if(String(report.overtimeDate||workDate)===dayStr&&workDate!==dayStr)
+        if(String(p79SpecialNightRosterDate(report,workDate)||report.overtimeDate||workDate)===dayStr&&workDate!==dayStr)
           credited.push(p79OvertimePeriodLabel(report));
       }
       if(credited.length)return [...new Set(credited)].filter(Boolean).join('＋');
       const saved=typeof monthlyScheduleMeta!=='undefined'?monthlyScheduleMeta[empId]?.[dayStr]:null;
       meta={...(saved||{}),...(meta&&typeof meta==='object'?meta:{})};
       const savedReport=meta.overtimeReport;
-      if(savedReport?.overtimeDate&&savedReport.overtimeDate!==dayStr)return '';
+      if(savedReport?.overtimeDate&&savedReport.overtimeDate!==dayStr&&!p79SpecialNightRosterDate(savedReport,dayStr))return '';
       const revokedReport=!!String(savedReport?.id??'').trim()&&
         (meta.overtimeRevocations||[]).some(x=>x?.confirmed===true&&
           String(x.reportId)===String(savedReport.id));
@@ -7904,7 +7911,51 @@ async function p79SaveScheduleOvertimeDraft(draft){
       return best&&(!candidates[1]||best.score!==candidates[1].score||best.overlap!==candidates[1].overlap)?[best.a,best.b]:null;
     }
     // Timed special-day attendance is display only, never a new report or quota deduction.
+    // Calendar date determines holiday eligibility, but the roster date
+    // determines which cell displays an overnight shift. No cloud report is moved.
     function p79SpecialAttendanceDecision(empId,date,ctx,rosterShift,originalMeta){
+      const own=p79SpecialCalendarAttendanceDecision(empId,date,ctx,rosterShift,originalMeta);
+      if(ctx.attendanceEvidence?.complete!==true)return own;
+      const boundary=Date.parse(date+'T00:00:00+08:00')+86400000;
+      const following=new Date(boundary+8*3600000).toISOString().slice(0,10);
+      const kind=ctx.typhoonDays.has(following)||window.P79SpecialOvertime?.kindsForDate?.(following)?.some(k=>k.kind==='typhoon')?'typhoon':
+        (ctx.electionDays.has(following)||window.P79SpecialOvertime?.kindsForDate?.(following)?.some(k=>k.kind==='election')||
+          /選舉|投票/.test(String(window.P79OfficialCalendar?.get?.(following)?.name||'')))?'election':'';
+      if(!kind)return own;
+      const id=String(empId).trim().toUpperCase(),evidence=ctx.attendanceEvidence;
+      const pairs=[...(evidence.calendarPairedDetails?.[id+'|'+date]||[]),
+        ...(evidence.calendarPairedDetails?.[id+'|'+following]||[]),
+        ...(evidence.actualShiftDetails?.[id+'|'+date]||[])];
+      const roster={...(monthlyScheduleData[empId]||{}),[date]:rosterShift,__meta:{...(monthlyScheduleMeta[empId]||{}),[date]:originalMeta}};
+      const shift=evidence.actualShifts?.[id+'|'+date]||rosterShift;
+      const night=shift==='晚'||originalMeta?.reportOriginalShift==='晚'||originalMeta?.overtimeOriginalShift==='晚';
+      const seen=new Set(),parts=[],labels=[],notes=[];
+      for(const detail of pairs){
+        if(String(detail.workday||'')!==date)continue;
+        let start,end;
+        try{start=Number.isFinite(detail.startEpoch)?detail.startEpoch:p79DirectAttendanceTimestamp({timeStr:detail.start});end=Number.isFinite(detail.endEpoch)?detail.endEpoch:p79DirectAttendanceTimestamp({timeStr:detail.end});}catch(_){continue;}
+        if(!Number.isFinite(start)||!Number.isFinite(end)||end<=boundary||
+          start<boundary-(night?6:1.5)*3600000||start>boundary+45*60000||
+          Math.abs(end-(boundary+8*3600000))>45*60000)continue;
+        if(seen.has(start+'|'+end))continue;seen.add(start+'|'+end);
+        // Compare the actual midnight-to-morning holiday window, not the
+        // preceding calendar day's normal hours or its overtime.
+        const left=Math.max(start,boundary);
+        let chosen=null;
+        try{chosen=P79Overtime.specialPriorityPart(left,end,following,roster,p79SpecialOvertimeRows,p79SpecialOvertimeSettings);}catch(_){}
+        if(chosen&&chosen.span?.[0]===boundary&&chosen.span?.[1]===boundary+8*3600000&&chosen.row[0]!=='延'){
+          parts.push({...chosen,holidayDate:following,workDate:date});
+          labels.push(p79OvertimePeriodLabel(P79Overtime.report(chosen.row)));
+        }else if(P79Overtime.declarationEnd(end)>=boundary+8*3600000&&left<=boundary+45*60000){
+          labels.push(kind==='election'?'選24-08':'颱24-08');
+          notes.push('跨日出勤已核對；特殊日 '+following+'，歸屬 '+date+' 班別；尚未匹配正式換算規則');
+        }
+      }
+      if(!labels.length)return own;
+      const labelsAll=[...new Set([...(own.label?own.label.split('＋'):[]),...labels])];
+      return {label:labelsAll.join('＋'),parts:[...own.parts,...parts],note:[own.note,...notes].filter(Boolean).join('；')};
+    }
+    function p79SpecialCalendarAttendanceDecision(empId,date,ctx,rosterShift,originalMeta){
       const empty={label:'',parts:[],note:''};
       const kind=ctx.typhoonDays.has(date)?'typhoon':
         (ctx.electionDays.has(date)||/選舉|投票/.test(String(window.P79OfficialCalendar?.get?.(date)?.name||'')))?'election':'';
@@ -7927,7 +7978,7 @@ async function p79SaveScheduleOvertimeDraft(draft){
       const priorNormalNight=(detail,start,end)=>{
         const inferred=ctx.attendanceEvidence.actualShifts?.[String(empId).trim().toUpperCase()+'|'+previous];
         return String(detail.workday||'')===previous&&(nightShift(previous)||inferred==='晚')&&
-          start>=day-90*60000&&start<=day+45*60000&&
+          start>=day-6*3600000&&start<=day+45*60000&&
           Math.abs(end-(day+8*3600000))<=45*60000;
       };
       const hasIndependentNightReport=()=>{
@@ -7936,7 +7987,7 @@ async function p79SaveScheduleOvertimeDraft(draft){
           const reports=[m?.overtimeReport,...(Array.isArray(m?.overtimeReports)?m.overtimeReports:[])];
           if(reports.some(r=>r?.id&&r.category!=='延'&&!r.revoked&&!r.deleted&&
             !m.overtimeRevocations?.some(v=>v.confirmed&&v.reportId===r.id)&&
-            String(r.overtimeDate||d)===date&&/^(?:選|颱|國|休|例)(?:00|24)(?::00)?-08(?::00)?$/.test(p79OvertimePeriodLabel(r))))return true;
+            !p79SpecialNightRosterDate(r,d)&&String(r.overtimeDate||d)===date&&/^(?:選|颱|國|休|例)(?:00|24)(?::00)?-08(?::00)?$/.test(p79OvertimePeriodLabel(r))))return true;
         }
         return false;
       };
@@ -8091,7 +8142,7 @@ async function p79SaveScheduleOvertimeDraft(draft){
       // The original cloud metadata and approved overtime report are untouched.
       if(noNationalQuota&&dayMeta?.restCategory==='國')
         dayMeta={...dayMeta,restCategory:'休',invalidNationalMonth:true};
-      if(originalMeta.overtimeReport?.overtimeDate&&originalMeta.overtimeReport.overtimeDate!==dayStr){
+      if(originalMeta.overtimeReport?.overtimeDate&&originalMeta.overtimeReport.overtimeDate!==dayStr&&!p79SpecialNightRosterDate(originalMeta.overtimeReport,dayStr)){
         dayMeta={...dayMeta};
         delete dayMeta.overtimeReport;delete dayMeta.overtime;delete dayMeta.forEmpId;delete dayMeta.forName;
       }
@@ -8140,7 +8191,7 @@ async function p79SaveScheduleOvertimeDraft(draft){
       const nightSplitLabel=typeof p79NightSplitRestLabel==='function'
         ?p79NightSplitRestLabel(originalMeta,rosterShift,automaticRestMeta[dayStr],ownApprovedLeave,overtimeLabel,proof):'';
       const creditedOvertime=Object.entries(monthlyScheduleMeta[emp.id]||{}).some(([workDate,m])=>
-        workDate!==dayStr&&m?.overtimeReport?.overtimeDate===dayStr&&p79ConfirmedOvertimeReport(m))
+        workDate!==dayStr&&m?.overtimeReport?.overtimeDate===dayStr&&!p79SpecialNightRosterDate(m.overtimeReport,workDate)&&p79ConfirmedOvertimeReport(m))
         ?p79SubstituteShiftLabel(emp.id,dayStr):'';
       const officialDisplayLabel=creditedOvertime||nightSplitLabel||overtimeLabel;
       const specialAttendancePreview=!!specialAttendanceLabel&&specialAttendanceLabel!==officialDisplayLabel&&
