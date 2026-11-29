@@ -61,9 +61,9 @@
  }
  const ruleKey=row=>(row[9]?'named:'+row[9]:'builtin:'+typeLabel[row[0]])+'|'+row[1];
  function activeReportRows(rows,config={}){
-  const allowed=new Set(typeOptions(config).map(t=>t.name)),archived=new Set(config?.[ARCHIVED_CONFIG]||[]);
+  const allowed=new Map(typeOptions(config).map(t=>[t.name,t.category])),archived=new Set(config?.[ARCHIVED_CONFIG]||[]);
   const hidden=new Set(config?.[HIDDEN_MANAGER_RULES]||[]);
-  return validate(rows).filter(row=>allowed.has(ruleType(row))&&!archived.has(ruleKey(row))&&!hidden.has(ruleKey(row)));
+  return validate(rows).filter(row=>allowed.get(ruleType(row))===row[0]&&!archived.has(ruleKey(row))&&!hidden.has(ruleKey(row)));
  }
  // Diagnose stored-but-disabled rules without reviving archived or deleted periods.
  function reportPeriodDiagnostic(rows,config={},selectedType=''){
@@ -474,7 +474,11 @@
    const windows=new Set(best.map(x=>x.span.join('|')));
    if(windows.size!==1)return null;
    const extension=best[0];
-   candidates=[...best,...fixed.filter(f=>f.span.every((v,i)=>v===extension.span[i])).map(f=>({...f,normalSpan:extension.normalSpan}))];
+   // A holiday row with a legacy paid-hours value (e.g. 8h for 20-24)
+   // cannot compete with a verified 4h regular extension. Compare only the
+   // same actual interval AND declared hours; never manufacture a period.
+   candidates=[...best,...fixed.filter(f=>f.span.every((v,i)=>v===extension.span[i])&&
+     Number(f.row[2])*3600000===extension.span[1]-extension.span[0]).map(f=>({...f,normalSpan:extension.normalSpan}))];
   }else{
    if(!exactFixed.length)return null;
    const scored=exactFixed.map(x=>({...x,score:Math.abs(start-x.span[0])+Math.abs(Math.min(end,next)-x.span[1])}));
