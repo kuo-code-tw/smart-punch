@@ -19,7 +19,8 @@ const normalizeDate=value=>{
 const readDays=key=>{try{const v=JSON.parse(g.localStorage?.getItem(key)||'[]');return new Set(Array.isArray(v)?v.map(normalizeDate).filter(Boolean):[])}catch(_){return new Set()}};
 function electionDates(){
  const manual=readDays(ELECTION_KEY);
- if(g.localStorage?.getItem('p79-election-days-configured-v1')!=='1')for(const date of OFFICIAL_ELECTION_DATES)manual.add(date);
+ // Official election days are shared across devices; local settings may add, not remove them.
+ for(const date of OFFICIAL_ELECTION_DATES)manual.add(date);
  return [...manual].sort();
 }
 function kindsForDate(value){
