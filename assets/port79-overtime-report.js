@@ -424,20 +424,18 @@
  function specialRegularExtensions(start,end,date,roster,rows){
   if(!Number.isFinite(start)||!Number.isFinite(end)||end<=start)return [];
   const day=Date.parse(date+'T00:00:00+08:00'),next=day+86400000,tolerance=45*60000;
-  const shifts=new Set();
-  for(const offset of [-1,0,1]){
-   const key=new Date(day+offset*86400000+8*3600000).toISOString().slice(0,10);
-   const meta=roster?.__meta?.[key]||{};
-   const raw=String(meta.reportOriginalShift||meta.overtimeOriginalShift||roster?.[key]||'');
-   if(['早','中','晚'].includes(raw))shifts.add(raw);
-  }
   const expected=({早:['08','16'],中:['16','24'],晚:['24','08']});
   const out=[];
   for(const row of rows){
    if(row[0]!=='延'||specialExtensionKind(row)||row[4]==='')continue;
-   if(![...shifts].some(s=>hour(row[4])%1440===hour(expected[s][0])%1440&&hour(row[5])%1440===hour(expected[s][1])%1440))continue;
    for(const offset of [-1,0,1]){
     const [ns,ne]=interval(date,row[4],row[5],offset),raw=interval(date,row[6],row[7],offset);
+    const normalDay=new Date(ns+8*3600000-(hour(row[4])%1440===0?86400000:0)).toISOString().slice(0,10);
+    const meta=roster?.__meta?.[normalDay]||{};
+    const current=String(roster?.[normalDay]||'');
+    const shift=['早','中','晚'].includes(current)?current:String(meta.reportOriginalShift||meta.overtimeOriginalShift||'');
+    const slot=expected[shift];
+    if(!slot||hour(row[4])%1440!==hour(slot[0])%1440||hour(row[5])%1440!==hour(slot[1])%1440)continue;
     const delta=row[8]==='before'?ns-raw[1]:ne-raw[0],a=raw[0]+delta,b=raw[1]+delta;
     const left=Math.min(a,ns),right=Math.max(b,ne);
     if(a<day||b>next||b-a!==Number(row[2])*3600000||
