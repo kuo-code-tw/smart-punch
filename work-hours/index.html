@@ -7,7 +7,7 @@
 <script defer src="../assets/port79-hidden-job-titles.js?v=20261117-hr-hidden-v1&refresh=20261118-stable-v1"></script>
 <script defer src="../assets/port79-workhours-hidden-job-ui.js?v=20261117-hr-filter-v1&refresh=20261118-stable-v1&compactNotice=20261127-v1"></script>
 <script defer src="../assets/port79-overtime-upload-queue.js?v=20261125-local-outbox-v1"></script>
-<script src="../assets/port79-overtime-report.js?v=20261114-fix-date-validation-v3&recovery=20261113-r3&monthlyPlan=20261124-v7-write-priority&outbox=20261125-v1&bulkReview=20261125-v2&pendingEdit=20261125-v1&punchTime=20261126-v1&eightHourAlert=20261127-v1"></script>
+<script src="../assets/port79-overtime-report.js?v=20261114-fix-date-validation-v3&recovery=20261113-r3&monthlyPlan=20261124-v7-write-priority&outbox=20261125-v1&bulkReview=20261125-v2&pendingEdit=20261125-v1&punchTime=20261126-v1&eightHourAlert=20261127-v1&electionPunch=20261129-v142"></script>
 <script src="../assets/port79-overtime-shift-match.js?v=20261124-planned-review-v3"></script>
 <script src="../assets/port79-leave-cover-suggest.js?v=20261108-night-cover-credit-prev-day-v1"></script>
 <!-- 2026-10-27: 班別改變時先暫估，完整打卡與雲端覆核後以原申報 ID 修改；列表、統計、匯出共享正式申報。 -->
@@ -13844,7 +13844,7 @@ async function p79ExportOvertimeComparison(printMode){
             const start=p79DirectAttendanceTimestamp(row.clockIn),end=p79DirectAttendanceTimestamp(row.clockOut),roster=p79WorkOvertimeRoster(row.empId,date);
             const kinds=(globalThis.P79SpecialOvertime?.overlap(start,end)||[]).flatMap(p=>p.kinds);
             const electionPending=(row.electionDates||[]).length>0;
-            const inferredRaw=row.overtimeReport&&!row.electionConflict?null:P79Overtime.suggestRule(start,end,date,roster,P79Overtime.reportRules(),kinds);
+            const inferredRaw=row.overtimeReport&&!row.electionConflict?null:P79Overtime.suggestRule(start,end,date,roster,P79Overtime.activeReportRules(),kinds);
             const inferred=electionPending&&inferredRaw&&!/^選/.test(String(inferredRaw[1]))&&!/選舉|投票/.test(String(P79Overtime.ruleType(inferredRaw)))?null:inferredRaw;
             // Editing starts from the saved code, rather than applying a new inferred code silently.
             const periodReview=editExisting?null:p79WorkOvertimePeriodReview(row);
@@ -13990,7 +13990,8 @@ async function p79ExportOvertimeComparison(printMode){
             // Reuse the same attendance fingerprint for the full report and the
             // pairing cache: filtering should not stringify every punch twice.
             const attendanceSignature=JSON.stringify([sourceRecords,visibleEmployees]);
-            const signature = JSON.stringify([attendanceSignature, [...restMetaByEmp],scopedSchedules.map(r=>[r.empId,r.month,r.schedule]),[...p79WorkOvertimeMonths].map(([m,s])=>[m,s.ready?s.rows:null]),globalThis.P79SpecialOvertime?.signature?.()||'']);
+            const activeOvertimeRules=P79Overtime.activeReportRules();
+            const signature = JSON.stringify([activeOvertimeRules,attendanceSignature, [...restMetaByEmp],scopedSchedules.map(r=>[r.empId,r.month,r.schedule]),[...p79WorkOvertimeMonths].map(([m,s])=>[m,s.ready?s.rows:null]),globalThis.P79SpecialOvertime?.signature?.()||'']);
             if (p79OvertimeCalculationCache?.signature === signature) return p79OvertimeCalculationCache.rows;
             // 每個班次查人員用索引；保留考勤號／姓名重複時不配對的既有規則。
             const employeeById = new Map(), employeeByAtt = new Map(), employeeByName = new Map();
@@ -14039,7 +14040,9 @@ async function p79ExportOvertimeComparison(printMode){
                     const reportMap=restMetaByEmp.get(String(employee.empId).trim().toUpperCase());
                     const matchedReport=p79WorkOvertimeMatchWorkday(start,end,workDate,reportMap);
                     const restMeta=matchedReport.meta;
-                    const rawSpecialParts=globalThis.P79SpecialOvertime?.overlap(start,end)||[];
+                    const actualRoster=p79WorkOvertimeRoster(employee.empId,workDate);
+                    const actualElectionWork=P79Overtime.electionWorkParts(start,end,workDate,actualRoster);
+                    const rawSpecialParts=(globalThis.P79SpecialOvertime?.overlap(start,end)||[]).map(part=>({...part,kinds:part.kinds.filter(k=>k.kind!=='election'||actualElectionWork.some(p=>p.date===part.date))})).filter(p=>p.kinds.length&&p.minutes>0);
                     // A cancelled prior-day ordinary plan must not hide actual election-day work.
                     const actualElectionParts=rawSpecialParts.filter(part=>part.kinds.some(k=>k.kind==='election'));
                     if(restMeta?.overtimeExcluded&&!actualElectionParts.some(part=>part.date!==workDate))return null;
@@ -14059,7 +14062,10 @@ async function p79ExportOvertimeComparison(printMode){
                         const election=part.kinds.some(k=>k.kind==='election');
                         if(!election)return !attendanceIssue&&reportMinutes===null&&!specialMeta?.overtimeExcluded&&!specialMeta?.overtimeReport;
                         if(specialMeta?.overtimeExcluded)return false;
-                        if(isElectionReport(restMeta?.overtimeReport)&&reportMinutes>0&&p79WorkOvertimeOfficialReport(restMeta.overtimeReport,restMeta))return false;
+                        if(isElectionReport(restMeta?.overtimeReport)&&reportMinutes>0&&p79WorkOvertimeOfficialReport(restMeta.overtimeReport,restMeta)){
+                            const r=restMeta.overtimeReport,rule=[r.category,r.code,r.declaredHours,r.convertedHours??'',r.normalStart||'',r.normalEnd||'',r.overtimeStart,r.overtimeEnd,r.position||'full',r.typeName||''];
+                            try{if(!P79Overtime.electionRuleIssue(start,end,workDate,rule,actualRoster))return false;}catch(_){}
+                        }
                         // Adjacent-date election report suppresses only an overlapping official interval.
                         if(part.date!==workDate&&isElectionReport(specialMeta?.overtimeReport)&&p79WorkOvertimeOfficialReport(specialMeta.overtimeReport,specialMeta)&&P79Overtime.matchReport(start,end,part.date,{[part.date]:specialMeta}).minutes>0)return false;
                         return true;
@@ -14069,7 +14075,10 @@ async function p79ExportOvertimeComparison(printMode){
                     const electionReview=electionConflict?'實際出勤涉及選舉日，原一般／不符時段申報須更正，禁止重複申報':'';
                     const specialOvertimeMinutes=specialParts.reduce((sum,part)=>sum+part.minutes,0);
                     const declaration=specialOvertimeMinutes>0?P79Overtime.declarationWindow?.(start,end,normalizeScheduleDateKey(session.accountingDateKey||session.dateKey),p79WorkOvertimeRoster(employee.empId,normalizeScheduleDateKey(session.accountingDateKey||session.dateKey))):null;
-                    const specialReportMinutes=declaration?(globalThis.P79SpecialOvertime?.overlap(declaration.start,declaration.end)||[]).filter(part=>specialParts.some(raw=>raw.date===part.date)).reduce((sum,part)=>sum+part.minutes,0):null;
+                    // V142: configured election period must match the actual IN/OUT pair.
+                    const matchedElection=electionPendingParts.length?P79Overtime.matchElectionRule(start,end,workDate,actualRoster,activeOvertimeRules):null;
+                    const legacySpecialMinutes=declaration?(globalThis.P79SpecialOvertime?.overlap(declaration.start,declaration.end)||[]).filter(part=>specialParts.some(raw=>raw.date===part.date)).reduce((sum,part)=>sum+part.minutes,0):null;
+                    const specialReportMinutes=electionPendingParts.length?(matchedElection?Number(matchedElection[2])*60:null):legacySpecialMinutes;
                     let overtimeMinutes=baseOvertimeMinutes;
                     if(electionConflict)overtimeMinutes=0;
                     else if(specialOvertimeMinutes){
@@ -14103,7 +14112,7 @@ async function p79ExportOvertimeComparison(printMode){
                         totalMinutes,
                         attendanceIssue:electionConflict?rawAttendanceIssue:attendanceIssue,timeCheckRequired:!!(electionConflict?rawAttendanceIssue:attendanceIssue),
                         overtimeMinutes,
-                        specialOvertimeMinutes,specialReportMinutes,
+                        specialOvertimeMinutes,specialReportMinutes,electionPeriodCode:matchedElection?.[1]||'',
                         electionConflict,electionDates:electionPendingParts.map(part=>part.date),
                         specialOvertimeLabels:[...new Set(specialParts.flatMap(part=>part.kinds.map(kind=>kind.code)))],
                         overtimeReport:restMeta?.overtimeReport?(electionConflict?{...restMeta.overtimeReport,attendanceReview:electionReview}:restMeta.overtimeReport):null,
@@ -14708,8 +14717,8 @@ function p79OvertimePeriodLabel(report){
             const periodReview=p79ResolvePlannedOvertimePeriod(row);
             const suggested=periodReview?.state==='completed'&&periodReview.confirmed
                 ?periodReview.suggested:null;
-            const electionRule=row.electionConflict?window.P79Overtime.suggestRule(start,end,date,roster,window.P79Overtime.reportRules(),(window.P79SpecialOvertime?.overlap(start,end)||[]).flatMap(p=>p.kinds).filter(k=>k.kind==='election')):null;
-            const electionChoice=electionRule&&/^選/.test(String(electionRule[1]))?electionRule:null;
+            const electionRule=row.electionConflict?window.P79Overtime.matchElectionRule(start,end,date,roster,window.P79Overtime.activeReportRules()):null;
+            const electionChoice=electionRule&&P79Overtime.isElectionRule(electionRule)?electionRule:null;
             // 匹配失敗時不猜班別、不沿用衝突中的舊時段，必須由管理員核對。
             const code=row.electionConflict?(electionChoice?.[1]||''):(suggested?.code||'');
             const category=row.electionConflict?'國':(suggested?.category||report.category||'');
@@ -15488,7 +15497,7 @@ function p79OvertimePeriodLabel(report){
                     row.overtimeReport?(p79WrongCoverDate?'舊預排錯日':(savedPlan?'預排':row.reportVerified?'申報':row.coverAlreadyArranged||row.coverCandidate?'已排未報':'未申報')+String(row.overtimeReport.declaredHours??'')+'h'):'',
                     row.overtimeReport&&row.reportVerified&&!savedPlan?'換'+p79OvertimeConversionFull.replace(/\s*小時/g,'h'):'',
                     p79OvertimePlanState,
-                    row.specialOvertimeMinutes>0?((row.electionDates||[]).length?'選舉日 '+row.electionDates.join('、')+(row.electionConflict?'｜原申報待更正':'｜待申報'):'特殊日')+(row.specialReportMinutes===null?' 待核':' '+String(row.specialReportMinutes/60)+'h'):'',
+                    row.specialOvertimeMinutes>0?((row.electionDates||[]).length?'選舉日 '+row.electionDates.join('、')+(row.electionConflict?'｜原申報待更正':'｜待申報'):'特殊日')+(row.specialReportMinutes===null?'（時段待核）':row.specialReportMinutes===0?'（時段待核）':' '+(row.electionPeriodCode?row.electionPeriodCode+' ':'')+String(row.specialReportMinutes/60)+'h'):'',
                     !row.overtimeReport&&row.p79ArrangedCovers?.length?'已安排代班・出勤待核':'',
                     !row.overtimeReport&&pendingPunchOvertime?'出勤加班'+formatDurationMinutes(row.overtimeMinutes):'',
                     !row.overtimeReport&&history?'歷史待核':'',
@@ -17893,6 +17902,7 @@ async function p79SaveWorkOvertimeDraft(draft,batch=null,lockRetry=0){
  const today=new Intl.DateTimeFormat('sv-SE',{timeZone:'Asia/Taipei'}).format(new Date());
  if(draft.manualPlan===true&&draft.editPlannedOnly!==true&&draft.date<today)throw Error('不能為過去日期新增預排');
  const planned=draft.manualPlan===true||!pairs.length&&draft.date>=today;
+ if(electionRule&&!draft.manualPlan&&!pairs.length)throw Error('選舉日正式申報須有完整打卡，不能以預排代替');
  if(!pairs.length&&!planned)throw Error('過去日期須有包含所選時段的完整出勤；未生成實際加班');
  if(pairs.length>1&&draft.editPlannedOnly!==true)throw Error('所選時段有多組出勤配對，請先在出勤表核對');
  if(draft.plannedReview){
@@ -17915,7 +17925,7 @@ async function p79SaveWorkOvertimeDraft(draft,batch=null,lockRetry=0){
     !p79OvertimeAttendanceIssue(pair.row,pair.start,pair.end)&&
     P79Overtime.manualPlannedReviewCovers(pair.start,pair.end,draft.date,picked);
   if(draft.manualReviewCoverage===true&&!manualCoverage)throw Error('實際打卡或原預排已變更，請重新核對完整加班時段。');
-  if(!manualCoverage&&(matched?.state!=='completed'||!matched.confirmed||
+  if(!electionRule&&!manualCoverage&&(matched?.state!=='completed'||!matched.confirmed||
      matched?.suggested?.code!==draft.rule.code||matched?.suggested?.category!==draft.rule.category))
      throw Error('申報時段與最新完整打卡不符，請重新核對。');
  }
