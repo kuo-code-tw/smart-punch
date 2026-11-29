@@ -2875,6 +2875,14 @@ document.documentElement.dataset.p79SchedulePage=new URLSearchParams(location.se
       }
       return out;
     }
+    function p79SpecialDayLate(date, start, pairedDetails) {
+      if (!start || pairedDetails?.length !== 1) return false;
+      const punch = p79DirectAttendanceTimestamp({timeStr:pairedDetails[0].start});
+      const midnight = Date.parse(date+'T00:00:00+08:00');
+      const planned = Date.parse(date+'T'+start+':00+08:00');
+      return punch >= midnight && punch < midnight+86400000 &&
+        Math.floor(punch/60000)>Math.floor(planned/60000);
+    }
     function p79ScheduleTitleKey(v){return String(v==null?'':v).normalize('NFKC').replace(/[\s\/_-]+/g,'').toUpperCase()}
     function p79ScheduleTitleHidden(role){return p79ScheduleHiddenJobTitles.has(p79ScheduleTitleKey(role))}
     function p79ScheduleTitleLabel(role){return p79ScheduleTitleHidden(role)?'其他職稱':String(role||'其他職稱')}
@@ -7053,7 +7061,14 @@ async function p79SaveScheduleOvertimeDraft(draft){
             : '';
           const pairedDetails=attendanceEvidence?.actualShiftDetails?.[String(emp.id).trim().toUpperCase()+'|'+dayStr];
           const pendingDetails=attendanceEvidence?.pendingPunchDetails?.[String(emp.id).trim().toUpperCase()+'|'+dayStr]||[];
-          const cellTitle=p79ShortScheduleDayTitle(selected,{pairedDetails,pendingDetails,subRec,coverHours});
+          const specialStart=(typhoonDays.has(dayStr)&&p79SpecialWorkTimes.typhoon[dayStr])||
+            ((electionDays.has(dayStr)||/選舉|投票/.test(String(window.P79OfficialCalendar?.get(dayStr)?.name||'')))&&p79SpecialWorkTimes.election[dayStr]);
+          const specialLate=!selected.punchPending&&!ownApprovedLeave&&
+            !['離','離職'].includes(rosterShift)&&
+            (['早','中','晚','選','颱'].includes(rosterShift)||(dayMeta?.overtimeExcluded!==true&&!!dayMeta?.overtimeReport?.id))&&
+            p79SpecialDayLate(dayStr,specialStart,pairedDetails);
+          const cellTitle=[p79ShortScheduleDayTitle(selected,{pairedDetails,pendingDetails,subRec,coverHours}),
+            specialLate?'特殊日遲到｜預定 '+specialStart:''].filter(Boolean).join('\n');
           cellsHtml += `
             <td data-display-shift="${scheduleEscapeHtml(shownShift)}" data-rest-date="${dayStr}" data-rest-visible="${visibleRestKind}" data-typhoon-count="${typhoonCounted?(typhoonWorked?'work':'off'):''}" data-display-overtime="${visibleSubstituteLabel ? '1' : '0'}" class="p79-day-cell border-r text-center align-top" title="${scheduleEscapeHtml(cellTitle)}">
               <select onchange="updateDailyShift('${emp.id}', '${dayStr}', this.value)" ${(ownApprovedLeave||p79LeaveCoverOnDay(emp.id,dayStr).length)?'disabled data-p79-leave-locked="1" title="請假鎖定｜先解除連動"':''} ${scheduleCanEditNow() ? '' : 'disabled'}
@@ -7077,6 +7092,7 @@ async function p79SaveScheduleOvertimeDraft(draft){
               </select>
               ${earlyExtensionWithRegularShift?
                 '<span class="block text-[9px] font-bold text-indigo-700 leading-tight" title="延04–08｜早08–16｜已核對">延04-08</span>':''}
+              ${specialLate?'<span class="block text-[9px] font-bold text-rose-700">遲到</span>':''}
               ${combinedMarker}
               ${showRosterDifference&&!combinedMarker?`<span class="p79-combined-dot no-print" tabindex="0" role="img" aria-label="${scheduleEscapeHtml(cellTitle)}" title="${scheduleEscapeHtml(cellTitle)}">●</span>`:''}
               ${'' /* 班別差異僅保留在日期格 title 與全員考勤對帳明細，避免誤把「原排中」當成目前班別。 */}
