@@ -64,3 +64,10 @@ a.equal(api.changedReportFields(ordered,{...reordered,category:'例',planned:fal
 a(html.includes('P79OvertimeStatus.sameReport(saved,row.report)'));
 a(html.includes('forceFresh&&window.P79OvertimeStatus?.fetch?window.P79OvertimeStatus.fetch:fetch'));
 console.log('PASS order-independent exact report comparison and fresh cloud revocation source');
+
+// A fresh, verified readback may be consumed once by the next candidate.
+// All actual writes still use the existing revision-checked cloud route.
+a(statusUi.includes('if(reuseReadback){reuseReadback=false;'));
+a(statusUi.includes('reuseReadback=data.limited!==true&&loaded?.saveContext?.cloud?.overtimeRevocationVersion===1;'));
+a(statusUi.includes("const receipt=await ctx.revoke(current,loaded)"));
+a(html.includes('batchCancelFresh=20261129-v3'));

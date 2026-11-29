@@ -353,14 +353,18 @@ function open(options={}){
   link.click();setTimeout(()=>URL.revokeObjectURL(url),1000);
  };
  q('#osRevoke').onclick=async()=>{if(busy||!loaded||data?.limited===true||!ctx.canRevoke()||identity()!==account)return;const picked=data.rows.filter(r=>selected.has(r.id)&&status(r)==='review'&&!r.linked&&r.batchSafe).sort((a,b)=>b.date.localeCompare(a.date)||a.empId.localeCompare(b.empId)||a.id.localeCompare(b.id));if(!picked.length)return;if(!confirm('確認撤銷以下 '+picked.length+' 筆候選申報？每筆會重新核對，超額解除後不再撤銷其他候選。\n'+picked.map(r=>r.name+' '+r.date+' '+r.type+' '+r.period).join('\n')+'\n原申報與撤銷紀錄會保留；不刪除打卡。'))return;
-  lock(true);let done=0,skipped=0,checked=0,progress=null;
+  lock(true);let done=0,skipped=0,checked=0,progress=null,reuseReadback=false;
   const updateProgress=text=>{message(text);progress?.update(text,checked,done,skipped);};
   try{
    progress=showBatchCancelProgress(el,picked.length);
    for(const [index,original] of picked.entries()){
     if(!ctx.canRevoke()||identity()!==account)throw Error('登入或撤銷權限已變更');
     const label='第 '+(index+1)+'／'+picked.length+' 筆：'+original.name+' '+original.date;
-    updateProgress(label+'｜重新核對考勤與額度');await load();
+    // A successful previous item's fresh cloud readback is also the next
+    // item's preflight snapshot. Consume it once, with no asynchronous gap.
+    // The locked revoke route still checks the current cloud revision.
+    if(reuseReadback){reuseReadback=false;updateProgress(label+'｜核對最新雲端考勤與額度');}
+    else{updateProgress(label+'｜重新核對考勤與額度');await load();}
     if(data?.limited===true||loaded?.saveContext?.cloud?.overtimeRevocationVersion!==1)throw Error('雲端考勤或撤銷功能尚未確認');
     const current=data.rows.find(r=>r.id===original.id&&r.empId===original.empId&&r.date===original.date&&!r.revocation);
     if(!current||status(current)!=='review'||!current.batchSafe){skipped++;checked++;updateProgress(label+'｜無須處理或不再符合安全取消條件');continue;}
@@ -370,8 +374,9 @@ function open(options={}){
     const receipt=await ctx.revoke(current,loaded);
     if(receipt?.revocationVerified!==true||receipt.revocation?.reportId!==current.id)throw Error('撤銷回條未確認');
     done++;updateProgress(label+'｜已取得回條，正在讀回核對');await load();
-    if(!data.rows.some(r=>r.id===current.id&&r.empId===current.empId&&status(r)==='revoked'))throw Error('撤銷已確認，但畫面讀回未完成，請重新讀取核對');
+    if(!data.rows.some(r=>r.id===current.id&&r.empId===current.empId&&r.date===current.date&&status(r)==='revoked'))throw Error('撤銷已確認，但畫面讀回未完成，請重新讀取核對');
     checked++;updateProgress(label+'｜已完成雲端讀回核對');
+    reuseReadback=data.limited!==true&&loaded?.saveContext?.cloud?.overtimeRevocationVersion===1;
    }
    message('已撤銷 '+done+' 筆；已解除超額或無須處理 '+skipped+' 筆。勾選已取消，可篩選「已取消／撤銷」查看紀錄。');ctx.refresh();
    progress.finish(checked,done,skipped);
