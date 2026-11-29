@@ -214,7 +214,9 @@ function balance(emp,roster,month,snapshot=null,employmentStart=null){
    (Array.isArray(declaredTyphoon)&&declaredTyphoon.includes(d))||
    String(roster[d]||'').trim()==='颱'));
  const exemptReportDates=new Set(restQuotaExemptDates(emp,roster,dates,snapshot));
- const nonQuotaDates=new Set([...typhoonProtected,...exemptReportDates]);
+ // V141: shared election quota exclusion.
+ const electionProtected=new Set(dates.filter(d=>g.p79RestElectionQuotaExcluded?.(d,roster,roster.__meta?.[d]||{})===true));
+ const nonQuotaDates=new Set([...typhoonProtected,...exemptReportDates,...electionProtected]);
  const leaveBlockedReports=dates.filter(d=>leaveOverlapQuotaState(snapshot,emp.empId,d,roster)==='excluded');
  // Any 休/例/國 roster day with one complete IN/OUT pair is an actual attended day.
  // A short pair counts as attendance without inventing a full shift or approved overtime.
@@ -240,11 +242,17 @@ function balance(emp,roster,month,snapshot=null,employmentStart=null){
  // Only scheduled rest belongs in the holiday ledger; absence is not rest.
  const observedOffDates=partialNightDates;
  const allocated=g.p79AllocateRestMonth(roster,roster.__meta||{},month,excluded,start,end,
-   [...nonQuotaDates],[...nonQuotaDates],observedOffDates,[...new Set([...exemptReportDates,...leaveBlockedReports])],weeklyCycleAnchor(emp)).meta;
+   [...nonQuotaDates],[...nonQuotaDates],observedOffDates,[...new Set([...exemptReportDates,...leaveBlockedReports,...electionProtected])],weeklyCycleAnchor(emp)).meta;
  const ledger=[],extraRestDates=[];
  for(const d of dates){const m=roster.__meta?.[d]||{},r=m.overtimeReport,allocation=allocated[d];
   const actual=g.P79RestAttendance?.state(snapshot,emp.empId,d)||'unknown';
   if(typhoonProtected.has(d)){ledger.push({date:d,kind:'typhoon',category:'',actual});continue;}
+  if(electionProtected.has(d)){
+   const conflict=confirmedReport(m,r)&&r.planned===true&&isMonthlyRestDeclaration(r,m)&&!/^選/.test(String(r.code||''))&&!/選舉|投票/.test(String(r.typeName||''));
+   ledger.push({date:d,kind:conflict?'specialDayPreplanConflict':'election',category:'',actual,reportId:r?.id,statusNote:conflict?'一般未休假預排與選舉日重疊，原紀錄待更正':'選舉日獨立計算，不占例休國額度'});
+   if(conflict)conflicts.push({date:d,reportId:r.id,reason:'原未休假預排涉及選舉日，不占一般未休額度，保留原申報待核'});
+   continue;
+  }
   if(exemptReportDates.has(d)){
    ledger.push({date:d,kind:'exemptOvertime',category:'',actual,reportId:r?.id});
    continue;
@@ -1204,7 +1212,7 @@ function personSummary(model,empId){
 }
 function auditText(model,empId){
  const b=model.balances.find(b=>id(b.emp.empId)===id(empId));if(!b)return '';
- const p=reportProgress(model,empId),label={off:'已休',reserved:'預排休',reservedOvertime:'未確認安排（不扣額度）',reported:'正式申報',exemptOvertime:'颱風／純代班加班（不計例休國額度）',reportedPendingAttendance:'已申報／出勤待核對（預留額度）',workedRestUnreported:'休息日有出勤但尚未申報（需核對）',unconfirmed:'缺少申報編號（不扣額度）',unconfirmedAssignment:'人工加班時段待核（不扣額度）',typhoon:'颱風日（不計額度）',leave:'請假（不扣例／休／國）',leavePreplanConflict:'請假重疊預排（不扣額度，原紀錄待核）',absencePending:'工作日無卡・缺勤／待核（不扣休假）',excessRest:'額度以外無卡休息'};
+ const p=reportProgress(model,empId),label={off:'已休',reserved:'預排休',reservedOvertime:'未確認安排（不扣額度）',reported:'正式申報',exemptOvertime:'颱風／純代班加班（不計例休國額度）',reportedPendingAttendance:'已申報／出勤待核對（預留額度）',workedRestUnreported:'休息日有出勤但尚未申報（需核對）',unconfirmed:'缺少申報編號（不扣額度）',unconfirmedAssignment:'人工加班時段待核（不扣額度）',typhoon:'颱風日（不計額度）',election:'選舉日（不計一般額度）',specialDayPreplanConflict:'選舉日重疊預排（不計一般額度，待更正）',leave:'請假（不扣例／休／國）',leavePreplanConflict:'請假重疊預排（不扣額度，原紀錄待核）',absencePending:'工作日無卡・缺勤／待核（不扣休假）',excessRest:'額度以外無卡休息'};
  const lines=[b.emp.name+'｜逐日額度核對',personSummary(model,empId)];
  for(const c of ['例','休','國'])lines.push(c+'：應休 '+b.quota[c]+'－已休 '+b.off[c]+'－預排休 '+b.reserved[c]+'－既有申報 '+b.reported[c]+'－本次已成功 '+p[c].saved+'＝未報 '+p[c].remaining+'；勾選 '+p[c].selected+'，報後 '+p[c].after);
  lines.push('',...(b.ledger||[]).map(x=>x.date+' '+(x.category||'')+' '+label[x.kind]+
@@ -1700,17 +1708,25 @@ async function open(settings={}){
     const scopedIds=new Set(chosenPeople().map(emp=>id(emp.empId)));
     const unfilled=(model.unfilled||[]).filter(x=>scopedIds.has(id(x.empId))).reduce((n,x)=>n+cats.reduce((t,c)=>t+x.remaining[c],0),0);
     const selectedPlans=upcoming.filter(r=>r.checked&&!r.saved);
+    // Display unfilled quota without creating writable or fictitious plans.
+    const pendingQuota=(model.unfilled||[]).filter(x=>scopedIds.has(id(x.empId))).flatMap(x=>
+      cats.filter(c=>Number(x.remaining[c])>0).map(category=>({...x,category,days:Number(x.remaining[category])})));
+    const pendingQuotaHtml=pendingQuota.map(r=>{
+      const emp=loadedPeople.find(e=>id(e.empId)===id(r.empId))||{};
+      const hint=personPeriodSuggestions(model,r.empId);
+      return '<tr data-emp="'+esc(r.empId)+'" data-quota-pending="true"'+quotaAttr(r.empId)+'><td>—</td><td>待核</td><td>'+esc(job(emp))+'</td><td>'+esc(r.name)+'</td><td class="'+esc(r.category)+'">'+esc(r.category)+r.days+'天</td><td>尚未確認</td><td>'+esc(hint.reason||'尚無合格預排日期／完整考勤，保留缺額待核')+'</td></tr>';
+    }).join('');
     q('#mrPlanAll').checked=upcoming.length>0&&upcoming.every(r=>r.checked||r.saved);
     q('#mrPlanAll').indeterminate=selectedPlans.length>0&&!q('#mrPlanAll').checked;
     q('#mrSavePlans').textContent='儲存勾選預排（'+selectedPlans.length+' 筆）';
     q('#mrSavePlans').disabled=busy||isReadOnlySource()||!autoPlan||!selectedPlans.length;
     q('#mrPlannedSummary').textContent='自動建議 '+upcoming.length+
-      ' 筆（尚未建立）｜未能安排 '+unfilled+' 天'+(weeklyReview?'｜例休週期待核 '+weeklyReview+' 筆':'')+'；尚未發生或尚未核實，不計入正式申報';
+      ' 筆（尚未建立）｜未能安排 '+unfilled+' 天（下列保留待核人員）'+(weeklyReview?'｜例休週期待核 '+weeklyReview+' 筆':'')+'；尚未發生或尚未核實，不計入正式申報';
     q('#mrPlannedRows').innerHTML=upcoming.map(r=>{
       const emp=loadedPeople.find(e=>id(e.empId)===id(r.empId))||{};
       return '<tr data-emp="'+esc(r.empId)+'" data-work-date="'+esc(r.date)+'" data-saved="'+String(r.saved===true)+'"'+quotaAttr(r.empId)+' data-hours="'+esc(r.rule?.[2]||'')+' 小時"><td><input type="checkbox" class="plan-pick" data-plan-index="'+model.plannedRows.indexOf(r)+'" '+(r.checked?'checked':'')+' '+(r.saved?'disabled':'')+' aria-label="預排 '+esc(r.name)+' '+esc(r.date)+'"></td><td>'+esc(r.date)+'</td><td>'+esc(job(emp))+'</td><td>'+esc(r.name)+'</td><td class="'+esc(r.category)+'">'+
         esc(r.category)+'</td><td>'+esc(r.rule?.[1])+'</td><td>'+esc(r.status)+'</td></tr>';
-    }).join('')||'<tr><td colspan="7">目前沒有可產生的月底預排建議；請查看各單位缺額和班表限制</td></tr>';
+    }).join('')+pendingQuotaHtml||'<tr><td colspan="7">目前沒有可產生的月底預排建議；請查看各單位缺額和班表限制</td></tr>';
     const review=rosterReviewRows(model,chosenPeople());
     const scope=reviewAllUnits(model,chosenPeople());
     const allScope=reviewAllUnits(model,loadedPeople);
