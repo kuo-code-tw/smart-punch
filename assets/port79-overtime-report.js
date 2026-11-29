@@ -253,7 +253,60 @@
   }catch(_){}
   return issue+'（正式配對 '+reportPunchText(start)+' ～ '+reportPunchText(end)+expected+'；出勤日 '+date+'）';
  }
+ // V142: special election pay uses actual paired punches + enabled configured periods,
+ // never the ordinary scheduled start. Existing 45-minute clock tolerance is retained.
+ function isElectionRule(row){
+  return Array.isArray(row)?(/^選/.test(String(row[1]||''))||/選舉|投票/.test(String(ruleType(row)||''))):
+   /^選/.test(String(row?.code||''))||/選舉|投票/.test(String(row?.typeName||''));
+ }
+ function electionWorkParts(start,end,date,roster=null){
+  if(!Number.isFinite(start)||!Number.isFinite(end)||end<=start)return [];
+  const parts=(global.P79SpecialOvertime?.overlap(start,end)||[]).filter(p=>p.minutes>0&&p.kinds.some(k=>k.kind==='election'));
+  const period=roster?global.P79RestAttendance?.period(date,roster):null;
+  const nightStart=Date.parse(date+'T00:00:00+08:00')+86400000;
+  const current=String(roster?.[date]||'').trim();
+  const reportMeta=roster?.__meta?.[date]||{};
+  // A normal next-day 24-08 shift with only an early punch on election day
+  // is not an extra election shift. Do not hide explicit early-work reports.
+  const ordinaryNight=current==='晚'&&!reportMeta.overtimeReport&&!reportMeta.overtime&&
+   !reportMeta.forEmpId&&!reportMeta.coverAssignmentId;
+  const knownNight=ordinaryNight&&(!period?.known||period.start===nightStart)&&
+   start>=nightStart-45*60000&&start<nightStart&&end>=nightStart+8*3600000-45*60000&&
+   end<=nightStart+8*3600000+45*60000;
+  return parts.filter(p=>!(knownNight&&p.date===date));
+ }
+ function electionRuleIssue(start,end,date,row,roster=null){
+  if(!Number.isFinite(start)||!Number.isFinite(end)||end<=start)return '尚未完成上下班打卡，請核對';
+  const r=validate([row])[0],rule=report(r);
+  const credit=global.P79SpecialOvertime?.electionDateForRule?.(date,rule);
+  if(!credit)return '選舉日申報時段須完整落在選舉日';
+  const [a,b]=interval(date,r[6],r[7]);
+  if(Math.abs((b-a)/3600000-Number(r[2]))>1e-7)return '選舉日設定時數與時段長度不一致，請核對已設定規則';
+  const base=Date.parse(credit+'T00:00:00+08:00');
+  // Clip actual punches to election midnight boundaries, not the scheduled shift.
+  const left=Math.max(start,base),right=Math.min(end,base+86400000);
+  if(!electionWorkParts(start,end,date,roster).some(p=>p.date===credit)||right<=left)
+   return '該時段未有可核對的選舉日出勤';
+  if(Math.abs(left-a)>45*60000||Math.abs(right-b)>45*60000||b>declarationEnd(right))
+   return '選舉日加班時段與實際上下班打卡不符，請選擇符合實際出勤的時段';
+  // Prevent a configured 8h span from swallowing a short attendance pair.
+  if((right-left)<(b-a)-45*60000)return '實際選舉日出勤不足所選時段，請改選較短規則';
+  return '';
+ }
+ function matchElectionRule(start,end,date,roster,rows){
+  const candidates=[];
+  for(const row of validate(rows||[])){
+   if(!isElectionRule(row)||electionRuleIssue(start,end,date,row,roster))continue;
+   const credit=global.P79SpecialOvertime.electionDateForRule(date,report(row));
+   const base=Date.parse(credit+'T00:00:00+08:00'),[a,b]=interval(date,row[6],row[7]);
+   candidates.push({row,score:Math.abs(Math.max(start,base)-a)+Math.abs(Math.min(end,base+86400000)-b)});
+  }
+  candidates.sort((a,b)=>a.score-b.score);
+  // Equal-strength alternatives require explicit selection.
+  return candidates.length&&(!candidates[1]||candidates[0].score!==candidates[1].score)?candidates[0].row:null;
+ }
  function ruleAttendanceIssue(start,end,date,row,roster=null){
+  if(isElectionRule(row))return electionRuleIssue(start,end,date,row,roster);
   if(!(Number.isFinite(start)&&Number.isFinite(end)&&end>start))return '尚未完成上下班打卡，請核對';
   const r=validate([row])[0];let ot=interval(date,r[6],r[7]);
   if(r[0]==='延'){
@@ -315,6 +368,7 @@
   candidates.sort((a,b)=>a.distance-b.distance||a.index-b.index);return candidates[0]?.row||null;
  }
  function suggestRule(start,end,date,roster,rows,kinds=[]){
+  if(kinds.some(k=>k.code==='選'||k.kind==='election'))return matchElectionRule(start,end,date,roster,rows);
   const window=declarationWindow(start,end,date,roster);if(!window||!window.minutes)return null;
   const typhoon=kinds.some(k=>k.code==='颱'),election=kinds.some(k=>k.code==='選');
   const ranked=validate(rows).map((row,index)=>({row,index,priority:typhoon&&/颱/.test(ruleType(row))?0:election&&/選舉|投票/.test(ruleType(row))?0:(typhoon||election)&&row[0]==='國'?1:2}));
@@ -1390,7 +1444,7 @@
      start<=0||end<=start||end-start>18*3600000||!type||!Array.isArray(rows))return null;
   const eligible=rows.filter(r=>matchesReportType(r,type));
   if(!eligible.length)return null;
-  const matched=inferRule(start,end,date,eligible);
+  const matched=eligible.some(isElectionRule)?matchElectionRule(start,end,date,roster,eligible):inferRule(start,end,date,eligible);
   if(!matched||ruleAttendanceIssue(start,end,date,matched,roster||null))return null;
   return matched;
  }
@@ -2184,7 +2238,7 @@
      // Existing independent planned-review edits can be durably staged
      // BEFORE network validation. Leave-linked, cross-date and manual monthly
      // plans keep their original synchronous validation/handoff workflow.
-     if(!manualCoverage&&global.P79OvertimeUploadQueue?.available?.()&&prefill.savedReport&&prefill.reportId&&prefill.plannedReview===true&&
+     if(!isElectionRule(chosen)&&!manualCoverage&&global.P79OvertimeUploadQueue?.available?.()&&prefill.savedReport&&prefill.reportId&&prefill.plannedReview===true&&
         !prefill.leaveHandoffId&&!prefill.forEmpId&&(chosen[0]!=='延'||!forSelect.value)&&!prefill.monthlyRestPlanMonth&&prefill.manualPlan!==true&&
         String(prefill.empId)===String(empId)&&String(prefill.date)===date&&
         validationRequest.overtimeDate===date&&validationRequest.coverDate===date&&['休','例','國','延'].includes(chosen[0])){
@@ -2242,7 +2296,7 @@
       const officialMeta=officialRoster.__meta?.[date]||{};
       const actualRosterShift=[officialRoster[date],officialMeta.reportOriginalShift,officialMeta.overtimeOriginalShift]
        .map(value=>String(value||'').trim()).find(value=>['早','中','晚','休','例','國'].includes(value))||'';
-      if(['休','例','國'].includes(selectedCategoryNow)&&['早','中','晚'].includes(actualRosterShift))
+      if(!isElectionRule(chosen)&&['休','例','國'].includes(selectedCategoryNow)&&['早','中','晚'].includes(actualRosterShift))
        throw Error('正式班表此日為「'+actualRosterShift+'」班，不是休息日／例假／國定假日加班，請核對正確加班類型與時段。');
       if(selectedCategoryNow==='延'&&['休','例','國'].includes(actualRosterShift))
        throw Error('正式班表此日為「'+actualRosterShift+'」，與平日延時加班不符；請先核對日期、班別與正確加班類型。');
@@ -2372,7 +2426,7 @@
    };
   }catch(e){el.querySelector('#p79OtStatus').textContent='❌ '+e.message}
  }
- global.P79Overtime={runQueuedReview,checkQueuedReview,chosenMatchesLeaveSplit,independentShiftOvertimeIssue,RECOVERY_STORAGE,overtimeRecoverySnapshot,rememberOvertimeOptions,recoverableOvertimeOptions,ruleGuide,prepareSaveValidation,takeSaveContext,ROLE_DEFAULTS_CONFIG,ARCHIVED_CONFIG,HIDDEN_MANAGER_RULES,reportPeriodDiagnostic,managerVisibleRules,normalizeRoleTypeDefaults,preferredOvertimeTypeForRole,DELETED_CONFIG,canonicalType,deletedBuiltins,activeReportRows,activeReportRules,activeSupportPeriods,officialOvertimeTypeHint,matchingReportPeriod,resolvedRule,verifySavedReport,specialRows,ensureSpecialRule,suggestRule,declarationEnd,declarationWindow,canonicalReportPunchEpoch,reportAttendancePairs,reportAttendanceIssueDetail,ruleAttendanceIssue,manualPlannedReviewCovers,advanceLeaveHandoff,KEY,CONFIG,defaults,validate,excelRows,parseExcelRows,report,interval,overtimeMinutes,inferRule,matchReport,reportRules,showReportLoading,loadRules,resolveLeaveCoverReport,normalizeLeaveCoverHandoffEntry,matchesReportType,displayPeriodCode,filterReportEmployees,reportEmployeeRole,prefillReportRole,reportPair,approvedLeaveDateChoices,deletedLeaveExtensionEligible,validateLeaveLinkedOvertimeDate,typeOptions,ruleType,openRules,openReport,time};
+ global.P79Overtime={runQueuedReview,checkQueuedReview,chosenMatchesLeaveSplit,independentShiftOvertimeIssue,RECOVERY_STORAGE,overtimeRecoverySnapshot,rememberOvertimeOptions,recoverableOvertimeOptions,ruleGuide,prepareSaveValidation,takeSaveContext,ROLE_DEFAULTS_CONFIG,ARCHIVED_CONFIG,HIDDEN_MANAGER_RULES,reportPeriodDiagnostic,managerVisibleRules,normalizeRoleTypeDefaults,preferredOvertimeTypeForRole,DELETED_CONFIG,canonicalType,deletedBuiltins,activeReportRows,activeReportRules,activeSupportPeriods,officialOvertimeTypeHint,matchingReportPeriod,resolvedRule,verifySavedReport,specialRows,ensureSpecialRule,suggestRule,isElectionRule,electionWorkParts,electionRuleIssue,matchElectionRule,declarationEnd,declarationWindow,canonicalReportPunchEpoch,reportAttendancePairs,reportAttendanceIssueDetail,ruleAttendanceIssue,manualPlannedReviewCovers,advanceLeaveHandoff,KEY,CONFIG,defaults,validate,excelRows,parseExcelRows,report,interval,overtimeMinutes,inferRule,matchReport,reportRules,showReportLoading,loadRules,resolveLeaveCoverReport,normalizeLeaveCoverHandoffEntry,matchesReportType,displayPeriodCode,filterReportEmployees,reportEmployeeRole,prefillReportRole,reportPair,approvedLeaveDateChoices,deletedLeaveExtensionEligible,validateLeaveLinkedOvertimeDate,typeOptions,ruleType,openRules,openReport,time};
 })(typeof window==='undefined'?globalThis:window);
 
 
