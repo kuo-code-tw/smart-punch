@@ -1,7 +1,7 @@
 <!DOCTYPE html>
 <html data-p79-design="vessel" lang="zh-TW" class="light">
 <head>
-<script src="../assets/port79-attendance-review-navigation.js?v=20261030-v5"></script><script src="../assets/port79-rest-attendance.js?v=20261021-no-punch-roster&rev=20261022-workflow"></script><script src="../assets/port79-overtime-report.js?v=20261109-confirmed-auto-close-v1&electionPunch=20261129-v142"></script>
+<script src="../assets/port79-attendance-review-navigation.js?v=20261030-v5"></script><script src="../assets/port79-rest-attendance.js?v=20261021-no-punch-roster&rev=20261022-workflow"></script><script src="../assets/port79-overtime-report.js?v=20261109-confirmed-auto-close-v1&electionPunch=20261129-v142&ruleAudit=v163"></script>
 <script src="../assets/port79-overtime-shift-match.js?v=20261027-attendance-report-display"></script>
 <script src="../assets/port79-attendance-overtime.js?v=20261127-active-reports-only&formalOnly=20261127-v1"></script><script src="../assets/port79-official-calendar.js?v=20261023-special-overtime"></script><script src="../assets/port79-special-overtime.js?v=20261023-date-editor&election=20261129-v140b"></script><script>window.P79ManagementOptimizationMode=true;</script><script src="../assets/port79-attendance-edit-compare.js?v=20261021-shared-conflict"></script>
 <style id="p79-employee-management-chrome-guard">html:not(.p79-attendance-management-chrome) #p79SevenTop{display:none!important}</style>
@@ -22823,7 +22823,7 @@ function p79EmployeeDateEligible(emp,date) {
             frame.title='正式排班匯出（唯讀）';
             frame.setAttribute('aria-hidden','true');
             const url=new URL('../schedule/',location.href);
-            url.searchParams.set('v','20261129-roster-export-v162');
+            url.searchParams.set('v','20261129-roster-export-v163');
             url.searchParams.set('p79RosterExport','1');
             url.searchParams.set('month',month);
             frame.src=url.href;
