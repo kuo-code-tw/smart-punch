@@ -531,6 +531,13 @@
    }
   }
  }
+ function saveOvertimeConfig(config,base){
+  const fields=[CONFIG,TYPECONFIG,DELETED_CONFIG,ARCHIVED_CONFIG,ROLE_DEFAULTS_CONFIG,HIDDEN_MANAGER_RULES];
+  return rpc('saveConfig',{
+   config:Object.fromEntries(fields.filter(key=>Object.prototype.hasOwnProperty.call(config,key)).map(key=>[key,config[key]])),
+   overtimeConfigBase:fields.map(key=>base[key]??null)
+  });
+ }
  async function rpc(action,payload,onRetry,policy={}){
   const {url,token}=auth();
   const execute=async()=>{
@@ -1336,7 +1343,7 @@
         JSON.stringify(fresh.config[ARCHIVED_CONFIG]||[])!==JSON.stringify(archiveKeys)||
         JSON.stringify(fresh.config[HIDDEN_MANAGER_RULES]||[])!==JSON.stringify(hiddenManagerKeys)||
         JSON.stringify(normalizeRoleTypeDefaults(fresh.config))!==JSON.stringify(rolesDraft))
-      await rpc('saveConfig',{config});
+      await saveOvertimeConfig(config,fresh.config);
      const check=await loadRules();
      if(JSON.stringify(check.rows)!==JSON.stringify(nextRows)||
         JSON.stringify(check.config[TYPECONFIG]||[])!==JSON.stringify(customTypes)||
@@ -2215,7 +2222,7 @@
          [ARCHIVED_CONFIG]:(current.config[ARCHIVED_CONFIG]||[]).filter(key=>!recoveryKeys.has(key))};
         if(new TextEncoder().encode(JSON.stringify(nextConfig)).length>8800)
          throw Error('雲端設定已達安全容量上限，尚未變更');
-        await rpc('saveConfig',{config:nextConfig});
+        await saveOvertimeConfig(nextConfig,current.config);
         const checked=await loadRules();
         const active=new Set(activeReportRows(checked.rows,checked.config).map(ruleKey));
         if(!affected.every(row=>active.has(ruleKey(row))))
