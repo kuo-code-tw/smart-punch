@@ -14361,7 +14361,7 @@ function p79DisplayedOvertimeConversion(report){
 function p79WorkSpecialDisplayName(code,category,name){
  const c=String(code||'').trim(),n=String(name||'').trim();
  if(category==='延'||/^選延|^颱延/.test(c))return '';
- return /^選/.test(c)||/選舉|投票/.test(n)||n==='選舉日'?'選舉日':/^颱/.test(c)||/颱風|颱假/.test(n)?'颱風日':'';
+ return /^選/.test(c)||/選舉|投票/.test(n)||n==='選舉日'?'固定假日加班':/^颱/.test(c)||/颱風|颱假/.test(n)?'颱風日':'';
 }
 function p79WorkSpecialPendingText(name,code,hours,converted,status){
  return [name,code+' '+hours+'h',status,converted==null||converted===''?'換算待核對':'換 '+converted+'h'].filter(Boolean).join('｜');
@@ -15547,10 +15547,10 @@ function p79OvertimePeriodLabel(report){
                 const specialPartName=specialPart?p79WorkSpecialDisplayName(specialPart.row[1],specialPart.row[0],P79Overtime.ruleType(specialPart.row)):'';
                 const priorityReviewText=priorityReview?(specialPartName||P79Overtime.ruleType(priorityReview.row))+'｜'+priorityReview.row[1]+'｜建議申報 '+priorityReview.row[2]+'h｜換算 '+(priorityReview.convertedHours==null?'未設定':priorityReview.convertedHours+'h')+'｜原申報待核':'';
                 const electionPreview=!splitPart&&row.specialOvertimeMinutes>0&&row.electionPeriodCode&&row.specialReportMinutes>0
-                    ?p79WorkSpecialPendingText('選舉日',row.electionPeriodCode,row.specialReportMinutes/60,row.electionPreviewConversion,row.electionConflict?'原申報待更正':'待申報'):'';
+                    ?p79WorkSpecialPendingText(p79WorkSpecialDisplayName(row.electionPeriodCode,'國','選舉日'),row.electionPeriodCode,row.specialReportMinutes/60,row.electionPreviewConversion,row.electionConflict?'原申報待更正':'待申報'):'';
                 const splitPreview=splitPart&&specialPartName&&!row.overtimeReport
                     ?p79WorkSpecialPendingText(specialPartName,splitPart.row[1],splitPart.minutes/60,splitPart.convertedHours,'待申報'):'';
-                const specialDisplayName=specialPartName||p79WorkSpecialDisplayName(row.overtimeReport?.code,row.overtimeReport?.category,row.overtimeReport?.typeName)||(electionPreview?'選舉日':'');
+                const specialDisplayName=specialPartName||p79WorkSpecialDisplayName(row.overtimeReport?.code,row.overtimeReport?.category,row.overtimeReport?.typeName)||(electionPreview?p79WorkSpecialDisplayName(row.electionPeriodCode,'國','選舉日'):'');
                 const overtimeShortText=priorityReviewText||splitPreview||[
                     row.timeCheckRequired?(noPunchRest?'疑似多報・無卡':'出勤待核'):'',
                     !row.timeCheckRequired&&row.overtimeReport?.attendanceReview?'已出勤・申報時段待核':'',
