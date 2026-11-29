@@ -100,13 +100,35 @@ function isMonthlyRestDeclaration(report,meta={}){
  return /每月未休假加班|每月未休假預排|未休假加班預排/.test(String(report?.note||'')+' '+String(meta.note||''))||
    (meta.restQuotaOvertime===true&&cats.includes(report?.category)&&(!meta.restCategory||meta.restCategory===report.category));
 }
+// V140: check the actual half-open interval; 24-08 belongs to the next day.
+function monthlyRestElectionPeriod(date,rule,roster){
+ if(monthlyRestElectionDay(date))return true;
+ const resolved=rule?null:rosterRestPeriod(roster,date,true);
+ const array=Array.isArray(rule);
+ const start=array?rule[6]:rule?.overtimeStart??resolved?.period?.[0];
+ const end=array?rule[7]:rule?.overtimeEnd??resolved?.period?.[1];
+ const code=String(array?rule[1]:rule?.code||'');
+ const minute=x=>{const m=String(x??'').trim().match(/^(\d{1,2})(?::(\d{2}))?$/);if(!m)return NaN;const h=Number(m[1]),n=Number(m[2]||0);return h<=24&&n<60&&(h!==24||n===0)?h*60+n:NaN;};
+ let a=minute(start),b=minute(end);
+ if(!Number.isFinite(a)||!Number.isFinite(b))return false;
+ if(a===0&&(/24(?::00)?\s*[-–—～]\s*0?8/.test(code)||String(roster?.[date]||'').trim()==='晚'))a=1440;
+ const duration=(b-a+1440)%1440;
+ if(!duration)return false;
+ const base=Date.parse(date+'T00:00:00+08:00');
+ if(!Number.isFinite(base))return false;
+ for(let offset=Math.floor(a/1440);offset<=Math.floor((a+duration-1)/1440);offset++){
+  const day=new Date(Date.parse(date+'T00:00:00Z')+offset*86400000).toISOString().slice(0,10);
+  if(monthlyRestElectionDay(day))return true;
+ }
+ return false;
+}
 function electionMonthlyRestWriteIssue(draft,meta={}){
  const rule=draft?.rule||{},date=String(draft?.date||''),accounting=String(draft?.overtimeDate||date);
- if(!monthlyRestElectionDay(date)&&!monthlyRestElectionDay(accounting))return '';
+ if(!monthlyRestElectionDay(accounting)&&!monthlyRestElectionPeriod(date,rule))return '';
  if(!cats.includes(rule.category)||/^[選颱]/.test(String(rule.code||'')))return '';
  const monthly=isMonthlyRestDeclaration({...rule,note:draft.note},meta)||!!draft.monthlyRestPlanMonth||
    (meta.overtimeReport?.id===draft.id&&isMonthlyRestDeclaration(meta.overtimeReport,meta));
- return monthly?(monthlyRestElectionDay(date)?date:accounting)+' 選舉日不得申報一般每月未休假加班，請使用選舉日特殊加班申報':'';
+ return monthly?date+' 加班實際時段涉及選舉日，不得申報一般每月未休假加班，請使用選舉日特殊加班申報':'';
 }
 function abnormalMonthlyRestPlans(snapshot,staff,month,target=null){
  const people=new Map((staff||[]).map(e=>[id(e.empId||e.id),e])),repair=[],review=[],seen=new Set();
@@ -128,8 +150,8 @@ function abnormalMonthlyRestPlans(snapshot,staff,month,target=null){
    const meta=row.schedule.__meta?.[date]||{},report=meta.overtimeReport;
    const reports=[report,...(Array.isArray(meta.overtimeReports)?meta.overtimeReports:[])].filter(r=>confirmedReport(meta,r));
    const active=confirmedReport(meta,report);
-   const reason=monthlyRestElectionDay(date)?'選舉日':g.P79SpecialOvertime?.kindsForDate?.(date)?.some(x=>x.kind==='typhoon')||shift==='颱'?'颱風日':'';
-   const monthly=r=>monthlyRestElectionDay(date)?isMonthlyRestDeclaration(r,meta):/每月未休假加班/.test(String(r?.note||'')+' '+String(meta.note||''));
+   const reason=monthlyRestElectionPeriod(date,report,row.schedule)?'選舉日':g.P79SpecialOvertime?.kindsForDate?.(date)?.some(x=>x.kind==='typhoon')||shift==='颱'?'颱風日':'';
+   const monthly=r=>monthlyRestElectionPeriod(date,r,row.schedule)?isMonthlyRestDeclaration(r,meta):/每月未休假加班/.test(String(r?.note||'')+' '+String(meta.note||''));
    const general=r=>cats.includes(r?.category)&&!/^[選颱]/.test(String(r?.code||''));
    const generalReports=reports.filter(general);
    const assigned=!!meta.overtimeAssignedShift&&shift===String(meta.overtimeAssignedShift).trim();
@@ -266,7 +288,11 @@ function balance(emp,roster,month,snapshot=null,employmentStart=null){
   // Cloud-confirmed preplans reserve one official quota day without treating
   // future or incomplete attendance as earned overtime.
   if(verified&&r.planned===true){
-   if(monthlyRestElectionDay(d)&&/每月未休假加班/.test(String(r.note||'')+' '+String(m.note||''))&&!/^選/.test(String(r.code||'')))conflicts.push({date:d,reportId:r.id,reason:'選舉日已有一般未休假加班預排，請核對並改由選舉日加班流程處理；保留原紀錄待確認'});
+   if(monthlyRestElectionPeriod(d,r,roster)&&isMonthlyRestDeclaration(r,m)&&!/^選/.test(String(r.code||''))){
+    conflicts.push({date:d,reportId:r.id,reason:'預排實際時段涉及選舉日，原申報待更正；不占一般未休額度'});
+    ledger.push({date:d,kind:'specialDayPreplanConflict',category:r.category,actual,reportId:r.id,statusNote:'選舉日加班與一般未休假預排重疊，不重複計算'});
+    continue;
+   }
    reserved[r.category]++;
    ledger.push({date:d,kind:'reportedPendingAttendance',category:r.category,actual,reportId:r.id,
      statusNote:actual==='worked'?'預排已有出勤，待正式申報':'正式預排已占額度，待考勤核對'});
@@ -538,7 +564,7 @@ function weeklyPlanIssue(roster,date,anchor,snapshot,empId){
 // A future ordinary shift can be explicitly designated as a rest-day plan
 // on cloud save, without requiring the designation to exist beforehand.
 function canDesignateFutureRest(roster,date,month,category){
- if(monthlyRestElectionDay(date))return false;
+ if(monthlyRestElectionPeriod(date,null,roster))return false;
  if(documentedFutureRestCategory(roster,date,month,category))return true;
  return category==='休'&&['早','中','晚'].includes(String(roster?.[date]||'').trim())&&!automaticRestCategory(roster,date,month)&&!originalRestDesignation(roster,date);
 }
@@ -557,7 +583,7 @@ function unstartedSameDayRestShift(roster,date,snapshot,emp,asOf=today(),now=Dat
  return period?.known===true&&Number.isFinite(period.start)&&Number.isFinite(now)&&now<period.start;
 }
 function futureRestEligibilityIssue(roster,date,month,emp,category,snapshot){
- if(monthlyRestElectionDay(date))return '選舉日須走特殊加班流程，不得預排一般未休假加班';
+ if(monthlyRestElectionPeriod(date,null,roster))return '實際班別時段涉及選舉日，須走特殊加班流程，不得預排一般未休假加班';
  const m=roster?.__meta?.[date]||{};
  if(!['休','國'].includes(category))return '例假不得自動預排加班';
  if(!canDesignateFutureRest(roster,date,month,category))return '既有假別不符或無可配對班別，不能覆蓋原假別';
@@ -737,7 +763,7 @@ function plan(snapshot,people,month,rules,options={}){
    // 有正式班表的例／休／國只能保留原假別；未來預排不擅自把休假日轉成上班。
    const categoryOptions=[originalCategory];
    for(const category of categoryOptions){const manualRule=manualRuleByDate.get(date);
-    const rule=ruleFor(date,pair?roster:weekRoster,pair,category,rules)||(!pair&&manualRule?.[0]===category?manualRule:null);if(rule)byCategory.set(category,rule);}
+    const rule=ruleFor(date,pair?roster:weekRoster,pair,category,rules)||(!pair&&manualRule?.[0]===category?manualRule:null);if(rule&&!monthlyRestElectionPeriod(date,rule,pair?roster:weekRoster))byCategory.set(category,rule);}
    if(!byCategory.size)blocked(date,originalCategory,'無相符的正式8小時加班時段');
    if(byCategory.size){
     const restProtected=!!pair||!futureRestPlanIssue(weekRoster,date,month,emp,originalCategory,snapshot);
@@ -909,7 +935,7 @@ function automaticSupplementReviewRows(snapshot,staff,month,model){
  // 不因當天沒有8小時打卡或已過月末候選窗口就把 F/L 等職稱隱藏。
 // Explicit operator-selected future rest overtime, with fresh source guards.
 function manualRestPlanIssue(snapshot,emp,month,date,rule,asOf=today(),cutoff=''){
- if(monthlyRestElectionDay(date))return '選舉日請使用特殊加班申報，不得建立每月未休假加班預排';
+ if(monthlyRestElectionPeriod(date,rule))return '實際時段涉及選舉日，請使用特殊加班申報，不得建立每月未休假加班預排';
  if(!emp||snapshot?.provisional===true||snapshot?.readOnlyDueAttendance===true||snapshot?.attendanceEvidence?.complete!==true)return '正式班表或考勤尚未完整核對，不能儲存預排';
  if(month!==asOf.slice(0,7)||!/^\d{4}-\d{2}-\d{2}$/.test(date)||!date.startsWith(month+'-')||date<asOf)return '預排限本月今天至月底，不得補造過去出勤';
  if(!['休','國'].includes(rule?.[0])||!fullDayRule(rule))return '預排僅接受有缺額的休息日／國定假日正式8小時規則；例假須另循例外程序';
@@ -970,7 +996,7 @@ function rosterPeriodReferences(snapshot,emp,b,month,rules,asOf=today()){
    for(const category of ['休','國']){
     if(!(b.remaining[category]>0)||originalCategory&&originalCategory!==category)continue;
     const rule=ruleFor(date,roster,pair,category,rules);
-    if(!rule||!fullDayRule(rule))continue;
+    if(!rule||!fullDayRule(rule)||monthlyRestElectionPeriod(date,rule,roster))continue;
     if(g.P79Overtime.ruleAttendanceIssue?.(pair.start,pair.end,date,rule,roster))continue;
     out.push({date,category,period:String(rule[1]),note:originalCategory?'已核對完整出勤；正式申報資格仍待核對':'已核對完整出勤；原排正常班，須核對假別後才能正式申報',referenceOnly:true,eligible:false,actualReference:true,rank:originalCategory?1:2});
    }
@@ -2109,7 +2135,7 @@ async function open(settings={}){
     const saved=meta?.overtimeReport;
     const exact=saved?.id===r.id&&saved.planned===true&&saved.category===r.category&&saved.code===g.P79Overtime.report(r.rule).code;
     if(exact&&confirmedReport(meta,saved)){r.attempted=true;r.acknowledged=true;r.saved=true;r.checked=false;r.status='預排已儲存（未正式申報）';verified=latest;continue;}
-    let issue=monthlyRestElectionDay(r.date)?'為選舉日，不得建立一般未休假加班預排':r.date<today()?'預排日期已過':exact||r.acknowledged?'原申報尚未完整讀回，保留原編號':saved||!valid.has(key(r))?'班表、出勤或額度已變更，須重新核對建議':'';
+    let issue=monthlyRestElectionPeriod(r.date,r.rule)?'為選舉日，不得建立一般未休假加班預排':r.date<today()?'預排日期已過':exact||r.acknowledged?'原申報尚未完整讀回，保留原編號':saved||!valid.has(key(r))?'班表、出勤或額度已變更，須重新核對建議':'';
     if(issue){const message=r.name+' '+r.date+'：'+issue;if(!resume)throw Error(message);blocked.add(r);blockedReasons.push(message);r.status='預排待核：'+issue;continue;}
     r.acknowledged=false;
    }
@@ -2117,7 +2143,7 @@ async function open(settings={}){
     if(stop)break;
     if(r.saved||blocked.has(r))continue;
     activeRow=r;
-    if(monthlyRestElectionDay(r.date))throw Error('選舉日不得建立一般未休假加班預排');
+    if(monthlyRestElectionPeriod(r.date,r.rule))throw Error('實際時段涉及選舉日，不得建立一般未休假加班預排');
     if(r.date<today())throw Error('預排日期已過，請重新讀取');
     if(r.date===today()&&!r.acknowledged){
      const roster=latest.schedules?.find(x=>id(x.empId)===id(r.empId))?.schedule;
@@ -2202,7 +2228,7 @@ async function open(settings={}){
    for(const emp of loadedPeople.filter(emp=>selected.some(r=>id(r.empId)===id(emp.empId)))){const roster=fresh.schedules.find(x=>id(x.empId)===id(emp.empId))?.schedule;if(!roster)throw Error(emp.name+' 班表已變更，請重新讀取');available.set(id(emp.empId),balance(emp,roster,loadedMonth,fresh).remaining);}
    for(const r of selected){activeRow=r;const roster=fresh.schedules.find(x=>id(x.empId)===id(r.empId))?.schedule,meta=roster?.__meta?.[r.date]||{};
     if(meta.overtimeReport?.id===r.id&&meta.overtimeReport.planned!==true&&meta.overtimeReport.category===r.category&&meta.overtimeReport.code===g.P79Overtime.report(r.rule).code){r.saved=true;r.checked=false;r.status='已核對儲存成功';continue;}
-    if(monthlyRestElectionDay(r.date))throw Error(r.name+' '+r.date+' 為選舉日，請改用特殊加班申報');
+    if(monthlyRestElectionPeriod(r.date,r.rule,roster))throw Error(r.name+' '+r.date+' 的實際時段涉及選舉日，請改用特殊加班申報');
     if(r.date<forwardReportStart(loadedMonth,q('#mrCutoff').value))throw Error(r.name+' 早於你設定的本次申報起日，請重新讀取');
     // Genuine completed attendance remains on its ORIGINAL day even if reported later.
     // The existing-date/report, leave, verified-hours and single-rule checks below stay mandatory.
@@ -2274,6 +2300,6 @@ async function open(settings={}){
  // 開啟時只讀核對，優先重用同帳號已核對的本機月份資料；沒有使用者確認不呼叫 saveReport。
  q('#mrLoad').onclick({preferLocal:true});
 }
-g.P79MonthlyRest={open,plan,balance,showPreplanProgress,monthlyRestHoursIssue,monthlyRestReportApplies,monthlyRestDraftHoursIssue,monthlyRestElectionDay,electionMonthlyRestWriteIssue,abnormalMonthlyRestPlans,selectedRestCandidateKey,matchSelectedRestCandidates,rematchSelectedRestCandidates,personPeriodSuggestions,rosterPeriodReferences,manualRestPlanIssue,existingRestOvertimeRows,automaticSupplementReviewRows,restQuotaExemptDates,leaveOverlapQuotaState,rosterReviewRows,reviewAllUnits,ruleFor,rosterRestPeriod,restPeriodMatches,sortRows,reportProgress,personQuotaProgress,quotaProgressText,auditText,personSummary,workflowStage,workflowAudit,previousMonth,backfillContext,fullDayRule,fullDayEvidence,latestReportedDate,validReportCutoff,forwardReportStart,monthEndWindowDate,weeklyRestReview,futureWeekRestProtected,weeklyCycleAnchor,weeklyCycleWindow,weeklyReviewSummary,weeklyRoster,weeklyPlanIssue,originalRestDesignation,automaticRestCategory,documentedFutureRestCategory,futureRestPlanIssue,canAutoSuggestFuture,unstartedSameDayRestShift};
+g.P79MonthlyRest={open,plan,balance,showPreplanProgress,monthlyRestHoursIssue,monthlyRestReportApplies,monthlyRestDraftHoursIssue,monthlyRestElectionDay,monthlyRestElectionPeriod,electionMonthlyRestWriteIssue,abnormalMonthlyRestPlans,selectedRestCandidateKey,matchSelectedRestCandidates,rematchSelectedRestCandidates,personPeriodSuggestions,rosterPeriodReferences,manualRestPlanIssue,existingRestOvertimeRows,automaticSupplementReviewRows,restQuotaExemptDates,leaveOverlapQuotaState,rosterReviewRows,reviewAllUnits,ruleFor,rosterRestPeriod,restPeriodMatches,sortRows,reportProgress,personQuotaProgress,quotaProgressText,auditText,personSummary,workflowStage,workflowAudit,previousMonth,backfillContext,fullDayRule,fullDayEvidence,latestReportedDate,validReportCutoff,forwardReportStart,monthEndWindowDate,weeklyRestReview,futureWeekRestProtected,weeklyCycleAnchor,weeklyCycleWindow,weeklyReviewSummary,weeklyRoster,weeklyPlanIssue,originalRestDesignation,automaticRestCategory,documentedFutureRestCategory,futureRestPlanIssue,canAutoSuggestFuture,unstartedSameDayRestShift};
 
 })(window);
