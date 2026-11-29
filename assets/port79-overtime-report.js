@@ -1078,6 +1078,12 @@
   const c=String(code||'').trim(),n=String(name||'').trim();
   return /^選/.test(c)?'election':/^颱/.test(c)?'typhoon':/選舉|投票/.test(n)?'election':/颱風|颱假/.test(n)?'typhoon':'';
  }
+ // A new editable row is only a local draft until the existing guarded Save.
+ function inlinePeriodDraft(choices){
+  const chosen=choices.find(x=>x.category==='國'&&/^(固定|國定)假日加班$/.test(x.name))||choices[0];
+  if(!chosen)return null;
+  return [chosen.category,'','','','','','','',chosen.category==='延'?'after':'full',chosen.name];
+ }
  function editorRow(row){
   const v=[...row.slice(0,9),ruleType(row)].map(x=>String(x??''));
   const field=(i,label,number=false)=>'<input data-col="'+i+'" aria-label="'+esc(label)+'" value="'+esc(v[i])+'" '+(number?'type="number" min="0" step="0.01"':'type="text"')+'>';
@@ -1245,7 +1251,10 @@
      const tr=e.target.closest('tr'),previous=tr.dataset.otCategory,next=e.target.value;
      tr.dataset.otCategory=next;
      const name=tr.querySelector('[data-col="9"]');
-     if(name&&(!name.value.trim()||canonicalType(name.value)===typeLabel[previous]))name.value=typeLabel[next];
+     if(name&&tr.dataset.otNew==='1'){
+      const matching=customTypes.filter(pair=>pair[1]===next);
+      name.value=(matching.find(pair=>pair[0]===typeLabel[next])||matching[0])?.[0]||'';
+     }else if(name&&(!name.value.trim()||canonicalType(name.value)===typeLabel[previous]))name.value=typeLabel[next];
      updateSpecialColor(tr);
      if(previous!==next){
       if(next==='延'){
@@ -1261,24 +1270,26 @@
      if(!cloudReady||!global.p79OvertimeContext?.canEditRules?.())return;
      const button=e.target.closest('.p79OtDelete');if(!button)return;
      const tr=button.closest('tr'),period=tr.querySelector('[data-col="1"]')?.value||'';
+     if(tr.dataset.otNew==='1'){tr.remove();refreshRuleCount();el.querySelector('#p79OtStatus').textContent='已移除未儲存的新列，雲端設定未變更。';return;}
      if(!global.confirm('確定刪除加班時段「'+period+'」？按下方儲存後將停止新申報使用，過去正式申報紀錄不受影響。'))return;
      tr.remove();rowDeletionConfirmed=true;refreshRuleCount();
      el.querySelector('#p79OtStatus').textContent='已移除時段「'+period+'」，請按最下方儲存以同步雲端。';
     });
    el.querySelector('#p79OtStatus').textContent=rows.length?'已顯示本機保存的選項（尚未核對雲端），正在確認…':'選項視窗已開啟，正在確認雲端資料…';
    el.querySelector('#p79OtAdd').onclick=()=>{
-    if(!customTypes.length){
+    if(!cloudReady||reading||saving||!global.p79OvertimeContext?.canEditRules?.())return;
+    const choices=typeOptions({[TYPECONFIG]:customTypes,[DELETED_CONFIG]:[...removedBuiltinNames]});
+    const row=inlinePeriodDraft(choices);
+    if(!row){
      el.querySelector('#p79OtStatus').textContent='請先在上方新增至少一種加班類型，再建立出勤時段。';
      el.querySelector('#p79NewTypeName').focus();return;
     }
-    const choices=typeOptions({[TYPECONFIG]:customTypes,[DELETED_CONFIG]:[...removedBuiltinNames]},getRows()),form=dialog('新增出勤時段','<div style="display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px;margin:16px 0"><label>加班類型<select id="p79PeriodType" style="'+inputStyle+'">'+choices.map((x,i)=>'<option value="'+i+'">'+esc(x.name)+'</option>').join('')+'</select></label><label>出勤時段名稱<input id="p79PeriodCode" placeholder="例如：休08-16、延16-20" style="'+inputStyle+'"></label>'+['正常起','正常迄','加班起','加班迄'].map((label,i)=>'<label>'+label+'<select id="p79PeriodTime'+i+'" style="'+inputStyle+'">'+Array.from({length:25},(_,h)=>'<option value="'+String(h).padStart(2,'0')+'">'+String(h).padStart(2,'0')+'</option>').join('')+'</select></label>').join('')+'<label>加班位置<select id="p79PeriodPosition" style="'+inputStyle+'"><option value="full">整段加班</option><option value="after">正常班後加班</option><option value="before">正常班前加班</option></select></label><label>實際加班時數<input id="p79PeriodActual" type="number" step="0.01" style="'+inputStyle+'"></label><label>換算加班時數<input id="p79PeriodConverted" type="number" step="0.01" style="'+inputStyle+'"></label></div><p id="p79PeriodMessage"></p><button id="p79PeriodAdd" type="button" style="background:#0369a1;color:white;padding:10px;border-radius:8px">加入出勤時段</button>','p79OvertimePeriodDialog');
-    [8,16,8,16].forEach((h,i)=>form.querySelector('#p79PeriodTime'+i).value=String(h).padStart(2,'0'));form.querySelector('#p79PeriodActual').value='8';
-    form.querySelector('#p79PeriodAdd').onclick=()=>{try{
-     const chosen=choices[Number(form.querySelector('#p79PeriodType').value)],times=[0,1,2,3].map(i=>form.querySelector('#p79PeriodTime'+i).value),position=form.querySelector('#p79PeriodPosition').value;
-     const code=form.querySelector('#p79PeriodCode').value.trim()||(chosen.category+times[2]+'-'+times[3]);
-     const row=[chosen.category,code,form.querySelector('#p79PeriodActual').value,form.querySelector('#p79PeriodConverted').value,...(chosen.category==='延'?times.slice(0,2):['','']),...times.slice(2),position,chosen.name];
-     validate([...getRows(),row]);body.insertAdjacentHTML('afterbegin',editorRow(row,[...removedBuiltinNames]));refreshRuleCount();form.close();el.querySelector('#p79OtStatus').textContent='已加入「'+chosen.name+'／'+code+'」，請按儲存。';
-    }catch(error){form.querySelector('#p79PeriodMessage').textContent=error.message}};
+    if(getRows().length>=150){el.querySelector('#p79OtStatus').textContent='換算表最多150筆，未新增空白列。';return;}
+    body.insertAdjacentHTML('afterbegin',editorRow(row));
+    const tr=body.firstElementChild;tr.dataset.otNew='1';
+    refreshRuleCount();
+    el.querySelector('#p79OtStatus').textContent='已新增空白列（尚未儲存），請直接在表格輸入時段、時數及換算值，完成後按下方儲存。';
+    tr.scrollIntoView?.({block:'nearest'});tr.querySelector('[data-col="1"]')?.focus();
    };
    el.querySelector('#p79OtExport').onclick=async()=>{try{
     const x=await ensureExcel(),wb=x.utils.book_new();x.utils.book_append_sheet(wb,x.utils.aoa_to_sheet(excelRows(getRows())),'加班選項');x.writeFile(wb,'加班換算表.xlsx');
@@ -1298,6 +1309,11 @@
     const b=el.querySelector('#p79OtSave');if(b.disabled||!cloudReady||saving)return;
     saving=true;setReady(false);
     try{
+     for(const tr of body.querySelectorAll('tr[data-ot-new="1"]')){
+      const row=readEditorRow(tr);
+      if(!customTypes.some(pair=>canonicalType(pair[0])===canonicalType(ruleType(row))&&pair[1]===row[0]))
+       throw Error('新列 '+(row[1]||'（未填出勤時段）')+' 的加班類型尚未啟用，請填寫上方已設定的類型名稱及對應假別。');
+     }
      const draft=validate(getRows());
      // Old cloud rows may have both named/builtin identities for one visible
      // type/code. Preserve them until the admin chooses which one to keep;
