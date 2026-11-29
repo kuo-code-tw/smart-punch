@@ -131,7 +131,7 @@ function create(ctx){
    const personById=new Map(people.map(person=>[id(person.id||person.empId),person]));
    // Only validated paired punches can supply the ACTUAL shift displayed in
    // the monthly roster. This does not rewrite statutory roster history.
-   const actualShifts={},actualWorkedMinutes={},actualShiftDetails={},ambiguousShifts={},aggregates=new Map();
+   const actualShifts={},actualWorkedMinutes={},actualShiftDetails={},calendarPairedDetails={},ambiguousShifts={},aggregates=new Map();
    for(const row of pairedRows){
     if(!row.clockIn||!row.clockOut||row.timePrecisionIssue)continue;
     const rec=row.clockIn,claimed=id(row.empId||rec.empId);
@@ -142,8 +142,23 @@ function create(ctx){
     if(candidates.length>1||matchedById&&candidates.length===1&&
        id(candidates[0].id)!==id(matchedById.id))continue;
     const employee=matchedById||(candidates.length===1?candidates[0]:null);
+    if(!employee)continue;
+    // Preserve all valid paired attendance independently of ordinary shift
+    // classification. Calendar-date special events use the real overlap.
+    const start=ctx.timestamp(row.clockIn),end=ctx.timestamp(row.clockOut);
+    if(Number.isFinite(start)&&Number.isFinite(end)&&end>start){
+      const first=new Date(start+8*3600000).toISOString().slice(0,10);
+      const last=new Date(end-1+8*3600000).toISOString().slice(0,10);
+      const workday=String(row.accountingDateKey||row.dateKey||first);
+      const detail={start:String(row.clockIn.timeStr||''),end:String(row.clockOut.timeStr||''),startEpoch:start,endEpoch:end,workday};
+      for(let d=first,guard=0;d<=last&&guard<5;guard++,d=new Date(Date.parse(d+'T00:00:00Z')+86400000).toISOString().slice(0,10)){
+        if(!d.startsWith(month+'-'))continue;
+        const key=id(employee.id)+'|'+d;
+        (calendarPairedDetails[key]||(calendarPairedDetails[key]=[])).push(detail);
+      }
+    }
     const paired=ctx.shiftForSession?.(row);
-    if(!employee||!paired?.date?.startsWith(month+'-')||!['早','中','晚'].includes(paired.shift))continue;
+    if(!paired?.date?.startsWith(month+'-')||!['早','中','晚'].includes(paired.shift))continue;
     const key=id(employee.id)+'|'+paired.date;
     const minutes=Math.round((paired.end-paired.start)/60000);
     if(minutes<=0)continue;
@@ -279,6 +294,7 @@ function create(ctx){
    // Expose shift codes, not the employees' raw punch records or credentials.
    state.evidence.actualShifts=actualShifts;
    state.evidence.actualShiftDetails=actualShiftDetails;
+   state.evidence.calendarPairedDetails=calendarPairedDetails;
    state.evidence.actualWorkedMinutes=actualWorkedMinutes;
    state.evidence.ambiguousShifts=ambiguousShifts;
    // Audit every employee and day of the loaded official month. Read-only:
