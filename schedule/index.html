@@ -2907,7 +2907,21 @@ document.documentElement.dataset.p79SchedulePage=new URLSearchParams(location.se
         p79ScheduleHiddenJobTitles=new Set((raw||[]).map(p79ScheduleTitleKey).filter(Boolean));
         p79SpecialWorkTimes=p79ReadSpecialWorkTimes(data.config);
         p79SpecialOvertimeSettings=data.config;
-        p79SpecialOvertimeRows=P79Overtime.activeReportRows(data.config.overtimeConversionRowsV1||[],data.config);
+        // Read from the same authoritative endpoint as the overtime option manager.
+        try{
+          const ruleUrl=new URL(GAS_URL);
+          for(const [key,value] of Object.entries({action:'getOvertimeConfig',token:auth,gcToken:auth,_:Date.now()}))ruleUrl.searchParams.set(key,value);
+          const ruleResponse=await fetch(ruleUrl.toString(),{cache:'no-store',redirect:'follow',signal:controller.signal});
+          if(!ruleResponse.ok)throw Error('HTTP '+ruleResponse.status);
+          const ruleData=await ruleResponse.json();
+          if(ruleData?.ok!==true||!Array.isArray(ruleData.config?.overtimeConversionRowsV1))throw Error('無法核對正式加班時段');
+          if(auth!==currentPort79SsoToken())return false;
+          p79SpecialOvertimeRows=P79Overtime.activeReportRows(ruleData.config.overtimeConversionRowsV1,ruleData.config);
+          p79SpecialOvertimeSettings={...data.config,...ruleData.config,p79SystemSettingsV1:data.config.p79SystemSettingsV1};
+        }catch(ruleError){
+          p79SpecialOvertimeRows=[];
+          console.warn('特殊日加班設定讀取失敗，僅依已設定的標準班段顯示，不建立申報',ruleError);
+        }
         if(p79ScheduleTitleHidden(activeRoleTab)){
           activeRoleTab='';
           try{sessionStorage.removeItem('port79_schedule_active_role_tab')}catch(e){}
@@ -5944,7 +5958,7 @@ function p79EmployeeDateEligible(emp,date) {
       else if(day.attendanceRosterConflict)add('考勤差異｜實際：'+(actualShift||'待核'));
       else if(day.verifiedRestAttendance)add('休假日有出勤｜'+(actualShift?'實際：'+actualShift:'班別待核'));
       else if(Array.isArray(pairedDetails)&&pairedDetails.length)add('已配對出勤'+(pairedDetails.length>1?'（'+pairedDetails.length+' 班）':''));
-      if(day.specialAttendanceLabel)add('特殊日出勤：'+day.specialAttendanceLabel+(day.specialAttendancePreview?'｜僅考勤時段，非已申報':''));
+      if(day.specialAttendanceLabel)add('特殊日出勤：'+day.specialAttendanceLabel+(day.specialAttendancePreview?'｜標準班段顯示，非已申報':''));
        if(day.earlyExtensionWithRegularShift)add('早08–16｜延04–08');
       if(day.nightSplitLabel)add('20–24加班｜00–08休假');
       if(day.oldNationalLabel)add('國假額度0｜原紀錄待核');
@@ -7844,6 +7858,24 @@ async function p79SaveScheduleOvertimeDraft(draft){
         typhoonToday:scheduleTaipeiTodayKey()
       };
     }
+    // Standard roster windows are display-only, not substitute overtime conversion rules.
+    function p79SpecialStandardPeriod(date,kind,start,end){
+      const day=Date.parse(date+'T00:00:00+08:00'),next=day+86400000;
+      const configured=p79SpecialWorkTimes[kind]?.[date];
+      const planned=/^(?:[01]\d|2[0-3]):[0-5]\d$/.test(configured||'')?
+        Number(configured.slice(0,2))*60+Number(configured.slice(3)):480;
+      const periods=[[0,480],[960,1440]];
+      if(planned<960)periods.push([planned,960]);
+      const left=Math.max(day,start),right=Math.min(next,end);
+      const tolerance=45*60000,cutoff=P79Overtime.declarationEnd(right);
+      const candidates=periods.map(([a,b])=>({a,b,start:day+a*60000,end:day+b*60000}))
+        .filter(p=>Math.abs(left-p.start)<=tolerance&&Math.abs(right-p.end)<=tolerance&&
+          p.end<=cutoff&&right-left>=p.end-p.start-tolerance)
+        .map(p=>({...p,score:Math.abs(left-p.start)+Math.abs(right-p.end)}))
+        .sort((a,b)=>a.score-b.score);
+      const best=candidates[0];
+      return best&&(!candidates[1]||best.score!==candidates[1].score)?[best.a,best.b]:null;
+    }
     // Timed special-day attendance is display only, never a new report or quota deduction.
     function p79SpecialAttendanceLabel(empId,date,ctx,rosterShift,originalMeta){
       const kind=ctx.typhoonDays.has(date)?'typhoon':
@@ -7875,9 +7907,8 @@ async function p79SaveScheduleOvertimeDraft(draft){
           }
         }catch(_){}
         if(!label){
-          const left=Math.floor((a-day)/60000),right=Math.floor((b-day)/60000);
-          if(right<=left)continue;
-          label=prefix+fmt(left)+'-'+fmt(right);
+          const period=p79SpecialStandardPeriod(date,kind,start,end);
+          label=period?prefix+fmt(period[0])+'-'+fmt(period[1]):prefix+'時段待核';
         }
         labels.push(label);
       }
@@ -8029,7 +8060,7 @@ async function p79SaveScheduleOvertimeDraft(draft){
       const visibleCode=String(earlyExtensionWithRegularShift?
         '早＋延04-08':visibleSubstituteLabel||shownShift||'').trim();
       const shiftSource=earlyExtensionWithRegularShift?'正式考勤早班08-16＋已申報延04-08':
-        specialAttendancePreview?'正式配對考勤｜特殊日出勤時段（非加班申報）':visibleSubstituteLabel?'正式加班／代班申報':specialNoPunch?'已確認特殊日無打卡':ownApprovedLeave?'已核准請假':unworkedOvertime?'已核實整班無出勤（加班不計）':
+        specialAttendancePreview?'正式配對考勤｜特殊日標準班段（非加班申報）':visibleSubstituteLabel?'正式加班／代班申報':specialNoPunch?'已確認特殊日無打卡':ownApprovedLeave?'已核准請假':unworkedOvertime?'已核實整班無出勤（加班不計）':
         actualShift&&shownShift===actualShift?'已配對正式考勤推定':
         coverageShift&&shownShift===coverageShift?'代班班別':
         attendanceUnverified?'暫顯原排班（正式考勤同步中；尚未確認出勤或無卡判休）':
