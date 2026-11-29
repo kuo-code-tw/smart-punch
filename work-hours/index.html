@@ -7,7 +7,7 @@
 <script defer src="../assets/port79-hidden-job-titles.js?v=20261117-hr-hidden-v1&refresh=20261118-stable-v1"></script>
 <script defer src="../assets/port79-workhours-hidden-job-ui.js?v=20261117-hr-filter-v1&refresh=20261118-stable-v1&compactNotice=20261127-v1"></script>
 <script defer src="../assets/port79-overtime-upload-queue.js?v=20261125-local-outbox-v1"></script>
-<script src="../assets/port79-overtime-report.js?v=20261114-fix-date-validation-v3&recovery=20261113-r3&monthlyPlan=20261124-v7-write-priority&outbox=20261125-v1&bulkReview=20261125-v2&pendingEdit=20261125-v1&punchTime=20261126-v1&eightHourAlert=20261127-v1&electionPunch=20261129-v142"></script>
+<script src="../assets/port79-overtime-report.js?v=20261114-fix-date-validation-v3&recovery=20261113-r3&monthlyPlan=20261124-v7-write-priority&outbox=20261125-v1&bulkReview=20261125-v2&pendingEdit=20261125-v1&punchTime=20261126-v1&eightHourAlert=20261127-v1&electionPunch=20261129-v145c"></script>
 <script src="../assets/port79-overtime-shift-match.js?v=20261124-planned-review-v3"></script>
 <script src="../assets/port79-leave-cover-suggest.js?v=20261108-night-cover-credit-prev-day-v1"></script>
 <!-- 2026-10-27: 班別改變時先暫估，完整打卡與雲端覆核後以原申報 ID 修改；列表、統計、匯出共享正式申報。 -->
@@ -13844,6 +13844,13 @@ async function p79ExportOvertimeComparison(printMode){
             const start=p79DirectAttendanceTimestamp(row.clockIn),end=p79DirectAttendanceTimestamp(row.clockOut),roster=p79WorkOvertimeRoster(row.empId,date);
             const kinds=(globalThis.P79SpecialOvertime?.overlap(start,end)||[]).flatMap(p=>p.kinds);
             const electionPending=(row.electionDates||[]).length>0;
+            if(row.specialSplitPart&&!editExisting){
+                const part=row.specialSplitPart;
+                if(part.minutes!==Number(part.row[2])*60){alert('實際時數與已儲存時段不同，請核對換算表。');return;}
+                P79Overtime.openReport({empId:row.empId,date,roster,attendance:{start,end},code:part.row[1],
+                    category:part.row[0],preferredType:P79Overtime.ruleType(part.row),specialSplitSelection:true});
+                return;
+            }
             const inferredRaw=row.overtimeReport&&!row.electionConflict?null:P79Overtime.suggestRule(start,end,date,roster,P79Overtime.activeReportRules(),kinds);
             const inferred=electionPending&&inferredRaw&&!/^選/.test(String(inferredRaw[1]))&&!/選舉|投票/.test(String(P79Overtime.ruleType(inferredRaw)))?null:inferredRaw;
             // Editing starts from the saved code, rather than applying a new inferred code silently.
@@ -14101,7 +14108,7 @@ async function p79ExportOvertimeComparison(printMode){
                     // accounting month is separate; do not move 11/08 normal shift.
                     const workMonthKey=String(matchedReport.date||session.dateKey||'').slice(0,7);
                     const monthKey = String(restMeta?.overtimeReport?.overtimeDate||matchedReport.date||session.dateKey||'').slice(0,7);
-                    return {
+                    const ledgerRow={
                         ...session,
                         dateKey:workDate,
                         empId: employee.empId,
@@ -14125,7 +14132,26 @@ async function p79ExportOvertimeComparison(printMode){
                         p79ArrangedCovers:arrangedCovers,
                         overDailyLimit: totalMinutes > 720
                     };
+                    const primary=restMeta?.overtimeReport;
+                    const official=[primary,...(restMeta?.overtimeReports||[])].filter(report=>p79WorkOvertimeOfficialReport(report,restMeta));
+                    const segments=!rawAttendanceIssue&&!restMeta?.overtimeExcluded&&!arrangedCovers.length?
+                        P79Overtime.specialSplit(start,end,workDate,activeOvertimeRules):[];
+                    const same=(report,part)=>report.category===part.row[0]&&report.code===part.row[1];
+                    const ownsPunch=report=>String(report.attendanceInId)===String(session.clockIn.id)&&
+                        String(report.attendanceOutId)===String(session.clockOut.id);
+                    if(!segments.length||official.some(report=>report.planned||!segments.some(part=>same(report,part))))return ledgerRow;
+                    return segments.map((part,index)=>{
+                        const report=official.find(r=>same(r,part))||null;
+                        const review=report&&(!ownsPunch(report)||part.minutes!==Number(report.declaredHours)*60);
+                        return {...ledgerRow,specialSplitPart:part,splitHasMultipleReports:official.length>1,
+                            overtimeReport:review?{...report,attendanceReview:'正式打卡與分段申報待核對'}:report,
+                            reportVerified:!!report,attendanceIssue:review?'正式打卡與分段申報待核對':'',timeCheckRequired:!!review,
+                            totalMinutes:part.minutes,overDailyLimit:index===0&&ledgerRow.overDailyLimit,
+                            overtimeMinutes:part.minutes,specialOvertimeMinutes:0,specialReportMinutes:null,
+                            electionConflict:false,electionDates:[],savedOvertimeHistory:null,amendment:null,monthlyRestEightHour:false};
+                    });
                 })
+                .flat()
                 .filter(Boolean);
 
             const shown=new Set(rows.map(r=>String(r.empId).toUpperCase()+'|'+normalizeScheduleDateKey(r.rosterDate||r.dateKey)));
@@ -14381,7 +14407,7 @@ function p79OvertimePeriodLabel(report){
                 dedup.add(key);
                 const group=groupFor(row.jobTitle);
                 const declared=Number(report.declaredHours);
-                if(!Number.isFinite(declared)||![4,8].includes(declared)){
+                if(!Number.isFinite(declared)||(!row.specialSplitPart&&![4,8].includes(declared))){
                     group.invalid++;invalidHours++;continue;
                 }
                 group.people.add(empId);group.count++;group.raw+=declared;
@@ -15220,7 +15246,7 @@ function p79OvertimePeriodLabel(report){
                     (Number.isFinite(special)&&special>0?special:0);
                 if(minutes<=0)continue;
                 const key=[row.empId||row.attNo||row.name,row.rosterDate||row.dateKey,
-                    row.clockIn?.id||row.clockIn?.timeStr||'',row.clockOut?.id||row.clockOut?.timeStr||''].join('|');
+                    row.clockIn?.id||row.clockIn?.timeStr||'',row.clockOut?.id||row.clockOut?.timeStr||'',row.specialSplitPart?.row[1]||''].join('|');
                 if(seen.has(key))continue;
                 seen.add(key);
                 fallbackMinutes+=minutes;fallbackCount++;
@@ -15416,7 +15442,7 @@ function p79OvertimePeriodLabel(report){
                 const inlineReason=savedPlan?p79OvertimePendingReason(row,mainReviewToday):null;
                 const inlineBlockedLabel=inlineReason?.code==='review'?'時段待核':inlineReason?.label||'待核對';
                 const noPunchRest=row.reportVerified&&row.overtimeReport?.attendanceState==='rest'&&!row.clockIn&&!row.clockOut;
-                const periodReview=!noPunchRest?p79WorkOvertimePeriodReview(row):null;
+                const periodReview=!noPunchRest&&!row.specialSplitPart?p79WorkOvertimePeriodReview(row):null;
                 // Auto-reconcile the DISPLAY for every employee and configured overtime period.
                 // A single IN can suggest a shift but never certifies eight hours / changes a report.
                 const changingPeriod=!!(row.reportVerified&&periodReview?.mismatch&&periodReview.suggested);
@@ -15497,6 +15523,8 @@ function p79OvertimePeriodLabel(report){
                     row.overtimeReport?(p79WrongCoverDate?'舊預排錯日':(savedPlan?'預排':row.reportVerified?'申報':row.coverAlreadyArranged||row.coverCandidate?'已排未報':'未申報')+String(row.overtimeReport.declaredHours??'')+'h'):'',
                     row.overtimeReport&&row.reportVerified&&!savedPlan?'換'+p79OvertimeConversionFull.replace(/\s*小時/g,'h'):'',
                     p79OvertimePlanState,
+                    row.specialSplitPart?row.specialSplitPart.row[1]+' '+formatDurationMinutes(row.specialSplitPart.minutes)+
+                        (row.reportVerified?'':('｜待申報'+(row.specialSplitPart.convertedHours==null?'｜換算待核對':'｜換 '+row.specialSplitPart.convertedHours+'h'))):'',
                     row.specialOvertimeMinutes>0?((row.electionDates||[]).length?'選舉日 '+row.electionDates.join('、')+(row.electionConflict?'｜原申報待更正':'｜待申報'):'特殊日')+(row.specialReportMinutes===null?'（時段待核）':row.specialReportMinutes===0?'（時段待核）':' '+(row.electionPeriodCode?row.electionPeriodCode+' ':'')+String(row.specialReportMinutes/60)+'h'):'',
                     !row.overtimeReport&&row.p79ArrangedCovers?.length?'已安排代班・出勤待核':'',
                     !row.overtimeReport&&pendingPunchOvertime?'出勤加班'+formatDurationMinutes(row.overtimeMinutes):'',
@@ -15528,7 +15556,7 @@ function p79OvertimePeriodLabel(report){
                     <td data-label="上班簽到" class="px-3 py-3 font-mono whitespace-nowrap">${clockInCell}</td>
                     <td data-label="下班簽退" class="px-3 py-3 font-mono whitespace-nowrap">${clockOutCell}</td>
                     <td data-label="出勤時數" class="px-3 py-3 font-bold whitespace-nowrap">${!(row.clockIn&&row.clockOut)?(row.clockIn?'待簽退':'—'):formatDurationMinutes(row.totalMinutes)}${row.timeCheckRequired?'<span class="block text-xs text-rose-700">原始區間／待核對</span>':''}</td>
-                    <td data-label="申報加班" class="px-3 py-3"><div class="p79-overtime-inline"><div class="p79-overtime-detail"><span class="p79-overtime-single-text" tabindex="0" title="${escapeHtml(overtimeFullTitle)}" aria-label="${escapeHtml(overtimeFullTitle)}">${escapeHtml(overtimeShortText)}</span></div><div class="p79-overtime-row-actions">${p79CanReportOvertime()?(savedPlan&&row.reportVerified?`<button type="button" data-plan-key="${escapeHtml(inlineCandidate?.key||'')}" onclick="${inlineCandidate?`p79OpenMainPlannedOvertimeRow(${rowIndex},this)`:`p79OpenMainPlannedOvertimeReview(${rowIndex})`}" ${(!inlineCandidate&&!inlineManualReview)||p79PlannedBulkBusy?'disabled':''} title="${escapeHtml(inlineCandidate?'依完整打卡直接申報 '+inlineCandidate.rule[1]+' '+inlineCandidate.rule[2]+' 小時，保留原預排編號':inlineReason?.detail||'原預排時段尚未符合直接申報條件，請核對考勤或使用預排／待核對管理')}" class="px-2 py-1 rounded bg-indigo-100 text-indigo-900 font-bold disabled:opacity-50">${inlineBusy?escapeHtml(p79MainPlannedStage||'申報中…'):inlineCandidate?'直接申報':inlineManualReview?'核對申報':escapeHtml(inlineBlockedLabel)}</button><button type="button" onclick="p79OpenMainPlannedEdit(${rowIndex})" ${p79PlannedBulkBusy?'disabled':''} class="px-2 py-1 rounded bg-violet-100 text-violet-900 font-bold disabled:opacity-40">修改</button>`:row.reportVerified?`<button type="button" onclick="p79ReportWorkOvertimeRow(${rowIndex},true)" ${row.timeCheckRequired?'disabled title="請先核對原始打卡時間"':''} class="px-2 py-1 rounded bg-violet-100 text-violet-900 font-bold disabled:opacity-40">修改</button>`:`<button type="button" onclick="p79ReportWorkOvertimeRow(${rowIndex})" ${row.timeCheckRequired?'disabled title="請先核對原始打卡時間"':''} class="px-2 py-1 rounded bg-cyan-100 text-cyan-900 font-bold disabled:opacity-40">申報</button>`):'<span class="p79-overtime-action-placeholder" aria-hidden="true"></span>'}${p79CanDeleteOvertime()?(p79CanExcludeOvertimeEstimate(row)
+                    <td data-label="申報加班" class="px-3 py-3"><div class="p79-overtime-inline"><div class="p79-overtime-detail"><span class="p79-overtime-single-text" tabindex="0" title="${escapeHtml(overtimeFullTitle)}" aria-label="${escapeHtml(overtimeFullTitle)}">${escapeHtml(overtimeShortText)}</span></div><div class="p79-overtime-row-actions">${p79CanReportOvertime()?(savedPlan&&row.reportVerified?`<button type="button" data-plan-key="${escapeHtml(inlineCandidate?.key||'')}" onclick="${inlineCandidate?`p79OpenMainPlannedOvertimeRow(${rowIndex},this)`:`p79OpenMainPlannedOvertimeReview(${rowIndex})`}" ${(!inlineCandidate&&!inlineManualReview)||p79PlannedBulkBusy?'disabled':''} title="${escapeHtml(inlineCandidate?'依完整打卡直接申報 '+inlineCandidate.rule[1]+' '+inlineCandidate.rule[2]+' 小時，保留原預排編號':inlineReason?.detail||'原預排時段尚未符合直接申報條件，請核對考勤或使用預排／待核對管理')}" class="px-2 py-1 rounded bg-indigo-100 text-indigo-900 font-bold disabled:opacity-50">${inlineBusy?escapeHtml(p79MainPlannedStage||'申報中…'):inlineCandidate?'直接申報':inlineManualReview?'核對申報':escapeHtml(inlineBlockedLabel)}</button><button type="button" onclick="p79OpenMainPlannedEdit(${rowIndex})" ${p79PlannedBulkBusy?'disabled':''} class="px-2 py-1 rounded bg-violet-100 text-violet-900 font-bold disabled:opacity-40">修改</button>`:row.reportVerified?`<button type="button" onclick="p79ReportWorkOvertimeRow(${rowIndex},true)" ${row.timeCheckRequired||row.splitHasMultipleReports?'disabled title="請先核對原始打卡時間"':''} class="px-2 py-1 rounded bg-violet-100 text-violet-900 font-bold disabled:opacity-40">修改</button>`:`<button type="button" onclick="p79ReportWorkOvertimeRow(${rowIndex})" ${row.timeCheckRequired?'disabled title="請先核對原始打卡時間"':''} class="px-2 py-1 rounded bg-cyan-100 text-cyan-900 font-bold disabled:opacity-40">申報</button>`):'<span class="p79-overtime-action-placeholder" aria-hidden="true"></span>'}${p79CanDeleteOvertime()&&!row.specialSplitPart?(p79CanExcludeOvertimeEstimate(row)
                     ?`<button type="button" onclick="p79DeleteWorkOvertimeRow(${rowIndex},this)" class="px-2 py-1 rounded bg-amber-100 text-amber-900 font-bold" title="刪除這筆未正式申報的加班顯示；原始打卡保留">刪除</button>`
                     :`<button type="button" onclick="p79DeleteWorkOvertimeRow(${rowIndex},this)" ${row.reportVerified||row.coverCandidate||row.coverAlreadyArranged?'':'disabled title="沒有正式加班申報；須先核對代班或舊班表註記"'} class="px-2 py-1 rounded bg-rose-100 text-rose-800 font-bold disabled:opacity-40">刪除</button>`)
                     :'<span class="p79-overtime-action-placeholder" aria-hidden="true"></span>' }${amendmentBadge||'<span class="p79-overtime-action-placeholder" aria-hidden="true"></span>'}</div></div></td>
@@ -17809,7 +17837,7 @@ async function p79SaveWorkOvertimeDraft(draft,batch=null,lockRetry=0){
  if(hoursIssue)throw Error(hoursIssue);
  const electionIssue=window.P79MonthlyRest?.electionMonthlyRestWriteIssue?.(draft);
  if(electionIssue)throw Error(electionIssue);
- const electionRule=/^選/.test(String(draft.rule?.code||''))||/選舉|投票/.test(String(draft.rule?.typeName||''));
+ const electionRule=P79Overtime.isElectionRule(draft.rule);
  if(electionRule){
   const actualDay=window.P79SpecialOvertime?.electionDateForRule?.(draft.date,draft.rule);
   if(!actualDay)throw Error('選舉日加班時段須完整落在同一選舉日，跨界請依實際日期分開核對');
@@ -17850,6 +17878,8 @@ async function p79SaveWorkOvertimeDraft(draft,batch=null,lockRetry=0){
  const employeeId=String(draft.empId).trim().toUpperCase();
  const existingMeta=cloud.schedules?.find(row=>String(row.empId).trim().toUpperCase()===employeeId)?.schedule?.__meta?.[draft.date]||{};
  const existingReport=existingMeta.overtimeReport;
+ const splitAppendCandidate=!draft.preventReplace&&!draft.manualPlan&&!draft.leaveHandoffId&&existingReport?.id&&
+   !existingReport.planned&&existingReport.code!==draft.rule.code;
  const existingHoursIssue=window.P79MonthlyRest?.monthlyRestDraftHoursIssue?.(draft,existingMeta);
  if(existingHoursIssue){window.alert?.('申報時段警示：'+draft.empId+'｜'+draft.date+'｜'+existingHoursIssue);throw Error(existingHoursIssue);}
  const existingElectionIssue=window.P79MonthlyRest?.electionMonthlyRestWriteIssue?.(draft,existingMeta);
@@ -17857,7 +17887,7 @@ async function p79SaveWorkOvertimeDraft(draft,batch=null,lockRetry=0){
  const independentAdjusted=draft.adjustedIndependentReview===true;
  if(independentAdjusted&&(cloud?.capabilities?.adjustedOvertimeReviewV1!==true||!draft.plannedReview||!draft.preventReplace||!draft.sourceLeaveHandoffId||!draft.sourceForEmpId||draft.leaveHandoffId||draft.forEmpId||draft.coverDate!==draft.date||overtimeDate!==draft.date||existingReport?.planned!==true||String(existingReport?.leaveId||'')!==draft.sourceLeaveHandoffId||String(existingMeta.forEmpId||existingReport?.forEmpId||'').trim().toUpperCase()!==String(draft.sourceForEmpId).trim().toUpperCase()))throw Error('原代班關聯已變更或正式 GAS 尚未支援調班改為本人加班，未送出');
  const orphanId=cloud.capabilities?.deletedLeaveOrphanPlanV1===true&&String(cloud.empId||'').trim().toUpperCase()===employeeId&&String(cloud.date||'')===String(draft.date)&&!!cloud.revision&&!draft.preventReplace&&!draft.editPlannedOnly&&!draft.plannedReview&&existingReport?.planned===true&&existingReport?.id&&String(existingReport.id)!==String(draft.id)&&String(cloud.orphanPlannedReportId||'')===String(existingReport.id)?String(existingReport.id):'';
- if(existingReport?.id&&String(existingReport.id)!==String(draft.id)&&!orphanId){
+ if(existingReport?.id&&String(existingReport.id)!==String(draft.id)&&!orphanId&&!splitAppendCandidate){
   if(existingReport.planned===true&&existingReport.leaveId&&cloud.capabilities?.deletedLeaveOrphanPlanV1!==true)throw Error('此人當日有請假代班預排；正式後端尚未支援已刪請假核對，未覆蓋原紀錄。');
   if(existingReport.planned===true)throw Error('此人當日有未解除的加班預排，原紀錄仍有效或無法確認已失效，請核對原紀錄，避免覆蓋。');
   throw Error('此人當日已有申報或預排，請開啟原紀錄處理，避免覆蓋。');
@@ -17932,6 +17962,14 @@ async function p79SaveWorkOvertimeDraft(draft,batch=null,lockRetry=0){
  if(!planned){const issue=P79Overtime.ruleAttendanceIssue(pairs[0].start,pairs[0].end,draft.date,[draft.rule.category,draft.rule.code,draft.rule.declaredHours,draft.rule.convertedHours??'',draft.rule.normalStart||'',draft.rule.normalEnd||'',draft.rule.overtimeStart,draft.rule.overtimeEnd,draft.rule.position||'full',draft.rule.typeName||''],cloud.schedules?.find(row=>String(row.empId).trim().toUpperCase()===employeeId)?.schedule);if(issue)throw Error(P79Overtime.reportAttendanceIssueDetail?.(issue,pairs[0].start,pairs[0].end,draft.date,draft.rule)||issue);}
  const previous=cloud.schedules?.find(row=>String(row.empId).trim().toUpperCase()===employeeId)?.schedule?.__meta?.[draft.date]?.overtimeReport;
  const roster=cloud.schedules?.find(row=>String(row.empId).trim().toUpperCase()===employeeId)?.schedule||{},dayMeta=roster.__meta?.[draft.date]||{},normal=dayMeta.reportOriginalShift??dayMeta.overtimeOriginalShift??roster[draft.date];
+ const segments=splitAppendCandidate&&pairs.length===1?
+   P79Overtime.specialSplit(pairs[0].start,pairs[0].end,draft.date,P79Overtime.activeReportRules()):[];
+ const matchesSegment=(report,part)=>report.category===part.row[0]&&report.code===part.row[1];
+ const appendSpecial=!!(segments.length===2&&!dayMeta.overtimeReports?.length&&
+   String(existingReport.attendanceInId)===String(pairs[0].row.clockIn.id)&&
+   String(existingReport.attendanceOutId)===String(pairs[0].row.clockOut.id)&&
+   segments.some(part=>matchesSegment(existingReport,part))&&segments.some(part=>matchesSegment(draft.rule,part)));
+ if(splitAppendCandidate&&!appendSpecial&&!orphanId)throw Error('此人當日已有申報，請核對既有紀錄及特殊日分段。');
  if(draft.preventReplace&&(!previous||String(previous.id)!==String(draft.id)))throw Error('原申報已變更或不存在，停止修改以免建立重複申報');
  // Persist special-day and leave-cover reasons in the official report
  // so accountants can recognize them even on a different browser/account.
@@ -17942,7 +17980,7 @@ async function p79SaveWorkOvertimeDraft(draft,batch=null,lockRetry=0){
  const originalNote=String(draft.note||'').trim(),reasonNote=reason?.exempt?reason.label:'';
  const finalNote=reasonNote&&!originalNote.includes(reasonNote)
    ?[reasonNote,originalNote].filter(Boolean).join('／'):originalNote;
- const body={action:'saveOvertimeReportDirect',token,gcToken:token,id:draft.id,empId:draft.empId,date:draft.date,workDate:draft.date,overtimeDate,category:draft.rule.category,code:draft.rule.code,typeName:draft.rule.typeName,forEmpId:draft.forEmpId||'',leaveHandoffId:draft.leaveHandoffId||'',note:finalNote,coverDate:draft.coverDate||draft.date,expectedRevision:cloud.revision,replaceReportId:orphanId?'':previous?.id||'',orphanPlannedReportId:orphanId,planned,editPlannedOnly:draft.editPlannedOnly===true,manualReviewCoverage:draft.manualReviewCoverage===true,attendanceInId:planned?'':pairs[0]?.row.clockIn.id||'',attendanceOutId:planned?'':pairs[0]?.row.clockOut.id||'',...(independentAdjusted?{adjustedIndependentReview:true,sourceLeaveHandoffId:draft.sourceLeaveHandoffId,sourceForEmpId:draft.sourceForEmpId}:{})};
+ const body={action:'saveOvertimeReportDirect',token,gcToken:token,id:draft.id,empId:draft.empId,date:draft.date,workDate:draft.date,overtimeDate,category:draft.rule.category,code:draft.rule.code,typeName:draft.rule.typeName,forEmpId:draft.forEmpId||'',leaveHandoffId:draft.leaveHandoffId||'',note:finalNote,coverDate:draft.coverDate||draft.date,expectedRevision:cloud.revision,replaceReportId:orphanId||appendSpecial?'':previous?.id||'',orphanPlannedReportId:orphanId,planned,editPlannedOnly:draft.editPlannedOnly===true,manualReviewCoverage:draft.manualReviewCoverage===true,attendanceInId:planned?'':pairs[0]?.row.clockIn.id||'',attendanceOutId:planned?'':pairs[0]?.row.clockOut.id||'',...(independentAdjusted?{adjustedIndependentReview:true,sourceLeaveHandoffId:draft.sourceLeaveHandoffId,sourceForEmpId:draft.sourceForEmpId}:{})};
  const ctl=new AbortController(),timer=setTimeout(()=>ctl.abort(),draft.directRow?30000:45000);
  try{
   p79AssertDirectReportActive(draft.directOperation);
@@ -17991,7 +18029,13 @@ async function p79SaveWorkOvertimeDraft(draft,batch=null,lockRetry=0){
   (cloud.schedules||[]).forEach(row=>merged.set(String(row.empId).toUpperCase(),row));
   p79WorkOvertimeMonths.set(month,{...prior,token,ready:true,pending:false,at:Date.now(),rows:[...merged.values()],covers:[...(prior?.covers||[]).filter(c=>!(c.workerIds||[]).some(id=>String(id).toUpperCase()===employeeId)),...(cloud.leaveCoverAssignments||[])]});
   const savedRow=p79WorkOvertimeMonths.get(month).rows.find(row=>String(row.empId).trim().toUpperCase()===employeeId);
-  if(savedRow){savedRow.schedule.__meta=savedRow.schedule.__meta||{};savedRow.schedule.__meta[draft.date]={...(savedRow.schedule.__meta[draft.date]||{}),overtimeReport:result.report,forEmpId:draft.forEmpId||''};}
+  if(savedRow){
+   savedRow.schedule.__meta=savedRow.schedule.__meta||{};
+   const savedDay=savedRow.schedule.__meta[draft.date]||{};
+   savedRow.schedule.__meta[draft.date]=appendSpecial?
+    {...savedDay,overtimeReports:[...(savedDay.overtimeReports||[]).filter(r=>r.id!==result.report.id),result.report]}:
+    {...savedDay,overtimeReport:result.report,forEmpId:draft.forEmpId||''};
+  }
   if(batch){batch.ready=result.revision!=null;batch.cloud={...cloud,revision:result.revision,schedules:p79WorkOvertimeMonths.get(month).rows};}
   if(draft.deferPreplanNotice!==true)try{localStorage.setItem('p79_schedule_overtime_changed_v1',JSON.stringify({month,empId:draft.empId,date:draft.date,at:Date.now()}));}catch(_){ }
   // The cloud write is verified; rebuilding all statistics must not delay the save confirmation.
