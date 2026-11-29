@@ -1736,7 +1736,7 @@ document.documentElement.dataset.p79SchedulePage=new URLSearchParams(location.se
             </div>
             <div>
               <h1 class="text-lg font-black text-slate-800 dark:text-slate-100">全月智慧排班管理系統</h1>
-              <p class="text-[11px] text-slate-500 dark:text-slate-400">79號碼頭雲端智慧系統｜人資主檔共用｜版本 2026.11.29.152（特殊日完整考勤時段）</p>
+              <p class="text-[11px] text-slate-500 dark:text-slate-400">79號碼頭雲端智慧系統｜人資主檔共用｜版本 2026.11.29.153（選舉日保留休假）</p>
             </div>
           </div>
           <div id="scheduleEditLockStatus" class="px-3 py-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-xs font-black text-slate-600 dark:text-slate-300">
@@ -7156,7 +7156,7 @@ async function p79SaveScheduleOvertimeDraft(draft){
               ${'' /* 班別差異僅保留在日期格 title 與全員考勤對帳明細，避免誤把「原排中」當成目前班別。 */}
               ${'' /* 完整出勤已核實：不以無法推定早／中／晚班誤標「班別待核」；保留原始排班與真實缺卡提示。 */}
               ${typhoonCounted&&shownShift!=='颱'?'<span class="block text-[9px] leading-tight text-cyan-800 font-bold" title="颱風日｜保留原排">颱日</span>':''}
-              ${electionDays.has(dayStr)&&shownShift!=='選'&&!['離','離職'].includes(rosterShift)?'<span class="block text-[9px] leading-tight text-indigo-700 font-bold" title="選舉日｜保留原排">選日</span>':''}
+              ${'' /* 選舉日期只在表頭標示；個人休假格不再附加選日。 */}
               ${selected.punchPending?'<span class="text-[9px] text-amber-700" title="缺卡／配對待核">打卡待核</span>':''}
               ${'' /* 考勤讀取中／失敗於排班表頂部統一提示，勿每人每日反覆顯示考勤未核；唯真正單邊卡保留打卡待核。 */}
               ${metaBadge || leaveCoverBadge ? `<div class="mt-1 flex flex-wrap items-center justify-center gap-0.5">${metaBadge}${leaveCoverBadge}</div>` : ''}
@@ -7761,8 +7761,8 @@ async function p79SaveScheduleOvertimeDraft(draft){
       const own=p79CompactOvertimeCode(shift);
       return own?(p79SubstituteShiftLabel(empId,date)||own):'';
     }
-    // 與排班畫面、試算表 匯出共用判定：只有考勤已完整核對且整班無卡，
-    // 才以颱風／選舉日覆蓋原班別；單邊打卡、已出勤、請假、未核對與未來日期不覆蓋。
+    // 選舉日不覆蓋原休假班別，只有有出勤才顯示選＋時段。
+    // 颱風日保留原先的無卡顯示規則。
     function p79ScheduleSpecialNoPunchCode(empId,date,shift,leave,knownState=null,knownEvidence=null,specialDates=null,today=null) {
       if(leave||['離','離職'].includes(String(shift||'').trim())||p79ScheduleConfirmedOvertime(empId,date,shift))return '';
       const todayKey=today||scheduleTaipeiTodayKey();
@@ -7775,8 +7775,7 @@ async function p79SaveScheduleOvertimeDraft(draft){
       if(evidence.calendarPairedDetails?.[key]?.length)return '';
       const typhoon=specialDates?.typhoon||new Set(p79TyphoonDates());
       if(typhoon.has(date))return '颱';
-      const election=specialDates?.election||new Set(window.P79SpecialOvertime?.electionDates?.()||[]);
-      return election.has(date)||/選舉|投票/.test(String(window.P79OfficialCalendar?.get?.(date)?.name||''))?'選':'';
+      return ''; // 選舉日無出勤：回到一般休假／考勤判斷，絕不覆寫為選。
     }
     function p79ScheduleNoPunchRest(empId,date,shift,meta,leave,knownState=null) {
       // 全公司一套規則：只有跨月原始考勤全部讀齊、班次結束後確認無任何 IN/OUT，
