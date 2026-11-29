@@ -5958,7 +5958,7 @@ function p79EmployeeDateEligible(emp,date) {
       else if(day.attendanceRosterConflict)add('考勤差異｜實際：'+(actualShift||'待核'));
       else if(day.verifiedRestAttendance)add('休假日有出勤｜'+(actualShift?'實際：'+actualShift:'班別待核'));
       else if(Array.isArray(pairedDetails)&&pairedDetails.length)add('已配對出勤'+(pairedDetails.length>1?'（'+pairedDetails.length+' 班）':''));
-      if(day.specialAttendanceLabel)add('特殊日出勤：'+day.specialAttendanceLabel+(day.specialAttendancePreview?'｜標準班段顯示，非已申報':''));
+      if(day.specialAttendanceLabel)add('特殊日出勤：'+day.specialAttendanceLabel+(day.specialAttendancePreview?'｜僅標準班段顯示，不代表加班時數或申報已核准':''));
        if(day.earlyExtensionWithRegularShift)add('早08–16｜延04–08');
       if(day.nightSplitLabel)add('20–24加班｜00–08休假');
       if(day.oldNationalLabel)add('國假額度0｜原紀錄待核');
@@ -7866,15 +7866,26 @@ async function p79SaveScheduleOvertimeDraft(draft){
         Number(configured.slice(0,2))*60+Number(configured.slice(3)):480;
       const periods=[[0,480],[960,1440]];
       if(planned<960)periods.push([planned,960]);
+      // Active saved periods are also eligible for display, even when the punch
+      // is too early/late to satisfy the stricter overtime filing validation.
+      for(const row of p79SpecialOvertimeRows){
+        try{
+          if(row[0]==='延'||!(kind==='election'?P79Overtime.isElectionRule(row):/颱/.test(String(row[1])+P79Overtime.ruleType(row))))continue;
+          const rule=P79Overtime.report(row),[a,b]=P79Overtime.interval(date,rule.overtimeStart,rule.overtimeEnd);
+          if(a>=day&&b<=next&&b>a)periods.push([(a-day)/60000,(b-day)/60000]);
+        }catch(_){}
+      }
       const left=Math.max(day,start),right=Math.min(next,end);
-      const tolerance=45*60000,cutoff=P79Overtime.declarationEnd(right);
-      const candidates=periods.map(([a,b])=>({a,b,start:day+a*60000,end:day+b*60000}))
-        .filter(p=>Math.abs(left-p.start)<=tolerance&&Math.abs(right-p.end)<=tolerance&&
-          p.end<=cutoff&&right-left>=p.end-p.start-tolerance)
-        .map(p=>({...p,score:Math.abs(left-p.start)+Math.abs(right-p.end)}))
-        .sort((a,b)=>a.score-b.score);
+      if(!Number.isFinite(left)||!Number.isFinite(right)||right<=left)return null;
+      const unique=[...new Map(periods.map(p=>[p.join('-'),p])).values()];
+      const candidates=unique.map(([a,b])=>{
+        const from=day+a*60000,to=day+b*60000;
+        const overlap=Math.max(0,Math.min(right,to)-Math.max(left,from));
+        return {a,b,overlap,score:Math.abs(left-from)+Math.abs(right-to)};
+      }).filter(p=>p.overlap>(right-left)/2).sort((a,b)=>a.score-b.score||b.overlap-a.overlap);
       const best=candidates[0];
-      return best&&(!candidates[1]||best.score!==candidates[1].score)?[best.a,best.b]:null;
+      // Do not invent a period if the punches genuinely do not distinguish one.
+      return best&&(!candidates[1]||best.score!==candidates[1].score||best.overlap!==candidates[1].overlap)?[best.a,best.b]:null;
     }
     // Timed special-day attendance is display only, never a new report or quota deduction.
     function p79SpecialAttendanceLabel(empId,date,ctx,rosterShift,originalMeta){
@@ -7908,7 +7919,7 @@ async function p79SaveScheduleOvertimeDraft(draft){
         }catch(_){}
         if(!label){
           const period=p79SpecialStandardPeriod(date,kind,start,end);
-          label=period?prefix+fmt(period[0])+'-'+fmt(period[1]):prefix+'時段待核';
+          label=period?prefix+fmt(period[0])+'-'+fmt(period[1]):prefix+'已出勤';
         }
         labels.push(label);
       }
