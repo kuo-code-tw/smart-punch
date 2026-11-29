@@ -1736,7 +1736,7 @@ document.documentElement.dataset.p79SchedulePage=new URLSearchParams(location.se
             </div>
             <div>
               <h1 class="text-lg font-black text-slate-800 dark:text-slate-100">全月智慧排班管理系統</h1>
-              <p class="text-[11px] text-slate-500 dark:text-slate-400">79號碼頭雲端智慧系統｜人資主檔共用｜版本 2026.11.29.156（特殊日完整時段）</p>
+              <p class="text-[11px] text-slate-500 dark:text-slate-400">79號碼頭雲端智慧系統｜人資主檔共用｜版本 2026.11.29.157（特殊日正常夜班不重計）</p>
             </div>
           </div>
           <div id="scheduleEditLockStatus" class="px-3 py-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-xs font-black text-slate-600 dark:text-slate-300">
@@ -7908,8 +7908,26 @@ async function p79SaveScheduleOvertimeDraft(draft){
       const day=Date.parse(date+'T00:00:00+08:00'),next=day+86400000,prefix=kind==='election'?'選':'颱';
       const roster={...(monthlyScheduleData[empId]||{}),[date]:rosterShift,__meta:{...(monthlyScheduleMeta[empId]||{}),[date]:originalMeta}};
       const fmt=m=>String(Math.floor(m/60)).padStart(2,'0')+(m%60?':'+String(m%60).padStart(2,'0'):'');
-      const parts=[],fallback=[],notes=[];
+      const parts=[],fallback=[],notes=[],normalNightParts=[];
       const previous=new Date(day-86400000+8*3600000).toISOString().slice(0,10);
+      const nightShift=date=>{
+        const current=String(roster[date]||'').trim(),meta=roster.__meta?.[date]||{};
+        return (['早','中','晚'].includes(current)?current:String(meta.reportOriginalShift||meta.overtimeOriginalShift||''))==='晚';
+      };
+      const normalNight=(start,end)=>nightShift(previous)&&
+        Math.abs(start-day)<=45*60000&&Math.abs(end-(day+8*3600000))<=45*60000;
+      const isNightRule=p=>p.row[0]!=='延'&&
+        /(?:^|[^0-9])(?:00|24)(?::00)?-08(?::00)?$/.test(String(p.row[1]));
+      const hasIndependentNightReport=()=>{
+        for(const [d,m] of Object.entries(roster.__meta||{})){
+          if(m?.overtimeExcluded===true)continue;
+          const reports=[m?.overtimeReport,...(Array.isArray(m?.overtimeReports)?m.overtimeReports:[])];
+          if(reports.some(r=>r?.id&&r.category!=='延'&&!r.revoked&&!r.deleted&&
+            !m.overtimeRevocations?.some(v=>v.confirmed&&v.reportId===r.id)&&
+            String(r.overtimeDate||d)===date&&/^(?:選|颱|國|休|例)(?:00|24)(?::00)?-08(?::00)?$/.test(p79OvertimePeriodLabel(r))))return true;
+        }
+        return false;
+      };
       for(const detail of details){
         let start,end;
         try{start=Number.isFinite(detail.startEpoch)?detail.startEpoch:p79DirectAttendanceTimestamp({timeStr:detail.start});end=Number.isFinite(detail.endEpoch)?detail.endEpoch:p79DirectAttendanceTimestamp({timeStr:detail.end});}catch(_){continue;}
@@ -7929,7 +7947,11 @@ async function p79SaveScheduleOvertimeDraft(draft){
         let chosen=null;
         try{
           chosen=P79Overtime.specialPriorityPart(start,end,date,roster,p79SpecialOvertimeRows,p79SpecialOvertimeSettings);
-          if(chosen){parts.push(chosen);continue;}
+          if(chosen){
+            if(isNightRule(chosen)&&normalNight(start,end))normalNightParts.push(chosen);
+            else parts.push(chosen);
+            continue;
+          }
           const split=P79Overtime.specialSplit(start,end,date,p79SpecialOvertimeRows,kind);
           if(split.length&&split.every(p=>p.minutes===Number(p.row[2])*60)){parts.push(...split);continue;}
         }catch(_){}
@@ -7955,6 +7977,12 @@ async function p79SaveScheduleOvertimeDraft(draft){
         }
         notes.push(p79SpecialOvertimeRulesReady?'已核對出勤，但未匹配啟用的加班換算規則；僅顯示出勤時段':'正式加班設定尚未讀取成功；僅顯示出勤時段');
       }
+      // A separately paired midnight-to-08 normal shift can belong to the
+      // preceding roster date. When the same special-date cell already has
+      // a verified extension, do not append that normal shift as holiday OT.
+      // An independently declared night overtime remains visible for audit.
+      const hasExtension=parts.some(p=>p.row[0]==='延'&&p.normalSpan);
+      if(!hasExtension||hasIndependentNightReport())parts.push(...normalNightParts);
       const unique=[...new Map(parts.map(p=>[P79Overtime.ruleType(p.row)+'|'+p.row[1],p])).values()];
       const labels=unique.length?unique.map(p=>p79OvertimePeriodLabel(P79Overtime.report(p.row))):fallback;
       return {label:[...new Set(labels)].join('＋'),parts:unique,note:unique.length?'':([...new Set(notes)].join('；'))};
