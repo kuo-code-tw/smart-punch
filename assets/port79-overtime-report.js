@@ -98,6 +98,43 @@
   out.push(['代','代08-16',8,'','','','08','16','full'],['代','代16-24',8,'','','','16','24','full'],['代','代24-08',8,'','','','24','08','full'],['延','代16-20',4,6.02,'08','16','16','20','after'],['延','代20-08',4,'','24','08','20','24','before']);
   return out;
  }
+ function specialExtensionKind(row){
+  if(row?.[0]!=='延')return '';
+  return /^選延/.test(row[1])?'election':/^颱延/.test(row[1])?'typhoon':'';
+ }
+ function specialDateKind(date){
+  const kinds=global.P79SpecialOvertime?.kindsForDate?.(date)||[];
+  return kinds.some(k=>k.kind==='typhoon')?'typhoon':kinds.some(k=>k.kind==='election')?'election':'';
+ }
+ function specialSplit(start,end,date,rows,kind=specialDateKind(date)){
+  if(!kind||!Number.isFinite(start)||!Number.isFinite(end)||end<=start)return [];
+  const day=Date.parse(date+'T00:00:00+08:00');
+  const holidays=rows.filter(r=>kind==='election'?isElectionRule(r):r[0]!=='延'&&(/颱/.test(r[1])||/颱/.test(ruleType(r))));
+  const pairs=[];
+  for(const extension of rows.filter(r=>specialExtensionKind(r)===kind)){
+   const normal=interval(date,extension[4],extension[5]);
+   const overtime=interval(date,extension[6],extension[7]);
+   const offset=extension[8]==='after'?normal[1]-overtime[0]:normal[0]-overtime[1];
+   const extra=overtime.map(n=>n+offset);
+   if(Math.min(normal[0],extra[0])<day||Math.max(normal[1],extra[1])>day+86400000)continue;
+   if(end<=normal[0]||start>=normal[1])continue;
+   for(const holiday of holidays){
+    const span=interval(date,holiday[6],holiday[7]);
+    if(span[0]!==normal[0]||span[1]!==normal[1])continue;
+    const split=[[holiday,span],[extension,extra]].map(([row,[a,b]])=>{
+     const minutes=Math.max(0,Math.floor((Math.min(end,b)-Math.max(start,a))/60000));
+     return {row,minutes,convertedHours:minutes===Number(row[2])*60&&row[3]!==''?Number(row[3]):null};
+    });
+    pairs.push(split.filter(part=>part.minutes));
+   }
+  }
+  return pairs.length===1?pairs[0]:[];
+ }
+ function specialSplitIssue(start,end,date,row){
+  const r=report(row);
+  const minutes=overtimeMinutes(start,end,date,{overtimeReport:r});
+  return minutes===Number(row[2])*60?'':'實際打卡未涵蓋所選時段，請選擇符合實際時數的已設定規則';
+ }
  function validate(rows){
   if(!Array.isArray(rows)||rows.length>150)throw Error('換算表必須為表格，最多150筆');
   const seen=new Set();
@@ -115,7 +152,7 @@
    if(!(Number(v[2])>0&&Number(v[2])<=24)||v[3]!==''&&!(Number.isFinite(Number(v[3]))&&Number(v[3])>=0&&Number(v[3])<=100))throw Error(code+' 時數無效');
    if(!Number.isFinite(span(v[6],v[7])))throw Error(code+' 加班起迄時間無效');
    if(v[0]==='延'){
-    if(!['before','after'].includes(v[8])||span(v[4],v[5])!==480)throw Error(code+' 正常班須為8小時，並選擇班前或班後');
+    if(!['before','after'].includes(v[8])||!Number.isFinite(span(v[4],v[5]))||(!specialExtensionKind(v)&&span(v[4],v[5])!==480))throw Error(code+' 正常班須為8小時，並選擇班前或班後');
     if(v[8]==='before'&&hour(v[7])%1440!==hour(v[4])%1440||v[8]==='after'&&hour(v[5])%1440!==hour(v[6])%1440)throw Error(code+' 正常班與加班必須相接');
    }else{v[4]='';v[5]='';v[8]='full';}
    const label=code.match(/(\d{2}(?::\d{2})?)-(\d{2}(?::\d{2})?)$/);
@@ -256,8 +293,8 @@
  // V142: special election pay uses actual paired punches + enabled configured periods,
  // never the ordinary scheduled start. Existing 45-minute clock tolerance is retained.
  function isElectionRule(row){
-  return Array.isArray(row)?(/^選/.test(String(row[1]||''))||/選舉|投票/.test(String(ruleType(row)||''))):
-   /^選/.test(String(row?.code||''))||/選舉|投票/.test(String(row?.typeName||''));
+  return Array.isArray(row)?(!specialExtensionKind(row)&&(/^選/.test(String(row[1]||''))||/選舉|投票/.test(String(ruleType(row)||'')))):
+   !/^選延/.test(String(row?.code||''))&&(/^選/.test(String(row?.code||''))||/選舉|投票/.test(String(row?.typeName||'')));
  }
  function electionWorkParts(start,end,date,roster=null){
   if(!Number.isFinite(start)||!Number.isFinite(end)||end<=start)return [];
@@ -305,7 +342,15 @@
   // Equal-strength alternatives require explicit selection.
   return candidates.length&&(!candidates[1]||candidates[0].score!==candidates[1].score)?candidates[0].row:null;
  }
+ function rowsForSpecialCheck(){
+  const config=global.p79OvertimeContext?.config?.();
+  try{return activeReportRows(config?.[CONFIG]||[],config);}catch(_){return [];}
+ }
  function ruleAttendanceIssue(start,end,date,row,roster=null){
+  const extension=specialExtensionKind(row);
+  if(extension)return specialDateKind(date)===extension?specialSplitIssue(start,end,date,row):'此延時時段僅適用指定特殊日';
+  const split=specialSplit(start,end,date,rowsForSpecialCheck());
+  if(split.some(part=>part.row[1]===row[1]&&ruleType(part.row)===ruleType(row)))return specialSplitIssue(start,end,date,row);
   if(isElectionRule(row))return electionRuleIssue(start,end,date,row,roster);
   if(!(Number.isFinite(start)&&Number.isFinite(end)&&end>start))return '尚未完成上下班打卡，請核對';
   const r=validate([row])[0];let ot=interval(date,r[6],r[7]);
@@ -351,7 +396,7 @@
  function inferRule(start,end,date,rows,category){
   const candidates=[];
   validate(rows).forEach((row,index)=>{
-   if(category&&row[0]!==category)return;
+   if(specialExtensionKind(row)||category&&row[0]!==category)return;
    try{
     let ot=interval(date,row[6],row[7]),a=ot[0],b=ot[1];
     if(row[0]==='延'){
@@ -368,6 +413,8 @@
   candidates.sort((a,b)=>a.distance-b.distance||a.index-b.index);return candidates[0]?.row||null;
  }
  function suggestRule(start,end,date,roster,rows,kinds=[]){
+  const split=specialSplit(start,end,date,rows);
+  if(split.length)return split.find(part=>part.minutes===Number(part.row[2])*60)?.row||null;
   if(kinds.some(k=>k.code==='選'||k.kind==='election'))return matchElectionRule(start,end,date,roster,rows);
   const window=declarationWindow(start,end,date,roster);if(!window||!window.minutes)return null;
   const typhoon=kinds.some(k=>k.code==='颱'),election=kinds.some(k=>k.code==='選');
@@ -1442,6 +1489,8 @@
   if(!/^\d{4}-\d{2}-\d{2}$/.test(String(date||''))||
      !attendance||!Number.isFinite(start)||!Number.isFinite(end)||
      start<=0||end<=start||end-start>18*3600000||!type||!Array.isArray(rows))return null;
+  const candidates=specialSplit(start,end,date,rows).filter(part=>matchesReportType(part.row,type)&&part.minutes===Number(part.row[2])*60);
+  if(candidates.length===1)return candidates[0].row;
   const eligible=rows.filter(r=>matchesReportType(r,type));
   if(!eligible.length)return null;
   const matched=eligible.some(isElectionRule)?matchElectionRule(start,end,date,roster,eligible):inferRule(start,end,date,eligible);
@@ -1609,6 +1658,7 @@
    const isExplicitPeriod=()=>editingOriginal||!!(prefill.savedReport||prefill.code||
      prefill.leaveHandoffId||prefill.attendance||prefill.lockOriginal);
    function matchesOfficialRosterPeriod(row){
+    if(specialExtensionKind(row))return specialExtensionKind(row)===specialDateKind(dateInput.value);
     if(lastRosterDate!==dateInput.value||lastRosterEmployee!==empSelect.value||
        !lastOfficialShift||isExplicitPeriod())return true;
     const normal={早:['08','16'],中:['16','24'],晚:['24','08']}[lastOfficialShift];
@@ -2426,7 +2476,7 @@
    };
   }catch(e){el.querySelector('#p79OtStatus').textContent='❌ '+e.message}
  }
- global.P79Overtime={runQueuedReview,checkQueuedReview,chosenMatchesLeaveSplit,independentShiftOvertimeIssue,RECOVERY_STORAGE,overtimeRecoverySnapshot,rememberOvertimeOptions,recoverableOvertimeOptions,ruleGuide,prepareSaveValidation,takeSaveContext,ROLE_DEFAULTS_CONFIG,ARCHIVED_CONFIG,HIDDEN_MANAGER_RULES,reportPeriodDiagnostic,managerVisibleRules,normalizeRoleTypeDefaults,preferredOvertimeTypeForRole,DELETED_CONFIG,canonicalType,deletedBuiltins,activeReportRows,activeReportRules,activeSupportPeriods,officialOvertimeTypeHint,matchingReportPeriod,resolvedRule,verifySavedReport,specialRows,ensureSpecialRule,suggestRule,isElectionRule,electionWorkParts,electionRuleIssue,matchElectionRule,declarationEnd,declarationWindow,canonicalReportPunchEpoch,reportAttendancePairs,reportAttendanceIssueDetail,ruleAttendanceIssue,manualPlannedReviewCovers,advanceLeaveHandoff,KEY,CONFIG,defaults,validate,excelRows,parseExcelRows,report,interval,overtimeMinutes,inferRule,matchReport,reportRules,showReportLoading,loadRules,resolveLeaveCoverReport,normalizeLeaveCoverHandoffEntry,matchesReportType,displayPeriodCode,filterReportEmployees,reportEmployeeRole,prefillReportRole,reportPair,approvedLeaveDateChoices,deletedLeaveExtensionEligible,validateLeaveLinkedOvertimeDate,typeOptions,ruleType,openRules,openReport,time};
+ global.P79Overtime={runQueuedReview,checkQueuedReview,chosenMatchesLeaveSplit,independentShiftOvertimeIssue,RECOVERY_STORAGE,overtimeRecoverySnapshot,rememberOvertimeOptions,recoverableOvertimeOptions,ruleGuide,prepareSaveValidation,takeSaveContext,ROLE_DEFAULTS_CONFIG,ARCHIVED_CONFIG,HIDDEN_MANAGER_RULES,reportPeriodDiagnostic,managerVisibleRules,normalizeRoleTypeDefaults,preferredOvertimeTypeForRole,DELETED_CONFIG,canonicalType,deletedBuiltins,activeReportRows,activeReportRules,activeSupportPeriods,officialOvertimeTypeHint,matchingReportPeriod,resolvedRule,verifySavedReport,specialRows,ensureSpecialRule,suggestRule,specialSplit,specialExtensionKind,isElectionRule,electionWorkParts,electionRuleIssue,matchElectionRule,declarationEnd,declarationWindow,canonicalReportPunchEpoch,reportAttendancePairs,reportAttendanceIssueDetail,ruleAttendanceIssue,manualPlannedReviewCovers,advanceLeaveHandoff,KEY,CONFIG,defaults,validate,excelRows,parseExcelRows,report,interval,overtimeMinutes,inferRule,matchReport,reportRules,showReportLoading,loadRules,resolveLeaveCoverReport,normalizeLeaveCoverHandoffEntry,matchesReportType,displayPeriodCode,filterReportEmployees,reportEmployeeRole,prefillReportRole,reportPair,approvedLeaveDateChoices,deletedLeaveExtensionEligible,validateLeaveLinkedOvertimeDate,typeOptions,ruleType,openRules,openReport,time};
 })(typeof window==='undefined'?globalThis:window);
 
 
