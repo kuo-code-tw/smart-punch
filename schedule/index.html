@@ -1736,7 +1736,7 @@ document.documentElement.dataset.p79SchedulePage=new URLSearchParams(location.se
             </div>
             <div>
               <h1 class="text-lg font-black text-slate-800 dark:text-slate-100">全月智慧排班管理系統</h1>
-              <p class="text-[11px] text-slate-500 dark:text-slate-400">79號碼頭雲端智慧系統｜人資主檔共用｜版本 2026.09.30.10.7（月份選擇・編輯鎖明確逾時）</p>
+              <p class="text-[11px] text-slate-500 dark:text-slate-400">79號碼頭雲端智慧系統｜人資主檔共用｜版本 2026.11.29.151（特殊日標準班段）</p>
             </div>
           </div>
           <div id="scheduleEditLockStatus" class="px-3 py-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-xs font-black text-slate-600 dark:text-slate-300">
@@ -2893,7 +2893,19 @@ document.documentElement.dataset.p79SchedulePage=new URLSearchParams(location.se
       const auth=currentPort79SsoToken();
       if(!auth)return false;
       p79ScheduleTitleVisibilityCheckedAt=Date.now();
-      const controller=new AbortController(),timer=setTimeout(()=>controller.abort(),14000);
+      const controller=new AbortController(),timer=setTimeout(()=>controller.abort(),20000);
+      const getSpecialConfig=async action=>{
+        const u=new URL(GAS_URL);
+        for(const [key,value] of Object.entries({action,token:auth,gcToken:auth,_:Date.now()}))u.searchParams.set(key,value);
+        const response=await fetch(u.toString(),{cache:'no-store',redirect:'follow',signal:controller.signal});
+        if(!response.ok)throw Error('HTTP '+response.status);
+        const result=await response.json();
+        if(result?.ok!==true||!result.config||typeof result.config!=='object')throw Error('雲端設定未核對');
+        return result.config;
+      };
+      // Read the SAME settings endpoint as system settings, independently of getData.
+      const specialSettingsRequest=getSpecialConfig('hrGetOrgOptions').catch(error=>{console.warn('特殊日系統設定讀取失敗',error);return null;});
+      const specialRulesRequest=getSpecialConfig('getOvertimeConfig').catch(error=>{console.warn('特殊日加班時段讀取失敗',error);return null;});
       try{
         const url=new URL(GAS_URL);
         for(const [key,value] of Object.entries({action:'getData',token:auth,gcToken:auth,_:Date.now()}))url.searchParams.set(key,value);
@@ -2905,23 +2917,15 @@ document.documentElement.dataset.p79SchedulePage=new URLSearchParams(location.se
         if(raw!==undefined&&!Array.isArray(raw))throw Error('隱藏職稱設定格式錯誤');
         if(auth!==currentPort79SsoToken())return false;
         p79ScheduleHiddenJobTitles=new Set((raw||[]).map(p79ScheduleTitleKey).filter(Boolean));
-        p79SpecialWorkTimes=p79ReadSpecialWorkTimes(data.config);
-        p79SpecialOvertimeSettings=data.config;
-        // Read from the same authoritative endpoint as the overtime option manager.
-        try{
-          const ruleUrl=new URL(GAS_URL);
-          for(const [key,value] of Object.entries({action:'getOvertimeConfig',token:auth,gcToken:auth,_:Date.now()}))ruleUrl.searchParams.set(key,value);
-          const ruleResponse=await fetch(ruleUrl.toString(),{cache:'no-store',redirect:'follow',signal:controller.signal});
-          if(!ruleResponse.ok)throw Error('HTTP '+ruleResponse.status);
-          const ruleData=await ruleResponse.json();
-          if(ruleData?.ok!==true||!Array.isArray(ruleData.config?.overtimeConversionRowsV1))throw Error('無法核對正式加班時段');
-          if(auth!==currentPort79SsoToken())return false;
-          p79SpecialOvertimeRows=P79Overtime.activeReportRows(ruleData.config.overtimeConversionRowsV1,ruleData.config);
-          p79SpecialOvertimeSettings={...data.config,...ruleData.config,p79SystemSettingsV1:data.config.p79SystemSettingsV1};
-        }catch(ruleError){
-          p79SpecialOvertimeRows=[];
-          console.warn('特殊日加班設定讀取失敗，僅依已設定的標準班段顯示，不建立申報',ruleError);
-        }
+        const [settingsConfig,ruleConfig]=await Promise.all([specialSettingsRequest,specialRulesRequest]);
+        if(auth!==currentPort79SsoToken())return false;
+        const systemConfig=settingsConfig||data.config;
+        p79SpecialWorkTimes=p79ReadSpecialWorkTimes(systemConfig);
+        p79SpecialOvertimeSettings={...data.config,...ruleConfig,p79SystemSettingsV1:systemConfig.p79SystemSettingsV1};
+        if(ruleConfig&&Array.isArray(ruleConfig.overtimeConversionRowsV1)){
+          try{p79SpecialOvertimeRows=P79Overtime.activeReportRows(ruleConfig.overtimeConversionRowsV1,ruleConfig);}
+          catch(error){p79SpecialOvertimeRows=[];console.warn('正式加班時段格式異常',error);}
+        }else p79SpecialOvertimeRows=[];
         if(p79ScheduleTitleHidden(activeRoleTab)){
           activeRoleTab='';
           try{sessionStorage.removeItem('port79_schedule_active_role_tab')}catch(e){}
@@ -7865,7 +7869,8 @@ async function p79SaveScheduleOvertimeDraft(draft){
       const planned=/^(?:[01]\d|2[0-3]):[0-5]\d$/.test(configured||'')?
         Number(configured.slice(0,2))*60+Number(configured.slice(3)):480;
       const periods=[[0,480],[960,1440]];
-      if(planned<960)periods.push([planned,960]);
+      if(configured&&planned<960)periods.push([planned,960]);
+      else if(!configured)periods.push([480,960],[600,960],[660,960]);
       // Active saved periods are also eligible for display, even when the punch
       // is too early/late to satisfy the stricter overtime filing validation.
       for(const row of p79SpecialOvertimeRows){
@@ -7883,6 +7888,13 @@ async function p79SaveScheduleOvertimeDraft(draft){
         const overlap=Math.max(0,Math.min(right,to)-Math.max(left,from));
         return {a,b,overlap,score:Math.abs(left-from)+Math.abs(right-to)};
       }).filter(p=>p.overlap>(right-left)/2).sort((a,b)=>a.score-b.score||b.overlap-a.overlap);
+      // For a configured special-day early shift, use the saved start time
+      // when attendance is predominantly in that early shift. The punch minute
+      // is evidence of attendance, not a new planned period or pay calculation.
+      if(configured&&planned<960){
+        const expected=candidates.find(p=>p.a===planned&&p.b===960);
+        if(expected&&left<day+960*60000&&right<=day+960*60000+45*60000)return [expected.a,expected.b];
+      }
       const best=candidates[0];
       // Do not invent a period if the punches genuinely do not distinguish one.
       return best&&(!candidates[1]||best.score!==candidates[1].score||best.overlap!==candidates[1].overlap)?[best.a,best.b]:null;
@@ -7917,10 +7929,12 @@ async function p79SaveScheduleOvertimeDraft(draft){
               label=prefix+fmt((span[0]-day)/60000)+'-'+fmt((span[1]-day)/60000);
           }
         }catch(_){}
-        if(!label){
-          const period=p79SpecialStandardPeriod(date,kind,start,end);
-          label=period?prefix+fmt(period[0])+'-'+fmt(period[1]):prefix+'已出勤';
+        const period=p79SpecialStandardPeriod(date,kind,start,end);
+        const configured=p79SpecialWorkTimes[kind]?.[date];
+        if(period&&(!label||(configured&&period[1]===960&&fmt(period[0])===fmt(Number(configured.slice(0,2))*60+Number(configured.slice(3)))))){
+          label=prefix+fmt(period[0])+'-'+fmt(period[1]);
         }
+        if(!label)label=prefix+'已出勤';
         labels.push(label);
       }
       return [...new Set(labels)].join('＋');
@@ -7929,7 +7943,8 @@ async function p79SaveScheduleOvertimeDraft(draft){
       if(!p79EmployeeDateEligible(emp,dayStr))return {eligible:false,visibleCode:''};
       const ctx=context||p79ScheduleDisplayContext(emp,dayStr.slice(0,7));
       const automaticRestMeta=ctx.automaticRestMeta;
-      const rosterShift=String(monthlyScheduleData[emp.id]?.[dayStr]??'').trim()||'待排班';
+      const rawRosterShift=String(monthlyScheduleData[emp.id]?.[dayStr]??'').trim()||'待排班';
+      const rosterShift=/^[選颱]時段待核$/.test(rawRosterShift)?rawRosterShift[0]:rawRosterShift;
       const ownApprovedLeave=approvedLeaveForEmployee(emp.id,dayStr);
       const attendanceState=window.P79RestAttendance.state(ctx.attendanceSnapshot,emp.id,dayStr);
       // The actual early/middle/night shift from complete paired cloud punches
