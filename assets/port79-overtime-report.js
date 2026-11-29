@@ -80,6 +80,11 @@
     ruleType(row)!==name&&!hidden.has(ruleKey(row))).length:0,
    total:matching.length};
  }
+ // Explicitly saved draft rows may reopen a previously hidden period.
+ // Keep every other hidden identity and all withdrawn historical rules.
+ function savedManagerHiddenKeys(previous,archiveKeys,draftKeys){
+  return [...new Set([...(previous||[]).filter(key=>!draftKeys.has(key)),...archiveKeys])];
+ }
  function managerVisibleRules(rows,config={}){
   const hidden=config?.[HIDDEN_MANAGER_RULES]||[];
   if(!Array.isArray(hidden))throw Error('加班管理刪除清單格式錯誤');
@@ -1131,7 +1136,7 @@
    const refreshRuleCount=()=>{
     try{el.querySelector('#p79OtRuleGuide').innerHTML=ruleGuide(getRows());}catch(error){el.querySelector('#p79OtRuleGuide').textContent='表格內容待修正：'+error.message;}
     const count=body.querySelectorAll('tr[data-ot-active="true"]').length;
-    el.querySelector('#p79OtRuleCount').textContent='雲端出勤時段 '+count+' 筆｜可直接修改與刪除，按最下方儲存後生效';
+    el.querySelector('#p79OtRuleCount').textContent='目前表格 '+count+' 筆｜以最上方雲端讀回確認筆數為準，修改後按儲存';
    };
    body.addEventListener('input',refreshRuleCount);body.addEventListener('change',refreshRuleCount);
    const renderAddedTypeList=()=>{
@@ -1316,7 +1321,7 @@
      const draftKeys=new Set(draft.map(ruleKey));
      const archived=fresh.rows.filter(row=>!draftKeys.has(ruleKey(row)));
      const archiveKeys=[...new Set(archived.map(ruleKey))];
-     const hiddenManagerKeys=[...new Set([...(fresh.config[HIDDEN_MANAGER_RULES]||[]),...archiveKeys])];
+     const hiddenManagerKeys=savedManagerHiddenKeys(fresh.config[HIDDEN_MANAGER_RULES],archiveKeys,draftKeys);
      const nextRows=validate([...draft,...archived]);
      const config={...fresh.config,[CONFIG]:nextRows,[TYPECONFIG]:customTypes,[DELETED_CONFIG]:deleted,
       [ARCHIVED_CONFIG]:archiveKeys,[ROLE_DEFAULTS_CONFIG]:rolesDraft,[HIDDEN_MANAGER_RULES]:hiddenManagerKeys};
@@ -1340,6 +1345,12 @@
         JSON.stringify(check.config[HIDDEN_MANAGER_RULES]||[])!==JSON.stringify(hiddenManagerKeys)||
         JSON.stringify(normalizeRoleTypeDefaults(check.config))!==JSON.stringify(rolesDraft))
       throw Error('加班選項及職稱對應雲端讀回不一致，請保留畫面供核對');
+     const visibleCheck=managerVisibleRules(check.rows,check.config);
+     const activeCheck=activeReportRows(check.rows,check.config);
+     const activeKeysCheck=new Set(activeCheck.map(ruleKey));
+     if(JSON.stringify(visibleCheck)!==JSON.stringify(draft)||
+        draft.some(row=>enabledNames.has(ruleType(row))&&!activeKeysCheck.has(ruleKey(row))))
+      throw Error('雲端雖保留資料，但有本次儲存時段仍未顯示或未開放申報；未確認成功，請保留設定核對。');
      loadedRows=JSON.stringify(check.rows);
      loadedTypes=JSON.stringify(check.config[TYPECONFIG]||[]);
      loadedTypeDraft=JSON.stringify(customTypes);
@@ -1358,7 +1369,7 @@
      body.innerHTML=rows.map(row=>editorRow(row)).join('');
      rowDeletionConfirmed=false;refreshRuleCount();renderAddedTypeList();renderRoleTypeDefaults();
      const activeCount=activeReportRows(check.rows,check.config).length;
-     el.querySelector('#p79OtStatus').textContent='✅ 已將 '+draft.length+' 筆加班時段寫入雲端，目前可供新申報 '+activeCount+' 筆。已刪除的時段不會再出現，原有申報歷史仍保留。';
+     el.querySelector('#p79OtStatus').textContent='✅ 已寫入並重新讀取雲端 '+rows.length+' 筆加班時段｜可供新申報 '+activeCount+' 筆。未重新加入的已刪除時段保持隱藏，原申報歷史保留。';
     }catch(e){el.querySelector('#p79OtStatus').textContent='❌ '+e.message;}finally{saving=false;setReady(true);renderAddedTypeList();}
    };
    const setReady=ready=>{
@@ -1381,7 +1392,9 @@
      const hidden=JSON.parse(loadedHidden||'[]').length;
      const removed=JSON.parse(loadedDeleted||'[]').length;
      el.querySelector('#p79OtStatus').textContent=cloudRules?
-      '已核對雲端有 '+cloudRules+' 筆歷史加班時段，但目前啟用類型 '+enabledTypes+' 個、封存標記 '+archives+' 筆、隱藏標記 '+hidden+' 筆。這些資料仍可能存在；未經核對不能自動啟用或用預設表覆蓋。':
+      '已核對雲端有 '+cloudRules+' 筆歷史加班時段，但目前啟用類型 '+enabledTypes+' 個、封存標記 '+archives+' 筆、隱藏標記 '+hidden+' 筆。'+
+      (hidden?'目前隱藏的時段：'+allCloudRows.filter(row=>JSON.parse(loadedHidden||'[]').includes(ruleKey(row))).map(row=>row[1]).join('、')+'。':'')+
+      '可明確重新新增需要的時段並儲存；未經核對不能自動啟用其他時段或用預設表覆蓋。':
       '已核對正式雲端目前回傳 0 筆加班時段；此瀏覽器也找不到可驗證的同來源舊設定快照。仍有歷史加班異動資料可供比對，但不能直接當作正式啟用設定。請保留現狀，不要儲存空白表；已刪除類型標記 '+removed+' 個。';
      return;
     }
