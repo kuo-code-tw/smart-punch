@@ -419,45 +419,78 @@
   });
   candidates.sort((a,b)=>a.distance-b.distance||a.index-b.index);return candidates[0]?.row||null;
  }
+ // Match the normal shift plus its extension as one attendance session.
+ // Only the overtime interval, not the normal shift, must be within the special date.
+ function specialRegularExtensions(start,end,date,roster,rows){
+  if(!Number.isFinite(start)||!Number.isFinite(end)||end<=start)return [];
+  const day=Date.parse(date+'T00:00:00+08:00'),next=day+86400000,tolerance=45*60000;
+  const shifts=new Set();
+  for(const offset of [-1,0,1]){
+   const key=new Date(day+offset*86400000+8*3600000).toISOString().slice(0,10);
+   const meta=roster?.__meta?.[key]||{};
+   const raw=String(meta.reportOriginalShift||meta.overtimeOriginalShift||roster?.[key]||'');
+   if(['早','中','晚'].includes(raw))shifts.add(raw);
+  }
+  const expected=({早:['08','16'],中:['16','24'],晚:['24','08']});
+  const out=[];
+  for(const row of rows){
+   if(row[0]!=='延'||specialExtensionKind(row)||row[4]==='')continue;
+   if(![...shifts].some(s=>hour(row[4])%1440===hour(expected[s][0])%1440&&hour(row[5])%1440===hour(expected[s][1])%1440))continue;
+   for(const offset of [-1,0,1]){
+    const [ns,ne]=interval(date,row[4],row[5],offset),raw=interval(date,row[6],row[7],offset);
+    const delta=row[8]==='before'?ns-raw[1]:ne-raw[0],a=raw[0]+delta,b=raw[1]+delta;
+    const left=Math.min(a,ns),right=Math.max(b,ne);
+    if(a<day||b>next||b-a!==Number(row[2])*3600000||
+       Math.abs(start-left)>tolerance||Math.abs(end-right)>tolerance||right>declarationEnd(end))continue;
+    out.push({row,span:[a,b],normalSpan:[ns,ne],score:Math.abs(start-left)+Math.abs(end-right)});
+   }
+  }
+  return out;
+ }
  function specialPriorityPart(start,end,date,roster,rows,config=global.p79OvertimeContext?.config?.()||{}){
   if(!Number.isFinite(start)||!Number.isFinite(end)||end<=start)return null;
   const kind=specialDateKind(date);
   if(!kind)return null;
   const mode=config.p79SystemSettingsV1?.specialOvertimePriority?.[kind]||'higher';
-  const day=Date.parse(date+'T00:00:00+08:00');
+  const day=Date.parse(date+'T00:00:00+08:00'),next=day+86400000,tolerance=45*60000;
   const holiday=r=>r[0]!=='延'&&(kind==='election'?isElectionRule(r):/颱/.test(r[1]+ruleType(r)));
-  const eligible=validate(rows);
-  const fixed=eligible.filter(holiday).map(row=>({row,span:interval(date,row[6],row[7])}))
-   .filter(({row,span:[a,b]})=>a>=day&&b<=day+86400000&&b-a===Number(row[2])*3600000&&
-    start<=a+45*60000&&b<=declarationEnd(end));
-  const shift=roster?.__meta?.[date]?.reportOriginalShift||roster?.__meta?.[date]?.overtimeOriginalShift||roster?.[date];
-  const expected=({早:['08','16'],中:['16','24'],晚:['24','08']})[shift];
-  const extensions=[];
-  if(expected)for(const row of eligible){
-   if(row[0]!=='延'||specialExtensionKind(row)||row[4]===''||
-      hour(row[4])%1440!==hour(expected[0])%1440||hour(row[5])%1440!==hour(expected[1])%1440)continue;
-   const [ns,ne]=interval(date,expected[0],expected[1]),raw=interval(date,row[6],row[7]);
-   const offset=row[8]==='before'?ns-raw[1]:ne-raw[0],a=raw[0]+offset,b=raw[1]+offset;
-   const left=Math.min(a,ns),right=Math.max(b,ne);
-   if(a<day||b>day+86400000||b-a!==Number(row[2])*3600000||
-      Math.abs(start-left)>45*60000||Math.abs(end-right)>45*60000||right>declarationEnd(end))continue;
-   extensions.push({row,span:[a,b]});
+  const national=r=>r[0]==='國'&&ruleType(r)==='國定假日加班';
+  const eligible=validate(rows||[]);
+  const fixed=[];
+  for(const row of eligible.filter(r=>holiday(r)||national(r))){
+   for(const offset of [-1,0]){
+    const [a,b]=interval(date,row[6],row[7],offset);
+    if(a>=day&&b<=next&&b-a===Number(row[2])*3600000&&start<=a+tolerance&&b<=declarationEnd(end))
+     fixed.push({row,span:[a,b]});
+   }
   }
-  const exactFixed=fixed.filter(({span:[a,b]})=>Math.abs(start-a)<=45*60000&&Math.abs(Math.min(end,day+86400000)-b)<=45*60000&&
-   Math.min(end,day+86400000)-Math.max(start,a)>=b-a-45*60000);
-  if(extensions.length!==1){
-   const fallback=exactFixed.length===1?exactFixed[0]:null;
-   return fallback?{row:fallback.row,minutes:Number(fallback.row[2])*60,convertedHours:fallback.row[3]===''?null:Number(fallback.row[3])}:null;
+  const extensions=specialRegularExtensions(start,end,date,roster,eligible);
+  const exactFixed=fixed.filter(({span:[a,b]})=>Math.abs(start-a)<=tolerance&&Math.abs(Math.min(end,next)-b)<=tolerance&&
+   Math.min(end,next)-Math.max(start,a)>=b-a-tolerance);
+  // If a regular extension is identified, compare ONLY the same overtime
+  // interval. Never compare its 4h with a holiday period containing normal work.
+  let candidates=[];
+  if(extensions.length){
+   const bestScore=Math.min(...extensions.map(x=>x.score));
+   const best=extensions.filter(x=>x.score===bestScore);
+   const windows=new Set(best.map(x=>x.span.join('|')));
+   if(windows.size!==1)return null;
+   const extension=best[0];
+   candidates=[...best,...fixed.filter(f=>f.span.every((v,i)=>v===extension.span[i])).map(f=>({...f,normalSpan:extension.normalSpan}))];
+  }else{
+   if(!exactFixed.length)return null;
+   const scored=exactFixed.map(x=>({...x,score:Math.abs(start-x.span[0])+Math.abs(Math.min(end,next)-x.span[1])}));
+   const score=Math.min(...scored.map(x=>x.score));
+   candidates=scored.filter(x=>x.score===score);
+   if(new Set(candidates.map(x=>x.span.join('|'))).size!==1)return null;
   }
-  const extension=extensions[0],alternatives=fixed.filter(f=>f.span.every((v,i)=>v===extension.span[i]));
-  const conversion=row=>row[3]===''?-Infinity:Number(row[3]);
-  const candidates=[extension,...alternatives].sort((a,b)=>{
-   const rank=item=>mode==='holiday'?Number(item===extension):mode==='extension'?Number(item!==extension):0;
-   return rank(a)-rank(b)||(conversion(b.row)-conversion(a.row)||0)||
-    Number(a===extension)-Number(b===extension)||(a.row[1]<b.row[1]?-1:a.row[1]>b.row[1]?1:0);
-  });
-  const row=candidates[0].row;
-  return {row,minutes:Number(row[2])*60,convertedHours:row[3]===''?null:Number(row[3])};
+  const conversion=x=>x.row[3]===''?-Infinity:Number(x.row[3]);
+  const rank=x=>mode==='holiday'?Number(x.row[0]==='延'):mode==='extension'?Number(x.row[0]!=='延'):0;
+  candidates.sort((a,b)=>rank(a)-rank(b)||(conversion(b)-conversion(a)||0)||
+   Number(a.row[0]==='延')-Number(b.row[0]==='延')||Number(!holiday(a.row))-Number(!holiday(b.row))||
+   String(a.row[1]).localeCompare(String(b.row[1])));
+  const chosen=candidates[0],row=chosen.row;
+  return {row,minutes:Number(row[2])*60,convertedHours:row[3]===''?null:Number(row[3]),span:chosen.span,normalSpan:chosen.normalSpan||null};
  }
  function suggestRule(start,end,date,roster,rows,kinds=[]){
   const prioritized=specialPriorityPart(start,end,date,roster,rows);
@@ -2569,7 +2602,7 @@
    };
   }catch(e){el.querySelector('#p79OtStatus').textContent='❌ '+e.message}
  }
- global.P79Overtime={runQueuedReview,checkQueuedReview,chosenMatchesLeaveSplit,independentShiftOvertimeIssue,RECOVERY_STORAGE,overtimeRecoverySnapshot,rememberOvertimeOptions,recoverableOvertimeOptions,ruleGuide,prepareSaveValidation,takeSaveContext,ROLE_DEFAULTS_CONFIG,ARCHIVED_CONFIG,HIDDEN_MANAGER_RULES,reportPeriodDiagnostic,managerVisibleRules,normalizeRoleTypeDefaults,preferredOvertimeTypeForRole,DELETED_CONFIG,canonicalType,deletedBuiltins,activeReportRows,activeReportRules,activeSupportPeriods,officialOvertimeTypeHint,matchingReportPeriod,resolvedRule,verifySavedReport,specialRows,ensureSpecialRule,suggestRule,specialPriorityPart,specialSplit,specialExtensionKind,isElectionRule,electionWorkParts,electionRuleIssue,matchElectionRule,declarationEnd,declarationWindow,canonicalReportPunchEpoch,reportAttendancePairs,reportAttendanceIssueDetail,ruleAttendanceIssue,manualPlannedReviewCovers,advanceLeaveHandoff,KEY,CONFIG,defaults,validate,excelRows,parseExcelRows,report,interval,overtimeMinutes,inferRule,matchReport,reportRules,showReportLoading,loadRules,resolveLeaveCoverReport,normalizeLeaveCoverHandoffEntry,matchesReportType,displayPeriodCode,filterReportEmployees,reportEmployeeRole,prefillReportRole,reportPair,approvedLeaveDateChoices,deletedLeaveExtensionEligible,validateLeaveLinkedOvertimeDate,typeOptions,ruleType,openRules,openReport,time};
+ global.P79Overtime={runQueuedReview,checkQueuedReview,chosenMatchesLeaveSplit,independentShiftOvertimeIssue,RECOVERY_STORAGE,overtimeRecoverySnapshot,rememberOvertimeOptions,recoverableOvertimeOptions,ruleGuide,prepareSaveValidation,takeSaveContext,ROLE_DEFAULTS_CONFIG,ARCHIVED_CONFIG,HIDDEN_MANAGER_RULES,reportPeriodDiagnostic,managerVisibleRules,normalizeRoleTypeDefaults,preferredOvertimeTypeForRole,DELETED_CONFIG,canonicalType,deletedBuiltins,activeReportRows,activeReportRules,activeSupportPeriods,officialOvertimeTypeHint,matchingReportPeriod,resolvedRule,verifySavedReport,specialRows,ensureSpecialRule,suggestRule,specialPriorityPart,specialRegularExtensions,specialSplit,specialExtensionKind,isElectionRule,electionWorkParts,electionRuleIssue,matchElectionRule,declarationEnd,declarationWindow,canonicalReportPunchEpoch,reportAttendancePairs,reportAttendanceIssueDetail,ruleAttendanceIssue,manualPlannedReviewCovers,advanceLeaveHandoff,KEY,CONFIG,defaults,validate,excelRows,parseExcelRows,report,interval,overtimeMinutes,inferRule,matchReport,reportRules,showReportLoading,loadRules,resolveLeaveCoverReport,normalizeLeaveCoverHandoffEntry,matchesReportType,displayPeriodCode,filterReportEmployees,reportEmployeeRole,prefillReportRole,reportPair,approvedLeaveDateChoices,deletedLeaveExtensionEligible,validateLeaveLinkedOvertimeDate,typeOptions,ruleType,openRules,openReport,time};
 })(typeof window==='undefined'?globalThis:window);
 
 
