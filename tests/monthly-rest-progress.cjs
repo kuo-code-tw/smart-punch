@@ -2,9 +2,9 @@ const fs=require('fs'),vm=require('vm'),assert=require('assert/strict');
 const c={window:null};c.window=c;vm.createContext(c);vm.runInContext(fs.readFileSync('assets/port79-monthly-rest-overtime.js','utf8'),c);
 const model={balances:[{emp:{empId:'A'},remaining:{國:2,休:1,例:0}},{emp:{empId:'B'},remaining:{國:1,休:1,例:0}}],rows:[{empId:'A',category:'國',checked:true},{empId:'A',category:'國',checked:true},{empId:'B',category:'休',checked:true}]};
 const progress=()=>JSON.parse(JSON.stringify(c.P79MonthlyRest.reportProgress(model)));
-assert.deepEqual(progress().國,{remaining:3,selected:2,saved:0,after:1,over:0});
+assert.deepEqual(progress().國,{remaining:3,selected:2,saved:0,savedUncounted:0,savedPlans:0,after:1,over:0});
 model.rows[0].saved=true;model.rows[0].checked=false;
-assert.deepEqual(progress().國,{remaining:2,selected:1,saved:1,after:1,over:0},'confirmed save deducts once and preserves pending selection');
+assert.deepEqual(progress().國,{remaining:2,selected:1,saved:1,savedUncounted:1,savedPlans:0,after:1,over:0},'confirmed save deducts once and preserves pending selection');
 model.rows[1].checked=false;
 assert.equal(progress().國.after,2,'unchecked item remains unreported');
 model.rows[1].category='休';model.rows[1].checked=true;
@@ -14,3 +14,17 @@ assert.equal(progress().休.over,1);assert.equal(progress().休.after,0,'oversel
 model.rows[2].checked=false;
 assert.equal(progress().休.after,1);assert.equal(progress().休.over,1,'unused quota of another employee cannot hide excess');
 console.log('PASS report progress: selection, partial success, retry, uncheck, category change and per-person excess');
+
+// A saved formal row and saved preplan can remain visible after fresh cloud readback.
+const fresh={balances:[{emp:{empId:'A'},remaining:{國:0,休:1,例:0},off:{休:2},reported:{休:1},formalReported:{休:1},reserved:{休:1},ledger:[{kind:'reported',category:'休',reportId:'FORMAL'},{kind:'reportedPendingAttendance',category:'休',reportId:'PLAN'}]}],rows:[{id:'FORMAL',empId:'A',category:'休',saved:true},{id:'NEXT',empId:'A',category:'休',checked:true}],plannedRows:[{id:'PLAN',empId:'A',category:'休',saved:true}]};
+let x=c.P79MonthlyRest.reportProgress(fresh).休;
+assert.equal(x.remaining,1);assert.equal(x.saved,1);assert.equal(x.savedUncounted,0);assert.equal(x.savedPlans,0);assert.equal(x.after,0);
+let detail=c.P79MonthlyRest.personQuotaProgress(fresh,'A').休;
+assert.equal(detail.used,4);assert.equal(detail.confirmed,1);assert.equal(detail.afterUsed,5);
+fresh.rows.push({id:'NEW',empId:'A',category:'休',saved:true});
+x=c.P79MonthlyRest.reportProgress(fresh).休;
+assert.equal(x.remaining,0);assert.equal(x.savedUncounted,1);assert.equal(x.over,1);
+fresh.balances[0].remaining.休=0;fresh.balances[0].reported.休=2;fresh.balances[0].formalReported.休=2;fresh.balances[0].ledger.push({reportId:'NEW',kind:'reported',category:'休'});
+x=c.P79MonthlyRest.reportProgress(fresh).休;
+assert.equal(x.savedUncounted,0);assert.equal(c.P79MonthlyRest.personQuotaProgress(fresh,'A').休.used,5);
+console.log('PASS formal and planned readback never deduct the same quota twice');

@@ -27,3 +27,20 @@ assert.equal(b.ledger.find(x=>x.date===d(28)).verifiedNoWorkRest,true);
 assert.equal(b.remaining.休,0);assert.equal(JSON.stringify(roster),before);
 delete e.absenceConfirmedDays[who+'|'+d(28)];const pending=balance();assert.equal(pending.quotaAudit.absenceReviewPending,true);assert.equal(pending.remaining.休,0);assert(!pending.ledger.some(x=>x.date===d(28)&&x.verifiedNoWorkRest));
 console.log('PASS previous night work date, verified election-date no-card shift, 10 occupied versus 9 quota, latest excess preplan, incomplete evidence guard');
+
+// A past formal report with zero paired attendance but without completed
+// absence verification still occupies one day in EVERY quota category.
+for(const category of ['例','休','國']){
+ const date=d(28);
+ const old=roster.__meta[date];
+ roster.__meta[date]={overtimeReport:{id:'FORMAL-'+category,category,code:category+'16-24',planned:false,overtimeStart:'16',overtimeEnd:'24'}};
+ // Use a non-election date in the real month: replace one previous shift.
+ const other=d(25),prior=roster.__meta[other];
+ roster.__meta[other]=roster.__meta[date];delete roster.__meta[date];
+ const previous=e.days[who+'|'+other].state;e.days[who+'|'+other].state='rest';
+ const result=balance(),rows=result.ledger.filter(x=>x.date===other&&x.reportId==='FORMAL-'+category);
+ assert.equal(rows.length,1);assert.equal(rows[0].kind,'reportedPendingAttendance');assert.equal(rows[0].category,category);
+ e.days[who+'|'+other].state=previous;if(prior)roster.__meta[other]=prior;else delete roster.__meta[other];
+ if(old)roster.__meta[date]=old;else delete roster.__meta[date];
+}
+console.log('PASS no-punch formal records retain quota in all three categories');

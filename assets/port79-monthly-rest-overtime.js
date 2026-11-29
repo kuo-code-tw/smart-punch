@@ -330,8 +330,8 @@ function balance(emp,roster,month,snapshot=null,employmentStart=null){
   // Only a non-revoked cloud report ID proves a formal overtime report.
   // Legacy overtime/restQuotaOvertime flags do not prove a pending report or reserve quota.
   // 有報單但仍缺完整出勤，先保留唯一額度為待核對，絕不能重報同一天。
-  if(verified&&r.category==='休'&&actual==='rest'){
-   reserved.休++;
+  if(verified&&actual==='rest'){
+   reserved[r.category]++;
    ledger.push({date:d,kind:'reportedPendingAttendance',category:r.category,actual,reportId:r.id,
      statusNote:'已申報但未核對到完整出勤；保留原申報、待核對'});
    conflicts.push({date:d,reportId:r.id,reason:'已有正式申報編號但尚無完整打卡；不得重報，請核對打卡與班表'});
@@ -1293,15 +1293,19 @@ function manualPlanSelectable(x,month,asOf=today()){
    cats.some(c=>Number(remaining[c])>0);
 }
 function reportProgress(model,empId=null){
- const result=Object.fromEntries(cats.map(c=>[c,{remaining:0,selected:0,saved:0,savedPlans:0,after:0,over:0}]));
+ const result=Object.fromEntries(cats.map(c=>[c,{remaining:0,selected:0,saved:0,savedUncounted:0,savedPlans:0,after:0,over:0}]));
  for(const b of model.balances.filter(b=>empId==null||id(b.emp.empId)===id(empId)))for(const c of cats){
   const rows=(model.rows||[]).filter(r=>id(r.empId)===id(b.emp.empId)&&r.category===c&&!r.planned),saved=rows.filter(r=>r.saved).length,selected=rows.filter(r=>r.checked&&!r.saved).length;
   // A read-back-confirmed plan consumes quota immediately, even before the
   // refreshed snapshot contains it. Once the ledger contains its ID, do not count it twice.
   const ledgerIds=new Set((b.ledger||[]).map(x=>String(x.reportId||'')).filter(Boolean));
   const savedPlans=new Set((model.plannedRows||[]).filter(r=>id(r.empId)===id(b.emp.empId)&&r.category===c&&r.saved===true&&r.id&&!ledgerIds.has(String(r.id))).map(r=>String(r.id))).size;
-  const remaining=Math.max(0,(Number(b.remaining?.[c])||0)-saved-savedPlans),t=result[c];
-  t.remaining+=remaining;t.selected+=selected;t.saved+=saved;t.savedPlans+=savedPlans;t.after+=Math.max(0,remaining-selected);t.over+=Math.max(0,selected-remaining);
+  // A formal report that has already been read back into the ledger has
+  // consumed its quota. Do not subtract it again merely because the row
+  // remains visible with its saved flag after a partial batch or retry.
+  const savedUncounted=rows.filter(r=>r.saved&&(!r.id||!ledgerIds.has(String(r.id)))).length;
+  const remaining=Math.max(0,(Number(b.remaining?.[c])||0)-savedUncounted-savedPlans),t=result[c];
+  t.remaining+=remaining;t.selected+=selected;t.saved+=saved;t.savedUncounted+=savedUncounted;t.savedPlans+=savedPlans;t.after+=Math.max(0,remaining-selected);t.over+=Math.max(0,selected-remaining);
  }
  return result;
 }
@@ -1314,8 +1318,8 @@ function personQuotaProgress(model,empId){
  const p=reportProgress(model,empId);
  return Object.fromEntries(['例','休','國'].map(c=>{
   const count=value=>Math.max(0,Number(value)||0);
-  const confirmed=count((b.formalReported||b.reported)?.[c])+p[c].saved;
-  const used=count(b.off?.[c])+count(b.reported?.[c])+count(b.reserved?.[c])+p[c].saved+p[c].savedPlans;
+  const confirmed=count((b.formalReported||b.reported)?.[c])+p[c].savedUncounted;
+  const used=count(b.off?.[c])+count(b.reported?.[c])+count(b.reserved?.[c])+p[c].savedUncounted+p[c].savedPlans;
   const selected=Math.min(p[c].remaining,p[c].selected);
   return [c,{used,confirmed,remaining:p[c].remaining,selected,afterUsed:used+selected,afterConfirmed:confirmed+selected,afterRemaining:p[c].after,previewAllowed:!model.quotaPreviewSuppressed}];
  }));
@@ -1333,7 +1337,7 @@ function auditText(model,empId){
  const b=model.balances.find(b=>id(b.emp.empId)===id(empId));if(!b)return '';
  const p=reportProgress(model,empId),label={off:'已休',reserved:'預排休',reservedOvertime:'未確認安排（不扣額度）',reported:'正式申報',exemptOvertime:'颱風／純代班加班（不計例休國額度）',reportedPendingAttendance:'已申報／出勤待核對（預留額度）',workedRestUnreported:'休息日有出勤但尚未申報（需核對）',unconfirmed:'缺少申報編號（不扣額度）',unconfirmedAssignment:'人工加班時段待核（不扣額度）',typhoon:'颱風日（不計額度）',election:'選舉日（不計一般額度）',specialDayPreplanConflict:'選舉日重疊預排（不計一般額度，待更正）',leave:'請假（不扣例／休／國）',leavePreplanConflict:'請假重疊預排（不扣額度，原紀錄待核）',absencePending:'工作日無卡・缺勤／待核（不扣休假）',excessRest:'額度以外無卡休息'};
  const lines=[b.emp.name+'｜逐日額度核對',personSummary(model,empId)];
- for(const c of ['例','休','國'])lines.push(c+'：應休 '+b.quota[c]+'－已休 '+b.off[c]+'－預排休 '+b.reserved[c]+'－既有申報 '+b.reported[c]+'－本次已成功 '+p[c].saved+'＝未報 '+p[c].remaining+'；勾選 '+p[c].selected+'，報後 '+p[c].after);
+ for(const c of ['例','休','國'])lines.push(c+'：應休 '+b.quota[c]+'－已休 '+b.off[c]+'－預排休 '+b.reserved[c]+'－既有申報 '+b.reported[c]+'－本次已成功但尚未列入帳本 '+p[c].savedUncounted+'－尚未列入帳本的預排 '+p[c].savedPlans+'＝未報 '+p[c].remaining+'；勾選 '+p[c].selected+'，報後 '+p[c].after);
  lines.push('',...(b.ledger||[]).map(x=>x.date+' '+(x.category||'')+' '+label[x.kind]+
    (x.actual==='rest'&&x.kind==='off'?'（整班無卡）':'')+
    (x.statusNote?'（'+x.statusNote+'）':'')));
