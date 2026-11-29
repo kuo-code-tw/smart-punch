@@ -8070,8 +8070,10 @@ async function p79SaveScheduleOvertimeDraft(draft){
     function p79AuditNationalPeriodLabel(label,empId,date,ctx,rosterShift,meta){
       const value=String(label||'').trim();
       if(!/^國\d{1,2}(?::\d{2})?-\d{1,2}(?::\d{2})?$/.test(value)||
-         typeof p79SpecialOvertimeRulesReady==='undefined'||!p79SpecialOvertimeRulesReady)
+         typeof p79SpecialOvertimeRulesReady==='undefined')
         return {label:value,note:''};
+      if(!p79SpecialOvertimeRulesReady)
+        return {label:'加班待核',note:'正式加班選項尚未核對，原時段 '+value+' 保留於原始紀錄' };
       const configured=p79SpecialOvertimeRows.filter(row=>{
         try{return row[0]==='國'&&p79OvertimePeriodLabel(P79Overtime.report(row))===value;}
         catch(_){return false;}
@@ -8249,7 +8251,7 @@ async function p79SaveScheduleOvertimeDraft(draft){
         workDate!==dayStr&&m?.overtimeReport?.overtimeDate===dayStr&&!p79SpecialNightRosterDate(m.overtimeReport,workDate)&&p79ConfirmedOvertimeReport(m))
         ?p79SubstituteShiftLabel(emp.id,dayStr):'';
       const officialDisplayLabel=creditedOvertime||nightSplitLabel||overtimeLabel;
-      const specialAttendancePreview=!!specialAttendanceLabel&&specialAttendanceLabel!==officialDisplayLabel&&
+      let specialAttendancePreview=!!specialAttendanceLabel&&specialAttendanceLabel!==officialDisplayLabel&&
         (specialAttendanceParts.length>0||!officialDisplayLabel||
           (originalMeta.overtimeReport?.planned===true&&specialAttendanceLabel!=='已出勤')||
           (/^([選颱國])\d/.test(officialDisplayLabel)&&specialAttendanceLabel!=='已出勤'));
@@ -8259,11 +8261,14 @@ async function p79SaveScheduleOvertimeDraft(draft){
       // Check the actual final cell labels, including raw saved shift codes
       // and cross-date credited reports. Do not change the official ledger.
       if(!ownApprovedLeave&&!specialNoPunch){
-        const audit=auditNational(visibleSubstituteLabel||shownShift);
-        if(audit.note){
-          overtimeRuleAudit=audit.note;
-          if(visibleSubstituteLabel)visibleSubstituteLabel=audit.label;
-          else shownShift=audit.label;
+        const audits=String(visibleSubstituteLabel||shownShift).split(/[＋+]/).map(auditNational);
+        overtimeRuleAudit=[...new Set(audits.map(a=>a.note).filter(Boolean))].join('；');
+        if(overtimeRuleAudit){
+          const checked=[...new Set(audits.map(a=>a.label).filter(Boolean))].join('＋');
+          if(visibleSubstituteLabel)visibleSubstituteLabel=checked;
+          else shownShift=checked;
+          // This is a display correction / audit finding, not a changed filing.
+          specialAttendancePreview=true;
         }
       }
       // A verified 03–16 pair can contain both 延04-08 and regular 早08-16.
@@ -8292,7 +8297,7 @@ async function p79SaveScheduleOvertimeDraft(draft){
         // Cloud-confirmed overtime remains a separate quota deduction.
         oldNationalLabel,
         visibleRestKind:(ctx.typhoonDays.has(dayStr)||rosterShift==='颱')?''
-          :p79VisibleRestKind(shownShift,officialDisplayLabel,dayStr.slice(0,7))};
+          :p79VisibleRestKind(shownShift,overtimeRuleAudit?visibleSubstituteLabel:officialDisplayLabel,dayStr.slice(0,7))};
     }
     // On-demand full staff check uses the same precedence as the month grid.
     function p79VisibleRestDayAudit(emp,month,allocation=null) {
@@ -9307,9 +9312,11 @@ async function p79SaveScheduleOvertimeDraft(draft){
             (!selected.ownApprovedLeave||selected.approvedLeaveCode==='颱'||typhoonWorked);
           // A non-destructive 試算表 cell note carries the small "颱日" badge
           // while keeping the editable shift value identical to the UI select.
-          if(eligibleEvent&&selected.shownShift!=='颱')exportTyphoonNotes.push({
-            row:exportRows.length+1,col:5+d-1,date:dayStr,
-            text:'颱日：原班別仍為 '+row[String(d)]+'；同日只算一筆'
+          const notes=[];
+          if(eligibleEvent&&selected.shownShift!=='颱')notes.push('颱日：原班別仍為 '+row[String(d)]+'；同日只算一筆');
+          if(selected.overtimeRuleAudit)notes.push(selected.overtimeRuleAudit);
+          if(notes.length)exportTyphoonNotes.push({
+            row:exportRows.length+1,col:5+d-1,date:dayStr,text:notes.join('；')
           });
         }
 
@@ -9341,7 +9348,7 @@ async function p79SaveScheduleOvertimeDraft(draft){
       if(!configured)throw Error('正式排班設定未完成核對');
       const hasSpecial=p79TyphoonDates().some(d=>d.startsWith(requestedMonth+'-'))||
         (window.P79SpecialOvertime?.electionDates?.()||[]).some(d=>d.startsWith(requestedMonth+'-'));
-      if(hasSpecial&&!p79SpecialOvertimeRulesReady)throw Error('特殊日正式加班規則未完成核對');
+      if(!p79SpecialOvertimeRulesReady)throw Error('正式加班規則未完成核對');
       await p79ScheduleRestClient().refreshIfStale(requestedMonth);
       const state=p79ScheduleRestClient().status(requestedMonth);
       if((requestedMonth<=scheduleTaipeiTodayKey().slice(0,7)||hasSpecial)&&(state.error||state.evidence?.complete!==true))
@@ -9385,6 +9392,11 @@ async function p79SaveScheduleOvertimeDraft(draft){
           return;
         }
       }
+      if(!p79SpecialOvertimeRulesReady){
+        await p79ScheduleReadHiddenJobTitles();
+        if(!p79SpecialOvertimeRulesReady)return alert('正式加班選項尚未核對，請重新讀取設定後再匯出。');
+      }
+      if(currentScheduleMonthKey()!==yearMonth)return alert('月份已變更，請重新匯出');
       const {sortedEmps,exportHeaders,exportRows,exportTyphoonNotes}=p79BuildOfficialScheduleExport(yearMonth,selectedEmployees,showOvertime);
 
       const ws = XLSX.utils.json_to_sheet(exportRows, {
