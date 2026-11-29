@@ -158,6 +158,60 @@ function accountingCsv(rows){
   return '\ufeff'+[cols,...values].map(line=>line.map(safe).join(',')).join('\r\n');
  }
 
+function showBatchCancelProgress(parent,total){
+ const dialog=document.createElement('dialog');
+ dialog.id='p79OvertimeCancelProgress';
+ dialog.dataset.state='working';
+ dialog.setAttribute('aria-labelledby','osCancelProgressTitle');
+ dialog.setAttribute('aria-describedby','osCancelProgressStatus');
+ dialog.style.cssText='width:min(470px,calc(100% - 32px));max-height:85vh;overflow:auto;box-sizing:border-box;padding:24px;border:1px solid #bfdbfe;border-radius:16px;color:#123451;background:#fff;box-shadow:0 18px 55px #23395055';
+ dialog.innerHTML=`<style>
+ #p79OvertimeCancelProgress{--progress-accent:#2563eb;--progress-soft:#eff6ff;--progress-fill:linear-gradient(90deg,#38bdf8,#2563eb)}
+ #p79OvertimeCancelProgress[data-state="success"]{--progress-accent:#047857;--progress-soft:#ecfdf5;--progress-fill:linear-gradient(90deg,#34d399,#059669);border-color:#a7f3d0!important}
+ #p79OvertimeCancelProgress[data-state="warning"]{--progress-accent:#b45309;--progress-soft:#fffbeb;--progress-fill:linear-gradient(90deg,#fbbf24,#d97706);border-color:#fde68a!important}
+ #p79OvertimeCancelProgress[data-state="error"]{--progress-accent:#b91c1c;--progress-soft:#fef2f2;--progress-fill:linear-gradient(90deg,#fb7185,#dc2626);border-color:#fecaca!important}
+ #p79OvertimeCancelProgress .oc-head{display:flex;align-items:center;gap:12px;margin:0 0 18px}
+ #p79OvertimeCancelProgress .oc-icon{display:grid;place-items:center;width:42px;height:42px;border-radius:12px;background:var(--progress-soft);color:var(--progress-accent);font-size:23px;font-weight:800;flex:none}
+ #p79OvertimeCancelProgress h2{margin:0!important;color:var(--progress-accent)!important;font-size:20px!important;font-weight:800!important}
+ #p79OvertimeCancelProgress .oc-summary{display:flex;align-items:center;justify-content:space-between;gap:12px;font-weight:700;font-size:14px;color:#334155;margin-bottom:9px}
+ #p79OvertimeCancelProgress [data-percent]{color:var(--progress-accent);font-size:26px;font-weight:800;font-variant-numeric:tabular-nums}
+ #p79OvertimeCancelProgress .oc-track{height:14px;background:#e0eaf5;border-radius:999px;overflow:hidden;box-shadow:inset 0 1px 2px #1e3a5f15}
+ #p79OvertimeCancelProgress .oc-fill{height:100%;width:0%;background:var(--progress-fill);border-radius:999px;transition:width .3s ease}
+ #p79OvertimeCancelProgress .oc-activity{display:flex;align-items:center;gap:8px;font-size:12px;font-weight:600;color:var(--progress-accent);margin:10px 0 0}
+ #p79OvertimeCancelProgress .oc-spinner{width:14px;height:14px;border:2px solid #bfdbfe;border-top-color:#2563eb;border-radius:50%;animation:p79-oc-spin .85s linear infinite;flex:none}
+ #p79OvertimeCancelProgress:not([data-state="working"]) .oc-activity{display:none!important}
+ #p79OvertimeCancelProgress #osCancelProgressStatus{padding:11px 12px;margin:12px 0 0;border-radius:9px;background:var(--progress-soft);color:#334155;white-space:pre-wrap;overflow-wrap:anywhere;font-size:13px;line-height:1.55}
+ #p79OvertimeCancelProgress [data-detail]{white-space:pre-wrap;overflow-wrap:anywhere;color:var(--progress-accent);font-size:13px;margin:8px 0}
+ #p79OvertimeCancelProgress button{padding:9px 20px!important;border:0!important;border-radius:9px!important;background:var(--progress-accent)!important;color:#fff!important;font-weight:700!important;cursor:pointer}
+ #p79OvertimeCancelProgress button:disabled{background:#cbd5e1!important;color:#475569!important;cursor:default;opacity:1!important}
+ @keyframes p79-oc-spin{to{transform:rotate(360deg)}}
+ @media(prefers-reduced-motion:reduce){#p79OvertimeCancelProgress .oc-spinner{animation:none}#p79OvertimeCancelProgress .oc-fill{transition:none}}
+ </style><div class="oc-head"><span class="oc-icon" data-icon aria-hidden="true">↻</span><h2 id="osCancelProgressTitle">正在批次取消超額預排</h2></div><div class="oc-summary"><span data-count></span><span data-percent></span></div><div class="oc-track" role="progressbar" aria-label="已完成核對筆數" aria-valuemin="0" aria-valuenow="0"><div class="oc-fill"></div></div><div class="oc-activity"><span class="oc-spinner" aria-hidden="true"></span><span>正在處理，請勿關閉視窗</span></div><p id="osCancelProgressStatus" role="status" aria-live="polite"></p><p data-detail></p><div style="display:flex;justify-content:flex-end;margin-top:16px"><button type="button" data-dismiss disabled>確定</button></div>`;
+ const q=s=>dialog.querySelector(s),bar=q('[role=progressbar]'),button=q('[data-dismiss]');
+ let finished=false;bar.setAttribute('aria-valuemax',String(total));
+ function update(message,checked,done,skipped){
+  const pct=Math.floor(Math.max(0,Math.min(total,checked))/total*100);
+  const count='已完成核對 '+checked+'／'+total+' 筆';
+  q('[data-count]').textContent=count;q('[data-percent]').textContent=pct+'%';
+  bar.setAttribute('aria-valuenow',String(checked));bar.setAttribute('aria-valuetext',count+'（'+pct+'%）');
+  q('.oc-fill').style.width=pct+'%';q('[role=status]').textContent=message;
+  q('[data-detail]').textContent='雲端已確認撤銷 '+done+' 筆｜無須處理 '+skipped+' 筆｜尚未完成核對 '+(total-checked)+' 筆';
+ }
+ function finish(checked,done,skipped,failure=''){
+  finished=true;const success=checked===total&&!failure;
+  dialog.dataset.state=success?'success':checked||done?'warning':'error';
+  q('[data-icon]').textContent=success?'✓':checked||done?'!':'×';
+  q('h2').textContent=success?'批次取消處理完成':'批次取消尚未確認完成';
+  update(success?'已完成所有勾選項目的核對。可至「已取消／撤銷」查看紀錄。':'處理已停止：'+failure+'。請重新讀取核對，勿連續重送。',checked,done,skipped);
+  button.disabled=false;button.focus();
+ }
+ dialog.addEventListener('cancel',event=>{if(!finished)event.preventDefault();});
+ dialog.addEventListener('close',()=>dialog.remove(),{once:true});
+ button.onclick=()=>{if(finished)dialog.close();};
+ parent.appendChild(dialog);try{dialog.showModal();}catch(e){dialog.remove();throw e;}
+ update('正在核對雲端班表與考勤，尚未撤銷任何資料。',0,0,0);
+ return {update,finish};
+}
 function open(options={}){
  const ctx=g.p79OvertimeStatusContext;if(!ctx?.canOpen())return alert('沒有加班申報查看權限');
  const initialState=['all','attention','amended','revoked','review','unverified'].includes(options.state)?options.state:'attention';
@@ -285,10 +339,34 @@ function open(options={}){
   link.href=url;link.download='會計加班異動清單_'+q('#osMonth').value+'.csv';
   link.click();setTimeout(()=>URL.revokeObjectURL(url),1000);
  };
- q('#osRevoke').onclick=async()=>{if(busy||!loaded||data?.limited===true||!ctx.canRevoke()||identity()!==account)return;const picked=data.rows.filter(r=>selected.has(r.id)&&status(r)==='review'&&!r.linked&&r.batchSafe);if(!picked.length)return;if(!confirm('確認撤銷以下 '+picked.length+' 筆候選申報？每筆會重新核對，超額解除後不再撤銷其他候選。\n'+picked.map(r=>r.name+' '+r.date+' '+r.type+' '+r.period).join('\n')+'\n原申報與撤銷紀錄會保留；不刪除打卡。'))return;
-  lock(true);let done=0,skipped=0;try{for(const original of picked){if(!ctx.canRevoke()||identity()!==account)throw Error('登入或撤銷權限已變更');message('正在重新核對 '+original.name+' '+original.date+'…');await load();const current=data.rows.find(r=>r.id===original.id&&r.empId===original.empId&&r.date===original.date&&!r.revocation);if(!current||status(current)!=='review'||!current.batchSafe){skipped++;continue;}if(current.linked)throw Error('仍有請假代班連結，未撤銷');if(JSON.stringify(current.report)!==JSON.stringify(original.report))throw Error('原申報內容已變更，請重新核對');const receipt=await ctx.revoke(current,loaded);if(receipt?.revocationVerified!==true||receipt.revocation?.reportId!==current.id)throw Error('撤銷回條未確認');done++;await load();if(!data.rows.some(r=>r.id===current.id&&r.empId===current.empId&&status(r)==='revoked'))throw Error('撤銷已確認，但畫面讀回未完成，請重新讀取核對');}
-   message('已撤銷 '+done+' 筆；已解除超額或無須處理 '+skipped+' 筆。勾選已取消，可篩選「已撤銷」查看紀錄。');ctx.refresh();
-  }catch(e){selected.clear();data=loaded=null;message('已確認撤銷 '+done+' 筆；其餘未確認：'+e.message+'。請重新讀取核對，勿連續重送。');}finally{lock(false);}
+ q('#osRevoke').onclick=async()=>{if(busy||!loaded||data?.limited===true||!ctx.canRevoke()||identity()!==account)return;const picked=data.rows.filter(r=>selected.has(r.id)&&status(r)==='review'&&!r.linked&&r.batchSafe).sort((a,b)=>b.date.localeCompare(a.date)||a.empId.localeCompare(b.empId)||a.id.localeCompare(b.id));if(!picked.length)return;if(!confirm('確認撤銷以下 '+picked.length+' 筆候選申報？每筆會重新核對，超額解除後不再撤銷其他候選。\n'+picked.map(r=>r.name+' '+r.date+' '+r.type+' '+r.period).join('\n')+'\n原申報與撤銷紀錄會保留；不刪除打卡。'))return;
+  lock(true);let done=0,skipped=0,checked=0,progress=null;
+  const updateProgress=text=>{message(text);progress?.update(text,checked,done,skipped);};
+  try{
+   progress=showBatchCancelProgress(el,picked.length);
+   for(const [index,original] of picked.entries()){
+    if(!ctx.canRevoke()||identity()!==account)throw Error('登入或撤銷權限已變更');
+    const label='第 '+(index+1)+'／'+picked.length+' 筆：'+original.name+' '+original.date;
+    updateProgress(label+'｜重新核對考勤與額度');await load();
+    if(data?.limited===true||loaded?.saveContext?.cloud?.overtimeRevocationVersion!==1)throw Error('雲端考勤或撤銷功能尚未確認');
+    const current=data.rows.find(r=>r.id===original.id&&r.empId===original.empId&&r.date===original.date&&!r.revocation);
+    if(!current||status(current)!=='review'||!current.batchSafe){skipped++;checked++;updateProgress(label+'｜無須處理或不再符合安全取消條件');continue;}
+    if(current.linked)throw Error('仍有請假代班連結，未撤銷');
+    if(JSON.stringify(current.report)!==JSON.stringify(original.report))throw Error('原申報內容已變更，請重新核對');
+    updateProgress(label+'｜送出雲端撤銷');
+    const receipt=await ctx.revoke(current,loaded);
+    if(receipt?.revocationVerified!==true||receipt.revocation?.reportId!==current.id)throw Error('撤銷回條未確認');
+    done++;updateProgress(label+'｜已取得回條，正在讀回核對');await load();
+    if(!data.rows.some(r=>r.id===current.id&&r.empId===current.empId&&status(r)==='revoked'))throw Error('撤銷已確認，但畫面讀回未完成，請重新讀取核對');
+    checked++;updateProgress(label+'｜已完成雲端讀回核對');
+   }
+   message('已撤銷 '+done+' 筆；已解除超額或無須處理 '+skipped+' 筆。勾選已取消，可篩選「已取消／撤銷」查看紀錄。');ctx.refresh();
+   progress.finish(checked,done,skipped);
+  }catch(e){
+   selected.clear();data=loaded=null;
+   message('已確認撤銷 '+done+' 筆；其餘未確認：'+e.message+'。請重新讀取核對，勿連續重送。');
+   progress?.finish(checked,done,skipped,e.message||String(e));
+  }finally{lock(false);}
  };
  options();
  if(preferredEmployee){
