@@ -853,6 +853,8 @@
    #p79OvertimeDialog [data-ot-category="例"]{background:#ede9fe!important;color:#5b21b6!important}
    #p79OvertimeDialog [data-ot-category="代"]{background:#cffafe!important;color:#155e75!important}
    #p79OvertimeDialog [data-ot-category="延"]{background:#ffe4e6!important;color:#9f1239!important}
+   #p79OvertimeDialog [data-ot-special="election"]{background:#ffebbf!important;color:#975600!important}
+   #p79OvertimeDialog [data-ot-special="typhoon"]{background:#e9ddfa!important;color:#7040a0!important}
    #p79OvertimeDialog #p79OtForEmp{background:#fff1f2!important;color:#9f1239!important}
    #p79OvertimeDialog #p79OtEmp{background:#ecfeff!important;color:#155e75!important}
    #p79OvertimeDialog #p79OtDate{background:#f0fdf4!important;color:#166534!important}
@@ -970,6 +972,9 @@
    #p79OvertimeOptionsDialog [data-ot-category="例"]{--ot-row:#f0e9ff;--ot-field:#f8f5ff;--ot-ink:#63379b}
    #p79OvertimeOptionsDialog [data-ot-category="代"]{--ot-row:#d9f6fa;--ot-field:#f0fcfe;--ot-ink:#11677b}
    #p79OvertimeOptionsDialog [data-ot-category="延"]{--ot-row:#ffdee5;--ot-field:#fff2f4;--ot-ink:#9e2746}
+   #p79OvertimeOptionsDialog [data-ot-special="election"]{--ot-row:#ffebbf;--ot-field:#fff7e5;--ot-ink:#975600}
+   #p79OvertimeOptionsDialog [data-ot-special="typhoon"]{--ot-row:#e9ddfa;--ot-field:#f7f1ff;--ot-ink:#7040a0}
+   #p79OvertimeOptionsDialog [role="listitem"][data-ot-special="election"],#p79OvertimeOptionsDialog [role="listitem"][data-ot-special="typhoon"]{background:var(--ot-row)!important;color:var(--ot-ink)!important;border-color:var(--ot-ink)!important}
    #p79OvertimeOptionsDialog .p79OtDelete{color:#1e293b!important;background:#f8fafc!important;border:1px solid #94a3b8!important;padding:4px 6px!important;white-space:nowrap}
    #p79OvertimeOptionsDialog .p79-ot-actions{justify-content:center;flex-wrap:wrap;gap:9px;padding:10px 0!important}
    #p79OvertimeOptionsDialog #p79OtSave{font-weight:700}
@@ -1012,12 +1017,17 @@
   return Promise.race([Promise.resolve(task),deadline]).finally(()=>clearTimeout(timer));
  }
  const inputStyle='box-sizing:border-box;width:100%;min-width:0;max-width:100%;text-align:center;padding:7px;border:1px solid #cbd5e1;border-radius:5px;font-size:13px;background:white;color:#0f172a';
+ // Presentation only: special-day code/name wins over the accounting category.
+ function specialColorKind(code,name=''){
+  const c=String(code||'').trim(),n=String(name||'').trim();
+  return /^選/.test(c)?'election':/^颱/.test(c)?'typhoon':/選舉|投票/.test(n)?'election':/颱風|颱假/.test(n)?'typhoon':'';
+ }
  function editorRow(row){
   const v=[...row.slice(0,9),ruleType(row)].map(x=>String(x??''));
   const field=(i,label,number=false)=>'<input data-col="'+i+'" aria-label="'+esc(label)+'" value="'+esc(v[i])+'" '+(number?'type="number" min="0" step="0.01"':'type="text"')+'>';
   const category='<select data-col="0" aria-label="加班假別">'+types.filter(t=>t!=='代'||v[0]==='代').map(t=>'<option value="'+t+'" '+(t===v[0]?'selected':'')+'>'+esc(typeLabel[t])+'</option>').join('')+'</select>';
   const position='<select data-col="8" aria-label="加班位置">'+[['full','全段'],['after','班後'],['before','班前']].map(([value,label])=>'<option value="'+value+'" '+(v[8]===value?'selected':'')+'>'+label+'</option>').join('')+'</select>';
-  return '<tr data-ot-active="true" data-ot-key="'+esc(ruleKey(row))+'" data-ot-legacy-builtin="'+(row.length===9?'1':'0')+'" data-ot-original-category="'+esc(row[0])+'" data-ot-category="'+esc(v[0])+'">'+
+  return '<tr data-ot-active="true" data-ot-key="'+esc(ruleKey(row))+'" data-ot-legacy-builtin="'+(row.length===9?'1':'0')+'" data-ot-original-category="'+esc(row[0])+'" data-ot-category="'+esc(v[0])+'" data-ot-special="'+specialColorKind(v[1],v[9])+'">'+
    '<td>'+category+'</td><td>'+field(1,'出勤時段')+'</td><td>'+field(2,'實際加班時數',true)+'</td><td>'+field(3,'換算時數',true)+'</td>'+
    '<td>'+field(4,'正常起')+'</td><td>'+field(5,'正常迄')+'</td><td>'+field(6,'加班起')+'</td><td>'+field(7,'加班迄')+'</td>'+
    '<td>'+position+'</td><td>'+field(9,'加班類型名稱')+'</td>'+
@@ -1088,7 +1098,7 @@
      empty.style.cssText='padding:14px;text-align:center;color:#64748b';list.append(empty);return;
     }
     customTypes.forEach(([name,category],index)=>{
-     const item=document.createElement('div');item.setAttribute('role','listitem');item.dataset.otCategory=category;
+     const item=document.createElement('div');item.setAttribute('role','listitem');item.dataset.otCategory=category;item.dataset.otSpecial=specialColorKind('',name);
      item.style.cssText='display:inline-flex;align-items:center;justify-content:space-between;gap:5px;padding:2px 5px;border:1px solid #dbe4ee;border-radius:5px;background:#fff;min-height:28px;font-size:12px';
      const label=document.createElement('span');label.textContent=name;
      const button=document.createElement('button');button.type='button';button.className='p79OtDeleteType';
@@ -1172,12 +1182,15 @@
    }
    renderRoleTypeDefaults();
    // Row type and accounting category are fixed; no dropdown selection required.
+   const updateSpecialColor=tr=>{if(tr)tr.dataset.otSpecial=specialColorKind(tr.querySelector('[data-col="1"]')?.value,tr.querySelector('[data-col="9"]')?.value);};
+   body.addEventListener('input',e=>{if(e.target.matches('[data-col="1"],[data-col="9"]'))updateSpecialColor(e.target.closest('tr'));});
    body.addEventListener('change',e=>{
      if(!e.target.matches('select[data-col="0"]'))return;
      const tr=e.target.closest('tr'),previous=tr.dataset.otCategory,next=e.target.value;
      tr.dataset.otCategory=next;
      const name=tr.querySelector('[data-col="9"]');
      if(name&&(!name.value.trim()||canonicalType(name.value)===typeLabel[previous]))name.value=typeLabel[next];
+     updateSpecialColor(tr);
      if(previous!==next){
       if(next==='延'){
        tr.querySelector('[data-col="4"]').value='08';tr.querySelector('[data-col="5"]').value='16';
@@ -1929,13 +1942,13 @@
     // Display existing cloud periods even if roster cannot verify them.
     const hint=choices.length?'請選擇實際加班時段':diagnostic.archived?'此類型時段仍封存，尚未開放申報':!typeOptions(dialogRuleConfig(),rows).length?'請先新增加班類型及出勤時段':!kind.value?'請先選擇加班類型':'此類型尚未設定出勤時段';
     select.innerHTML='<option value="">'+hint+'</option>'+
-      choices.map(({row,index})=>'<option data-ot-category="'+row[0]+'" value="'+index+'">'+
+      choices.map(({row,index})=>'<option data-ot-category="'+row[0]+'" data-ot-special="'+specialColorKind(row[1],ruleType(row))+'" value="'+index+'">'+
        esc(displayPeriodCode(row))+'</option>').join('');
     select.value=previous!==''&&choices.some(item=>String(item.index)===previous)?previous:'';
     preview();
    };
-   function preview(){const r=selectedRow();const originalLocked=!!(prefill.lockOriginal&&prefill.savedReport&&prefill.reportId);for(const field of [kind,select,el.querySelector('#p79OtPreview')])field.setAttribute?.('data-ot-category',r?.[0]||'');refreshPairPeople();forSelect.disabled=originalLocked||!!prefill.leaveHandoffId||!!prefill.independentOvertime||!['代','延'].includes(r?.[0]);empSelect.disabled=originalLocked||!!prefill.leaveHandoffId&&r?.[0]==='代'&&!(prefill.allowedEmpIds?.length>1);if(empSelect.disabled)empSelect.value=String(prefill.empId||'');el.querySelector('#p79OtForWrap').style.display=prefill.independentOvertime?'none':['代','延'].includes(r?.[0])?'flex':'none';if(prefill.independentOvertime)forSelect.value='';else if(prefill.leaveHandoffId||originalLocked)forSelect.value=String(prefill.forEmpId||'');else if(!['代','延'].includes(r?.[0]))forSelect.value='';el.querySelector('#p79OtPreview').textContent=r&&matches(r)?'出勤時段 '+displayPeriodCode(r)+(r[0]==='延'?'｜正常班 '+r[4]+'-'+r[5]:'')+'｜申報 '+r[2]+' 小時｜換算 '+(r[3]===''?'未設定':r[3]+' 小時'):(!typeOptions(dialogRuleConfig(),rows).length?'雲端尚未新增加班類型，請先按「＋新增／管理加班類型與時段」新增類型及時段':!kind.value?'請先選擇加班類型':rows.some(matches)?'尚未選定出勤時段，請核對班表或實際打卡':'此加班類型尚未建立出勤時段，請先到加班選項管理新增');if(r?.[0]==='代'){const worker=people.find(e=>String(e.empId)===String(empSelect.value)),target=people.find(e=>String(e.empId)===String(forSelect.value));el.querySelector('#p79OtPreview').textContent+='｜代班：'+(worker?.name||'未選擇')+'｜請假：'+(target?.name||'未選擇');}}
-   const refreshTypes=()=>{const previous=kind.value,options=typeOptions(dialogRuleConfig(),rows);kind.innerHTML=(options.length?'':'<option value="">尚未新增任何加班類型</option>')+options.map(x=>'<option data-ot-category="'+x.category+'" value="'+esc(x.name)+'">'+esc(x.name)+'</option>').join('');if(options.some(x=>x.name===previous))kind.value=previous;refresh();};
+   function preview(){const r=selectedRow();const originalLocked=!!(prefill.lockOriginal&&prefill.savedReport&&prefill.reportId);for(const field of [kind,select,el.querySelector('#p79OtPreview')]){field.setAttribute?.('data-ot-category',r?.[0]||'');field.setAttribute?.('data-ot-special',r?specialColorKind(r[1],ruleType(r)):specialColorKind('',kind.value));}refreshPairPeople();forSelect.disabled=originalLocked||!!prefill.leaveHandoffId||!!prefill.independentOvertime||!['代','延'].includes(r?.[0]);empSelect.disabled=originalLocked||!!prefill.leaveHandoffId&&r?.[0]==='代'&&!(prefill.allowedEmpIds?.length>1);if(empSelect.disabled)empSelect.value=String(prefill.empId||'');el.querySelector('#p79OtForWrap').style.display=prefill.independentOvertime?'none':['代','延'].includes(r?.[0])?'flex':'none';if(prefill.independentOvertime)forSelect.value='';else if(prefill.leaveHandoffId||originalLocked)forSelect.value=String(prefill.forEmpId||'');else if(!['代','延'].includes(r?.[0]))forSelect.value='';el.querySelector('#p79OtPreview').textContent=r&&matches(r)?'出勤時段 '+displayPeriodCode(r)+(r[0]==='延'?'｜正常班 '+r[4]+'-'+r[5]:'')+'｜申報 '+r[2]+' 小時｜換算 '+(r[3]===''?'未設定':r[3]+' 小時'):(!typeOptions(dialogRuleConfig(),rows).length?'雲端尚未新增加班類型，請先按「＋新增／管理加班類型與時段」新增類型及時段':!kind.value?'請先選擇加班類型':rows.some(matches)?'尚未選定出勤時段，請核對班表或實際打卡':'此加班類型尚未建立出勤時段，請先到加班選項管理新增');if(r?.[0]==='代'){const worker=people.find(e=>String(e.empId)===String(empSelect.value)),target=people.find(e=>String(e.empId)===String(forSelect.value));el.querySelector('#p79OtPreview').textContent+='｜代班：'+(worker?.name||'未選擇')+'｜請假：'+(target?.name||'未選擇');}}
+   const refreshTypes=()=>{const previous=kind.value,options=typeOptions(dialogRuleConfig(),rows);kind.innerHTML=(options.length?'':'<option value="">尚未新增任何加班類型</option>')+options.map(x=>'<option data-ot-category="'+x.category+'" data-ot-special="'+specialColorKind('',x.name)+'" value="'+esc(x.name)+'">'+esc(x.name)+'</option>').join('');if(options.some(x=>x.name===previous))kind.value=previous;refresh();};
    function syncApprovedLeaveDate(){
     const forId=String(forSelect.value||'');
     approvedDates=approvedLeaveDateChoices(leaveRecords,forId);
