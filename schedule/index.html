@@ -1736,7 +1736,7 @@ document.documentElement.dataset.p79SchedulePage=new URLSearchParams(location.se
             </div>
             <div>
               <h1 class="text-lg font-black text-slate-800 dark:text-slate-100">全月智慧排班管理系統</h1>
-              <p class="text-[11px] text-slate-500 dark:text-slate-400">79號碼頭雲端智慧系統｜人資主檔共用｜版本 2026.11.29.160（特殊日跨日歸屬）</p>
+              <p class="text-[11px] text-slate-500 dark:text-slate-400">79號碼頭雲端智慧系統｜人資主檔共用｜版本 2026.11.29.161（兩系統正式班表共用匯出）</p>
             </div>
           </div>
           <div id="scheduleEditLockStatus" class="px-3 py-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-xs font-black text-slate-600 dark:text-slate-300">
@@ -1950,8 +1950,9 @@ document.documentElement.dataset.p79SchedulePage=new URLSearchParams(location.se
       return normalizeSchedulePermissionLevel(data?.systemPermissions?.schedule, 'none');
     }
 
+    const p79ScheduleExportBridgeMode=window.parent!==window&&new URLSearchParams(location.search).get('p79RosterExport')==='1';
     function canManageSchedule() {
-      return scheduleAccessLevel === 'manage';
+      return !p79ScheduleExportBridgeMode && scheduleAccessLevel === 'manage';
     }
 
     const SCHEDULE_LOCK_HEARTBEAT_MS = 20000; // 自己持有鎖：30秒續租
@@ -3962,6 +3963,12 @@ document.documentElement.dataset.p79SchedulePage=new URLSearchParams(location.se
     }
 
     document.addEventListener('DOMContentLoaded', async function() {
+      if(p79ScheduleExportBridgeMode){
+        // Resolve only in the same-origin attendance iframe; no edit lock, auto-sync, or writes.
+        const task=p79OfficialRosterExportBridge();
+        window.P79OfficialRosterExportReady=task.then(result=>({month:result.month,build:result.build}),error=>({error:String(error?.message||error)}));
+        return;
+      }
       // 排班系統依「人資管理系統 → 七大系統權限」開放。
       const ssoOk = await consumePort79SsoHandoff();
       if (!ssoOk) {
@@ -9191,34 +9198,11 @@ async function p79SaveScheduleOvertimeDraft(draft){
       return {detail,totals:[...totals.values()]};
     }
 
-    async function exportScheduleToExcel() {
-      if(typeof XLSX==='undefined'&&!await p79LoadScheduleExcel())return;
-      const yearMonth = document.getElementById('month-picker').value;
-      const [year, month] = yearMonth.split('-').map(Number);
-      const totalDays = getDaysInMonth(year, month);
-
-      const selection=await window.P79ScheduleTransferRoles.select({employees,mode:'export',month:yearMonth,priority:getRolePriority,includeOvertimeOption:true});
-      if(!selection)return;
-      const selectedRoles=Array.isArray(selection)?selection:selection.roles;
-      const showOvertime=Array.isArray(selection)||selection.showOvertime!==false;
-      if(document.getElementById('month-picker').value!==yearMonth)return alert('月份已變更，請重新選擇匯出職稱');
-      const selectedEmployees=window.P79ScheduleTransferRoles.filter(employees,selectedRoles);
-      if(!selectedEmployees.length)return alert('已勾選的職稱目前沒有人員');
-      // 排班畫面可能已讀齊考勤；有特殊日時才需要確認該證據。
-      // 不允許在核對失敗時靜默匯出原班別，造成颱／選遺失。
-      const typhoonMarkers=typeof p79TyphoonDates==='function'?p79TyphoonDates():[];
-      const hasSpecialDays=typhoonMarkers.some(day=>day.startsWith(yearMonth+'-'))||
-        (window.P79SpecialOvertime?.electionDates?.()||[]).some(day=>day.startsWith(yearMonth+'-'));
-      const fromProvisional=p79ScheduleSourceState.month===yearMonth&&p79ScheduleSourceState.kind==='provisional';
-      // 備援缺少正式考勤證據時仍允許下載備援原貌，但報表須標示「未核對」。
-      if(hasSpecialDays&&!fromProvisional&&p79ScheduleRestClient().status(yearMonth).evidence.complete!==true){
-        await p79ScheduleRestClient().refreshIfStale(yearMonth);
-        if(p79ScheduleRestClient().status(yearMonth).evidence.complete!==true){
-          alert('本月考勤尚未完成核對，無法正確判斷颱風／選舉日無打卡情形，請先完成考勤同步再匯出。');
-          return;
-        }
-      }
-      const sortedEmps = selectedEmployees.sort((a, b) => {
+    // One canonical roster export model used by both systems. No writes.
+    function p79BuildOfficialScheduleExport(yearMonth,selectedEmployees,showOvertime=true){
+      const [year,month]=yearMonth.split('-').map(Number);
+      const totalDays=getDaysInMonth(year,month);
+      const sortedEmps = [...selectedEmployees].sort((a, b) => {
         const rDiff = getRolePriority(a.role) - getRolePriority(b.role);
         if (rDiff !== 0) return rDiff;
         const gDiff = getGroupPriority(a.group) - getGroupPriority(b.group);
@@ -9271,6 +9255,77 @@ async function p79SaveScheduleOvertimeDraft(draft){
 
         exportRows.push(row);
       });
+
+      return {sortedEmps,exportHeaders,exportRows,exportTyphoonNotes};
+    }
+
+    async function p79OfficialRosterExportBridge(){
+      const requestedMonth=new URLSearchParams(location.search).get('month')||'';
+      if(!/^\d{4}-(0[1-9]|1[0-2])$/.test(requestedMonth))throw Error('匯出月份不正確');
+      if(!await consumePort79SsoHandoff())throw Error('沒有排班查看權限或登入已失效');
+      scheduleAccessLevel='view'; // Never acquire an edit lock or enable a cloud write in this frame.
+      const token=currentPort79SsoToken();
+      document.getElementById('month-picker').value=requestedMonth;
+      const [first,last]=scheduleMonthBounds(requestedMonth);
+      document.getElementById('scheduleDateFrom').value=first;
+      document.getElementById('scheduleDateTo').value=last;
+      p79ScheduleSourceState={month:requestedMonth,kind:'loading',savedAt:0,error:''};
+      const [loaded,configured]=await Promise.all([
+        loadCloudData(false),
+        p79ScheduleReadHiddenJobTitles(),
+        window.P79SpecialDaysEditor.refresh()
+      ]);
+      if(!loaded||!p79ScheduleHasOfficialData()||p79ScheduleSourceState.kind!=='live'||p79ScheduleSourceState.error)
+        throw Error('正式雲端班表未完成核對，不可匯出備援或快取');
+      if(p79ScheduleGroupHistoryUnverifiedMonth===requestedMonth)throw Error('班表組別歷史尚未核對');
+      if(!configured)throw Error('正式排班設定未完成核對');
+      const hasSpecial=p79TyphoonDates().some(d=>d.startsWith(requestedMonth+'-'))||
+        (window.P79SpecialOvertime?.electionDates?.()||[]).some(d=>d.startsWith(requestedMonth+'-'));
+      if(hasSpecial&&!p79SpecialOvertimeRulesReady)throw Error('特殊日正式加班規則未完成核對');
+      await p79ScheduleRestClient().refreshIfStale(requestedMonth);
+      const state=p79ScheduleRestClient().status(requestedMonth);
+      if((requestedMonth<=scheduleTaipeiTodayKey().slice(0,7)||hasSpecial)&&(state.error||state.evidence?.complete!==true))
+        throw Error('正式考勤尚未核對完成：'+(state.error||'資料不完整'));
+      if(token!==currentPort79SsoToken()||requestedMonth!==currentScheduleMonthKey()||!p79ScheduleHasOfficialData())
+        throw Error('排班登入或月份已變更');
+      return {month:requestedMonth,token,build(allowedIds){
+        if(token!==currentPort79SsoToken()||!p79ScheduleHasOfficialData())throw Error('排班登入已變更');
+        if(!Array.isArray(allowedIds))throw Error('缺少考勤匯出人員範圍');
+        const ids=new Set(allowedIds.map(id=>String(id).trim().toUpperCase()));
+        const selected=employees.filter(emp=>ids.has(String(emp.id).trim().toUpperCase()));
+        const model=p79BuildOfficialScheduleExport(requestedMonth,selected,true);
+        return {month:requestedMonth,headers:model.exportHeaders,rows:model.exportRows,notes:model.exportTyphoonNotes};
+      }};
+    }
+
+    async function exportScheduleToExcel() {
+      if(typeof XLSX==='undefined'&&!await p79LoadScheduleExcel())return;
+      const yearMonth = document.getElementById('month-picker').value;
+      const [year, month] = yearMonth.split('-').map(Number);
+      const totalDays = getDaysInMonth(year, month);
+
+      const selection=await window.P79ScheduleTransferRoles.select({employees,mode:'export',month:yearMonth,priority:getRolePriority,includeOvertimeOption:true});
+      if(!selection)return;
+      const selectedRoles=Array.isArray(selection)?selection:selection.roles;
+      const showOvertime=Array.isArray(selection)||selection.showOvertime!==false;
+      if(document.getElementById('month-picker').value!==yearMonth)return alert('月份已變更，請重新選擇匯出職稱');
+      const selectedEmployees=window.P79ScheduleTransferRoles.filter(employees,selectedRoles);
+      if(!selectedEmployees.length)return alert('已勾選的職稱目前沒有人員');
+      // 排班畫面可能已讀齊考勤；有特殊日時才需要確認該證據。
+      // 不允許在核對失敗時靜默匯出原班別，造成颱／選遺失。
+      const typhoonMarkers=typeof p79TyphoonDates==='function'?p79TyphoonDates():[];
+      const hasSpecialDays=typhoonMarkers.some(day=>day.startsWith(yearMonth+'-'))||
+        (window.P79SpecialOvertime?.electionDates?.()||[]).some(day=>day.startsWith(yearMonth+'-'));
+      const fromProvisional=p79ScheduleSourceState.month===yearMonth&&p79ScheduleSourceState.kind==='provisional';
+      // 備援缺少正式考勤證據時仍允許下載備援原貌，但報表須標示「未核對」。
+      if(hasSpecialDays&&!fromProvisional&&p79ScheduleRestClient().status(yearMonth).evidence.complete!==true){
+        await p79ScheduleRestClient().refreshIfStale(yearMonth);
+        if(p79ScheduleRestClient().status(yearMonth).evidence.complete!==true){
+          alert('本月考勤尚未完成核對，無法正確判斷颱風／選舉日無打卡情形，請先完成考勤同步再匯出。');
+          return;
+        }
+      }
+      const {sortedEmps,exportHeaders,exportRows,exportTyphoonNotes}=p79BuildOfficialScheduleExport(yearMonth,selectedEmployees,showOvertime);
 
       const ws = XLSX.utils.json_to_sheet(exportRows, {
         header: exportHeaders,
