@@ -214,8 +214,21 @@ function balance(emp,roster,month,snapshot=null,employmentStart=null){
    (Array.isArray(declaredTyphoon)&&declaredTyphoon.includes(d))||
    String(roster[d]||'').trim()==='颱'));
  const exemptReportDates=new Set(restQuotaExemptDates(emp,roster,dates,snapshot));
- // V141: shared election quota exclusion.
- const electionProtected=new Set(dates.filter(d=>g.p79RestElectionQuotaExcluded?.(d,roster,roster.__meta?.[d]||{})===true));
+ // A verified no-punch ordinary workday is the same rest day shown by the
+ // schedule grid. Election overtime on the preceding work date does not
+ // make an unworked middle shift on the election date a second worked day.
+ const verifiedOrdinaryOff=new Set(dates.filter(d=>{
+  const meta=roster.__meta?.[d]||{};
+  return ['早','中','晚'].includes(String(roster[d]||'').trim())&&
+    !confirmedReport(meta,meta.overtimeReport)&&!hasActiveExtraReport(meta)&&
+    !meta.forEmpId&&!meta.coverAssignmentId&&meta.type!=='substitute'&&
+    !g.P79RestAttendance?.isLeaveDay(snapshot,emp.empId,d,roster)&&
+    !(snapshot?.leaveDates||[]).includes(id(emp.empId)+'|'+d)&&
+    !(snapshot?.leaveCoverAssignments||[]).some(a=>d>=a.startDate&&d<=a.endDate&&
+      (id(a.leaveEmpId)===id(emp.empId)||(a.workerIds||[]).some(x=>id(x)===id(emp.empId))))&&
+    g.P79RestAttendance?.verifiedNoWork?.(snapshot,emp.empId,d)===true;
+ }));
+ const electionProtected=new Set(dates.filter(d=>!verifiedOrdinaryOff.has(d)&&g.p79RestElectionQuotaExcluded?.(d,roster,roster.__meta?.[d]||{})===true));
  const nonQuotaDates=new Set([...typhoonProtected,...exemptReportDates,...electionProtected]);
  const leaveBlockedReports=dates.filter(d=>leaveOverlapQuotaState(snapshot,emp.empId,d,roster)==='excluded');
  // Any 休/例/國 roster day with one complete IN/OUT pair is an actual attended day.
@@ -247,6 +260,11 @@ function balance(emp,roster,month,snapshot=null,employmentStart=null){
  for(const d of dates){const m=roster.__meta?.[d]||{},r=m.overtimeReport,allocation=allocated[d];
   const actual=g.P79RestAttendance?.state(snapshot,emp.empId,d)||'unknown';
   if(typhoonProtected.has(d)){ledger.push({date:d,kind:'typhoon',category:'',actual});continue;}
+  if(verifiedOrdinaryOff.has(d)){
+   off.休++;
+   ledger.push({date:d,kind:'off',category:'休',actual,verifiedNoWorkRest:true,statusNote:'正式考勤已核實原排工作班整班無卡，依排班畫面判休，計入休息日額度'});
+   continue;
+  }
   if(electionProtected.has(d)){
    const conflict=confirmedReport(m,r)&&r.planned===true&&isMonthlyRestDeclaration(r,m)&&!/^選/.test(String(r.code||''))&&!/選舉|投票/.test(String(r.typeName||''));
    ledger.push({date:d,kind:conflict?'specialDayPreplanConflict':'election',category:'',actual,reportId:r?.id,statusNote:conflict?'一般未休假預排與選舉日重疊，原紀錄待更正':'選舉日獨立計算，不占例休國額度'});
@@ -389,7 +407,14 @@ function balance(emp,roster,month,snapshot=null,employmentStart=null){
  const totalRemaining=Math.max(0,totalQuota-totalOccupied);
  const categoryExcess=Object.fromEntries(cats.map(c=>[c,Math.max(0,off[c]+reserved[c]+reported[c]-counts[c])]));
  const quotaBlocked=evidenceReady&&(totalExcess>0||cats.some(c=>categoryExcess[c]>0));
- const quotaAudit={evidenceReady,totalQuota,totalOccupied,totalExcess,categoryExcess,quotaBlocked,missingRest,excessPlanIds:[],excessPlanBlockReasons:{}};
+ const absenceReviewPending=snapshot?.requiresVerifiedAbsence===true&&(!snapshot?.attendanceEvidence?.absenceAuditReady||
+  dates.some(d=>d<today()&&['早','中','晚'].includes(String(roster[d]||'').trim())&&
+    !typhoonProtected.has(d)&&!g.P79RestAttendance?.isLeaveDay(snapshot,emp.empId,d,roster)&&
+    !confirmedReport(roster.__meta?.[d]||{},roster.__meta?.[d]?.overtimeReport)&&
+    ['rest','unknown'].includes(g.P79RestAttendance?.state(snapshot,emp.empId,d))&&
+    !verifiedOrdinaryOff.has(d)&&!exemptReportDates.has(d)));
+ if(absenceReviewPending)conflicts.push({date:'',reason:'有原排工作日的無卡狀態尚未完成正式核對，暫停新增未休假加班'});
+ const quotaAudit={evidenceReady,totalQuota,totalOccupied,totalExcess,categoryExcess,quotaBlocked,absenceReviewPending,missingRest,excessPlanIds:[],excessPlanBlockReasons:{}};
  if(quotaBlocked&&!totalExcess)conflicts.push({date:'',reason:'單一假別已超額，暫停全部新增未休假加班，先核對既有假別及預排'});
  if(quotaBlocked){
   if(totalExcess)conflicts.push({date:'',reason:'整月已休、預排休與既有申報合計超出額度 '+totalExcess+' 天；不得再補位，既有申報集中待核'});
@@ -430,7 +455,7 @@ function balance(emp,roster,month,snapshot=null,employmentStart=null){
   for(const x of safe){const key=String(x.reportId);if(left[x.category]>0){quotaAudit.excessPlanIds.push(key);left[x.category]--;}else quotaAudit.excessPlanBlockReasons[key]='較晚日期的同假別預排已足以解除超額';}
  }
  // A category mismatch cannot manufacture an additional day beyond the total.
- let available=quotaBlocked?0:evidenceReady?totalRemaining:Infinity;
+ let available=quotaBlocked||absenceReviewPending?0:evidenceReady?totalRemaining:Infinity;
  const remaining={};
  for(const c of ['例','休','國']){remaining[c]=Math.min(available,Math.max(0,counts[c]-off[c]-reported[c]-reserved[c]));available-=remaining[c];}
  const unused=Object.fromEntries(cats.map(c=>[c,Math.max(0,counts[c]-off[c]-reserved[c])]));
@@ -1033,6 +1058,7 @@ function monthlyQuotaWriteIssue(snapshot,emp,month,category,date,reportId){
  const existing=roster.__meta?.[date]?.overtimeReport;
  if(existing?.id&&String(existing.id)!==String(reportId))return '當日已有申報或預排';
  let b;try{b=balance(emp,roster,month,snapshot);}catch(e){return String(e.message||e);}
+ if(b.quotaAudit?.absenceReviewPending)return '原排工作日無卡狀態尚未完成正式核對，不再新增';
  if(b.quotaAudit?.quotaBlocked)return '已有例／休／國超額，停止新增，請先核對既有申報及預排';
  if(!b.dates.includes(date)||!(b.remaining[category]>0))return '最新雲端'+category+'額度不足，不再新增';
  return '';
