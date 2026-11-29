@@ -50,7 +50,17 @@ function forShift(startMs,endMs,clockInText=''){
  if(pending&&hour>=22){const nextDate=new Date(Date.parse(taipeiDate(start)+'T00:00:00Z')+DAY_MS).toISOString().slice(0,10);end=Date.parse(nextDate+'T00:00:00+08:00')+1;}
  return overlap(start,end).map(item=>({...item,pending,hours:pending?null:item.hours}));
 }
-g.P79SpecialOvertime={electionDates,normalizeDate,kindsForDate,overlap,forShift,signature:()=>JSON.stringify([[...OFFICIAL_ELECTION_DATES],g.localStorage?.getItem(TYPHOON_KEY)||'',g.localStorage?.getItem(ELECTION_KEY)||'',g.localStorage?.getItem('p79-election-days-configured-v1')||'',g.localStorage?.getItem('p79_official_calendar_annotations_v1')||''])};
+// V140: return only a fully covered single election-day interval.
+function electionDateForRule(date,rule){
+ const minutes=x=>{const m=String(x??'').trim().match(/^(\d{1,2})(?::(\d{2}))?$/);if(!m)return NaN;const h=+m[1],n=+(m[2]||0);return h<=24&&n<60&&(h!==24||n===0)?h*60+n:NaN;};
+ let a=minutes(rule?.overtimeStart),b=minutes(rule?.overtimeEnd);
+ if(a===0&&/24(?::00)?\s*[-–—～]\s*0?8/.test(String(rule?.code||'')))a=1440;
+ const duration=(b-a+1440)%1440,base=Date.parse(normalizeDate(date)+'T00:00:00+08:00');
+ if(!Number.isFinite(base)||!Number.isFinite(duration)||duration<=0)return '';
+ const parts=overlap(base+a*60000,base+(a+duration)*60000).filter(p=>p.kinds.some(k=>k.kind==='election'));
+ return parts.length===1&&parts[0].minutes===duration?parts[0].date:'';
+}
+g.P79SpecialOvertime={electionDates,normalizeDate,kindsForDate,overlap,forShift,electionDateForRule,signature:()=>JSON.stringify([[...OFFICIAL_ELECTION_DATES],g.localStorage?.getItem(TYPHOON_KEY)||'',g.localStorage?.getItem(ELECTION_KEY)||'',g.localStorage?.getItem('p79-election-days-configured-v1')||'',g.localStorage?.getItem('p79_official_calendar_annotations_v1')||''])};
 
 function installWorkhoursAttendanceBridge(){
  const doc=g.document;
