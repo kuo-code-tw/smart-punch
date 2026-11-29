@@ -14368,6 +14368,26 @@ function p79WorkSpecialDisplayName(code,category,name){
  if(category==='延'||/^選延|^颱延/.test(c))return '';
  return /^選/.test(c)||/選舉|投票/.test(n)||n==='選舉日'?'固定假日加班':/^颱/.test(c)||/颱風|颱假/.test(n)?'颱風日':'';
 }
+// Use the actual selected period/category, not the translated display name or ledger source.
+function p79WorkOvertimeColorClass(row,inlineRule=null){
+ const period=row.specialPriorityReviewPart?.row||row.specialSplitPart?.row;
+ const report=row.overtimeReport;
+ const selected=period||(!report&&inlineRule?inlineRule:null);
+ const code=String(selected?.[1]||report?.code||row.electionPeriodCode||'').trim();
+ const category=String(selected?.[0]||report?.category||(!report&&row.electionPeriodCode?'國':''));
+ const name=String(selected?.[9]||report?.typeName||'');
+ if(category==='延'||/^延|^選延|^颱延/.test(code))return 'bg-pink-100 text-pink-900';
+ if(/^選/.test(code)||/選舉|投票/.test(name))return 'bg-orange-100 text-orange-900';
+ if(/^颱/.test(code)||/颱風|颱假/.test(name))return 'bg-purple-100 text-purple-900';
+ if(!selected&&!report&&Number(row.specialOvertimeMinutes)>0){
+  if(row.specialOvertimeLabels?.includes('選')||row.electionDates?.length)return 'bg-orange-100 text-orange-900';
+  if(row.specialOvertimeLabels?.includes('颱'))return 'bg-purple-100 text-purple-900';
+ }
+ if(category==='國'||/^國/.test(code)||/固定假日|國定假日/.test(name))return 'bg-green-100 text-green-900';
+ if(category==='休'||/^休/.test(code))return 'bg-blue-100 text-blue-900';
+ if(category==='例'||/^例/.test(code))return 'bg-rose-100 text-rose-900';
+ return '';
+}
 function p79WorkSpecialPendingText(name,code,hours,converted,status){
  return [name,code+' '+hours+'h',status,converted==null||converted===''?'換算待核對':'換 '+converted+'h'].filter(Boolean).join('｜');
 }
@@ -15555,7 +15575,7 @@ function p79OvertimePeriodLabel(report){
                     ?p79WorkSpecialPendingText(p79WorkSpecialDisplayName(row.electionPeriodCode,'國','選舉日'),row.electionPeriodCode,row.specialReportMinutes/60,row.electionPreviewConversion,row.electionConflict?'原申報待更正':'待申報'):'';
                 const splitPreview=splitPart&&specialPartName&&!row.overtimeReport
                     ?p79WorkSpecialPendingText(specialPartName,splitPart.row[1],splitPart.minutes/60,splitPart.convertedHours,'待申報'):'';
-                const specialDisplayName=specialPartName||p79WorkSpecialDisplayName(row.overtimeReport?.code,row.overtimeReport?.category,row.overtimeReport?.typeName)||(electionPreview?p79WorkSpecialDisplayName(row.electionPeriodCode,'國','選舉日'):'');
+                const overtimeColorClass=p79WorkOvertimeColorClass(row,inlineCandidate?.rule);
                 const overtimeShortText=priorityReviewText||splitPreview||[
                     row.timeCheckRequired?(noPunchRest?'疑似多報・無卡':'出勤待核'):'',
                     !row.timeCheckRequired&&row.overtimeReport?.attendanceReview?'已出勤・申報時段待核':'',
@@ -15600,7 +15620,7 @@ function p79OvertimePeriodLabel(report){
                     <td data-label="上班簽到" class="px-3 py-3 font-mono whitespace-nowrap">${clockInCell}</td>
                     <td data-label="下班簽退" class="px-3 py-3 font-mono whitespace-nowrap">${clockOutCell}</td>
                     <td data-label="出勤時數" class="px-3 py-3 font-bold whitespace-nowrap">${!(row.clockIn&&row.clockOut)?(row.clockIn?'待簽退':'—'):formatDurationMinutes(row.rawAttendanceMinutes??row.totalMinutes)}${row.timeCheckRequired?'<span class="block text-xs text-rose-700">原始區間／待核對</span>':''}</td>
-                    <td data-label="申報加班" class="px-3 py-3"><div class="p79-overtime-inline"><div class="p79-overtime-detail"><span class="p79-overtime-single-text ${specialDisplayName==='選舉日'?'bg-orange-100 text-orange-900':specialDisplayName==='颱風日'?'bg-purple-100 text-purple-900':(specialPart?.row[0]||row.overtimeReport?.category)==='延'?'bg-pink-100 text-pink-900':row.specialSplitPart?'bg-green-100 text-green-900':''}" tabindex="0" title="${escapeHtml(overtimeFullTitle)}" aria-label="${escapeHtml(overtimeFullTitle)}">${escapeHtml(overtimeShortText)}</span></div><div class="p79-overtime-row-actions">${p79CanReportOvertime()?(savedPlan&&row.reportVerified?`<button type="button" data-plan-key="${escapeHtml(inlineCandidate?.key||'')}" onclick="${inlineCandidate?`p79OpenMainPlannedOvertimeRow(${rowIndex},this)`:`p79OpenMainPlannedOvertimeReview(${rowIndex})`}" ${(!inlineCandidate&&!inlineManualReview)||p79PlannedBulkBusy?'disabled':''} title="${escapeHtml(inlineCandidate?'依完整打卡直接申報 '+inlineCandidate.rule[1]+' '+inlineCandidate.rule[2]+' 小時，保留原預排編號':inlineReason?.detail||'原預排時段尚未符合直接申報條件，請核對考勤或使用預排／待核對管理')}" class="px-2 py-1 rounded bg-indigo-100 text-indigo-900 font-bold disabled:opacity-50">${inlineBusy?escapeHtml(p79MainPlannedStage||'申報中…'):inlineCandidate?'直接申報':inlineManualReview?'核對申報':escapeHtml(inlineBlockedLabel)}</button><button type="button" onclick="p79OpenMainPlannedEdit(${rowIndex})" ${p79PlannedBulkBusy?'disabled':''} class="px-2 py-1 rounded bg-violet-100 text-violet-900 font-bold disabled:opacity-40">修改</button>`:row.reportVerified?`<button type="button" onclick="p79ReportWorkOvertimeRow(${rowIndex},true)" ${row.timeCheckRequired||row.splitHasMultipleReports?'disabled title="請先核對原始打卡時間"':''} class="px-2 py-1 rounded bg-violet-100 text-violet-900 font-bold disabled:opacity-40">修改</button>`:`<button type="button" onclick="p79ReportWorkOvertimeRow(${rowIndex})" ${row.timeCheckRequired?'disabled title="請先核對原始打卡時間"':''} class="px-2 py-1 rounded bg-cyan-100 text-cyan-900 font-bold disabled:opacity-40">申報</button>`):'<span class="p79-overtime-action-placeholder" aria-hidden="true"></span>'}${p79CanDeleteOvertime()&&!row.specialSplitPart?(p79CanExcludeOvertimeEstimate(row)
+                    <td data-label="申報加班" class="px-3 py-3"><div class="p79-overtime-inline"><div class="p79-overtime-detail"><span class="p79-overtime-single-text ${overtimeColorClass}" tabindex="0" title="${escapeHtml(overtimeFullTitle)}" aria-label="${escapeHtml(overtimeFullTitle)}">${escapeHtml(overtimeShortText)}</span></div><div class="p79-overtime-row-actions">${p79CanReportOvertime()?(savedPlan&&row.reportVerified?`<button type="button" data-plan-key="${escapeHtml(inlineCandidate?.key||'')}" onclick="${inlineCandidate?`p79OpenMainPlannedOvertimeRow(${rowIndex},this)`:`p79OpenMainPlannedOvertimeReview(${rowIndex})`}" ${(!inlineCandidate&&!inlineManualReview)||p79PlannedBulkBusy?'disabled':''} title="${escapeHtml(inlineCandidate?'依完整打卡直接申報 '+inlineCandidate.rule[1]+' '+inlineCandidate.rule[2]+' 小時，保留原預排編號':inlineReason?.detail||'原預排時段尚未符合直接申報條件，請核對考勤或使用預排／待核對管理')}" class="px-2 py-1 rounded bg-indigo-100 text-indigo-900 font-bold disabled:opacity-50">${inlineBusy?escapeHtml(p79MainPlannedStage||'申報中…'):inlineCandidate?'直接申報':inlineManualReview?'核對申報':escapeHtml(inlineBlockedLabel)}</button><button type="button" onclick="p79OpenMainPlannedEdit(${rowIndex})" ${p79PlannedBulkBusy?'disabled':''} class="px-2 py-1 rounded bg-violet-100 text-violet-900 font-bold disabled:opacity-40">修改</button>`:row.reportVerified?`<button type="button" onclick="p79ReportWorkOvertimeRow(${rowIndex},true)" ${row.timeCheckRequired||row.splitHasMultipleReports?'disabled title="請先核對原始打卡時間"':''} class="px-2 py-1 rounded bg-violet-100 text-violet-900 font-bold disabled:opacity-40">修改</button>`:`<button type="button" onclick="p79ReportWorkOvertimeRow(${rowIndex})" ${row.timeCheckRequired?'disabled title="請先核對原始打卡時間"':''} class="px-2 py-1 rounded bg-cyan-100 text-cyan-900 font-bold disabled:opacity-40">申報</button>`):'<span class="p79-overtime-action-placeholder" aria-hidden="true"></span>'}${p79CanDeleteOvertime()&&!row.specialSplitPart?(p79CanExcludeOvertimeEstimate(row)
                     ?`<button type="button" onclick="p79DeleteWorkOvertimeRow(${rowIndex},this)" class="px-2 py-1 rounded bg-amber-100 text-amber-900 font-bold" title="刪除這筆未正式申報的加班顯示；原始打卡保留">刪除</button>`
                     :`<button type="button" onclick="p79DeleteWorkOvertimeRow(${rowIndex},this)" ${row.reportVerified||row.coverCandidate||row.coverAlreadyArranged?'':'disabled title="沒有正式加班申報；須先核對代班或舊班表註記"'} class="px-2 py-1 rounded bg-rose-100 text-rose-800 font-bold disabled:opacity-40">刪除</button>`)
                     :'<span class="p79-overtime-action-placeholder" aria-hidden="true"></span>' }${amendmentBadge||'<span class="p79-overtime-action-placeholder" aria-hidden="true"></span>'}</div></div></td>
