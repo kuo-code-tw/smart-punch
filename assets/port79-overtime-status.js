@@ -3,6 +3,19 @@
 const directFetch=g.fetch?.bind(g);
 const labels={reported:'已申報',amended:'已修改・有效',review:'休假超額・待核對',revoked:'已取消／撤銷',unverified:'核對未完成'},uid=x=>String(x||'').trim().toUpperCase(),cats=['例','休','國'];
 const esc=x=>String(x??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+// Cloud responses may serialize the same object with different key order.
+// Preserve every value and array order; never ignore actual report edits.
+function sameReport(a,b){
+ if(a===b)return true;
+ if(a===null||b===null||typeof a!=='object'||typeof b!=='object')return false;
+ if(Array.isArray(a)||Array.isArray(b))return Array.isArray(a)&&Array.isArray(b)&&a.length===b.length&&a.every((v,i)=>sameReport(v,b[i]));
+ const ak=Object.keys(a).sort(),bk=Object.keys(b).sort();
+ return ak.length===bk.length&&ak.every((k,i)=>k===bk[i]&&sameReport(a[k],b[k]));
+}
+function changedReportFields(a,b){
+ if(!a||!b)return '原申報不存在';
+ return [...new Set([...Object.keys(a),...Object.keys(b)])].filter(k=>!Object.prototype.hasOwnProperty.call(a,k)||!Object.prototype.hasOwnProperty.call(b,k)||!sameReport(a[k],b[k])).sort().join('、');
+}
 function status(row){
  if(row.revocation?.confirmed===true&&row.revocation.reportId===row.id)return 'revoked';
  // A confirmed edit must remain visible when accounting filters "已修改",
@@ -352,7 +365,7 @@ function open(options={}){
     const current=data.rows.find(r=>r.id===original.id&&r.empId===original.empId&&r.date===original.date&&!r.revocation);
     if(!current||status(current)!=='review'||!current.batchSafe){skipped++;checked++;updateProgress(label+'｜無須處理或不再符合安全取消條件');continue;}
     if(current.linked)throw Error('仍有請假代班連結，未撤銷');
-    if(JSON.stringify(current.report)!==JSON.stringify(original.report))throw Error('原申報內容已變更，請重新核對');
+    if(!sameReport(current.report,original.report))throw Error(label+'｜原申報內容已變更（'+changedReportFields(current.report,original.report)+'），請重新核對');
     updateProgress(label+'｜送出雲端撤銷');
     const receipt=await ctx.revoke(current,loaded);
     if(receipt?.revocationVerified!==true||receipt.revocation?.reportId!==current.id)throw Error('撤銷回條未確認');
@@ -379,5 +392,5 @@ function open(options={}){
  }
  paint();q('#osLoad').click();
 }
-g.P79OvertimeStatus={labels,status,filter,sortEmployeesByStroke,employeeFilterOptions,collect,accountingCsv,auditSummary,updateBanner,open,fetch:directFetch};
+g.P79OvertimeStatus={labels,status,filter,sameReport,changedReportFields,sortEmployeesByStroke,employeeFilterOptions,collect,accountingCsv,auditSummary,updateBanner,open,fetch:directFetch};
 })(window);
