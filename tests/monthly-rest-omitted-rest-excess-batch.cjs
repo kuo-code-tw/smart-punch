@@ -37,6 +37,16 @@ assert(balance().quotaAudit.excessPlanIds.includes('today'));
 roster.__meta[today].overtimeReport.overtimeStart='08:00';
 assert(!balance().quotaAudit.excessPlanIds.includes('today'));
 assert.match(balance().quotaAudit.excessPlanBlockReasons.today,/已開始/);
+// Six explicit 例 against five slots, with a total monthly gap.
+delete roster.__meta[today];g.p79AllocateRestMonth=()=>({meta:{}});
+for(const [i,d] of dates.entries())roster[d]=i<6?'例':'早';
+snapshot.saveContext={ready:true};
+let blocked=balance();
+assert.equal(blocked.quotaAudit.totalExcess,0);
+assert.equal(blocked.quotaAudit.categoryExcess.例,1);
+assert.equal(blocked.quotaAudit.quotaBlocked,true);
+assert.equal(blocked.remaining.休,0);
+assert.match(g.P79MonthlyRest.monthlyQuotaWriteIssue(snapshot,emp,month,'休',dates[10],'new'),/超額/);
 snapshot.attendanceEvidence.complete=false;
 assert.equal(balance().quotaAudit.missingRest.length,0);
 console.log('PASS genuine off-day recovery, quota cap, safe future-only review, approved/formal protection, incomplete evidence');
