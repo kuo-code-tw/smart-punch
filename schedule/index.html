@@ -3,7 +3,7 @@
 <head><script src="../assets/port79-official-calendar.js?v=20261023-1"></script><script>window.P79ManagementOptimizationMode=true;</script>
 <script src="../assets/port79-special-overtime.js?v=20261023-date-editor&election=20261129-v140b"></script><script src="../assets/port79-special-days-editor.js?v=20261027-cloud-v60"></script><script src="../assets/port79-typhoon-leave-sync.js?v=20261025-1"></script>
 <script src="../assets/port79-messages.js?v=20261018-chinese"></script>
-<script src="../assets/port79-overtime-report.js?v=20261108-config-authority-v2&recovery=20261113-r3&monthlyPlan=20261124-v4&punchTime=20261126-v1&deletedLeave=20261126-v1&electionPunch=20261129-v142"></script>
+<script src="../assets/port79-overtime-report.js?v=20261108-config-authority-v2&recovery=20261113-r3&monthlyPlan=20261124-v4&punchTime=20261126-v1&deletedLeave=20261126-v1&electionPunch=20261129-v145"></script>
 <!-- PORT79 Schedule V10.31 AUTO-EDIT-LEASE：管理者進入頁面自動取得編輯租約，無需手動鎖定或解鎖；保留多人寫入防覆蓋保護。 -->
 <!-- PORT79 Schedule V10.30 LIVE-ATTENDANCE-STATUS：即時燈號錯誤顯示、更新時間與出勤人數。 -->
 <!-- PORT79 Schedule V10.29 SINGLE-SAVE：移除排班功能選單重複的「儲存雲端」入口；月班表儲存按鈕統一名稱為「儲存排班」，實際仍寫入 Google 雲端。 -->
@@ -2862,6 +2862,7 @@ document.documentElement.dataset.p79SchedulePage=new URLSearchParams(location.se
     // Authorized, read-only HR visibility; NEVER alter schedule/personnel source records.
     let p79ScheduleHiddenJobTitles=new Set(),p79ScheduleTitleVisibilityCheckedAt=0;
     let p79SpecialWorkTimes={election:{},typhoon:{}};
+    let p79SpecialOvertimeRows=[];
     function p79ReadSpecialWorkTimes(config){
       const out={election:{},typhoon:{}},src=config?.p79SystemSettingsV1?.specialWorkTimes;
       for(const kind of ['election','typhoon']){
@@ -2904,6 +2905,7 @@ document.documentElement.dataset.p79SchedulePage=new URLSearchParams(location.se
         if(auth!==currentPort79SsoToken())return false;
         p79ScheduleHiddenJobTitles=new Set((raw||[]).map(p79ScheduleTitleKey).filter(Boolean));
         p79SpecialWorkTimes=p79ReadSpecialWorkTimes(data.config);
+        p79SpecialOvertimeRows=P79Overtime.activeReportRows(data.config.overtimeConversionRowsV1||[],data.config);
         if(p79ScheduleTitleHidden(activeRoleTab)){
           activeRoleTab='';
           try{sessionStorage.removeItem('port79_schedule_active_role_tab')}catch(e){}
@@ -7067,8 +7069,18 @@ async function p79SaveScheduleOvertimeDraft(draft){
             !['離','離職'].includes(rosterShift)&&
             (['早','中','晚','選','颱'].includes(rosterShift)||(dayMeta?.overtimeExcluded!==true&&!!dayMeta?.overtimeReport?.id))&&
             p79SpecialDayLate(dayStr,specialStart,pairedDetails);
+          const specialKind=typhoonDays.has(dayStr)?'typhoon':
+            (electionDays.has(dayStr)||/選舉|投票/.test(String(window.P79OfficialCalendar?.get(dayStr)?.name||'')))?'election':'';
+          const pendingSpecial=specialKind&&pairedDetails?.length===1&&!selected.punchPending?
+            P79Overtime.specialSplit(p79DirectAttendanceTimestamp({timeStr:pairedDetails[0].start}),
+              p79DirectAttendanceTimestamp({timeStr:pairedDetails[0].end}),dayStr,p79SpecialOvertimeRows,specialKind)
+              .filter(part=>![dayMeta?.overtimeReport,...(dayMeta?.overtimeReports||[])].some(r=>
+                r?.id&&r.code===part.row[1]&&r.category===part.row[0]&&!r.revoked&&!r.deleted&&
+                !dayMeta?.overtimeRevocations?.some(v=>v.confirmed&&v.reportId===r.id))):[];
+          const pendingSpecialText=pendingSpecial?.map?.(part=>part.row[1]+' '+Math.floor(part.minutes/60)+'h'+
+            (part.minutes%60?' '+part.minutes%60+'分':'')).join('／')||'';
           const cellTitle=[p79ShortScheduleDayTitle(selected,{pairedDetails,pendingDetails,subRec,coverHours}),
-            specialLate?'特殊日遲到｜預定 '+specialStart:''].filter(Boolean).join('\n');
+            specialLate?'特殊日遲到｜預定 '+specialStart:'',pendingSpecialText?'待申報 '+pendingSpecialText:''].filter(Boolean).join('\n');
           cellsHtml += `
             <td data-display-shift="${scheduleEscapeHtml(shownShift)}" data-rest-date="${dayStr}" data-rest-visible="${visibleRestKind}" data-typhoon-count="${typhoonCounted?(typhoonWorked?'work':'off'):''}" data-display-overtime="${visibleSubstituteLabel ? '1' : '0'}" class="p79-day-cell border-r text-center align-top" title="${scheduleEscapeHtml(cellTitle)}">
               <select onchange="updateDailyShift('${emp.id}', '${dayStr}', this.value)" ${(ownApprovedLeave||p79LeaveCoverOnDay(emp.id,dayStr).length)?'disabled data-p79-leave-locked="1" title="請假鎖定｜先解除連動"':''} ${scheduleCanEditNow() ? '' : 'disabled'}
@@ -7092,6 +7104,7 @@ async function p79SaveScheduleOvertimeDraft(draft){
               </select>
               ${earlyExtensionWithRegularShift?
                 '<span class="block text-[9px] font-bold text-indigo-700 leading-tight" title="延04–08｜早08–16｜已核對">延04-08</span>':''}
+              ${pendingSpecialText?`<span class="block text-[9px] font-bold text-indigo-700" title="${scheduleEscapeHtml(pendingSpecialText)}">待申報 ${scheduleEscapeHtml(pendingSpecialText)}</span>`:''}
               ${specialLate?'<span class="block text-[9px] font-bold text-rose-700">遲到</span>':''}
               ${combinedMarker}
               ${showRosterDifference&&!combinedMarker?`<span class="p79-combined-dot no-print" tabindex="0" role="img" aria-label="${scheduleEscapeHtml(cellTitle)}" title="${scheduleEscapeHtml(cellTitle)}">●</span>`:''}
