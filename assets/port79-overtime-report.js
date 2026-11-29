@@ -458,7 +458,7 @@
   for(const row of eligible.filter(r=>holiday(r)||national(r))){
    for(const offset of [-1,0]){
     const [a,b]=interval(date,row[6],row[7],offset);
-    if(a>=day&&b<=next&&b-a===Number(row[2])*3600000&&start<=a+tolerance&&b<=declarationEnd(end))
+    if(a>=day&&b<=next&&(national(row)||b-a===Number(row[2])*3600000)&&start<=a+tolerance&&b<=declarationEnd(end))
      fixed.push({row,span:[a,b]});
    }
   }
