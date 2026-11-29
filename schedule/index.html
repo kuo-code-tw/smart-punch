@@ -1736,7 +1736,7 @@ document.documentElement.dataset.p79SchedulePage=new URLSearchParams(location.se
             </div>
             <div>
               <h1 class="text-lg font-black text-slate-800 dark:text-slate-100">全月智慧排班管理系統</h1>
-              <p class="text-[11px] text-slate-500 dark:text-slate-400">79號碼頭雲端智慧系統｜人資主檔共用｜版本 2026.11.29.157（特殊日正常夜班不重計）</p>
+              <p class="text-[11px] text-slate-500 dark:text-slate-400">79號碼頭雲端智慧系統｜人資主檔共用｜版本 2026.11.29.158（正式考勤跨日核對）</p>
             </div>
           </div>
           <div id="scheduleEditLockStatus" class="px-3 py-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-xs font-black text-slate-600 dark:text-slate-300">
@@ -7908,16 +7908,21 @@ async function p79SaveScheduleOvertimeDraft(draft){
       const day=Date.parse(date+'T00:00:00+08:00'),next=day+86400000,prefix=kind==='election'?'選':'颱';
       const roster={...(monthlyScheduleData[empId]||{}),[date]:rosterShift,__meta:{...(monthlyScheduleMeta[empId]||{}),[date]:originalMeta}};
       const fmt=m=>String(Math.floor(m/60)).padStart(2,'0')+(m%60?':'+String(m%60).padStart(2,'0'):'');
-      const parts=[],fallback=[],notes=[],normalNightParts=[];
+      const parts=[],fallback=[],notes=[];
       const previous=new Date(day-86400000+8*3600000).toISOString().slice(0,10);
       const nightShift=date=>{
         const current=String(roster[date]||'').trim(),meta=roster.__meta?.[date]||{};
         return (['早','中','晚'].includes(current)?current:String(meta.reportOriginalShift||meta.overtimeOriginalShift||''))==='晚';
       };
-      const normalNight=(start,end)=>nightShift(previous)&&
-        Math.abs(start-day)<=45*60000&&Math.abs(end-(day+8*3600000))<=45*60000;
-      const isNightRule=p=>p.row[0]!=='延'&&
-        /(?:^|[^0-9])(?:00|24)(?::00)?-08(?::00)?$/.test(String(p.row[1]));
+      // The paired attendance engine owns the accounting date. A preceding
+      // night's normal work must not become a holiday shift simply because
+      // the punch-out falls on the holiday calendar date.
+      const priorNormalNight=(detail,start,end)=>{
+        const inferred=ctx.attendanceEvidence.actualShifts?.[String(empId).trim().toUpperCase()+'|'+previous];
+        return String(detail.workday||'')===previous&&(nightShift(previous)||inferred==='晚')&&
+          start>=day-90*60000&&start<=day+45*60000&&
+          Math.abs(end-(day+8*3600000))<=45*60000;
+      };
       const hasIndependentNightReport=()=>{
         for(const [d,m] of Object.entries(roster.__meta||{})){
           if(m?.overtimeExcluded===true)continue;
@@ -7928,12 +7933,14 @@ async function p79SaveScheduleOvertimeDraft(draft){
         }
         return false;
       };
+      const independentNightReport=hasIndependentNightReport();
       for(const detail of details){
         let start,end;
         try{start=Number.isFinite(detail.startEpoch)?detail.startEpoch:p79DirectAttendanceTimestamp({timeStr:detail.start});end=Number.isFinite(detail.endEpoch)?detail.endEpoch:p79DirectAttendanceTimestamp({timeStr:detail.end});}catch(_){continue;}
         if(!Number.isFinite(start)||!Number.isFinite(end)||end<=start)continue;
         const left=Math.max(day,start),right=Math.min(next,end);
         if(right<=left)continue;
+        if(priorNormalNight(detail,start,end)&&!independentNightReport)continue;
         // A previous day's verified extension can have a normal shift tail
         // after midnight. Do not turn that tail into a second holiday report.
         if(start<day){
@@ -7947,10 +7954,18 @@ async function p79SaveScheduleOvertimeDraft(draft){
         let chosen=null;
         try{
           chosen=P79Overtime.specialPriorityPart(start,end,date,roster,p79SpecialOvertimeRows,p79SpecialOvertimeSettings);
-          if(chosen){
-            if(isNightRule(chosen)&&normalNight(start,end))normalNightParts.push(chosen);
-            else parts.push(chosen);
-            continue;
+          if(chosen){parts.push(chosen);continue;}
+          // A confirmed extension retains its real interval and conversion
+          // even if the manager's enabled-rule list was removed or unavailable.
+          const saved=originalMeta?.overtimeReport;
+          if(saved?.category==='延'&&saved.status==='已核對出勤'&&saved.planned!==true&&
+            p79ConfirmedOvertimeReport(originalMeta)&&String(saved.overtimeDate||saved.workDate||date)===date){
+            const row=['延',String(saved.code||''),String(saved.declaredHours),saved.convertedHours==null?'':String(saved.convertedHours),
+              String(saved.normalStart||''),String(saved.normalEnd||''),String(saved.overtimeStart||''),String(saved.overtimeEnd||''),String(saved.position||'')];
+            try{
+              const matches=P79Overtime.specialRegularExtensions(start,end,date,roster,P79Overtime.validate([row]));
+              if(matches.length){parts.push({...matches[0],minutes:Number(saved.declaredHours)*60,convertedHours:saved.convertedHours});continue;}
+            }catch(_){}
           }
           const split=P79Overtime.specialSplit(start,end,date,p79SpecialOvertimeRows,kind);
           if(split.length&&split.every(p=>p.minutes===Number(p.row[2])*60)){parts.push(...split);continue;}
@@ -7977,12 +7992,8 @@ async function p79SaveScheduleOvertimeDraft(draft){
         }
         notes.push(p79SpecialOvertimeRulesReady?'已核對出勤，但未匹配啟用的加班換算規則；僅顯示出勤時段':'正式加班設定尚未讀取成功；僅顯示出勤時段');
       }
-      // A separately paired midnight-to-08 normal shift can belong to the
-      // preceding roster date. When the same special-date cell already has
-      // a verified extension, do not append that normal shift as holiday OT.
-      // An independently declared night overtime remains visible for audit.
-      const hasExtension=parts.some(p=>p.row[0]==='延'&&p.normalSpan);
-      if(!hasExtension||hasIndependentNightReport())parts.push(...normalNightParts);
+      // Normal work has already been excluded by accounting date, before
+      // rule selection, regardless of whether an extension is present.
       const unique=[...new Map(parts.map(p=>[P79Overtime.ruleType(p.row)+'|'+p.row[1],p])).values()];
       const labels=unique.length?unique.map(p=>p79OvertimePeriodLabel(P79Overtime.report(p.row))):fallback;
       return {label:[...new Set(labels)].join('＋'),parts:unique,note:unique.length?'':([...new Set(notes)].join('；'))};
@@ -8126,7 +8137,9 @@ async function p79SaveScheduleOvertimeDraft(draft){
         ?p79SubstituteShiftLabel(emp.id,dayStr):'';
       const officialDisplayLabel=creditedOvertime||nightSplitLabel||overtimeLabel;
       const specialAttendancePreview=!!specialAttendanceLabel&&specialAttendanceLabel!==officialDisplayLabel&&
-        (specialAttendanceParts.length>0||!officialDisplayLabel||(/^([選颱國])\d/.test(officialDisplayLabel)&&specialAttendanceLabel!=='已出勤'));
+        (specialAttendanceParts.length>0||!officialDisplayLabel||
+          (originalMeta.overtimeReport?.planned===true&&specialAttendanceLabel!=='已出勤')||
+          (/^([選颱國])\d/.test(officialDisplayLabel)&&specialAttendanceLabel!=='已出勤'));
       const visibleSubstituteLabel=specialAttendancePreview?specialAttendanceLabel:officialDisplayLabel||specialAttendanceLabel;
       // A verified 03–16 pair can contain both 延04-08 and regular 早08-16.
       // Do not allow the saved overtime code to hide the regular shift.
