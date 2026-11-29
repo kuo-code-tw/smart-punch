@@ -48,22 +48,19 @@ function collect(snapshot,people,month,balance,readOnlyOnIncomplete=false){
  for(const entry of snapshot.schedules){
   const emp=employees.get(uid(entry.empId));if(!emp)continue;
   const roster=entry.schedule||{},meta=roster.__meta||{};
-  // Future, unconfirmed plans are not completed overtime declarations.
+  // Saved preplans are visible and reserve quota; they are not completed declarations.
   const valid=([date,m])=>date.startsWith(month+'-')&&!!String(m?.overtimeReport?.id??'').trim()&&
-    m.overtimeReport.planned!==true&&m.overtimeExcluded!==true&&!(m.overtimeRevocations||[]).some(x=>
+    m.overtimeExcluded!==true&&!(m.overtimeRevocations||[]).some(x=>
      x?.confirmed===true&&String(x.reportId)===String(m.overtimeReport.id));
-  const active=Object.entries(meta).filter(valid);
-  const countEligible=([date,m])=>!R.classify({empId:emp.empId,date,meta:m,report:m.overtimeReport,roster,snapshot}).exempt;
-  const counts=Object.fromEntries(cats.map(c=>[c,verified?active.filter(pair=>countEligible(pair)&&pair[1].overtimeReport.category===c).length:0]));
   let b,error='',excess={};
   try{
    if(!verified)throw Error('原始考勤未完成核對，申報僅供查閱，不可認定額度或撤銷');
    b=balance(emp,roster,month,snapshot);const off={...b.off};
    let extras=b.ledger.filter(x=>x.kind==='excessRest').length;
    for(const c of cats){
-    const n=Math.min(extras,Math.max(0,b.quota[c]-off[c]-b.reserved[c]));
+    const n=Math.min(extras,Math.max(0,b.quota[c]-off[c]-b.reserved[c]-(b.reported[c]||0)));
     off[c]+=n;extras-=n;
-    excess[c]=Math.max(0,off[c]+b.reserved[c]+counts[c]-b.quota[c]);
+    excess[c]=Math.max(0,off[c]+b.reserved[c]+(b.reported[c]||0)-b.quota[c]);
    }
   }catch(e){error=e.message;issues.push((emp.name||entry.empId)+'：'+error);}
   const common={empId:emp.empId,name:emp.name||emp.empId,dept:emp.dept||'',job:emp.jobTitle||emp.deptDetail||''};
@@ -76,18 +73,17 @@ function collect(snapshot,people,month,balance,readOnlyOnIncomplete=false){
     const reason=verified?R.classify({empId:emp.empId,date,meta:m,report,roster,snapshot}):{exempt:false,kind:'',label:'考勤待核對',detail:'未核對完整出勤，不判定休假超額'};
     const amendment=R.amended(report,m);
     const batchSafe=!audit&&verified&&b?.quotaAudit?.excessPlanIds?.includes(String(report.id))===true;
-    const quotaReview=!audit&&verified&&b?.quotaAudit?.totalExcess>0&&cats.includes(report.category)&&!reason.exempt&&
+    const quotaReview=!audit&&verified&&(b?.quotaAudit?.totalExcess>0||excess[report.category]>0)&&cats.includes(report.category)&&!reason.exempt&&
       !/^[選颱]/.test(String(report.code||''))&&b.ledger.some(x=>x.date===date&&String(x.reportId)===String(report.id)&&['reported','reportedPendingAttendance'].includes(x.kind));
-    rows.push({...common,id:report.id,date,report:JSON.parse(JSON.stringify(report)),batchSafe,quotaReview,
+    rows.push({...common,id:report.id,date,report:JSON.parse(JSON.stringify(report)),batchSafe,quotaReview,batchBlockReason:!batchSafe&&quotaReview?(b?.quotaAudit?.excessPlanBlockReasons?.[String(report.id)]||(!b?.quotaAudit?.totalExcess?'單一假別超額，總額未超；須核對假別配置':'保留原申報，待核對')):'',
       category:report.category,type:(report.typeName==='平日延長加班'?'平日延時加班':report.typeName)||({例:'例假加班',休:'休息日加班',國:'國定假日加班',延:'平日延時加班',代:'休假代班加班'}[report.category])||report.code,
       period:String(report.overtimeStart||'')+'–'+String(report.overtimeEnd||''),hours:report.declaredHours,
-      excessDays:!audit&&!reason.exempt&&!/^[選颱]/.test(String(report.code||''))?Math.max(excess[report.category]||0,quotaReview?b.quotaAudit.totalExcess:0):0,issue:!audit?error:'',
+      excessDays:!audit&&!reason.exempt&&!/^[選颱]/.test(String(report.code||''))?Math.max(excess[report.category]||0,quotaReview?(b.quotaAudit?.totalExcess||0):0):0,issue:!audit?error:'',
       linked:reason.kind==='cover'||!!(m.forEmpId||report.leaveId),reasonLabel:reason.label,
       exemptionNote:reason.detail,exempt:reason.exempt,amendment,note:verified?R.reportNote({empId:emp.empId,date,meta:m,report,roster,snapshot}):String(report.note||''),
       revocation:audit||null});
    };
-   if(valid([date,m])||(b?.quotaAudit?.totalExcess>0&&String(m?.overtimeReport?.id||'').trim()&&m.overtimeReport.planned===true&&m.overtimeExcluded!==true&&cats.includes(m.overtimeReport.category)&&
-      !/^[選颱]/.test(String(m.overtimeReport.code||''))&&!(m.overtimeRevocations||[]).some(x=>x?.confirmed===true&&String(x.reportId)===String(m.overtimeReport.id))))add(m.overtimeReport,null);
+   if(valid([date,m]))add(m.overtimeReport,null);
    // A verified cloud revocation remains visible whatever its reason:
    // quota correction, manager cancellation, or amended-and-replaced report.
    for(const audit of m.overtimeRevocations||[]){
@@ -279,7 +275,7 @@ function open(options={}){
    const code=String(r.report?.code||'').trim(),name=String(r.type||'');
    const specialStyle=/^選/.test(code)||/選舉|投票/.test(name)?' style="background:#ffebbf!important;color:#975600!important"':/^颱/.test(code)||/颱風|颱假/.test(name)?' style="background:#e9ddfa!important;color:#7040a0!important"':'';
 
-   const reviewText=st==='review'?r.category+' 超額 '+r.excessDays+' 天'+(r.linked?'；仍有請假代班連結':r.report.planned?'（含預排）':'')+(r.batchSafe?'｜可批次取消未出勤預排':r.quotaReview?'｜保留原申報待集中核對':'')
+   const reviewText=st==='review'?r.category+' 超額 '+r.excessDays+' 天'+(r.linked?'；仍有請假代班連結':r.report.planned?'（含預排）':'')+(r.batchSafe?'｜可批次取消未出勤預排':r.quotaReview?'｜不可勾選：'+r.batchBlockReason:'')
     :st==='unverified'?r.issue:st==='revoked'?'已取消；不計有效申報'
     :st==='amended'?(r.issue?'已修改；休假核對未完成：'+r.issue:
      !r.exempt&&r.excessDays>0?'已修改；'+r.category+' 超額 '+r.excessDays+' 天，仍需核對':
@@ -290,8 +286,8 @@ function open(options={}){
    return '<tr><td>'+checkbox+'</td><td>'+esc(r.date)+'</td><td>'+esc(r.name)+'<br><small>'+esc(r.empId)+'</small></td>'+
     '<td'+specialStyle+'>'+esc(r.type)+'</td><td'+specialStyle+'>'+esc(r.period)+'</td><td>'+esc(r.hours)+' 小時</td>'+
     '<td>'+esc(r.note)+'<br><small>'+esc(r.exemptionNote)+'</small></td>'+
-    '<td>'+esc(reviewText)+'</td><td>'+(st==='review'?'<small>已申報 </small>':'')+
-    '<span class="badge '+st+'">'+labels[st]+'</span></td>'+
+    '<td>'+esc(reviewText)+'</td><td>'+(st==='review'?'<small>'+(r.report.planned?'已預排 ':'已申報 ')+'</small>':'')+
+    '<span class="badge '+st+'">'+(st==='reported'&&r.report.planned?'已預排・占額度':labels[st])+'</span></td>'+
     '<td><button data-detail="'+i+'">'+(st==='revoked'?'查看取消紀錄':st==='amended'?'查看修改紀錄':'查看申報')+'</button></td></tr>';
   }).join('')||'<tr><td colspan="10">'+(loaded?(selectedStaff?'「'+esc(selectedStaff.name)+'」在目前月份及篩選條件下沒有符合的申報':'沒有符合條件的申報'):'請先讀取月份資料')+'</td></tr>';
   const eligible=visible.filter(r=>status(r)==='review'&&!r.linked&&r.batchSafe);

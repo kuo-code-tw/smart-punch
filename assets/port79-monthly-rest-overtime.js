@@ -387,29 +387,42 @@ function balance(emp,roster,month,snapshot=null,employmentStart=null){
  const totalOccupied=new Set(occupied.map(x=>x.date)).size;
  const totalExcess=Math.max(0,totalOccupied-totalQuota);
  const totalRemaining=Math.max(0,totalQuota-totalOccupied);
- const quotaAudit={evidenceReady,totalQuota,totalOccupied,totalExcess,missingRest,excessPlanIds:[]};
+ const quotaAudit={evidenceReady,totalQuota,totalOccupied,totalExcess,missingRest,excessPlanIds:[],excessPlanBlockReasons:{}};
  if(evidenceReady&&totalExcess){
   conflicts.push({date:'',reason:'整月已休、預排休與既有申報合計超出額度 '+totalExcess+' 天；不得再補位，既有申報集中待核'});
-  // Only unstarted FUTURE monthly plans, with no approval or links and
+  // Only unstarted monthly plans, with no approval or links and
   // an unambiguous original shift, qualify for batch cancellation.
   // Ambiguous other dates do not support a destructive recommendation.
-  const reliable=occupied.every(x=>x.kind==='off'?x.actual==='rest':
+  const reliableEntry=x=>x.kind==='off'?x.actual==='rest':
     x.kind==='reserved'?['rest','open'].includes(x.actual):
-    x.kind==='reported'?x.actual==='worked':
-    ['worked','open'].includes(x.actual));
-  const safe=(reliable?occupied:[]).filter(x=>x.kind==='reportedPendingAttendance'&&x.date>today()&&x.actual==='open').filter(x=>{
+    x.kind==='reported'?x.actual==='worked':['worked','open'].includes(x.actual);
+  const ambiguousDates=occupied.filter(x=>!reliableEntry(x)).map(x=>x.date);
+  const safe=occupied.filter(x=>x.reportId).filter(x=>{
    const m=roster.__meta?.[x.date]||{},r=m.overtimeReport,original=String(m.reportOriginalShift??m.overtimeOriginalShift??'').trim();
+   if(!r||String(r.id)!==String(x.reportId))return false;
    const approved=['approvedBy','approvedAt','reviewedBy','reviewedAt'].some(k=>r?.[k]!=null&&r[k]!=='')||/已核准|已核定|已審核|已結算/.test(String(r?.status||'')+' '+String(r?.approvalStatus||''));
-   return confirmedReport(m,r)&&r.planned===true&&isMonthlyRestDeclaration(r,m)&&cats.includes(r.category)&&
-     !/^[選颱]/.test(String(r.code||''))&&!approved&&!r.leaveId&&!r.forEmpId&&!m.forEmpId&&!m.coverAssignmentId&&m.type!=='substitute'&&
-     !(m.overtimeReports||[]).some(a=>confirmedReport(m,a)&&a.id!==r.id)&&
-     ['早','中','晚','休','例','國'].includes(original)&&
-     (roster[x.date]===original||roster[x.date]===m.overtimeAssignedShift)&&
-     !g.P79RestAttendance?.isLeaveDay(snapshot,emp.empId,x.date,roster)&&
-     !(snapshot?.leaveCoverAssignments||[]).some(a=>x.date>=a.startDate&&x.date<=a.endDate&&
-        (id(a.leaveEmpId)===id(emp.empId)||(a.workerIds||[]).some(y=>id(y)===id(emp.empId))));
+   const reasons=[];
+   if(r.leaveId||r.forEmpId||m.forEmpId||m.coverAssignmentId||m.type==='substitute'||g.P79RestAttendance?.isLeaveDay(snapshot,emp.empId,x.date,roster)||
+      (snapshot?.leaveCoverAssignments||[]).some(a=>x.date>=a.startDate&&x.date<=a.endDate&&(id(a.leaveEmpId)===id(emp.empId)||(a.workerIds||[]).some(y=>id(y)===id(emp.empId)))))reasons.push('仍有請假或代班連結');
+   if(approved)reasons.push('已核准、審核或結算');
+   if(!confirmedReport(m,r)||r.planned!==true||!isMonthlyRestDeclaration(r,m)||!cats.includes(r.category)||/^[選颱]/.test(String(r.code||'')))reasons.push('非可取消的每月未休假預排');
+   if(x.kind!=='reportedPendingAttendance'||x.actual!=='open')reasons.push(x.actual==='worked'?'已有出勤':x.actual==='missing'?'單邊打卡待核':'考勤尚未證明為未開始預排');
+   if(x.date<today())reasons.push('已過日期');
+   if(x.date===today()){
+    const parts=String(r.overtimeStart??'').match(/^(\d{1,2})(?::([0-5]\d))?$/);
+    const hour=parts?Number(parts[1]):NaN,minute=parts?Number(parts[2]||0):NaN;
+    const reportStart=hour<=24&&!(hour===24&&minute!==0)?Date.parse(x.date+'T00:00:00+08:00')+(hour*60+minute)*60000:NaN;
+    const shift=g.P79RestAttendance?.period?.(x.date,roster);
+    if(!Number.isFinite(reportStart)||!shift?.known||!Number.isFinite(shift.start)||new Date().getTime()>=Math.min(reportStart,shift.start))reasons.push('今日班次或加班已開始／起始時間未核實');
+   }
+   if((m.overtimeReports||[]).some(a=>confirmedReport(m,a)&&a.id!==r.id))reasons.push('同日另有有效申報');
+   if(!['早','中','晚','休','例','國'].includes(original)||(roster[x.date]!==original&&roster[x.date]!==m.overtimeAssignedShift))reasons.push('原班別無法安全還原');
+   if(ambiguousDates.length)reasons.push('整月考勤待核：'+[...new Set(ambiguousDates)].map(d=>d.slice(5)).join('、'));
+   if(reasons.length)quotaAudit.excessPlanBlockReasons[String(r.id)]=reasons.join('；');
+   return !reasons.length;
   }).sort((a,b)=>b.date.localeCompare(a.date));
   quotaAudit.excessPlanIds=safe.slice(0,totalExcess).map(x=>String(roster.__meta[x.date].overtimeReport.id));
+  for(const x of safe.slice(totalExcess))quotaAudit.excessPlanBlockReasons[String(x.reportId)]='較晚日期的預排已足以解除超額';
  }
  // A category mismatch cannot manufacture an additional day beyond the total.
  let available=evidenceReady?totalRemaining:Infinity;
