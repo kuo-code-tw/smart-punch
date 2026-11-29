@@ -4,9 +4,9 @@ const controller=fs.readFileSync('assets/port79-monthly-rest-overtime.js','utf8'
 const dashboard=fs.readFileSync('assets/port79-monthly-rest-dashboard.js','utf8');
 new vm.Script(controller);new vm.Script(dashboard);
 const planSave=controller.slice(controller.indexOf("q('#mrSavePlans').onclick=async"),controller.indexOf("q('#mrSave').onclick=async"));
-assert(planSave.includes('const batch=latest.saveContext'));
+assert(planSave.includes('const batch={...latest.saveContext,monthlyQuotaSnapshot:latest}'));
 assert(planSave.includes('await a.saveReport(draft,batch)'));
-assert(planSave.includes('const fresh=await a.snapshot(loadedMonth,true,false,true)'));
+assert(planSave.includes('const fresh=await readPreplan(false,progress+'));
 assert(!planSave.includes("q('#mrLoad').click()"));
 assert(planSave.includes('report?.id===r.id&&report.planned===true'));
 assert(planSave.includes('model=plan(snapshot,loadedPeople,loadedMonth,rules'));
