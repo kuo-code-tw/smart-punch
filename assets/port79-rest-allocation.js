@@ -31,6 +31,35 @@ function p79RestWeekStart(date,anchor=''){
   return new Date(base+Math.floor((day-base)/604800000)*604800000).toISOString().slice(0,10);
 }
 function p79RestCategoryPriority(){return ['例','休','國'];}
+// V141: Election is a separate event, not an extra ordinary rest day.
+function p79RestElectionEventDay(date){
+  const special=globalThis.P79SpecialOvertime;
+  return date==='2026-11-28'||special?.kindsForDate?.(date)?.some(k=>k.kind==='election')===true||
+    special?.electionDates?.().includes(date)===true||/選舉|投票/.test(String(globalThis.P79OfficialCalendar?.get?.(date)?.name||''));
+}
+function p79RestElectionQuotaExcluded(date,roster={},meta=roster.__meta?.[date]||{}){
+  const report=meta.overtimeReport;
+  const active=!!String(report?.id||'').trim()&&meta.overtimeExcluded!==true&&
+    !(meta.overtimeRevocations||[]).some(x=>x?.confirmed===true&&String(x.reportId)===String(report.id));
+  if(active&&(/^選/.test(String(report.code||''))||/選舉|投票/.test(String(report.typeName||''))))return true;
+  const election=p79RestElectionEventDay(date)||String(roster[date]||'').trim()==='選';
+  if(!active)return election;
+  // A saved report with an explicit period on another calendar day (24-08)
+  // must not be removed just because its accounting date is an election day.
+  const minute=x=>{const m=String(x??'').trim().match(/^(\d{1,2})(?::(\d{2}))?$/);if(!m)return NaN;const h=+m[1],n=+(m[2]||0);return h<=24&&n<60&&(h!==24||n===0)?h*60+n:NaN;};
+  let a=minute(report.overtimeStart??meta.overtimeStart),b=minute(report.overtimeEnd??meta.overtimeEnd);
+  if(a===0&&/24(?::00)?\s*[-–—～]\s*0?8/.test(String(report.code||'')))a=1440;
+  const duration=(b-a+1440)%1440,base=Date.parse(date+'T00:00:00Z');
+  if(!Number.isFinite(duration)||duration<=0||!Number.isFinite(base))return election&&report.planned===true;
+  let overlap=false;
+  for(let n=Math.floor(a/1440);n<=Math.floor((a+duration-1)/1440);n++){
+    if(p79RestElectionEventDay(new Date(base+n*86400000).toISOString().slice(0,10)))overlap=true;
+  }
+  // Do not silently revoke or change any saved report. A conflicting ordinary
+  // preplan is excluded from the ordinary quota and remains visible for review.
+  return overlap&&report.planned===true&&['例','休','國'].includes(report.category)&&
+    (/每月未休假加班|每月未休假預排|未休假加班預排/.test(String(report.note||'')+' '+String(meta.note||''))||meta.restQuotaOvertime===true);
+}
 function p79AllocateRestMonth(schedule,meta,month,excludedDates=[],employmentStart='',employmentEnd='',nationalExcludedDates=[],typhoonDates=[],observedOffDates=[],quotaExemptReportDates=[],cycleStart='') {
   const quota=p79RestQuota(month), result=JSON.parse(JSON.stringify(meta||{})), excluded=new Set(excludedDates),nationalBlocked=new Set(nationalExcludedDates),typhoonProtected=new Set(typhoonDates);
   // A fully checked no-punch work shift is shown as 休 in the roster. Reconcile it
@@ -39,6 +68,10 @@ function p79AllocateRestMonth(schedule,meta,month,excludedDates=[],employmentSta
   // Caller supplies only evidence-verified no-punch dates; never infer from a
   // blank or pending attendance record inside this pure allocator.
   const observedOff=new Set(observedOffDates),quotaExempt=new Set(quotaExemptReportDates);
+  for(const date of Object.keys(schedule||{})){
+    if(!date.startsWith(month+'-')||!p79RestElectionQuotaExcluded(date,schedule,result[date]||{}))continue;
+    excluded.add(date);nationalBlocked.add(date);quotaExempt.add(date);
+  }
   const noNationalQuota=!quota.slots.some(slot=>slot.category==='國');
   // A saved bare 國 in a zero-national month was an off-day classification,
   // not proof that the employee worked. Reclassify in this calculation copy.
@@ -176,7 +209,7 @@ function p79AllocateRestMonth(schedule,meta,month,excludedDates=[],employmentSta
   }
   const used=new Set(),slots=quota.slots.map(s=>({...s})),remaining=[],conflicts=[];
   const available=dates.filter(date=>
-    isRestCandidate(date)&&!substitutionDates.has(date)&&!excluded.has(date)&&
+    isRestCandidate(date)&&!substitutionDates.has(date)&&!excluded.has(date)&&!quotaExempt.has(date)&&
     (!result[date]?.restCategory||flexible.has(date)||movableExample(date))&&
     !result[date]?.restAllocationLocked&&!result[date]?.restCategoryLocked&&
     (!result[date]?.overtime||nightSplit(date))&&
