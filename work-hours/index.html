@@ -14111,7 +14111,12 @@ async function p79ExportOvertimeComparison(printMode){
                         const a=base+Number(cover.overtimeStart)*3600000,b=base+Number(cover.overtimeEnd)*3600000;
                         return !!cover.overtimeStart&&!!cover.overtimeEnd&&Number.isFinite(a)&&b>a&&start<b&&end>a;
                     });
-                    if(!overtimeMinutes&&!specialOvertimeMinutes&&!attendanceIssue&&!restMeta?.overtimeReport&&!observedAssignedPeriod&&!rawSpecialParts.length)return null;
+                    // Raw calendar overlap is not a pending declaration. An explicitly
+                    // excluded or already reconciled adjacent special day must not leave
+                    // a blank row (—) in the overtime ledger. Preserve genuine pending
+                    // special-day work, valid priority candidates and saved report review.
+                    if(restMeta?.overtimeExcluded&&!specialOvertimeMinutes)return null;
+                    if(!overtimeMinutes&&!specialOvertimeMinutes&&!attendanceIssue&&!restMeta?.overtimeReport&&!observedAssignedPeriod&&!priorityCandidate)return null;
                     // Attendance month remains the physical punch month. Overtime
                     // accounting month is separate; do not move 11/08 normal shift.
                     const workMonthKey=String(matchedReport.date||session.dateKey||'').slice(0,7);
