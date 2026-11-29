@@ -435,7 +435,22 @@
     const current=String(roster?.[normalDay]||'');
     const shift=['早','中','晚'].includes(current)?current:String(meta.reportOriginalShift||meta.overtimeOriginalShift||'');
     const slot=expected[shift];
-    if(!slot||hour(row[4])%1440!==hour(slot[0])%1440||hour(row[5])%1440!==hour(slot[1])%1440)continue;
+    const matchesNormal=slot&&hour(row[4])%1440===hour(slot[0])%1440&&hour(row[5])%1440===hour(slot[1])%1440;
+    // A saved regular shift can be stale. A complete punch pair that matches
+    // an enabled regular-shift-plus-extension window may correct the display
+    // and suggestion, never the stored roster or paid declaration.
+    // Do not infer a regular extension on leave/rest/cover assignments or
+    // override an independent active non-extension report.
+    const report=meta.overtimeReport;
+    const activeReport=!!report?.id&&!meta.overtimeExcluded&&!report.revoked&&!report.deleted&&
+      !meta.overtimeRevocations?.some(v=>v.confirmed&&String(v.reportId)===String(report.id));
+    const actualStandard=Object.values(expected).some(s=>
+      hour(row[4])%1440===hour(s[0])%1440&&hour(row[5])%1440===hour(s[1])%1440);
+    const allowPairedCorrection=actualStandard&&['早','中','晚'].includes(current)&&
+      !['休','例','國'].includes(String(meta.overtimeOriginalShift||''))&&
+      !meta.forEmpId&&!meta.coverAssignmentId&&
+      (!activeReport||report.category==='延');
+    if(!matchesNormal&&!allowPairedCorrection)continue;
     const delta=row[8]==='before'?ns-raw[1]:ne-raw[0],a=raw[0]+delta,b=raw[1]+delta;
     const left=Math.min(a,ns),right=Math.max(b,ne);
     if(a<day||b>next||b-a!==Number(row[2])*3600000||
