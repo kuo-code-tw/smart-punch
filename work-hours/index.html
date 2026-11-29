@@ -14064,7 +14064,15 @@ async function p79ExportOvertimeComparison(printMode){
                     // Election attendance must remain visible even when an old ordinary plan
                     // exists. Keep that report ID for reconciliation; do not create/pay it twice.
                     const isElectionReport=r=>/^選/.test(String(r?.code||''))||/選舉|投票/.test(String(r?.typeName||''));
-                    const specialParts=rawAttendanceIssue?[]:rawSpecialParts.filter(part=>{
+                    const priorityCandidate=!rawAttendanceIssue&&!restMeta?.overtimeExcluded?
+                        P79Overtime.specialPriorityPart(start,end,workDate,actualRoster,activeOvertimeRules):null;
+                    const confirmedPriority=priorityCandidate&&restMeta?.overtimeReport?.planned!==true&&
+                        p79WorkOvertimeOfficialReport(restMeta?.overtimeReport,restMeta)&&
+                        restMeta.overtimeReport.category===priorityCandidate.row[0]&&
+                        restMeta.overtimeReport.code===priorityCandidate.row[1]&&
+                        String(restMeta.overtimeReport.attendanceInId)===String(session.clockIn.id)&&
+                        String(restMeta.overtimeReport.attendanceOutId)===String(session.clockOut.id);
+                    const specialParts=rawAttendanceIssue||confirmedPriority?[]:rawSpecialParts.filter(part=>{
                         const specialMeta=restMetaByEmp.get(empKey)?.[part.date];
                         const election=part.kinds.some(k=>k.kind==='election');
                         if(!election)return !attendanceIssue&&reportMinutes===null&&!specialMeta?.overtimeExcluded&&!specialMeta?.overtimeReport;
@@ -14134,8 +14142,7 @@ async function p79ExportOvertimeComparison(printMode){
                     };
                     const primary=restMeta?.overtimeReport;
                     const official=[primary,...(restMeta?.overtimeReports||[])].filter(report=>p79WorkOvertimeOfficialReport(report,restMeta));
-                    const prioritized=!rawAttendanceIssue&&!restMeta?.overtimeExcluded&&!arrangedCovers.length&&!official.length?
-                        P79Overtime.specialPriorityPart(start,end,workDate,actualRoster,activeOvertimeRules):null;
+                    const prioritized=!arrangedCovers.length&&(!official.length||confirmedPriority)?priorityCandidate:null;
                     const segments=prioritized?[prioritized]:!rawAttendanceIssue&&!restMeta?.overtimeExcluded&&!arrangedCovers.length?
                         P79Overtime.specialSplit(start,end,workDate,activeOvertimeRules):[];
                     const same=(report,part)=>report.category===part.row[0]&&report.code===part.row[1];
