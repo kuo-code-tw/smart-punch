@@ -2861,6 +2861,20 @@ document.documentElement.dataset.p79SchedulePage=new URLSearchParams(location.se
     const ALL_ROLE_ORDER = ['領班', '指揮手', 'AQC', 'ARMG', 'F/L', '課長', '主任', '副理'];
     // Authorized, read-only HR visibility; NEVER alter schedule/personnel source records.
     let p79ScheduleHiddenJobTitles=new Set(),p79ScheduleTitleVisibilityCheckedAt=0;
+    let p79SpecialWorkTimes={election:{},typhoon:{}};
+    function p79ReadSpecialWorkTimes(config){
+      const out={election:{},typhoon:{}},src=config?.p79SystemSettingsV1?.specialWorkTimes;
+      for(const kind of ['election','typhoon']){
+        const values=src?.[kind];
+        if(!values||typeof values!=='object'||Array.isArray(values))continue;
+        for(const [date,time] of Object.entries(values)){
+          if(!/^\d{4}-\d{2}-\d{2}$/.test(date)||typeof time!=='string'||!/^(?:[01]\d|2[0-3]):[0-5]\d$/.test(time))continue;
+          const day=new Date(date+'T00:00:00Z');
+          if(Number.isFinite(day.getTime())&&day.toISOString().slice(0,10)===date)out[kind][date]=time;
+        }
+      }
+      return out;
+    }
     function p79ScheduleTitleKey(v){return String(v==null?'':v).normalize('NFKC').replace(/[\s\/_-]+/g,'').toUpperCase()}
     function p79ScheduleTitleHidden(role){return p79ScheduleHiddenJobTitles.has(p79ScheduleTitleKey(role))}
     function p79ScheduleTitleLabel(role){return p79ScheduleTitleHidden(role)?'其他職稱':String(role||'其他職稱')}
@@ -2881,6 +2895,7 @@ document.documentElement.dataset.p79SchedulePage=new URLSearchParams(location.se
         if(raw!==undefined&&!Array.isArray(raw))throw Error('隱藏職稱設定格式錯誤');
         if(auth!==currentPort79SsoToken())return false;
         p79ScheduleHiddenJobTitles=new Set((raw||[]).map(p79ScheduleTitleKey).filter(Boolean));
+        p79SpecialWorkTimes=p79ReadSpecialWorkTimes(data.config);
         if(p79ScheduleTitleHidden(activeRoleTab)){
           activeRoleTab='';
           try{sessionStorage.removeItem('port79_schedule_active_role_tab')}catch(e){}
@@ -3930,7 +3945,7 @@ document.documentElement.dataset.p79SchedulePage=new URLSearchParams(location.se
 
       setCurrentMonthDefault();
       void p79ScheduleReadHiddenJobTitles();
-      window.addEventListener('focus',()=>{if(Date.now()-p79ScheduleTitleVisibilityCheckedAt>60000)void p79ScheduleReadHiddenJobTitles()});
+      window.addEventListener('focus',()=>{if(Date.now()-p79ScheduleTitleVisibilityCheckedAt>10000)void p79ScheduleReadHiddenJobTitles()});
       // Read this logged-in employee's HR leave permission without blocking the roster.
       void p79ScheduleReadHrLeavePolicy().then(()=>{
         if(employees.length&&p79ScheduleHasOfficialData()&&!port79ScheduleDirty)
@@ -6918,6 +6933,10 @@ async function p79SaveScheduleOvertimeDraft(draft){
         const manualTyphoon=typhoonDays.has(dayStr);
         const electionDay=electionDays.has(dayStr)||/選舉|投票/.test(String(official?.name||''));
         const holidayName=[manualTyphoon?'手動標記：颱風停班':'',electionDay?'選舉日':'',official?.name||NATIONAL_HOLIDAYS[dayStr]||''].filter(Boolean).join('／');
+        const specialTimeLabels=[
+          manualTyphoon&&p79SpecialWorkTimes.typhoon[dayStr]?'颱 '+p79SpecialWorkTimes.typhoon[dayStr]:'',
+          electionDay&&p79SpecialWorkTimes.election[dayStr]?'選 '+p79SpecialWorkTimes.election[dayStr]:''
+        ].filter(Boolean);
         const officialTag=manualTyphoon?(electionDay?'颱／選':'颱假'):electionDay?'選舉':official?.kind==='補假'?'補假':official?'官休':holidayName?'國定':'';
         const isWeekend = (dayOfWeek === 0 || dayOfWeek === 6);
 
@@ -6925,9 +6944,10 @@ async function p79SaveScheduleOvertimeDraft(draft){
         if (holidayName) thBgClass = 'bg-red-100 text-red-700 font-black border-red-300';
 
         html += `
-          <th class="p79-day-head text-center border-r border-b ${thBgClass}" title="${holidayName || ''}">
+          <th class="p79-day-head text-center border-r border-b ${thBgClass}" title="${scheduleEscapeHtml([holidayName,...specialTimeLabels.map(t=>t+' 預定上班')].filter(Boolean).join('／'))}">
             <div class="text-xs font-black">${d}</div>
             <div class="text-[10px] ${holidayName ? 'text-red-600 font-bold' : isWeekend ? 'text-indigo-800' : 'text-slate-500'}">${holidayName ? officialTag : weekNames[dayOfWeek]}</div>
+            ${specialTimeLabels.map(t=>`<div class="text-[9px] leading-tight font-bold" title="預定上班時間">${scheduleEscapeHtml(t)}</div>`).join('')}
           </th>
         `;
       }
