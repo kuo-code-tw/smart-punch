@@ -1549,7 +1549,7 @@
    const reportRowsForDialog=source=>activeReportRows(source,dialogRuleConfig());
    let rows=specialRows(reportRowsForDialog(latestRules.rows),dialogRuleConfig(),extra);
    let cloudRuleSource=latestRules.rows;
-   if(prefill.attendance&&prefill.roster&&!prefill.savedReport){
+   if(prefill.attendance&&prefill.roster&&!prefill.savedReport&&!prefill.specialSplitSelection){
     const kinds=global.P79SpecialOvertime?.forShift(prefill.attendance.start,prefill.attendance.end)||[];
     const special=kinds.flatMap(p=>p.kinds).filter(k=>['颱','選'].includes(k.code));
     if(special.length){const inferred=suggestRule(prefill.attendance.start,prefill.attendance.end,prefill.date,prefill.roster,rows,special);if(inferred)prefill={...prefill,code:inferred[1],category:inferred[0],preferredType:ruleType(inferred),requirePeriodSelection:false};}
