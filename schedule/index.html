@@ -1736,7 +1736,7 @@ document.documentElement.dataset.p79SchedulePage=new URLSearchParams(location.se
             </div>
             <div>
               <h1 class="text-lg font-black text-slate-800 dark:text-slate-100">全月智慧排班管理系統</h1>
-              <p class="text-[11px] text-slate-500 dark:text-slate-400">79號碼頭雲端智慧系統｜人資主檔共用｜版本 2026.11.29.153（選舉日保留休假）</p>
+              <p class="text-[11px] text-slate-500 dark:text-slate-400">79號碼頭雲端智慧系統｜人資主檔共用｜版本 2026.11.29.154（特殊日夜班24-08）</p>
             </div>
           </div>
           <div id="scheduleEditLockStatus" class="px-3 py-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-xs font-black text-slate-600 dark:text-slate-300">
@@ -6040,13 +6040,17 @@ function p79EmployeeDateEligible(emp,date) {
       const hour=(h,m)=>{const n=Number(h),minutes=Number(m||0);if(n>24||minutes>59||(n===24&&minutes))return null;return String(Math.round(n+minutes/60)).padStart(2,'0');};
       const start=hour(match[2],match[3]),end=hour(match[4],match[5]);return start!==null&&end!==null?(match[1]||'')+start+'-'+end:'';
     }
+    // Company night-shift label convention only; never move accounting dates.
+    function p79SpecialNightDisplayCode(value){
+      return String(value||'').replace(/(^|[＋+])([選颱])00(?::00)?-08(?::00)?(?=$|[＋+])/g,'$1$224-08');
+    }
     function p79OvertimePeriodLabel(report){
  const code=String(report?.code||'').trim();
  const extended=report?.category==='延'||['before','after'].includes(report?.position);
  if(!extended){
    // Keep the saved special-day code; older named reports may still use 國 as their prefix.
    const prefix=/颱/.test(String(report?.typeName||''))?'颱':/選舉|投票/.test(String(report?.typeName||''))?'選':'';
-   return prefix&&/^[國休例]?\d/.test(code)?prefix+code.replace(/^[國休例]/,''):code;
+   return p79SpecialNightDisplayCode(prefix&&/^[國休例]?\d/.test(code)?prefix+code.replace(/^[國休例]/,''):code);
  }
  const start=String(report.overtimeStart||'').trim(),end=String(report.overtimeEnd||'').trim();
  const part=value=>{const m=value.match(/^(\d{1,2})(?::(\d{2}))?$/);if(!m||Number(m[1])>24||Number(m[2]||0)>59||(Number(m[1])===24&&Number(m[2]||0)))return '';return m[1].padStart(2,'0')+(m[2]&&m[2]!=='00'?':'+m[2]:'');};
@@ -7121,7 +7125,7 @@ async function p79SaveScheduleOvertimeDraft(draft){
               .filter(part=>![dayMeta?.overtimeReport,...(dayMeta?.overtimeReports||[])].some(r=>
                 r?.id&&r.code===part.row[1]&&r.category===part.row[0]&&!r.revoked&&!r.deleted&&
                 !dayMeta?.overtimeRevocations?.some(v=>v.confirmed&&v.reportId===r.id))):[];
-          const pendingSpecialText=pendingSpecial?.map?.(part=>part.row[1]+' '+Math.floor(part.minutes/60)+'h'+
+          const pendingSpecialText=pendingSpecial?.map?.(part=>p79SpecialNightDisplayCode(part.row[1])+' '+Math.floor(part.minutes/60)+'h'+
             (part.minutes%60?' '+part.minutes%60+'分':'')).join('／')||'';
           const cellTitle=[p79ShortScheduleDayTitle(selected,{pairedDetails,pendingDetails,subRec,coverHours}),
             specialLate?'特殊日遲到｜預定 '+specialStart:'',pendingSpecialText?'待申報 '+pendingSpecialText:''].filter(Boolean).join('\n');
@@ -7937,7 +7941,7 @@ async function p79SaveScheduleOvertimeDraft(draft){
           label=prefix+fmt(period[0])+'-'+fmt(period[1]);
         }
         if(!label)label=prefix+'已出勤';
-        labels.push(label);
+        labels.push(p79SpecialNightDisplayCode(label));
       }
       return [...new Set(labels)].join('＋');
     }
@@ -8065,8 +8069,8 @@ async function p79SaveScheduleOvertimeDraft(draft){
         !originalMeta.restCategoryLocked&&!originalMeta.restAllocationLocked&&
         !hasOfficialOvertimeReport&&!actualShift&&!ownApprovedLeave
       )?dayMeta.restCategory:'';
-      const shownShift=typhoonScheduledRest?'颱':specialNoPunch||approvedLeaveCode||
-        autoRestLabel||(shiftVal==='休'&&dayMeta?.restCategory?dayMeta.restCategory:displayShift);
+      const shownShift=p79SpecialNightDisplayCode(typhoonScheduledRest?'颱':specialNoPunch||approvedLeaveCode||
+        autoRestLabel||(shiftVal==='休'&&dayMeta?.restCategory?dayMeta.restCategory:displayShift));
       const overtimeLabel=typhoonScheduledRest||specialNoPunch||noPunchRest||
         (punchPending&&!hasOfficialOvertimeReport)?'':substituteLabel;
       const proof=ctx.attendanceEvidence?.nightSplitRestConfirmed?.[String(emp.id).trim().toUpperCase()+'|'+dayStr];
