@@ -2346,9 +2346,9 @@
       const officialMeta=officialRoster.__meta?.[date]||{};
       const actualRosterShift=[officialRoster[date],officialMeta.reportOriginalShift,officialMeta.overtimeOriginalShift]
        .map(value=>String(value||'').trim()).find(value=>['早','中','晚','休','例','國'].includes(value))||'';
-      if(!isElectionRule(chosen)&&['休','例','國'].includes(selectedCategoryNow)&&['早','中','晚'].includes(actualRosterShift))
+      if(!isElectionRule(chosen)&&!(/颱/.test(chosen[1]+ruleType(chosen))&&specialDateKind(date)==='typhoon')&&['休','例','國'].includes(selectedCategoryNow)&&['早','中','晚'].includes(actualRosterShift))
        throw Error('正式班表此日為「'+actualRosterShift+'」班，不是休息日／例假／國定假日加班，請核對正確加班類型與時段。');
-      if(selectedCategoryNow==='延'&&['休','例','國'].includes(actualRosterShift))
+      if(selectedCategoryNow==='延'&&!specialExtensionKind(chosen)&&['休','例','國'].includes(actualRosterShift))
        throw Error('正式班表此日為「'+actualRosterShift+'」，與平日延時加班不符；請先核對日期、班別與正確加班類型。');
      }
      // 已存在的平日延時加班預排，只核對同一張申報、同一員工、日期與原代班關聯；
