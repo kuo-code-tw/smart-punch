@@ -1736,7 +1736,7 @@ document.documentElement.dataset.p79SchedulePage=new URLSearchParams(location.se
             </div>
             <div>
               <h1 class="text-lg font-black text-slate-800 dark:text-slate-100">全月智慧排班管理系統</h1>
-              <p class="text-[11px] text-slate-500 dark:text-slate-400">79號碼頭雲端智慧系統｜人資主檔共用｜版本 2026.11.29.158（正式考勤跨日核對）</p>
+              <p class="text-[11px] text-slate-500 dark:text-slate-400">79號碼頭雲端智慧系統｜人資主檔共用｜版本 2026.11.29.159（正式考勤與國假時段核對）</p>
             </div>
           </div>
           <div id="scheduleEditLockStatus" class="px-3 py-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-xs font-black text-slate-600 dark:text-slate-300">
@@ -6044,6 +6044,13 @@ function p79EmployeeDateEligible(emp,date) {
  const code=String(report?.code||'').trim();
  const extended=report?.category==='延'||['before','after'].includes(report?.position);
  if(!extended){
+   // The company displays the full election-day 10-20 national-category
+   // overtime window as 國10-20, while the saved rule identity remains intact.
+   const period=code.replace(/^[選國]/,'');
+   if(report?.category==='國'&&(/^選/.test(code)||/選舉|投票/.test(String(report?.typeName||'')))&&
+      /^10(?::00)?-20(?::00)?$/.test(period)&&
+      /^10(?::00)?$/.test(String(report?.overtimeStart||''))&&
+      /^20(?::00)?$/.test(String(report?.overtimeEnd||'')))return '國10-20';
    // Keep the saved special-day code; older named reports may still use 國 as their prefix.
    const prefix=/颱/.test(String(report?.typeName||''))?'颱':/選舉|投票/.test(String(report?.typeName||''))?'選':'';
    return p79SpecialNightDisplayCode(prefix&&/^[國休例]?\d/.test(code)?prefix+code.replace(/^[國休例]/,''):code);
