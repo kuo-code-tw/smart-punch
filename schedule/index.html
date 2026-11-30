@@ -8288,7 +8288,13 @@ async function p79SaveScheduleOvertimeDraft(draft){
         !specialNoPunch&&!specialAttendanceLabel&&!creditedOvertime&&!coverageShift&&
         !['離','離職'].includes(rosterShift)&&pairedWork?
         p79ScheduleMixedRestPreview(emp.id,dayStr,ctx,originalMeta):null;
+      const mixedReport=originalMeta?.overtimeReport;
+      const mixedExtension=(originalMeta?.overtimeReports||[]).find(report=>
+        report.id===mixedReport?.mixedOvertimeExtensionId&&report.mixedOvertimeOriginalId===mixedReport.id);
       if(mixedRestPreview)visibleSubstituteLabel=mixedRestPreview.attendanceCode;
+      if(!ownApprovedLeave&&!punchPending&&pairedWork&&!originalMeta?.overtimeExcluded&&
+        mixedReport?.planned===false&&mixedExtension?.planned===false&&mixedReport.mixedOvertimeAttendanceCode)
+        visibleSubstituteLabel=mixedReport.mixedOvertimeAttendanceCode;
       const auditNational=value=>p79AuditNationalPeriodLabel(value,emp.id,dayStr,ctx,rosterShift,originalMeta);
       let overtimeRuleAudit='';
       // Check the actual final cell labels, including raw saved shift codes

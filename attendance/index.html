@@ -22823,7 +22823,14 @@ function p79EmployeeDateEligible(emp,date) {
                     if(!p79EmployeeDateEligible(emp,date))continue;
                     const approved=approvedLeaveOnDate(emp.empId,date),meta=metadata[date]||{};
                     let label=approved.length?[...new Set(approved.map(x=>p79AttendanceLeaveReportCode(x.leaveType||x.type||x.category||'請假')))].join('／'):p79AttendanceLeaveReportCode(raw);
-                    if(!approved.length&&['早','中','晚','休'].includes(raw))label=meta.overtimeReport?.code||((raw==='休'&&meta.restCategory)?meta.restCategory:raw);
+                    if(!approved.length&&['早','中','晚','休'].includes(raw)){
+                        const report=meta.overtimeReport;
+                        const extension=(meta.overtimeReports||[]).find(part=>
+                            part.id===report?.mixedOvertimeExtensionId&&part.mixedOvertimeOriginalId===report.id);
+                        const mixedCode=!meta.overtimeExcluded&&report?.planned===false&&extension?.planned===false
+                            ?report.mixedOvertimeAttendanceCode:'';
+                        label=mixedCode||report?.code||((raw==='休'&&meta.restCategory)?meta.restCategory:raw);
+                    }
                     const last=normalizeScheduleDateKey(emp.lastWorkDate||emp.terminationDate||'');
                     if(!approved.length&&['resigned','離職','terminated'].includes(String(emp.employmentStatus||'').toLowerCase())&&last&&date>last)label='離';
                     const shifts=byDay.get(String(emp.empId)+'|'+date)||[];

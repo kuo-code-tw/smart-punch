@@ -1,0 +1,72 @@
+'use strict';
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const vm = require('node:vm');
+
+const page = fs.readFileSync('work-hours/index.html','utf8');
+const start = page.indexOf('async function p79ConfirmMixedOvertime(');
+const end = page.indexOf('async function p79ConfirmPlannedOvertimeCandidate(',start);
+assert(start >= 0 && end > start);
+const date = '2026-11-29', empId = 'SYNTHETIC', id = 'SYN-PLAN';
+const rest = ['休','休08-16',8,12.7,'','','08','16','full'];
+const extension = ['延','延16-20',4,6.02,'08','16','16','20','after'];
+const item = {date,start:1,end:2,rule:rest,report:{id,code:rest[1]},
+    row:{empId,clockIn:{id:'SYN-IN'},clockOut:{id:'SYN-OUT'}},
+    mixed:{restRule:rest,extensionRule:extension}};
+const makeReport = (rule, reportId) => ({id:reportId,category:rule[0],code:rule[1],
+    declaredHours:rule[2],convertedHours:rule[3]});
+const punchAndDate = {planned:false,workDate:date,overtimeDate:date,
+    attendanceInId:'SYN-IN',attendanceOutId:'SYN-OUT'};
+const day = {
+    overtimeReport:{...makeReport(rest,id),...punchAndDate,mixedOvertimeExtensionId:id+'-MIX-EXT'},
+    overtimeReports:[{...makeReport(extension,id+'-MIX-EXT'),...punchAndDate,mixedOvertimeOriginalId:id}],
+    overtimeAssignedShift:'早'
+};
+const roster = meta => ({empId,schedule:{[date]:'早',__meta:{[date]:meta}}});
+const old = roster({overtimeReport:{id,planned:true,code:rest[1]}});
+
+async function run(mode) {
+    let posts = 0, reads = 0;
+    const state = {rows:[old],token:'synthetic-token'};
+    const env = vm.createContext({
+        currentPort79SsoToken:()=>'synthetic-token',getActiveGasUrl:()=>'https://example.invalid',
+        p79CanReportOvertime:()=>true,p79AssertDirectReportActive:()=>{},
+        p79WorkOvertimeMonths:new Map([['2026-11',state]]),p79OvertimeCalculationCache:{},
+        AbortController,setTimeout,clearTimeout,
+        window:{P79Overtime:{
+            prepareSaveValidation:async()=>({cloud:{revision:'rev',capabilities:{mixedRestExtensionV1:true},
+                schedules:[++reads===1?old:roster(day)]}}),
+            report:rule=>makeReport(rule,''),
+            verifySavedReport:(draft,result)=>{
+                assert.equal(result.report.id,draft.id);
+                for(const key of ['category','code','declaredHours','convertedHours'])assert.equal(result.report[key],draft.rule[key]);
+            }
+        }},
+        fetch:async(_,options)=>{
+            posts++;
+            const body=JSON.parse(options.body);
+            assert.equal(body.id,id);
+            assert.equal(body.replaceReportId,id);
+            assert.equal(body.mixedRestExtension,true);
+            assert.equal(body.expectedRules.length,2);
+            if(mode==='lost')throw new TypeError('synthetic lost response');
+            return {ok:true,json:async()=>({ok:true,directOvertimeSaved:true,id,
+                day:mode==='partial'?{...day,overtimeReports:[]}:day})};
+        }
+    });
+    vm.runInContext(page.slice(start,end),env);
+    if(mode==='partial'){
+        await assert.rejects(env.p79ConfirmMixedOvertime(item),/尚未確認完整兩段/);
+        assert.equal(state.rows[0],old);
+    }else{
+        await env.p79ConfirmMixedOvertime(item);
+        assert.equal(state.rows[0].schedule.__meta[date].overtimeReports.length,1);
+        assert.equal(state.rows[0].schedule.__meta[date].overtimeReport.planned,false);
+    }
+    assert.equal(posts,1);
+    assert.equal(reads,mode==='lost'?2:1);
+}
+(async()=>{
+    for(const mode of ['complete','partial','lost'])await run(mode);
+    console.log('PASS mixed batch write: one POST, both segments verified, partial receipt refused, lost response recovered by readback');
+})().catch(error=>{console.error(error);process.exitCode=1;});
