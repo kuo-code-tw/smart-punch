@@ -66,7 +66,61 @@ async function run(mode) {
     assert.equal(posts,1);
     assert.equal(reads,mode==='lost'?2:1);
 }
+// Exercise the existing planned-list button against the same mixed candidate
+// used by batch selection. Without a compatible candidate it must never open
+// the single-rule editor, where only one of the two segments would be saved.
+function verifyPlannedListEntry() {
+    const start = page.indexOf('function p79OpenPlannedOvertimeReviewRow(');
+    const end = page.indexOf('// Batch confirmation only updates', start);
+    const row = {...item.row, reportVerified:true, rosterDate:date,
+        overtimeReport:{...item.report,planned:true}};
+    let candidate = item;
+    const env = vm.createContext({
+        p79PlannedBulkBusy:false,p79CanReportOvertime:()=>true,normalizeScheduleDateKey:value=>value,
+        p79OvertimeCoverDateWarning:()=>null,p79OvertimeAttendanceIssue:()=>'',
+        p79DirectAttendanceTimestamp:punch=>punch===row.clockIn?item.start:item.end,
+        p79WorkMixedRestExtensionPreview:()=>item.mixed,p79PlannedBulkCandidate:()=>candidate,
+        p79SubmitPlannedOvertimeRow:queued=>{assert.equal(queued,row);return 'submitted';},
+        p79PlannedReviewBlockDetail:()=>({detail:'GAS version pending'}),alert:message=>message
+    });
+    vm.runInContext(page.slice(start,end),env);
+    assert.equal(env.p79OpenPlannedOvertimeReviewRow(row),'submitted');
+    candidate = null;
+    assert.equal(env.p79OpenPlannedOvertimeReviewRow(row),'GAS version pending');
+}
+
+async function verifyMultiPersonBatch() {
+    const first = {...item,key:'first',mixed:{...item.mixed,attendanceCode:'休08-20'}};
+    const second = {...item,key:'second',row:{...item.row,empId:'SYNTHETIC-NIGHT'},
+        mixed:{...item.mixed,attendanceCode:'休20-08'}};
+    const selected = new Set([first.key,second.key]);
+    const writes = [];
+    let completed, renders = 0;
+    const env = vm.createContext({
+        p79PlannedBulkBusy:false,p79CanReportOvertime:()=>true,p79OvertimeWritePriority:0,
+        p79OvertimeCalculationCache:{},p79OvertimePlannedFilteredRows:[first,second],
+        p79PlannedBulkCandidate:row=>row,p79PlannedBulkSelected:selected,
+        currentPort79SsoToken:()=>'token',document:{getElementById:()=>null,body:{}},
+        p79RefreshPlannedBulkControls:()=>{},p79PlannedPunchNotice:()=>{},
+        renderOvertimeStats:()=>{renders++;},
+        p79ConfirmPlannedOvertimeCandidate:async candidate=>{writes.push(candidate.key);},
+        window:{confirm:()=>true,P79MonthlyRest:{showPreplanProgress:()=>({
+            update:()=>{},finish:count=>{completed=count;}
+        })}}
+    });
+    const begin = page.indexOf('async function p79BatchConfirmPlannedOvertime(');
+    const end = page.indexOf('function p79OvertimePendingReason(',begin);
+    vm.runInContext(page.slice(begin,end),env);
+    await env.p79BatchConfirmPlannedOvertime();
+    assert.deepEqual(writes,['first','second']);
+    assert.equal(completed,2);
+    assert.equal(selected.size,0);
+    assert.equal(renders,1);
+}
+
 (async()=>{
+    verifyPlannedListEntry();
+    await verifyMultiPersonBatch();
     for(const mode of ['complete','partial','lost'])await run(mode);
     console.log('PASS mixed batch write: one POST, both segments verified, partial receipt refused, lost response recovered by readback');
 })().catch(error=>{console.error(error);process.exitCode=1;});
