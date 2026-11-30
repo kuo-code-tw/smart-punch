@@ -83,8 +83,8 @@ setMonth('2026-10', {[date]: {overtimeReport:{id:'A',attendanceInId:'IN',attenda
 assert.equal(formal(),'reported');
 const warningSource=html.match(/const shortReportedAttendance = ([\s\S]*?);/);
 assert(warningSource,'short attendance warning exists');
-const evaluateWarning=(minutes,submission,formalStatus)=>vm.runInNewContext(warningSource[1],{
-    attendanceMinutes:minutes,overtimeSubmissionState:submission,row,reportEmployee:employee,overtimeView:{},
+const evaluateWarning=(minutes,submission,formalStatus,visibleFormalReport=false)=>vm.runInNewContext(warningSource[1],{
+    attendanceMinutes:minutes,overtimeSubmissionState:submission,visibleFormalReport,row,reportEmployee:employee,overtimeView:{},
     p79AttendanceOvertimeSubmissionState:()=>formalStatus
 });
 for(const [minutes,submission,formalStatus,expected] of [
@@ -92,6 +92,8 @@ for(const [minutes,submission,formalStatus,expected] of [
     [720,'reported','reported',false],[null,'reported','reported',false],
     [450,'reported','none',false],[450,'none','none',false],[450,'pending','pending',false]
 ])assert.equal(evaluateWarning(minutes,submission,formalStatus),expected);
+assert.equal(evaluateWarning(3,'reported','none',true),true,'visible formal report still warns with legacy identity mismatch');
+assert.equal(evaluateWarning(490,'reported','none',true),false,'visible report above eight hours remains normal');
 assert.match(html,/data-p79-attendance-hours[^\n]*shortReportedAttendance \? shortAttendanceClass/);
 assert.match(html,/data-p79-overtime-hours[^\n]*shortReportedAttendance \? shortAttendanceClass/);
 console.log('PASS V165 short formal overtime attendance warning boundaries and both columns');
