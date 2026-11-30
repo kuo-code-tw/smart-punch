@@ -2245,6 +2245,9 @@ async function open(settings={}){
   const prefill=chosen?
    {manualPlan:true,monthlyRestEightHour:true,note:'每月未休假加班預排（正式配休）',empId:chosen.empId,allowedEmpIds:[chosen.empId],requirePeriodSelection:true,pickDateExplicitly:true}:
    {manualPlan:true,monthlyRestEightHour:true,note:'每月未休假加班預排（正式配休）'};
+  // Calendar browsing uses the selected month, independent of save eligibility.
+  prefill.manualDateMonth=loadedMonth;
+  prefill.pickDateExplicitly=true;
   if(fromRoster){
    if(!chosen||!detail||!manualPlanSelectable(detail,loadedMonth)||
       !(Number(detail.remaining.休)>0||Number(detail.remaining.國)>0))return setStatus('目前沒有可預排的休／國缺額');
