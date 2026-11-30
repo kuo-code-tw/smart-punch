@@ -252,13 +252,13 @@ body[data-p79-system="hr"]>header.top{display:none!important}
       <th><button class="thlink" onclick="focusFilter('fUnit')">單位 🔎</button></th>
       <th><button class="thlink" onclick="focusFilter('fJob')">職稱 🔎</button></th>
       <th>電話</th><th>到職日</th><th>離職日</th><th>生日</th><th>特休剩餘</th><th>裝置</th><th>綁定打卡 ☑</th><th>角色</th>
-      <th><button class="thlink" onclick="openPermissionOverview('attendance')">考勤 🔎</button></th>
-      <th><button class="thlink" onclick="openPermissionOverview('workhours')">工時統計 🔎</button></th>
-      <th><button class="thlink" onclick="openPermissionOverview('leave')">請假 🔎</button></th>
-      <th><button class="thlink" onclick="openPermissionOverview('schedule')">排班 🔎</button></th>
-      <th><button class="thlink" onclick="openPermissionOverview('efficiency')">效率 🔎</button></th>
-      <th><button class="thlink" onclick="openPermissionOverview('hr')">人資 🔎</button></th>
-      <th><button class="thlink" onclick="openPermissionOverview('history')">歷史資料 🔎</button></th>
+      <th><button class="thlink" onclick="openPermissionOverview('attendance')">考勤管理 🔎</button></th>
+      <th><button class="thlink" onclick="openPermissionOverview('workhours')">加班管理 🔎</button></th>
+      <th><button class="thlink" onclick="openPermissionOverview('leave')">請假管理 🔎</button></th>
+      <th><button class="thlink" onclick="openPermissionOverview('schedule')">排班管理 🔎</button></th>
+      <th><button class="thlink" onclick="openPermissionOverview('efficiency')">碼頭系統管理 🔎</button></th>
+      <th><button class="thlink" onclick="openPermissionOverview('hr')">人資管理 🔎</button></th>
+      <th><button class="thlink" onclick="openPermissionOverview('history')">歷史資料庫 🔎</button></th>
       <th><button class="thlink" onclick="openPermissionOverview('settings')">系統設置 🔎</button></th>
     </tr></thead><tbody id="body"></tbody></table></div>
   </section>
@@ -296,7 +296,7 @@ body[data-p79-system="hr"]>header.top{display:none!important}
   </div>
   <div class="filters" style="border:0;padding:0 0 10px;grid-template-columns:repeat(auto-fit,minmax(150px,1fr))">
     <select id="permSystemFilter" onchange="renderPermissionOverview()">
-      <option value="">全部系統</option><option value="attendance">考勤</option><option value="leave">請假</option><option value="schedule">排班</option><option value="efficiency">效率</option><option value="hr">人資</option><option value="workhours">工時統計</option><option value="history">歷史資料</option><option value="settings">系統設置</option>
+      <option value="">全部系統</option><option value="attendance">考勤管理</option><option value="leave">請假管理</option><option value="schedule">排班管理</option><option value="efficiency">碼頭系統管理</option><option value="hr">人資管理</option><option value="workhours">加班管理</option><option value="history">歷史資料庫</option><option value="settings">系統設置</option>
     </select>
     <select id="permLevelFilter" onchange="renderPermissionOverview()">
       <option value="">全部權限</option><option value="manage">管理</option><option value="view">查看</option><option value="none">無權限</option>
@@ -462,7 +462,7 @@ const SYS=['attendance','workhours','leave','schedule','efficiency','hr','histor
 // 系統設置是角色衍生權限，不寫入既有七個模組的 GAS 權限欄位。
 const DISPLAY_SYS=[...SYS,'settings'];
 function settingsPermission(e){return String(e?.adminRole||'employee').toLowerCase()==='superadmin'?'manage':'none';}
-const LABEL={attendance:'考勤',workhours:'工時統計',leave:'請假',schedule:'排班',efficiency:'效率',hr:'人資',history:'歷史資料',settings:'系統設置'};
+const LABEL={attendance:'考勤管理',workhours:'加班管理',leave:'請假管理',schedule:'排班管理',efficiency:'碼頭系統管理',hr:'人資管理',history:'歷史資料庫',settings:'系統設置'};
 const FINE_CATALOG={
  attendance:[['punch','刷卡'],['records.view','查看考勤紀錄'],['realtime.view','查看即時考勤'],['records.create','新增/補登'],['records.edit','修改'],['records.delete','刪除'],['records.export','匯出考勤'],['exceptions.manage','異常處理']],
  workhours:[['attendance.view','查看出勤統計'],['overtime.view','查看加班統計'],['attendance.export','匯出出勤統計'],['overtime.export','匯出加班統計'],['overtime.report','申報加班']],
