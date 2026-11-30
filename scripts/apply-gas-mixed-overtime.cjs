@@ -35,8 +35,6 @@ replace(
     'manualOvertimeCoverageV1:true,authoritativeOvertimePunchesV1:true}',
     'manualOvertimeCoverageV1:true,authoritativeOvertimePunchesV1:true,mixedRestExtensionV1:true}'
 );
-replace('        overtimeReportCacheMetaVersion: 1,',
-    '        overtimeReportCacheMetaVersion: 1,\n        mixedRestExtensionV1: true,');
 replace('cached.overtimeLinkedDelete = true;', 'cached.overtimeLinkedDelete = true;\n    cached.mixedRestExtensionV1 = true;');
 replace('overtimeLinkedDelete:true,', 'overtimeLinkedDelete:true,\n      mixedRestExtensionV1:true,');
 replace('    kept.overtimeExcluded=true;kept.overtimeDeletedAt=new Date().toISOString();\n',
