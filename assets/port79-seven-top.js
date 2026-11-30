@@ -226,12 +226,13 @@ function desktopManagementNavigation(){
 }
 function renderPermissionNavigation(){
  const session=navigationSession(),system=currentSystem();
- const all=desktopManagementNavigation();
- const entries=all?NAV:NAV.filter(n=>systemLevel(n[0],session)!=='none');
+ // Desktop and mobile use the same HR system permissions; never render denied links.
+ const entries=NAV.filter(n=>{
+  const level=systemLevel(n[0],session);
+  return n[0]==='hr'?level==='manage':level!=='none';
+ });
  return entries.map(n=>{
-  const permitted=systemLevel(n[0],session)!=='none';
-  const restricted=permitted?'':' aria-disabled="true" tabindex="-1" title="此帳號尚未取得此系統權限" style="opacity:.48!important;pointer-events:none!important;cursor:not-allowed!important" onclick="return false"';
-  return `<a class="${n[0]===system?'active':''}" href="${n[3]}"${restricted}>${n[1]} ${n[2]}</a>`;
+  return `<a class="${n[0]===system?'active':''}" href="${n[3]}">${n[1]} ${n[2]}</a>`;
  }).join('')||'<span>目前沒有可開啟的管理系統，請聯絡管理員確認權限。</span>';
 }
 function syncPermissionNavigation(){
