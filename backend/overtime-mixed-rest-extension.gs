@@ -134,5 +134,5 @@ function p79SaveMixedOvertime_(ss, session, rows, request, attendance, covers, l
   const day = saved?.schedule?.__meta?.[request.date];
   const reports = p79MixedOvertimeReceipt_(day, request, plan, attendance);
   return {ok:true,id:request.id,empId:request.empId,date:request.date,workDate:request.date,
-    overtimeDate:request.date,report:reports[0],reports,day,directOvertimeSaved:true};
+    overtimeDate:request.date,report:reports[0],reports,day,revision:revision(),directOvertimeSaved:true};
 }

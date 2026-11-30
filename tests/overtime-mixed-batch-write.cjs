@@ -66,7 +66,31 @@ async function run(mode) {
     assert.equal(posts,1);
     assert.equal(reads,mode==='lost'?2:1);
 }
+// Exercise the existing planned-list button against the same mixed candidate
+// used by batch selection. Without a compatible candidate it must never open
+// the single-rule editor, where only one of the two segments would be saved.
+function verifyPlannedListEntry() {
+    const start = page.indexOf('function p79OpenPlannedOvertimeReviewRow(');
+    const end = page.indexOf('// Batch confirmation only updates', start);
+    const row = {...item.row, reportVerified:true, rosterDate:date,
+        overtimeReport:{...item.report,planned:true}};
+    let candidate = item;
+    const env = vm.createContext({
+        p79PlannedBulkBusy:false,p79CanReportOvertime:()=>true,normalizeScheduleDateKey:value=>value,
+        p79OvertimeCoverDateWarning:()=>null,p79OvertimeAttendanceIssue:()=>'',
+        p79DirectAttendanceTimestamp:punch=>punch===row.clockIn?item.start:item.end,
+        p79WorkMixedRestExtensionPreview:()=>item.mixed,p79PlannedBulkCandidate:()=>candidate,
+        p79SubmitPlannedOvertimeRow:queued=>{assert.equal(queued,row);return 'submitted';},
+        p79PlannedReviewBlockDetail:()=>({detail:'GAS version pending'}),alert:message=>message
+    });
+    vm.runInContext(page.slice(start,end),env);
+    assert.equal(env.p79OpenPlannedOvertimeReviewRow(row),'submitted');
+    candidate = null;
+    assert.equal(env.p79OpenPlannedOvertimeReviewRow(row),'GAS version pending');
+}
+
 (async()=>{
+    verifyPlannedListEntry();
     for(const mode of ['complete','partial','lost'])await run(mode);
     console.log('PASS mixed batch write: one POST, both segments verified, partial receipt refused, lost response recovered by readback');
 })().catch(error=>{console.error(error);process.exitCode=1;});
