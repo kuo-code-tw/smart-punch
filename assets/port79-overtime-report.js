@@ -1778,7 +1778,7 @@
  function manualPlanDateIssue(date,range,asOf){
   if(!range)return '';
   if(!/^\d{4}-\d{2}-\d{2}$/.test(date)||date<range.min||date>range.max)return '請選擇本次核對月份內的日期。';
-  if(date<asOf)return '所選日期已過，可查詢正式班表；如有完整實際出勤，請至每月未休假加班正式申報／跨月補報流程核對，不得新增未出勤預排。';
+  // Past dates are eligible for manual formal filing, not retroactive plans.
   return '';
  }
  // Monthly preplans use the original roster period, not generic extension
@@ -1872,8 +1872,11 @@
    function updateManualCalendarHint(){
     if(!calendarHint)return;
     const issue=dateInput.value?manualPlanDateIssue(dateInput.value,calendarRange,planToday()):'';
-    calendarHint.textContent=issue||('日期已開放：'+calendarRange.min+' ～ '+calendarRange.max+'；預排仍須核對班表、出勤與額度。');
+    const formal=!!dateInput.value&&!issue&&dateInput.value<planToday();
+    calendarHint.textContent=issue||(formal?'已選原出勤日期：可直接正式補報，儲存時核對完整實際出勤及未休額度。':('日期已開放：'+calendarRange.min+' ～ '+calendarRange.max+'；預排仍須核對班表、出勤與額度。'));
     calendarHint.style.color=issue?'#b91c1c':'#166534';
+    const stage=el.querySelector('#p79OtStage');
+    if(stage)stage.textContent=formal?'確認正式補報':'儲存預排';
    }
    updateManualCalendarHint();
    // All authorized admins get the same native calendar picker for editable
@@ -2171,7 +2174,7 @@
        if(choice.row&&(!manuallySelectedType||matchesReportType(choice.row,kind.value))){
         kind.value=ruleType(choice.row);refresh();select.value=String(choice.index);preview();
         rosterHint.textContent='已依 '+date+' '+choice.resolved.source+' 自動帶入 '+displayPeriodCode(choice.row)+'（8 小時預排）；正式儲存仍須核對出勤及額度。';
-        el.querySelector('#p79OtStatus').textContent='已自動帶入當日班別，請確認後儲存預排。';
+        el.querySelector('#p79OtStatus').textContent=date<planToday()?'已自動帶入原日期班別，請確認後正式補報。':'已自動帶入當日班別，請確認後儲存預排。';
         return;
        }
        select.value='';preview();
@@ -2583,6 +2586,7 @@
      if(!/^\d{4}-\d{2}-\d{2}$/.test(date)||!empId)throw Error('請選擇員工與日期');
      const calendarIssue=manualPlanDateIssue(date,calendarRange,planToday());
      if(calendarIssue){updateManualCalendarHint();throw Error(calendarIssue);}
+     const manualMonthlyFormal=!!calendarRange&&date<planToday();
      const chosen=selectedRow();if(!chosen)throw Error('請先選擇正確出勤時段；若沒有符合的選項，請新增加班規則');
      if(prefill.monthlyRestEightHour===true||prefill.monthlyRestPlanMonth){
       const issue=global.P79MonthlyRest?.monthlyRestHoursIssue?.(chosen);
@@ -2713,16 +2717,30 @@
      const editingExisting=Boolean(prefill.savedReport&&prefill.reportId&&String(prefill.empId)===String(empId)&&prefill.date===date);
      if(editingOriginal&&!editingExisting)throw Error('修改正式申報不可更換員工或日期，請重新開啟原紀錄。');
      if(editingExisting&&prefill.editPlannedOnly!==true&&!(prefill.attendance?.end>prefill.attendance?.start))throw Error('原申報需完成上下班打卡才能確認修改時段；目前只顯示暫估');
+     let manualFormalSnapshot=null;
      if(prefill.monthlyRestPlanMonth){
       if(prefill.manualPlan!==true||typeof prefill.validateMonthlyRestPlan!=='function')throw Error('缺少未休預排核對程序');
-      await prefill.validateMonthlyRestPlan({empId,date,rule:chosen});
-      if(!el.isConnected||selectionKey()!==selection)throw Error('預排內容已變更，請重新核對');
+      const fresh=await prefill.validateMonthlyRestPlan({empId,date,rule:chosen,formal:manualMonthlyFormal});
+      if(manualMonthlyFormal)manualFormalSnapshot=fresh;
+      if(!el.isConnected||selectionKey()!==selection)throw Error('申報內容已變更，請重新核對');
+     }else if(manualMonthlyFormal){
+      const ctx=global.p79MonthlyRestContext,api=global.P79MonthlyRest;
+      if(!ctx?.snapshot||!api?.manualRestFormalIssue)throw Error('正式未休補報核對模組尚未載入，請重新整理');
+      const employee=ctx.employees?.().find(e=>String(e.empId).trim().toUpperCase()===String(empId).trim().toUpperCase());
+      manualFormalSnapshot=await ctx.snapshot(date.slice(0,7),false,false,true);
+      const issue=api.manualRestFormalIssue(manualFormalSnapshot,employee,date.slice(0,7),date,chosen,planToday());
+      if(issue)throw Error(issue);
+      if(!el.isConnected||selectionKey()!==selection)throw Error('申報內容已變更，請重新核對');
      }
+     if(manualMonthlyFormal&&!manualFormalSnapshot?.saveContext?.ready)throw Error('正式補報版本尚未確認，未送出');
      const selectedCategory=chosen[0];
      const pair=prefill.editPlannedOnly===true?{forEmpId:String(prefill.forEmpId||''),forName:''}:independentFiling?{forEmpId:'',forName:''}:editingOriginal&&!['代','延'].includes(selectedCategory)
       ?{forEmpId:String(prefill.forEmpId||''),forName:''}
       :reportPair(prefill.leaveHandoffId?'代':selectedCategory,empId,prefill.leaveHandoffId?prefill.forEmpId:forSelect.value,people);
-     const draft=Object.assign(validationRequest,{monthlyRestEightHour:prefill.monthlyRestEightHour===true||!!prefill.monthlyRestPlanMonth,id:editingExisting?String(prefill.reportId):crypto.randomUUID(),manualPlan:prefill.manualPlan===true,editPlannedOnly:prefill.editPlannedOnly===true,manualReviewCoverage:manualCoverage,preventReplace:editingExisting,plannedReview:editingExisting&&prefill.plannedReview===true,expectedOriginalCode:editingOriginal?String(prefill.originalReportCode||''):'',expectedOriginalCategory:editingOriginal?String(prefill.originalReportCategory||''):'',expectedPunchStart:editingOriginal?Number(prefill.attendance?.start):null,expectedPunchEnd:editingOriginal?Number(prefill.attendance?.end):null,empId,date,rule:report(chosen),...pair,note:el.querySelector('#p79OtNote').value||(independentFiling&&prefill.leaveHandoffId?'本人加班（非代班）':''),createdAt:Date.now(),gasUrl:auth().url,autoSave:true,leaveHandoffId:validationRequest.leaveHandoffId});
+     const formalNote=manualMonthlyFormal?global.P79MonthlyRest?.backfillContext?.(date.slice(0,7),planToday())?.note:'';
+     if(manualMonthlyFormal&&!formalNote)throw Error('缺少正式補報歸屬月份，未送出');
+     const enteredNote=el.querySelector('#p79OtNote').value;
+     const draft=Object.assign(validationRequest,{monthlyRestEightHour:prefill.monthlyRestEightHour===true||!!prefill.monthlyRestPlanMonth||manualMonthlyFormal,id:editingExisting?String(prefill.reportId):crypto.randomUUID(),manualPlan:prefill.manualPlan===true&&!manualMonthlyFormal,manualMonthlyFormal,editPlannedOnly:prefill.editPlannedOnly===true,manualReviewCoverage:manualCoverage,preventReplace:editingExisting,plannedReview:editingExisting&&prefill.plannedReview===true,expectedOriginalCode:editingOriginal?String(prefill.originalReportCode||''):'',expectedOriginalCategory:editingOriginal?String(prefill.originalReportCategory||''):'',expectedPunchStart:editingOriginal?Number(prefill.attendance?.start):null,expectedPunchEnd:editingOriginal?Number(prefill.attendance?.end):null,empId,date,rule:report(chosen),...pair,note:manualMonthlyFormal?[formalNote,enteredNote&&enteredNote!==prefill.note?enteredNote:''].filter(Boolean).join('／'):enteredNote||(independentFiling&&prefill.leaveHandoffId?'本人加班（非代班）':''),createdAt:Date.now(),gasUrl:auth().url,autoSave:true,leaveHandoffId:validationRequest.leaveHandoffId});
      try{
       const pending=editingExisting?null:JSON.parse(sessionStorage.getItem(KEY)||'null');
       const matches=prior=>prior&&(!prior.gasUrl||prior.gasUrl===draft.gasUrl)&&
@@ -2747,7 +2765,12 @@
        let result,confirmedIndependent=false;
        for(let attempt=0;attempt<5;attempt++){
         try{
-         result=await awaitOvertimeSaveConfirmation(global.p79OvertimeContext.saveReport(draft));
+         // A formal supplement must use the same validated month snapshot and
+         // existing revision-checked save handler; never silently become a plan.
+         if(manualMonthlyFormal&&global.p79MonthlyRestContext?.saveReport===global.p79OvertimeContext.saveReport&&attempt===0){
+          result=await awaitOvertimeSaveConfirmation(global.p79OvertimeContext.saveReport(draft,{...manualFormalSnapshot.saveContext,monthlyQuotaSnapshot:manualFormalSnapshot}));
+         }else if(manualMonthlyFormal&&attempt>0)throw Error('原正式補報尚未寫入，請重新核對日期及最新出勤後儲存。');
+         else result=await awaitOvertimeSaveConfirmation(global.p79OvertimeContext.saveReport(draft));
          break;
         }catch(error){
          const message=String(error?.message||'');
@@ -2783,6 +2806,7 @@
        if(draft.overtimeDate!==draft.date&&String(result?.report?.overtimeDate||'')!==draft.overtimeDate)
         throw Error('雲端未確認加班歸屬日 '+draft.overtimeDate+'；保留待核對，不可當作已申報。');
        if(draft.editPlannedOnly===true&&result?.report?.planned!==true)throw Error('雲端尚未確認仍為預排，請重新核對。');
+       if(manualMonthlyFormal&&result?.report?.planned!==false)throw Error('雲端未確認為正式補報，請核對原申報編號，勿重複送出');
        if(draft.plannedReview===true&&result?.report?.planned!==false)throw Error('雲端仍顯示預排，尚未確認轉為正式申報；請重新核對。');
        if(result?.ok!==true||result.directOvertimeSaved!==true||result.id!==draft.id)throw Error('尚未收到加班儲存確認，已保留申報內容');
        // The cloud explicitly confirmed success (and planned=false for a
