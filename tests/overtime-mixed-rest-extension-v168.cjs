@@ -7,6 +7,7 @@ const config={overtimeConversionRowsV1:[
  ['休','休24-08',8,12.7,'','','24','08','full'],
  ['休','休08-16',8,12.7,'','','08','16','full'],
  ['休','休08-20',8,12.7,'','','08','20','full'],
+ ['休','休16-24',8,12.7,'','','16','24','full'],
  ['延','延20-08',4,6.02,'24','08','20','24','before','平日延時加班'],
  ['延','延16-20',4,6.02,'08','16','16','20','after','平日延時加班']
 ]};
@@ -21,6 +22,11 @@ const run=(code,s,e,extra={})=>preview({date,start:base+s*H,end:base+e*H,
  rules,api,matcher,...extra});
 const night=run('休24-08',19.75,31+49/60),day=run('休08-16',7+35/60,19+47/60);
 assert.equal(night.position,'before');assert.equal(night.code,'延20-24');
+const moved=run('休16-24',7+35/60,19+47/60);
+assert.equal(moved.attendanceCode,'休08-20');assert.equal(moved.restCode,'休08-16');assert.equal(moved.total,12);assert.equal(moved.restChanged,true);
+const old={...api.report(rules.find(r=>r[1]==='休16-24')),id:'P',planned:false};
+assert.equal(run('休16-24',7+35/60,19+47/60,{report:old}),null);
+assert.equal(run('休16-24',7+35/60,19+47/60,{report:{...old,planned:true,approvedBy:'A'}}),null);
 assert.equal(day.position,'after');assert.equal(day.code,'延16-20');
 assert.equal(night.attendanceCode,'休20-08');assert.equal(day.attendanceCode,'休08-20');
 assert.equal(run('休08-20',7+35/60,19+47/60).attendanceCode,'休08-20');
