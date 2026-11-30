@@ -1781,6 +1781,30 @@
   if(date<asOf)return '所選日期已過，可查詢正式班表；如有完整實際出勤，請至每月未休假加班正式申報／跨月補報流程核對，不得新增未出勤預排。';
   return '';
  }
+ // Monthly preplans use the original roster period, not generic extension
+ // suggestions or a job-title default. Only one exact active 8h rule is safe.
+ function monthlyPreplanPeriodChoice(roster,date,rows,category,preferredType,api){
+  const shift=String(roster?.[date]||'').trim(),meta=roster?.__meta?.[date]||{};
+  if(!shift)return {issue:'未讀到當日正式班別'};
+  if(!api?.rosterRestPeriod||!api?.restPeriodMatches||!api?.fullDayRule)return {issue:'未休假班別核對模組尚未載入'};
+  if(api.monthlyRestElectionPeriod?.(date,null,roster))return {issue:'選舉日須使用特殊加班申報'};
+  if(meta.overtimeReport||meta.overtimeReports?.length||meta.overtime||meta.forEmpId||meta.coverAssignmentId||meta.overtimeExcluded)return {issue:'當日已有加班、代班或排除紀錄，請核對原紀錄'};
+  const designated=api.automaticRestCategory?.(roster,date,date.slice(0,7))||api.originalRestDesignation?.(roster,date)||'';
+  if(designated==='例')return {issue:'例假須另循例外程序'};
+  const wanted=['休','國'].includes(designated)?designated:category;
+  if(!['休','國'].includes(wanted))return {issue:'請先選擇休息日或國定假日加班'};
+  if(!designated&&!['早','中','晚'].includes(shift))return {issue:'原班表假別或班別尚未確認'};
+  if(!designated&&wanted!=='休')return {issue:'普通工作班只能核對休息日配休，不可自動當成國定假日'};
+  const resolved=api.rosterRestPeriod(roster,date,true);
+  if(!resolved?.period)return {issue:'當日未保存明確班別，且前後班別不一致或不足，不能任意帶入時段'};
+  const choices=rows.map((row,index)=>({row,index})).filter(({row})=>row[0]===wanted&&api.fullDayRule(row)&&
+   !/^[選颱]/.test(String(row[1]||''))&&!/選舉|投票|颱風/.test(ruleType(row))&&
+   !api.monthlyRestElectionPeriod?.(date,row,roster)&&api.restPeriodMatches(resolved.period,[row[6],row[7]]));
+  const preferred=choices.filter(({row})=>ruleType(row)===preferredType);
+  const matches=preferred.length?preferred:choices;
+  if(matches.length!==1)return {issue:matches.length?'有多筆相同時段的正式規則，無法唯一判定':'雲端沒有相符的正式8小時加班規則',resolved,wanted};
+  return {...matches[0],resolved,wanted};
+ }
  async function openReport(prefill={}){
   const loading=showReportLoading();
   try{
@@ -2025,11 +2049,15 @@
     }
     return entry.promise;
    }
-   async function officialOvertimeRosterShift(empId,date){
+   async function officialOvertimeRoster(empId,date){
     const data=await officialOvertimeMonthData(date);
     const person=data.schedules.find(row=>
      String(row.empId||'').trim().toUpperCase()===String(empId||'').trim().toUpperCase());
-    return person?String(person.schedule?.[date]??'').trim():'';
+    return person?.schedule||{};
+   }
+   async function officialOvertimeRosterShift(empId,date){
+    const roster=await officialOvertimeRoster(empId,date);
+    return String(roster[date]??'').trim();
    }
    async function refreshOfficialLeaveCandidates(){
     const date=String(dateInput.value||''),epoch=++leaveCandidateEpoch;
@@ -2132,8 +2160,24 @@
     }
     rosterHint.textContent='正在核對 '+date+' 的正式班表…';
     try{
-     const shift=await officialOvertimeRosterShift(empId,date);
-     if(!el.isConnected||epoch!==rosterHintEpoch)return;
+     const roster=await officialOvertimeRoster(empId,date);
+     const shift=String(roster[date]??'').trim();
+     if(!el.isConnected||epoch!==rosterHintEpoch||dateInput.value!==date||empSelect.value!==empId)return;
+     if(calendarRange&&!isExplicitPeriod()){
+      const currentCategory=typeOptions(dialogRuleConfig(),rows).find(x=>x.name===kind.value)?.category||prefill.category||'休';
+      const choice=monthlyPreplanPeriodChoice(roster,date,rows,currentCategory,kind.value,global.P79MonthlyRest);
+      if(!manuallySelectedPeriod){
+       if(choice.row&&(!manuallySelectedType||matchesReportType(choice.row,kind.value))){
+        kind.value=ruleType(choice.row);refresh();select.value=String(choice.index);preview();
+        rosterHint.textContent='已依 '+date+' '+choice.resolved.source+' 自動帶入 '+displayPeriodCode(choice.row)+'（8 小時預排）；正式儲存仍須核對出勤及額度。';
+        el.querySelector('#p79OtStatus').textContent='已自動帶入當日班別，請確認後儲存預排。';
+        return;
+       }
+       select.value='';preview();
+      }
+      rosterHint.textContent='正式班表：'+(shift||'未確認')+'｜'+(choice.issue||(manuallySelectedPeriod?'已保留手動選擇，儲存時重新核對':'所選加班類型與班表不符'));
+      return;
+     }
      lastOfficialShift=shift;lastRosterDate=date;lastRosterEmployee=empId;
      const allTypes=typeOptions(dialogRuleConfig(),rows);
      const employee=people.find(person=>String(person.empId)===String(empId));
@@ -2291,13 +2335,13 @@
     }
     el.querySelector('#p79OtStatus').textContent='已自動帶入職稱「'+title+'」設定的 '+recommended+'；請核對當日班表及實際出勤時段。';
    }
-   roleSelect.onchange=()=>{manuallySelectedType=false;manuallySelectedPeriod=false;refreshPairPeople();preview();suggestBySelectedRole();void refreshOfficialRosterHint();};
+   roleSelect.onchange=()=>{if(calendarRange){select.value='';}manuallySelectedType=false;manuallySelectedPeriod=false;refreshPairPeople();preview();suggestBySelectedRole();void refreshOfficialRosterHint();};
    kind.onchange=()=>{manuallySelectedType=true;manuallySelectedPeriod=false;prefill.preferredType='';refresh();autoSelectPeriodForCurrentType();void refreshOfficialRosterHint();};
    select.onchange=()=>{manuallySelectedPeriod=true;preview();};
    forSelect.onchange=()=>{syncApprovedLeaveDate();preview();void refreshOfficialRosterHint();};
    leaveDateSelect.onchange=()=>{if(prefill.leaveHandoffId)return;dateInput.value=leaveDateSelect.value;refresh();void refreshOfficialRosterHint();};
-   empSelect.onchange=()=>{manuallySelectedType=false;manuallySelectedPeriod=false;lastOfficialShift='';lastRosterEmployee='';refresh();suggestBySelectedRole();leaveVerified=false;void refreshOfficialLeaveCandidates();void refreshOfficialRosterHint();};
-   dateInput.onchange=()=>{if(prefill.leaveHandoffId){
+   empSelect.onchange=()=>{if(calendarRange){select.value='';preview();}manuallySelectedType=false;manuallySelectedPeriod=false;lastOfficialShift='';lastRosterEmployee='';refresh();suggestBySelectedRole();leaveVerified=false;void refreshOfficialLeaveCandidates();void refreshOfficialRosterHint();};
+   dateInput.onchange=()=>{if(calendarRange){select.value='';preview();}if(prefill.leaveHandoffId){
      dateInput.value=String(prefill.workDate||prefill.date||'');
      el.querySelector('#p79OtStatus').textContent='請假／加班歸屬日 '+String(prefill.overtimeDate||prefill.coverDate||prefill.date)+
       '；實際出勤日 '+String(prefill.workDate||prefill.date)+' 固定，不能改成請假日期。';
