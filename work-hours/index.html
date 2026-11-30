@@ -8,7 +8,7 @@
 <script defer src="../assets/port79-hidden-job-titles.js?v=20261117-hr-hidden-v1&refresh=20261118-stable-v1&adminFilters=20261130-v1"></script>
 <script defer src="../assets/port79-workhours-hidden-job-ui.js?v=20261117-hr-filter-v1&refresh=20261118-stable-v1&compactNotice=20261127-v1&adminFilters=20261130-v1"></script>
 <script defer src="../assets/port79-overtime-upload-queue.js?v=20261125-local-outbox-v1"></script>
-<script src="../assets/port79-overtime-report.js?mixedCover=20261130&v=20261114-fix-date-validation-v3&recovery=20261113-r3&monthlyPlan=20261124-v7-write-priority&outbox=20261125-v1&bulkReview=20261125-v2&pendingEdit=20261125-v1&punchTime=20261126-v1&eightHourAlert=20261127-v1&electionPunch=20261129-v146&configGuard=v147&ruleAudit=v164&electionReview=v167&mixedShared=v171&manualDateRange=20261130-v2&manualPreplanShift=20261130-v1&manualFormalDate=20261130-v1&manualPunchPriority=20261130-v1"></script>
+<script src="../assets/port79-overtime-report.js?mixedCover=20261130&v=20261114-fix-date-validation-v3&recovery=20261113-r3&monthlyPlan=20261124-v7-write-priority&outbox=20261125-v1&bulkReview=20261125-v2&pendingEdit=20261125-v1&punchTime=20261126-v1&eightHourAlert=20261127-v1&electionPunch=20261129-v146&configGuard=v147&ruleAudit=v164&electionReview=v167&mixedShared=v171&manualDateRange=20261130-v2&manualPreplanShift=20261130-v1&manualFormalDate=20261130-v1&manualPunchPriority=20261130-v1&sharedSpecialState=20261130-v2"></script>
 <script src="../assets/port79-overtime-shift-match.js?v=20261124-planned-review-v3"></script>
 <script src="../assets/port79-leave-cover-suggest.js?v=20261108-night-cover-credit-prev-day-v1"></script>
 <!-- 2026-10-27: 班別改變時先暫估，完整打卡與雲端覆核後以原申報 ID 修改；列表、統計、匯出共享正式申報。 -->
@@ -1817,7 +1817,7 @@ body.p79-work-hours-page #attendanceStatsCompactTable{
                 </details>
                 <div class="flex flex-wrap items-center gap-3 py-2" id="p79MainBulkReportActions">
                     <button id="p79MainBulkReport" type="button" onclick="p79ReportAllFilteredOvertime()" disabled class="rounded-xl bg-indigo-700 text-white font-bold px-4 py-2 disabled:opacity-40">全部申報（0 筆）</button>
-                    <span class="text-xs text-slate-600">依目前篩選（含所有分頁）；只申報可核對項目，已申報與異常保留。</span>
+                    <span class="text-xs text-slate-600" id="p79MainBulkPendingCount" aria-live="polite">依目前篩選（含所有分頁）；待申報與可批次申報分開統計。</span>
                     <span id="p79MainBulkReportStatus" role="status" aria-live="polite" class="text-xs font-semibold whitespace-pre-wrap"></span>
                 </div>
                 <div class="overflow-x-auto rounded-xl border border-slate-100 dark:border-slate-700">
@@ -13888,11 +13888,12 @@ async function p79ExportOvertimeComparison(printMode){
                 const meta=roster?.__meta?.[date]||{};
                 if(meta.overtimeReport?.id||meta.overtimeReports?.some(r=>r?.id)||meta.forEmpId||meta.coverAssignmentId)return null;
                 const kinds=(window.P79SpecialOvertime?.overlap(start,end)||[]).flatMap(p=>p.kinds);
-                const split=api.specialSplit(start,end,date,rules);
+                const priority=api.specialPriorityPart?.(start,end,date,roster,rules);
+                const split=priority?[priority]:api.specialSplit(start,end,date,rules);
                 if(split.length>1)return null;
                 const part=row.specialSplitPart;
                 if(part&&part.minutes!==Number(part.row[2])*60)return null;
-                const inferred=api.suggestRule(start,end,date,roster,rules,kinds);
+                const inferred=priority?.row||api.suggestRule(start,end,date,roster,rules,kinds);
                 const rule=part?rules.find(r=>JSON.stringify(api.report(r))===JSON.stringify(api.report(part.row))):inferred;
                 if(!rule||api.ruleAttendanceIssue(start,end,date,rule,roster))return null;
                 const picked=api.report(rule);
@@ -13919,6 +13920,9 @@ async function p79ExportOvertimeComparison(printMode){
             const button=document.getElementById('p79MainBulkReport');if(!button)return;
             const today=new Intl.DateTimeFormat('sv-SE',{timeZone:'Asia/Taipei'}).format(new Date());
             const count=p79CanReportOvertime()?p79MainBulkReportItems(rows,today).length:0;
+            const pending=(rows||[]).filter(row=>p79OvertimeSourceMatches(row,'pending')).length;
+            const hint=document.getElementById('p79MainBulkPendingCount');
+            if(hint)hint.textContent='待申報／待核對 '+pending+' 筆｜可直接批次 '+count+' 筆｜其餘 '+Math.max(0,pending-count)+' 筆請個別核對';
             button.textContent=p79PlannedBulkBusy?'申報處理中…':'全部申報（'+count+' 筆）';
             button.disabled=p79PlannedBulkBusy||!count||!p79CanReportOvertime();
         }
@@ -13927,7 +13931,7 @@ async function p79ExportOvertimeComparison(printMode){
             const today=new Intl.DateTimeFormat('sv-SE',{timeZone:'Asia/Taipei'}).format(new Date());
             const rows=p79WorkOvertimeFilteredRows.slice(),items=p79MainBulkReportItems(rows,today);
             if(!items.length){showToast('沒有可直接申報的紀錄','warning');return;}
-            const skipped=rows.filter(r=>!r.reportVerified||r.overtimeReport?.planned===true).length-items.length;
+            const skipped=rows.filter(r=>p79OvertimeSourceMatches(r,'pending')).length-items.length;
             if(!confirm('依目前篩選（含所有分頁）申報 '+items.length+' 筆？\n'+items.map(x=>(x.row.name||x.empId)+' '+x.date+' '+x.rule[1]+' '+x.rule[2]+'h').join('\n')+
                 '\n已申報不重複；另有 '+Math.max(0,skipped)+' 筆待核對或不符合資格，不會送出。這不是主管核准或薪資結算。'))return;
             const token=currentPort79SsoToken(),url=getActiveGasUrl(),api=window.P79Overtime;
@@ -14045,7 +14049,8 @@ async function p79ExportOvertimeComparison(printMode){
         function p79OvertimeSourceMatches(row,source){
             if(source==='ALL')return true;
             if(source==='review')return row.overtimeReport?.attendanceState==='rest'&&!row.clockIn&&!row.clockOut;
-            const filed=row.reportVerified===true&&!p79WorkOvertimeIsUnconfirmedPlan(row);
+            const requiresReview=!!(row.electionConflict||row.specialPriorityReviewPart);
+            const filed=row.reportVerified===true&&!p79WorkOvertimeIsUnconfirmedPlan(row)&&!requiresReview;
             return source==='arranged'?filed:!filed;
         }
         function p79WorkOvertimeScopedPunches(raw,visibleIds){
@@ -14218,23 +14223,28 @@ async function p79ExportOvertimeComparison(printMode){
                     const isElectionReport=r=>/^選/.test(String(r?.code||''))||/選舉|投票/.test(String(r?.typeName||''));
                     const priorityCandidate=!rawAttendanceIssue&&!restMeta?.overtimeExcluded?
                         P79Overtime.specialPriorityPart(start,end,workDate,actualRoster,activeOvertimeRules):null;
-                    const confirmedPriority=priorityCandidate&&restMeta?.overtimeReport?.planned!==true&&
-                        p79WorkOvertimeOfficialReport(restMeta?.overtimeReport,restMeta)&&
-                        restMeta.overtimeReport.category===priorityCandidate.row[0]&&
-                        restMeta.overtimeReport.code===priorityCandidate.row[1]&&
-                        String(restMeta.overtimeReport.attendanceInId)===String(session.clockIn.id)&&
-                        String(restMeta.overtimeReport.attendanceOutId)===String(session.clockOut.id);
+                    const priorityCredit=priorityCandidate?.span?.[0]!=null?new Date(priorityCandidate.span[0]+8*3600000).toISOString().slice(0,10):workDate;
+                    const confirmedPriority=priorityCandidate&&P79Overtime.specialPartReportState(priorityCandidate,
+                        {...reportMap,[workDate]:restMeta},workDate,priorityCredit,
+                        {inId:session.clockIn.id,outId:session.clockOut.id})==='reported';
                     const specialParts=rawAttendanceIssue||confirmedPriority?[]:rawSpecialParts.filter(part=>{
                         const specialMeta=restMetaByEmp.get(empKey)?.[part.date];
                         const election=part.kinds.some(k=>k.kind==='election');
                         if(!election)return !attendanceIssue&&reportMinutes===null&&!specialMeta?.overtimeExcluded&&!specialMeta?.overtimeReport;
                         if(specialMeta?.overtimeExcluded)return false;
-                        if(isElectionReport(restMeta?.overtimeReport)&&reportMinutes>0&&p79WorkOvertimeOfficialReport(restMeta.overtimeReport,restMeta)){
+                        if(isElectionReport(restMeta?.overtimeReport)&&reportMinutes>0&&P79Overtime.formalSavedOvertimeReport(restMeta.overtimeReport,restMeta)){
                             const r=restMeta.overtimeReport,rule=[r.category,r.code,r.declaredHours,r.convertedHours??'',r.normalStart||'',r.normalEnd||'',r.overtimeStart,r.overtimeEnd,r.position||'full',r.typeName||''];
-                            try{if(!P79Overtime.electionRuleIssue(start,end,workDate,rule,actualRoster))return false;}catch(_){}
+                            try{if(!P79Overtime.electionRuleIssue(start,end,workDate,rule,actualRoster)&&
+                                P79Overtime.specialPartReportState({row:rule},{[workDate]:restMeta},workDate,part.date,
+                                    {inId:session.clockIn.id,outId:session.clockOut.id})==='reported')return false;}catch(_){}
                         }
                         // Adjacent-date election report suppresses only an overlapping official interval.
-                        if(part.date!==workDate&&isElectionReport(specialMeta?.overtimeReport)&&p79WorkOvertimeOfficialReport(specialMeta.overtimeReport,specialMeta)&&P79Overtime.matchReport(start,end,part.date,{[part.date]:specialMeta}).minutes>0)return false;
+                        if(part.date!==workDate&&isElectionReport(specialMeta?.overtimeReport)&&P79Overtime.formalSavedOvertimeReport(specialMeta.overtimeReport,specialMeta)&&
+                            P79Overtime.matchReport(start,end,part.date,{[part.date]:specialMeta}).minutes>0){
+                            const r=specialMeta.overtimeReport;
+                            if((!r.attendanceInId||String(r.attendanceInId)===String(session.clockIn.id))&&
+                               (!r.attendanceOutId||String(r.attendanceOutId)===String(session.clockOut.id)))return false;
+                        }
                         return true;
                     });
                     const electionPendingParts=specialParts.filter(part=>part.kinds.some(k=>k.kind==='election'));
