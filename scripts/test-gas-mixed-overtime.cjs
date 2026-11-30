@@ -4,9 +4,13 @@ const fs = require('node:fs');
 const vm = require('node:vm');
 
 const livePath = process.argv[2];
-assert(livePath, 'Pass the exported deployment version 145 程式碼.gs');
+assert(livePath, 'Pass the full Apps Script source');
 const live = fs.readFileSync(livePath, 'utf8');
 const mixed = fs.readFileSync('backend/overtime-mixed-rest-extension.gs', 'utf8');
+if (live.includes('function p79MixedMonthlyRestQuota_(')) {
+    assert(live.endsWith(mixed), 'Full source contains the tested mixed module');
+    assert.match(live, /mixedRestExtensionV1:true,mixedMonthlyRestQuotaV1:true/);
+}
 // Load only the pure functions exercised here. No GAS service or credentials
 // are available in this fixture, and no Apps Script action is executed.
 function extract(name) {
@@ -74,6 +78,55 @@ for (const example of [
     assert.throws(() => plan(rows, [date]), /特殊日/);
     assert.equal(meta.overtimeReport.planned, true);
 }
+// An allocated preplan already occupies one quota day. Confirm the same
+// primary, with the same accounting month, while only the extension is added.
+for (const [note, rosterNote, handlingMonth] of [
+    ['每月未休假加班 2026-11', '班表原備註', '2026-11'],
+    ['跨月補報（2026-12補報，原加班歸屬2026-11）', '每月未休假預排 2026-11', '2026-12'],
+    ['原申報備註', '跨月補報（2027-01補報，原加班歸屬2026-11）', '2027-01']
+]) {
+    const example = fixture(2, epoch(19,45), epoch(31,49));
+    Object.assign(example.meta, {note:rosterNote, restQuotaOvertime:true, restCategory:'休'});
+    example.meta.overtimeReport.note = note;
+    const result = example.plan();
+    const day = result.rows[0].schedule.__meta[date];
+    const [rest, extra] = ctx.p79MixedOvertimeReceipt_(day, example.request, result, example.attendance);
+    assert.equal(rest.id, example.request.id);
+    assert.equal(rest.note, note);
+    assert.equal(day.note, rosterNote);
+    assert.equal(rest.mixedMonthlyRestQuota.sourceMonth, '2026-11');
+    assert.equal(rest.mixedMonthlyRestQuota.handlingMonth, handlingMonth);
+    assert.equal(rest.mixedMonthlyRestQuota.hours, 8);
+    assert.equal(extra.note, '');
+    assert.equal(extra.mixedMonthlyRestQuota, undefined);
+    assert.throws(() => ctx.p79MixedOvertimeReceipt_({...day,restCategory:'國'}, example.request,
+        result, example.attendance), /讀回/);
+
+    // Exercise the production monthly ledger with the exact before/after rows.
+    const monthlyWindow = {
+        p79RestQuota:()=>({days:30,slots:[{sourceDate:date,category:'休'}]}),
+        p79MonthlyRestContext:{employmentStart:()=>''},p79AllocateRestMonth:()=>({meta:{}}),
+        P79RestAttendance:{isLeaveDay:()=>false,state:(_, __, day)=>day===date?'worked':'open'}
+    };
+    vm.runInNewContext(fs.readFileSync('assets/port79-monthly-rest-overtime.js','utf8'), {window:monthlyWindow});
+    const shifts = Object.fromEntries(Array.from({length:30},(_, i)=>
+        ['2026-11-'+String(i+1).padStart(2,'0'),'早']));
+    const balance = schedule => monthlyWindow.P79MonthlyRest.balance({empId},{...shifts,...schedule},'2026-11');
+    const before = balance(example.rows[0].schedule);
+    const after = balance(result.rows[0].schedule);
+    assert.equal(before.reserved.休, 1);
+    assert.equal(after.reserved.休, 0);
+    assert.equal(after.reported.休, 1);
+    assert.equal(before.remaining.休, after.remaining.休);
+}
+const wrongMonth = fixture(2, epoch(19,45), epoch(31,49));
+wrongMonth.meta.overtimeReport.note = '跨月補報（2026-12補報，原加班歸屬2026-10）';
+assert.throws(() => wrongMonth.plan(), /原加班歸屬/);
+wrongMonth.meta.overtimeReport.note = '每月未休假加班 2026-11';
+wrongMonth.meta.restCategory = '國';
+assert.throws(() => wrongMonth.plan(), /假別額度/);
+console.log('PASS monthly reservation once, same accounting month, backfill, and guarded readback');
+
 const short = fixture(0, epoch(7,35), epoch(19,44));
 assert.throws(() => short.plan(), /完整打卡/);
 const noConversion = fixture(0, epoch(7,35), epoch(19,47));

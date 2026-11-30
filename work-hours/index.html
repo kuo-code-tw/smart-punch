@@ -15066,8 +15066,10 @@ function p79OvertimePeriodLabel(report){
             if(old.leaveId||old.forEmpId)throw Error('正式原預排有請假代班關聯，不能當作本人混合加班；未送出申報');
             if(!['workDate','overtimeDate','coverDate'].every(k=>String(old[k]||date)===date))
                 throw Error('正式原預排的工作日、加班日或代班日不一致，未送出申報');
-            if(/每月未休假|跨月補報/.test(String(old.note||'')))
-                throw Error('正式原預排屬於未休假或跨月補報，須沿用原申報流程；未送出申報');
+            const monthly = /每月未休假|未休假加班預排|跨月補報/.test(
+                String(old.note||'')+' '+String(empRow.schedule.__meta[date].note||''));
+            if(monthly&&cloud.capabilities?.mixedMonthlyRestQuotaV1!==true)
+                throw Error('正式 GAS 尚未部署混合未休假額度核對，原預排保留，未送出申報');
             const expectedRules=[mixed.restRule,mixed.extensionRule].map(rule=>rule.slice(0,10).map(String));
             const verify=day=>{
                 const segments=[day?.overtimeReport,day?.overtimeReports?.[0]];
@@ -15075,6 +15077,12 @@ function p79OvertimePeriodLabel(report){
                     segments[1]?.mixedOvertimeOriginalId!==id||segments.some(segment=>segment?.planned!==false||
                     segment.workDate!==date||segment.overtimeDate!==date||String(segment.attendanceInId)!==inId||
                     String(segment.attendanceOutId)!==outId))throw Error('雲端尚未確認完整兩段，請讀回原申報');
+                if(monthly){
+                    const [rest,extension]=segments,quota=rest.mixedMonthlyRestQuota;
+                    if(quota?.sourceMonth!==month||quota.category!=='休'||quota.hours!==8||
+                        rest.note!==String(old.note||'')||extension.mixedMonthlyRestQuota!=null)
+                        throw Error('雲端尚未確認混合加班原未休假額度，請讀回原申報');
+                }
                 segments.forEach((segment,index)=>api.verifySavedReport({
                     id:index?id+'-MIX-EXT':id,rule:api.report(index?mixed.extensionRule:mixed.restRule)
                 },{report:segment}));

@@ -23,9 +23,15 @@ const day = {
     overtimeAssignedShift:'早'
 };
 const roster = meta => ({empId,schedule:{[date]:'早',__meta:{[date]:meta}}});
-const old = roster({overtimeReport:{id,planned:true,code:rest[1]}});
+
 
 async function run(mode) {
+    const monthly=mode.startsWith('monthly');
+    const note=monthly?'跨月補報（2026-12補報，原加班歸屬2026-11）':'';
+    const old = roster({overtimeReport:{id,planned:true,code:rest[1],note}});
+    const savedDay=monthly?{...day,overtimeReport:{...day.overtimeReport,note,
+        mixedMonthlyRestQuota:mode==='monthly-bad-receipt'?undefined:
+            {sourceMonth:'2026-11',handlingMonth:'2026-12',category:'休',hours:8}}}:day;
     let posts = 0, reads = 0;
     const state = {rows:[old],token:'synthetic-token'};
     const records = [
@@ -42,8 +48,8 @@ async function run(mode) {
         p79WorkOvertimeMonths:new Map([['2026-11',state]]),p79OvertimeCalculationCache:{},
         AbortController,setTimeout,clearTimeout,
         window:{P79Overtime:{
-            prepareSaveValidation:async()=>({cloud:{revision:'rev',capabilities:{mixedRestExtensionV1:true},
-                records,schedules:[++reads===1?old:roster(day)]}}),
+            prepareSaveValidation:async()=>({cloud:{revision:'rev',capabilities:{mixedRestExtensionV1:true,mixedMonthlyRestQuotaV1:mode!=='monthly-old-gas'},
+                records,schedules:[++reads===1?old:roster(savedDay)]}}),
             report:rule=>makeReport(rule,''),
             verifySavedReport:(draft,result)=>{
                 assert.equal(result.report.id,draft.id);
@@ -61,7 +67,7 @@ async function run(mode) {
             assert.equal(body.attendanceOutId,'SYN-OUT');
             if(mode==='lost')throw new TypeError('synthetic lost response');
             return {ok:true,json:async()=>({ok:true,directOvertimeSaved:true,id,
-                day:mode==='partial'?{...day,overtimeReports:[]}:day})};
+                day:mode==='partial'?{...day,overtimeReports:[]}:savedDay})};
         }
     });
     vm.runInContext(page.slice(start,end),env);
@@ -71,6 +77,16 @@ async function run(mode) {
         assert.equal(posts,0);
         assert.equal(reads,1);
         assert.equal(state.rows[0],old);
+        return;
+    }
+    if(mode==='monthly-old-gas'){
+        await assert.rejects(env.p79ConfirmMixedOvertime(request),/尚未部署混合未休假額度核對/);
+        assert.equal(posts,0);
+        return;
+    }
+    if(mode==='monthly-bad-receipt'){
+        await assert.rejects(env.p79ConfirmMixedOvertime(request),/尚未確認混合加班原未休假額度/);
+        assert.equal(posts,1);
         return;
     }
     if(mode==='partial'){
@@ -168,6 +184,6 @@ function verifyMixedCandidatePreflight() {
     verifyMixedCandidatePreflight();
     verifyPlannedListEntry();
     await verifyMultiPersonBatch();
-    for(const mode of ['complete','partial','lost','missing-display-id','duplicate','changed'])await run(mode);
+    for(const mode of ['monthly','monthly-old-gas','monthly-bad-receipt','complete','partial','lost','missing-display-id','duplicate','changed'])await run(mode);
     console.log('PASS mixed batch write: one POST, both segments verified, partial receipt refused, lost response recovered by readback');
 })().catch(error=>{console.error(error);process.exitCode=1;});
