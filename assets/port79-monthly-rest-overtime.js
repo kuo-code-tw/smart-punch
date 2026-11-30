@@ -434,7 +434,7 @@ function balance(emp,roster,month,snapshot=null,employmentStart=null){
     ['rest','unknown'].includes(g.P79RestAttendance?.state(snapshot,emp.empId,d))&&
     !verifiedOrdinaryOff.has(d)&&!exemptReportDates.has(d)));
  if(absenceReviewPending)conflicts.push({date:'',reason:'有原排工作日的無卡狀態尚未完成正式核對，暫停新增未休假加班'});
- const quotaAudit={evidenceReady,totalQuota,totalOccupied,totalExcess,categoryExcess,quotaBlocked,absenceReviewPending,missingRest,excessPlanIds:[],excessPlanBlockReasons:{}};
+ const quotaAudit={evidenceReady,totalQuota,totalOccupied,totalExcess,categoryExcess,quotaBlocked,absenceReviewPending,missingRest,excessPlanIds:[],manualCorrectionPlanIds:[],excessPlanBlockReasons:{}};
  if(quotaBlocked&&!totalExcess)conflicts.push({date:'',reason:'單一假別已超額，暫停全部新增未休假加班，先核對既有假別及預排'});
  if(quotaBlocked){
   if(totalExcess)conflicts.push({date:'',reason:'整月已休、預排休與既有申報合計超出額度 '+totalExcess+' 天；不得再補位，既有申報集中待核'});
@@ -471,8 +471,37 @@ function balance(emp,roster,month,snapshot=null,employmentStart=null){
    if(reasons.length)quotaAudit.excessPlanBlockReasons[String(r.id)]=reasons.join('；');
    return !reasons.length;
   }).sort((a,b)=>b.date.localeCompare(a.date));
+  // A current ordinary work shift can carry an erroneous saved monthly-rest
+  // preplan even after it starts. It is not an earned/approved declaration.
+  // Offer only explicit manager-confirmed correction, never automatic deletion.
+  // All OTHER occupied days must be reliable and already fill the quota.
+  const ordinaryCorrection=occupied.filter(x=>{
+   const meta=roster.__meta?.[x.date]||{},r=meta.overtimeReport;
+   const original=String(meta.reportOriginalShift??meta.overtimeOriginalShift??'').trim();
+   const shift=String(roster[x.date]||'').trim();
+   const hours={早:[8,16],中:[16,24],晚:[24,0]}[original];
+   const hour=v=>{const match=String(v??'').trim().match(/^(\d{1,2})(?::00)?$/);return match?Number(match[1]):NaN};
+   if(!evidenceReady||snapshot?.attendanceEvidence?.absenceAuditReady!==true||absenceReviewPending||x.date!==today()||
+      !hours||!confirmedReport(meta,r)||String(r.id)!==String(x.reportId)||r.planned!==true||
+      x.kind!=='reportedPendingAttendance'||!['open','missing','worked'].includes(x.actual)||
+      !isMonthlyRestDeclaration(r,meta)||!cats.includes(r.category)||/^[選颱]/.test(String(r.code||''))||
+      monthlyRestElectionPeriod(x.date,r,roster)||Number(r.declaredHours)!==8||
+      hour(r.overtimeStart)!==hours[0]||hour(r.overtimeEnd)!==hours[1]||
+      ![original,String(r.code||'').trim()].includes(shift)||
+      (meta.overtimeAssignedShift&&![original,String(r.code||'').trim()].includes(String(meta.overtimeAssignedShift).trim()))||
+      r.leaveId||r.forEmpId||meta.forEmpId||meta.coverAssignmentId||meta.type==='substitute'||
+      hasActiveExtraReport(meta)||g.P79RestAttendance?.isLeaveDay(snapshot,emp.empId,x.date,roster)||
+      (snapshot?.leaveCoverAssignments||[]).some(a=>x.date>=a.startDate&&x.date<=a.endDate&&(id(a.leaveEmpId)===id(emp.empId)||(a.workerIds||[]).some(y=>id(y)===id(emp.empId))))||
+      ['approvedBy','approvedAt','reviewedBy','reviewedAt','settledAt','paidAt'].some(k=>r[k]!=null&&r[k]!=='')||
+      /已核准|已核定|已審核|已結算|已付款/.test(String(r.status||'')+' '+String(r.approvalStatus||'')))return false;
+   if(totalExcess<1||new Set(occupied.filter(y=>y.date!==x.date&&reliableEntry(y)).map(y=>y.date)).size<totalQuota)return false;
+   return occupied.filter(y=>y.date!==x.date).every(reliableEntry);
+  }).sort((a,b)=>b.date.localeCompare(a.date));
+  // Keep the existing automatic-candidate policy unchanged. The manual
+  // correction path requires a separate explicit acknowledgement in the UI.
   const left={...categoryExcess};
   for(const x of safe){const key=String(x.reportId);if(left[x.category]>0){quotaAudit.excessPlanIds.push(key);left[x.category]--;}else quotaAudit.excessPlanBlockReasons[key]='較晚日期的同假別預排已足以解除超額';}
+  for(const x of ordinaryCorrection){if(quotaAudit.excessPlanIds.includes(String(x.reportId))||quotaAudit.excessPlanIds.length+quotaAudit.manualCorrectionPlanIds.length>=totalExcess)continue;quotaAudit.manualCorrectionPlanIds.push(String(x.reportId));}
  }
  // A category mismatch cannot manufacture an additional day beyond the total.
  let available=quotaBlocked||absenceReviewPending?0:evidenceReady?totalRemaining:Infinity;

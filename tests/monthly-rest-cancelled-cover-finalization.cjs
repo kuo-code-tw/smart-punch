@@ -26,9 +26,13 @@ check(!first.ledger.some(x=>x.date===d(27)&&['reported','reportedPendingAttendan
 check(first.quotaAudit.totalOccupied===10,'10 occupied with 30 plan: '+JSON.stringify(first.quotaAudit));
 check(first.quotaAudit.totalExcess===1,'over quota');
 check(first.remaining.休===0,'no more');
+check(first.quotaAudit.manualCorrectionPlanIds.includes('PLAN'),'current ordinary shift excess plan can be explicitly cancelled despite single punch');
+check(!first.quotaAudit.manualCorrectionPlanIds.includes('FORMAL'),'formal report protected');
 check(api.monthlyQuotaRequiresCheck({id:'PLAN',rule:roster.__meta[d(30)].overtimeReport,plannedReview:true},roster.__meta[d(30)]),'same-id finalization must check');
 check(/超額/.test(api.monthlyQuotaWriteIssue(snapshot,emp,month,'休',d(30),'PLAN')),'formalization blocked');
 check(JSON.stringify(roster)===original,'no mutation');
+roster.__meta[d(30)].overtimeReport.approvedAt='confirmed';check(!b().quotaAudit.manualCorrectionPlanIds.length,'approved plan protected');delete roster.__meta[d(30)].overtimeReport.approvedAt;
+roster.__meta[d(30)].overtimeReport.overtimeStart='07';check(!b().quotaAudit.manualCorrectionPlanIds.length,'different work interval protected');roster.__meta[d(30)].overtimeReport.overtimeStart='08';
 delete abs[who+'|'+d(27)];check(b().quotaAudit.absenceReviewPending,'unverified absence blocks');
 abs[who+'|'+d(27)]=true;delete roster.__meta[d(30)];check(b().quotaAudit.totalOccupied===9,'9 after excess plan removed');check(b().remaining.休===0,'full month no gap');
 

@@ -104,10 +104,11 @@ function collect(snapshot,people,month,balance,readOnlyOnIncomplete=false){
     if(seen.has(key))return;seen.add(key);
     const reason=verified?R.classify({empId:emp.empId,date,meta:m,report,roster,snapshot}):{exempt:false,kind:'',label:'考勤待核對',detail:'未核對完整出勤，不判定休假超額'};
     const amendment=R.amended(report,m);
-    const batchSafe=!audit&&verified&&b?.quotaAudit?.excessPlanIds?.includes(String(report.id))===true;
+    const manualCorrection=!audit&&verified&&b?.quotaAudit?.manualCorrectionPlanIds?.includes(String(report.id))===true;
+     const batchSafe=manualCorrection||!audit&&verified&&b?.quotaAudit?.excessPlanIds?.includes(String(report.id))===true;
     const quotaReview=!audit&&verified&&(b?.quotaAudit?.totalExcess>0||excess[report.category]>0)&&cats.includes(report.category)&&!reason.exempt&&
       !/^[選颱]/.test(String(report.code||''))&&b.ledger.some(x=>x.date===date&&String(x.reportId)===String(report.id)&&['reported','reportedPendingAttendance'].includes(x.kind));
-    rows.push({...common,id:report.id,date,report:JSON.parse(JSON.stringify(report)),batchSafe,quotaReview,batchBlockReason:!batchSafe&&quotaReview?(b?.quotaAudit?.excessPlanBlockReasons?.[String(report.id)]||'保留原申報，待核對'):'',
+    rows.push({...common,id:report.id,date,report:JSON.parse(JSON.stringify(report)),batchSafe,manualCorrection,quotaReview,batchBlockReason:!batchSafe&&quotaReview?(b?.quotaAudit?.excessPlanBlockReasons?.[String(report.id)]||'保留原申報，待核對'):'',
       category:report.category,type:(report.typeName==='平日延長加班'?'平日延時加班':report.typeName)||({例:'例假加班',休:'休息日加班',國:'國定假日加班',延:'平日延時加班',代:'休假代班加班'}[report.category])||report.code,
       period:String(report.overtimeStart||'')+'–'+String(report.overtimeEnd||''),hours:report.declaredHours,
       excessDays:!audit&&!reason.exempt&&!/^[選颱]/.test(String(report.code||''))?Math.max(excess[report.category]||0,quotaReview?(b.quotaAudit?.totalExcess||0):0):0,issue:!audit?error:'',
@@ -307,7 +308,7 @@ function open(options={}){
    const code=String(r.report?.code||'').trim(),name=String(r.type||'');
    const specialStyle=/^選/.test(code)||/選舉|投票/.test(name)?' style="background:#ffebbf!important;color:#975600!important"':/^颱/.test(code)||/颱風|颱假/.test(name)?' style="background:#e9ddfa!important;color:#7040a0!important"':'';
 
-   const reviewText=st==='review'?r.category+' 超額 '+r.excessDays+' 天'+(r.linked?'；仍有請假代班連結':r.report.planned?'（含預排）':'')+(r.batchSafe?'｜可批次取消未出勤預排':r.quotaReview?'｜不可勾選：'+r.batchBlockReason:'')
+   const reviewText=st==='review'?r.category+' 超額 '+r.excessDays+' 天'+(r.linked?'；仍有請假代班連結':r.report.planned?'（含預排）':'')+(r.manualCorrection?'｜可確認取消超額預排，保留原班及打卡':r.batchSafe?'｜可批次取消未出勤預排':r.quotaReview?'｜不可勾選：'+r.batchBlockReason:'')
     :st==='unverified'?r.issue:st==='revoked'?(r.revocationRoster?.residual?'已取消，但正式班別仍為 '+r.revocationRoster.actual+'；應還原 '+r.revocationRoster.original+'，需核對':'已取消；不計有效申報')
     :st==='amended'?(r.issue?'已修改；休假核對未完成：'+r.issue:
      !r.exempt&&r.excessDays>0?'已修改；'+r.category+' 超額 '+r.excessDays+' 天，仍需核對':
@@ -380,7 +381,7 @@ function open(options={}){
   link.href=url;link.download='會計加班異動清單_'+q('#osMonth').value+'.csv';
   link.click();setTimeout(()=>URL.revokeObjectURL(url),1000);
  };
- q('#osRevoke').onclick=async()=>{if(busy||!loaded||data?.limited===true||!ctx.canRevoke()||identity()!==account)return;const picked=data.rows.filter(r=>selected.has(r.id)&&status(r)==='review'&&!r.linked&&r.batchSafe).sort((a,b)=>b.date.localeCompare(a.date)||a.empId.localeCompare(b.empId)||a.id.localeCompare(b.id));if(!picked.length)return;if(!confirm('確認撤銷以下 '+picked.length+' 筆候選申報？每筆會重新核對，超額解除後不再撤銷其他候選。\n'+picked.map(r=>r.name+' '+r.date+' '+r.type+' '+r.period).join('\n')+'\n原申報與撤銷紀錄會保留；不刪除打卡。'))return;
+ q('#osRevoke').onclick=async()=>{if(busy||!loaded||data?.limited===true||!ctx.canRevoke()||identity()!==account)return;const picked=data.rows.filter(r=>selected.has(r.id)&&status(r)==='review'&&!r.linked&&r.batchSafe).sort((a,b)=>b.date.localeCompare(a.date)||a.empId.localeCompare(b.empId)||a.id.localeCompare(b.id));if(!picked.length)return;if(picked.some(r=>r.manualCorrection)&&!confirm('所勾選包含已開始的原排工作班。整月其他已休及正式申報已占滿額度；此操作只取消與原班相同的未正式申報預排，不刪除打卡。請先確認不應列為未休假加班。確定繼續？'))return;if(!confirm('確認撤銷以下 '+picked.length+' 筆候選申報？每筆會重新核對，超額解除後不再撤銷其他候選。\n'+picked.map(r=>r.name+' '+r.date+' '+r.type+' '+r.period).join('\n')+'\n原申報與撤銷紀錄會保留；不刪除打卡。'))return;
   lock(true);let done=0,skipped=0,checked=0,progress=null,reuseReadback=false;
   const updateProgress=text=>{message(text);progress?.update(text,checked,done,skipped);};
   try{
@@ -397,7 +398,8 @@ function open(options={}){
     const current=data.rows.find(r=>r.id===original.id&&r.empId===original.empId&&r.date===original.date&&!r.revocation);
     if(!current||status(current)!=='review'||!current.batchSafe){skipped++;checked++;updateProgress(label+'｜無須處理或不再符合安全取消條件');continue;}
     if(current.linked)throw Error('仍有請假代班連結，未撤銷');
-    if(!sameReport(current.report,original.report))throw Error(label+'｜原申報內容已變更（'+changedReportFields(current.report,original.report)+'），請重新核對');
+    if(current.manualCorrection&&!original.manualCorrection)throw Error(label+'｜已變更為需要另行確認的當日預排，請重新勾選');
+     if(!sameReport(current.report,original.report))throw Error(label+'｜原申報內容已變更（'+changedReportFields(current.report,original.report)+'），請重新核對');
     const before=loaded.schedules?.find(r=>uid(r.empId)===uid(current.empId))?.schedule;
      const beforeMeta=before?.__meta?.[current.date]||{};
      const expectedOriginal=String(beforeMeta.reportOriginalShift??beforeMeta.overtimeOriginalShift??'').trim();
@@ -421,6 +423,7 @@ function open(options={}){
      }
      if(!state.restored)throw Error(label+'｜已撤銷但正式班別未確認還原（目前 '+(state.actual||'未取得')+'，原班 '+expectedOriginal+'）；不再重送撤銷');
      done++;checked++;updateProgress(label+'｜已確認撤銷且正式班別已還原');
+     await g.p79MonthlyRestContext?.syncRepairRoster?.(q('#osMonth').value,loaded);
      reuseReadback=data.limited!==true&&loaded?.saveContext?.cloud?.overtimeRevocationVersion===1;
    }
    message('已撤銷 '+done+' 筆；已解除超額或無須處理 '+skipped+' 筆。勾選已取消，可篩選「已取消／撤銷」查看紀錄。');ctx.refresh();
