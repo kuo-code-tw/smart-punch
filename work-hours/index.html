@@ -13902,8 +13902,11 @@ async function p79ExportOvertimeComparison(printMode){
                 // Different active conversion/period identities for the same visible code need manual review.
                 const identities=new Set(rules.filter(r=>r[0]===rule[0]&&r[1]===rule[1]&&api.ruleType(r)===api.ruleType(rule)).map(r=>JSON.stringify(api.report(r))));
                 if(identities.size!==1)return null;
-                if(api.isElectionRule(picked)&&window.P79SpecialOvertime?.electionDateForRule?.(date,picked)!==date)return null;
-                return {row,empId,date,start,end,rule,kind:'new',key:empId+'|'+date};
+                // The work date and election accounting date may differ for 24–08.
+                const overtimeDate=api.isElectionRule(picked)?window.P79SpecialOvertime?.electionDateForRule?.(date,picked):date;
+                if(!/^\d{4}-\d{2}-\d{2}$/.test(String(overtimeDate||''))||overtimeDate>todayKey)return null;
+                if(api.isElectionRule(picked)&&(row.electionDates||[]).length&&!(row.electionDates||[]).includes(overtimeDate))return null;
+                return {row,empId,date,overtimeDate,start,end,rule,kind:'new',key:empId+'|'+date};
             }catch(_){return null}
         }
         function p79MainBulkReportItems(rows,todayKey){
@@ -13931,29 +13934,35 @@ async function p79ExportOvertimeComparison(printMode){
             if(!token)return;
             const status=document.getElementById('p79MainBulkReportStatus');
             const say=message=>{if(status)status.textContent=message;};
-            const failures=[];let done=0,processed=0;
+            const show=window.P79MonthlyRest?.showPreplanProgress;
+            if(typeof show!=='function'){showToast('申報進度視窗尚未載入，請重新整理','warning');return;}
+            let modal;try{modal=show(document.body,items.length,'report');}catch(error){showToast('無法開啟申報進度視窗：'+String(error?.message||error),'warning');return;}
+            const failures=[],changedMonths=new Set();let done=0,processed=0;
+            const markMonth=month=>changedMonths.add(month);
             p79PlannedBulkBusy=true;p79OvertimeWritePriority++;
             try{
                 p79RefreshMainBulkReport(rows);
+                modal.update('正在核對所有分頁共 '+items.length+' 筆',0);
+                await new Promise(resolve=>setTimeout(resolve,0));
                 for(const item of items){
                     if(currentPort79SsoToken()!==token||getActiveGasUrl()!==url||!p79CanReportOvertime())throw Error('登入或申報權限已變更，停止後續申報');
                     const label=(processed+1)+'／'+items.length+'｜'+(item.row.name||item.empId)+' '+item.date;
-                    const progress=stage=>say(label+'｜'+stage+'（已完成 '+done+' 筆）');
+                    const progress=stage=>{const message=label+'｜'+stage+'（已確認 '+done+' 筆；已處理 '+processed+' 筆）';say(message);modal.update(message,done);};
                     try{
                         progress('核對最新出勤與換算');
-                        if(item.kind==='planned')await p79ConfirmPlannedOvertimeCandidate(item,progress);
+                        if(item.kind==='planned')await p79ConfirmPlannedOvertimeCandidate(item,progress,undefined,markMonth);
                         else{
-                            const draft={id:'OT-'+crypto.randomUUID(),empId:item.empId,date:item.date,coverDate:item.date,overtimeDate:item.date,
+                            const draft={id:'OT-'+crypto.randomUUID(),empId:item.empId,date:item.date,coverDate:item.date,overtimeDate:item.overtimeDate||item.date,
                                 rule:api.report(item.rule),manualPlan:false,bulkNewReport:true,batchReview:true,
                                 expectedPunchStart:item.start,expectedPunchEnd:item.end,
                                 expectedInId:String(item.row.clockIn.id||''),expectedOutId:String(item.row.clockOut.id||''),
-                                leaveHandoffId:'',forEmpId:'',note:'',autoSave:true,onProgress:progress};
+                                leaveHandoffId:'',forEmpId:'',note:'',autoSave:true,onProgress:progress,batchNotifyMonth:markMonth};
                             const validation=await api.prepareSaveValidation(draft,true,undefined,{maxAttempts:3,rulesTimeout:25000,contextTimeout:45000,onStage:progress});
                             if(currentPort79SsoToken()!==token||getActiveGasUrl()!==url||!p79CanReportOvertime())throw Error('登入或權限已變更');
                             const roster=validation.cloud.schedules.find(r=>String(r.empId).trim().toUpperCase()===item.empId)?.schedule;
                             const rules=api.activeReportRows(validation.rules.rows,validation.rules.config);
                             const fresh=roster&&p79MainBulkReportCandidate(item.row,today,rules,roster);
-                            if(!fresh||fresh.kind!=='new'||JSON.stringify(api.report(fresh.rule))!==JSON.stringify(draft.rule))throw Error('正式班表或加班規則已變更，請單筆核對');
+                            if(!fresh||fresh.kind!=='new'||fresh.overtimeDate!==draft.overtimeDate||JSON.stringify(api.report(fresh.rule))!==JSON.stringify(draft.rule))throw Error('正式班表或加班規則已變更，請單筆核對');
                             const result=await p79SaveWorkOvertimeDraft(draft);
                             api.verifySavedReport(draft,result);
                             if(result?.ok!==true||result.directOvertimeSaved!==true||result.report?.planned!==false)throw Error('正式申報未確認');
@@ -13961,6 +13970,8 @@ async function p79ExportOvertimeComparison(printMode){
                         done++;
                     }catch(error){failures.push((item.row.name||item.empId)+' '+item.date+'：'+String(error?.message||error));}
                     processed++;
+                    progress('已處理 '+processed+'／'+items.length+' 筆');
+                    await new Promise(resolve=>setTimeout(resolve,0));
                 }
             }catch(error){failures.push(String(error?.message||error));}
             finally{
@@ -13968,7 +13979,8 @@ async function p79ExportOvertimeComparison(printMode){
                 p79OvertimeCalculationCache=null;
                 try{renderOvertimeStats();p79RefreshMainBulkReport(p79WorkOvertimeFilteredRows);}catch(error){failures.push('畫面更新：'+String(error?.message||error));}
                 const message='全部申報完成：成功 '+done+'／'+items.length+' 筆；尚未確認 '+(items.length-done)+' 筆。'+(failures.length?'\n'+failures.join('\n'):'');
-                say(message);alert(message);
+                for(const month of changedMonths){try{localStorage.setItem('p79_schedule_overtime_changed_v1',JSON.stringify({month,at:Date.now(),source:'main-bulk-report-verified'}));}catch(_){}}
+                say(message);modal.finish(done,failures.join('\n'),Math.max(0,skipped)?'另有 '+Math.max(0,skipped)+' 筆不符合自動申報條件，保留個別核對。':'');
             }
         }
         function p79ReportWorkOvertimeRow(index,editExisting=false){
@@ -15142,7 +15154,7 @@ function p79OvertimePeriodLabel(report){
             });
             p79RefreshPlannedBulkControls();
         }
-        async function p79ConfirmMixedOvertime(item,progress,operation){
+        async function p79ConfirmMixedOvertime(item,progress,operation,batchNotifyMonth){
             const api=window.P79Overtime, token=currentPort79SsoToken(), url=getActiveGasUrl();
             const {row,date,report,mixed}=item, id=String(report.id);
             const empId=String(row.empId).trim().toUpperCase(), month=date.slice(0,7);
@@ -15248,11 +15260,12 @@ function p79OvertimePeriodLabel(report){
                 Object.assign(state,{rows:[...rows.values()],revision:result.revision,at:Date.now()});
             }
             p79OvertimeCalculationCache=null;
-            try{localStorage.setItem('p79_schedule_overtime_changed_v1',JSON.stringify({month,empId,date,at:Date.now()}));}catch(_){}
+            if(typeof batchNotifyMonth==='function')batchNotifyMonth(month);
+            else try{localStorage.setItem('p79_schedule_overtime_changed_v1',JSON.stringify({month,empId,date,at:Date.now()}));}catch(_){}
             return result;
         }
-        async function p79ConfirmPlannedOvertimeCandidate(item,progress,operation){
-            if(item.mixed)return p79ConfirmMixedOvertime(item,progress,operation);
+        async function p79ConfirmPlannedOvertimeCandidate(item,progress,operation,batchNotifyMonth){
+            if(item.mixed)return p79ConfirmMixedOvertime(item,progress,operation,batchNotifyMonth);
             const api=window.P79Overtime,original=item.report,rule=api.report(item.rule);
             const draft={
                 id:String(original.id),empId:item.row.empId,date:item.date,rule,coverDate:original.coverDate||item.date,overtimeDate:original.overtimeDate||item.date,
@@ -15262,7 +15275,7 @@ function p79OvertimePeriodLabel(report){
                 expectedPunchStart:item.start,expectedPunchEnd:item.end,
                 forEmpId:String(original.forEmpId||item.row.forEmpId||''),
                 leaveHandoffId:String(original.leaveId||''),
-                note:String(original.note||''),autoSave:true
+                note:String(original.note||''),autoSave:true,batchNotifyMonth
             };
             // Direct and batch review must follow the same fresh official
             // conversion-table check as the individual report editor.
@@ -18525,7 +18538,8 @@ async function p79SaveWorkOvertimeDraft(draft,batch=null,lockRetry=0){
     {...savedDay,overtimeReport:result.report,forEmpId:draft.forEmpId||''};
   }
   if(batch){batch.ready=result.revision!=null;batch.cloud={...cloud,revision:result.revision,schedules:p79WorkOvertimeMonths.get(month).rows};}
-  if(draft.deferPreplanNotice!==true)try{localStorage.setItem('p79_schedule_overtime_changed_v1',JSON.stringify({month,empId:draft.empId,date:draft.date,at:Date.now()}));}catch(_){ }
+  if(typeof draft.batchNotifyMonth==='function')draft.batchNotifyMonth(month);
+  else if(draft.deferPreplanNotice!==true)try{localStorage.setItem('p79_schedule_overtime_changed_v1',JSON.stringify({month,empId:draft.empId,date:draft.date,at:Date.now()}));}catch(_){ }
   // The cloud write is verified; rebuilding all statistics must not delay the save confirmation.
   p79OvertimeCalculationCache=null;
   if(!batch&&!draft.directRow&&!p79PlannedBulkBusy)setTimeout(()=>{try{renderOvertimeStats();}catch(error){console.warn('加班已儲存，統計畫面更新失敗',error);}},0);

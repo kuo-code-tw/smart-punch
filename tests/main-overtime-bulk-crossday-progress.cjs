@@ -1,0 +1,20 @@
+'use strict';
+const fs=require('node:fs'),assert=require('node:assert/strict');const html=fs.readFileSync('work-hours/index.html','utf8');const start=html.indexOf('        function p79MainBulkReportCandidate('),end=html.indexOf('        function p79ReportWorkOvertimeRow(',start);const section=html.slice(start,end),check=(v,m)=>assert.ok(v,m);
+const date='2026-11-27',credit='2026-11-28',today='2026-11-30';
+const rule=['國','選24-08',8,8,'','','24','08','full','選舉日加班'];
+const api={activeReportRules:()=>[rule],specialSplit:()=>[],suggestRule:()=>rule,ruleAttendanceIssue:()=>'',report:r=>({category:r[0],code:r[1],declaredHours:r[2],convertedHours:r[3]}),ruleType:r=>r[9],isElectionRule:()=>true};
+const window={P79Overtime:api,P79SpecialOvertime:{overlap:()=>[],electionDateForRule:()=>credit}};
+const people=Array.from({length:132},(_,i)=>({empId:'E'+i}));
+const env={window,p79CanReportOvertime:()=>true,p79OvertimeCoverDateWarning:()=>null,normalizeScheduleDateKey:d=>d,p79WorkhoursEligibleEmployees:()=>people,p79DirectAttendanceTimestamp:r=>r.time,p79OvertimeAttendanceIssue:()=>'',p79WorkOvertimeRoster:()=>({}),p79PlannedBulkCandidate:()=>null};
+const f=new Function(...Object.keys(env),section+';return {p79MainBulkReportCandidate,p79MainBulkReportItems};')(...Object.values(env));
+const row={empId:'E0',dateKey:date,clockIn:{id:'IN',time:1},clockOut:{id:'OUT',time:2},electionDates:[credit]};
+check(f.p79MainBulkReportCandidate(row,today)?.overtimeDate===credit,'cross-day credit');
+check(f.p79MainBulkReportCandidate(row,today)?.date===date,'work date retained');
+check(f.p79MainBulkReportItems(people.map(e=>({...row,empId:e.empId})),today).length===132,'all pages');
+check(!f.p79MainBulkReportCandidate({...row,electionDates:[date]},today),'wrong credit blocked');
+check(!f.p79MainBulkReportCandidate(row,date),'future credit blocked');
+check(!f.p79MainBulkReportCandidate({...row,reportVerified:true},today),'already filed blocked');
+check(!f.p79MainBulkReportCandidate({...row,timeCheckRequired:true},today),'anomaly blocked');
+check(f.p79MainBulkReportItems([row,row],today).length===0,'duplicate day blocked');
+
+assert(section.includes("show(document.body,items.length,'report')"));assert(section.includes('modal.finish(done'));assert(section.includes('overtimeDate:item.overtimeDate||item.date'));assert(section.includes('for(const month of changedMonths)'));console.log('PASS cross-day all-page filing, progress and batched notifications');
