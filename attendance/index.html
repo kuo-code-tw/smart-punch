@@ -16423,9 +16423,22 @@ function getManualPairRecordAnchor(record) {
             try{
                 await yieldUi();
                 for(const target of plan.remove){
-                    const currentPlan=p79PlanSinglePairDuplicateCleanup({records:[...plan.keep,...plan.remove.slice(stats.removed)]});
-                    if(!currentPlan.keep.every((r,i)=>String(r.id)===String(plan.keep[i].id)))throw Error('保留紀錄已變動，停止整理');
-                    const result=await p79PerformDuplicateCloudRequest({action:'deleteRecord',id:String(target.id)});
+                    let result;
+                    // Retry ONLY explicit pre-write lock rejection; timeout/unknown results never resend.
+                    for(let retry=0;retry<=3;retry++){
+                        const currentPlan=p79PlanSinglePairDuplicateCleanup({records:[...plan.keep,...plan.remove.slice(stats.removed)]});
+                        if(!currentPlan.keep.every((r,i)=>String(r.id)===String(plan.keep[i].id))||
+                            !currentPlan.remove.some(r=>String(r.id)===String(target.id)))throw Error('原始或保留紀錄已變動，停止整理');
+                        result=await p79PerformDuplicateCloudRequest({action:'deleteRecord',id:String(target.id)});
+                        const safeBusy=result?.ok===false&&result.retryable===true&&result.rejectedBeforeWrite===true&&!result.queued&&!result.localOnly;
+                        if(!safeBusy)break;
+                        if(retry===3)throw Error('雲端寫入鎖仍忙碌，本筆尚未寫入；已停止，請稍後再核對');
+                        stats.lastError='雲端忙碌，本筆尚未寫入；自動重試 '+(retry+1)+'/3，可繼續操作其他功能';
+                        p79ShowBatchDuplicateProgress(stats);
+                        const wait=Math.max(1500,Math.min(5000,Number(result.retryAfterMs)||1500))*(retry+1);
+                        await new Promise(resolve=>setTimeout(resolve,wait));
+                    }
+                    stats.lastError='';
                     if(!result?.ok||result.queued||result.localOnly)throw Error(result?.error||'雲端尚未確認刪除，已停止後續操作');
                     if(!p79ApplyConfirmedAttendanceDelete(String(target.id),{skipRender:true,deferSave:true}))throw Error('雲端已確認，本機更新未完成，請重新讀取');
                     stats.removed++;stats.done++;
