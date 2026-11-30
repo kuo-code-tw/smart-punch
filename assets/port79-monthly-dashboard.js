@@ -138,6 +138,32 @@ function shipScheduleRows(masters,today=taipeiDay()){
  rows.sort((a,b)=>{const ga=group(a),gb=group(b);if(ga!==gb)return ga-gb;return ga===0?a.primary.localeCompare(b.primary):b.primary.localeCompare(a.primary)||a.name.localeCompare(b.name,'zh-TW');});
  return rows;
 }
+function vesselImportIssues(m, completionDate){
+ const issues=[];
+ const pick=(obj,keys)=>{for(const k of keys){const v=obj?.[k];if(v!==null&&v!==undefined&&String(v).trim()!=='')return v}return null};
+ const val=(obj,keys)=>{const v=pick(obj,keys);return v===null||typeof v==='boolean'||!Number.isFinite(Number(v))?null:Number(v)};
+ const ws=m.workingSheetSource||{};
+ const fields=[['Moves',['totalMoves','sheetTotalMoves']],['作業量',['totalContainers','ttlCtnr','TTLCtnr','containerCount']],['GPH',['gph','shipGph']],['SHIFT',['shiftMoves']],['H/C',['hatches']],['Bundle',['bundleDeduct']]];
+ const values={};
+ for(const [label,keys] of fields){
+  const raw=pick(m,keys),n=val(m,keys);values[label]=n;
+  if(raw!==null&&(n===null||n<0))issues.push(label+' 數值無效');
+ }
+ if(!String(pick(m,['vesselName','shipName','vessel','name'])??'').trim())issues.push('船名缺漏');
+ if(!String(m.workingNo??'').trim())issues.push('WORKING NO 缺漏');
+ if(!String(pick(m,['wharf','berth','berthNo','terminal','pier'])??pick(ws,['wharf','berth','berthNo','terminal','pier'])??'').trim())issues.push('靠泊碼頭缺漏');
+ if(!completionDate)issues.push('完工日期缺漏或無效');
+ if(values.Moves===null&&pick(m,fields[0][1])===null)issues.push('總 Moves 缺漏');
+ if(values.GPH===null&&pick(m,fields[2][1])===null)issues.push('GPH 缺漏');
+ const moves=values.Moves,boxes=values['作業量'],shift=values.SHIFT,bundle=values.Bundle;
+ if(moves!==null&&boxes!==null&&shift!==null&&bundle!==null){
+  const embedded=bundle>0&&Math.abs(moves-boxes)<=0.01;
+  if(!embedded&&Math.abs(shift-Math.max(0,moves-boxes))>0.01)issues.push('總 Moves／作業量／SHIFT 不一致');
+ }
+ const audit=m.bundleAudit||ws.bundleAudit;
+ if(audit&&(audit.ok===false||audit.status==='pending-review'))issues.push('Bundle 匯入待核對'+(Number(audit.difference)?'（差額 '+audit.difference+'）':''));
+ return [...new Set(issues)];
+}
 function analyzeVessels(data){
  if(!data||!Array.isArray(data.shipMasters))throw Error('船舶月份資料不完整');
  const versionView=root.P79VesselVersionView||
@@ -164,7 +190,7 @@ function analyzeVessels(data){
    workingNo:String(m.workingNo||''),voyage:String(first(m,['voyageE','voyageI','voyage'])||''),
    // 與正式船舶管理系統的「碼頭」欄位一致，不推測缺失的靠泊資料。
    wharf:String(first(m,['wharf','berth','berthNo','terminal','pier'])??first(m.workingSheetSource,['wharf','berth','berthNo','terminal','pier'])??'').trim(),
-   moves,containers:boxes,rate,completedAt,completionDate,importedAt:importTimestamp(m),deleted:m.deleted===true||m.isDeleted===true||!!m.deletedAt,date:attendanceDate({date:first(m,['_cloudLastDate','lastDate','endDate','finishTime'])}),hours:null,status:String(m.status||'')};
+   moves,containers:boxes,rate,completedAt,completionDate,importIssues:vesselImportIssues(m,completionDate),importedAt:importTimestamp(m),deleted:m.deleted===true||m.isDeleted===true||!!m.deletedAt,date:attendanceDate({date:first(m,['_cloudLastDate','lastDate','endDate','finishTime'])}),hours:null,status:String(m.status||'')};
  });
  vessels.sort((a,b)=>(b.moves??-1)-(a.moves??-1));
  const people=new Map(),jobHours=new Map();let workHours=0,timedRows=0;
