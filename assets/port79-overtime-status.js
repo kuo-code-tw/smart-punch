@@ -428,6 +428,7 @@ function open(options={}){
      const expectedOriginal=String(beforeMeta.reportOriginalShift??beforeMeta.overtimeOriginalShift??'').trim();
      if(!expectedOriginal)throw Error(label+'｜缺少原班別，停止撤銷以避免班表無法還原');
      updateProgress(label+'｜送出雲端撤銷');
+    current.onRevocationProgress=text=>updateProgress(label+'｜'+text);
     const receipt=await ctx.revoke(current,loaded);
     if(receipt?.revocationVerified!==true||receipt.revocation?.reportId!==current.id)throw Error('撤銷回條未確認');
     updateProgress(label+'｜已取得回條，正在讀回核對');await load();
