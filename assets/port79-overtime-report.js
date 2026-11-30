@@ -2164,7 +2164,8 @@
      const shift=String(roster[date]??'').trim();
      if(!el.isConnected||epoch!==rosterHintEpoch||dateInput.value!==date||empSelect.value!==empId)return;
      if(calendarRange&&!isExplicitPeriod()){
-      const currentCategory=typeOptions(dialogRuleConfig(),rows).find(x=>x.name===kind.value)?.category||prefill.category||'休';
+      const chosenCategory=typeOptions(dialogRuleConfig(),rows).find(x=>x.name===kind.value)?.category;
+      const currentCategory=manuallySelectedType?chosenCategory:([ '休','國' ].includes(chosenCategory)?chosenCategory:([ '休','國' ].includes(prefill.category)?prefill.category:'休'));
       const choice=monthlyPreplanPeriodChoice(roster,date,rows,currentCategory,kind.value,global.P79MonthlyRest);
       if(!manuallySelectedPeriod){
        if(choice.row&&(!manuallySelectedType||matchesReportType(choice.row,kind.value))){
