@@ -1085,6 +1085,21 @@ body[data-p79-system="attendance"] #attendanceRecordsToolbar #attendanceExcelLoa
    申報時數、已申報、預排與稽核資訊僅於滑鼠移入或鍵盤聚焦時顯示。
    尚未有正式代碼的實際超時估算仍可辨識，避免遺漏未申報加班。 */
 #adminRecordsTableBody td[data-p79-overtime-hours] { cursor: help; }
+/* V166: force both warning cells above shared striped table/theme styles. */
+html body[data-p79-system="attendance"] #adminRecordsTableBody tr td[data-p79-short-reported="1"] {
+  background-color: #fee2e2 !important; color: #991b1b !important; font-weight: 800 !important;
+}
+html body[data-p79-system="attendance"] #adminRecordsTableBody tr td[data-p79-short-reported="1"] .p79-overtime-code-visible,
+html body[data-p79-system="attendance"] #adminRecordsTableBody tr td[data-p79-short-reported="1"] .p79-overtime-primary-visible {
+  color: #991b1b !important;
+}
+html.dark body[data-p79-system="attendance"] #adminRecordsTableBody tr td[data-p79-short-reported="1"] {
+  background-color: #450a0a !important; color: #fecaca !important;
+}
+html.dark body[data-p79-system="attendance"] #adminRecordsTableBody tr td[data-p79-short-reported="1"] .p79-overtime-code-visible,
+html.dark body[data-p79-system="attendance"] #adminRecordsTableBody tr td[data-p79-short-reported="1"] .p79-overtime-primary-visible {
+  color: #fecaca !important;
+}
 #adminRecordsTableBody td[data-p79-overtime-hours] .p79-overtime-code-visible,
 #adminRecordsTableBody td[data-p79-overtime-hours] .p79-overtime-primary-visible {
   display: block; font-weight: 800;
@@ -15866,7 +15881,7 @@ function getManualPairRecordAnchor(record) {
             const short=t=>{const h=String(Math.floor(t/60)).padStart(2,'0'),m=t%60;return h+(m?':'+String(m).padStart(2,'0'):'');};
             return '延'+short(start)+'-'+short(end);
         }
-        function attendanceRowOvertimeText(row,view,shortReportedAttendance=false) {
+        function attendanceRowOvertimeText(row,view,shortReportedAttendance=false,onVisibleFormalReport=null) {
             const actual=attendanceRowOvertimeMinutes(row);
             const month=p79AttendanceOvertimeDate(row).slice(0,7);
             const specialDates=p79AttendanceSpecialParts(row,view).map(part=>part.date);
@@ -15876,6 +15891,9 @@ function getManualPairRecordAnchor(record) {
             const states=months.map(key=>p79AttendanceOvertimeMonths.get(key)).filter(state=>state?.ready&&state.token===token);
             const plans=states.map(state=>p79AttendanceReportedOvertime(row,state,view));
             const planned=plans.find(value=>value?.report)||plans.find(Boolean)||null;
+            const visibleReport=planned?.report;
+            // Reuse the exact report selected for the displayed overtime code, even for legacy punch IDs.
+            if(visibleReport?.id && visibleReport.planned!==true && visibleReport.planned!=='true' && visibleReport.status!=='預排待出勤')onVisibleFormalReport?.(visibleReport);
             const estimate=Number.isFinite(actual)&&actual>0?actual:0;
             const escapeText=value=>String(value??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
             // 沒有雲端加班代碼時，仍辨識真正打卡超時，不將未申報視為已申報。
@@ -16649,9 +16667,11 @@ function getManualPairRecordAnchor(record) {
                 const overtimeSubmissionState = p79AttendanceOvertimeSubmissionState(row, reportEmployee, overtimeView);
                 // Display-only alert: a saved formal report and a complete attendance pair shorter than eight hours.
                 const attendanceMinutes = attendanceRowAttendanceMinutes(row);
+                let visibleFormalReport = false;
+                const overtimeHoursHtml = attendanceRowOvertimeText(row,overtimeView,false,()=>{visibleFormalReport=true;});
                 const shortReportedAttendance = attendanceMinutes !== null && attendanceMinutes < 480
-                    && overtimeSubmissionState === 'reported'
-                    && p79AttendanceOvertimeSubmissionState(row, reportEmployee, overtimeView, true) === 'reported';
+                    && (visibleFormalReport || (overtimeSubmissionState === 'reported'
+                    && p79AttendanceOvertimeSubmissionState(row, reportEmployee, overtimeView, true) === 'reported'));
                 const shortAttendanceClass = 'bg-rose-100 text-rose-800 dark:bg-rose-950 dark:text-rose-200';
                 const shortAttendanceTitle = '已正式申報加班，但實際出勤未滿8小時（'+formatDurationMinutes(attendanceMinutes || 0)+'），請核對；不改動原申報';
                 const canReportThisRow = p79CanReportOvertime()
@@ -16753,8 +16773,8 @@ function getManualPairRecordAnchor(record) {
                         <td class="px-2 py-3 text-center whitespace-nowrap">${escapeHtml(p79AttendanceRosterGroup(row,displayEmp,overtimeView))}</td>
                         <td data-p79-side="IN" class="px-2 py-3 text-center font-mono text-[11px] whitespace-nowrap">${p79TyphoonCheckInBadge}${inTime}</td>
                         <td data-p79-side="OUT" class="px-2 py-3 text-center font-mono text-[11px] whitespace-nowrap">${outTime}</td>
-                        <td data-p79-attendance-hours class="px-2 py-3 text-center font-semibold whitespace-nowrap ${shortReportedAttendance ? shortAttendanceClass : 'text-teal-700 dark:text-teal-300'}" ${shortReportedAttendance ? 'title="'+escapeHtml(shortAttendanceTitle)+'"' : ''}>${attendanceRowAttendanceText(row)}</td>
-                        <td data-p79-overtime-hours tabindex="0" onclick="this.focus()" title="${shortReportedAttendance ? escapeHtml(shortAttendanceTitle)+'；' : ''}滑鼠移入或點選顯示其他加班資訊" class="px-2 py-3 text-center font-black whitespace-nowrap ${shortReportedAttendance ? shortAttendanceClass : 'text-indigo-700 dark:text-indigo-300'}">${attendanceRowOvertimeText(row,overtimeView,shortReportedAttendance)}</td>
+                        <td data-p79-attendance-hours data-p79-short-reported="${shortReportedAttendance ? '1' : '0'}" class="px-2 py-3 text-center font-semibold whitespace-nowrap ${shortReportedAttendance ? shortAttendanceClass : 'text-teal-700 dark:text-teal-300'}" ${shortReportedAttendance ? 'title="'+escapeHtml(shortAttendanceTitle)+'"' : ''}>${attendanceRowAttendanceText(row)}</td>
+                        <td data-p79-overtime-hours data-p79-short-reported="${shortReportedAttendance ? '1' : '0'}" tabindex="0" onclick="this.focus()" title="${shortReportedAttendance ? escapeHtml(shortAttendanceTitle)+'；' : ''}滑鼠移入或點選顯示其他加班資訊" class="px-2 py-3 text-center font-black whitespace-nowrap ${shortReportedAttendance ? shortAttendanceClass : 'text-indigo-700 dark:text-indigo-300'}">${overtimeHoursHtml}</td>
                         <td class="px-2 py-3 text-center whitespace-nowrap">${overtimeSubmissionState === 'none' ? `<button type="button" onclick="p79OpenAdminAttendanceOvertime(${rowIndex})" ${canReportThisRow ? '' : 'disabled'} class="inline-flex items-center justify-center rounded-lg border border-sky-300 bg-sky-50 px-2.5 py-1.5 text-xs font-bold text-sky-800 hover:bg-sky-100 hover:border-sky-500 disabled:opacity-50 disabled:cursor-not-allowed" title="${canReportThisRow ? '帶入員工與班次日期，開啟正式加班申報' : !p79CanReportOvertime() ? '目前帳號沒有申報加班權限' : !row.clockIn || !row.clockOut ? '尚未完成上下班打卡' : '無法核對員工或日期'}">＋ 申報加班</button>` : ''}</td>
                         <td class="px-2 py-3 text-center whitespace-nowrap" ${nightWorkdayNote ? `title="${nightWorkdayTooltip}" aria-label="${nightWorkdayTooltip}"` : ''}>${nightWorkdayBadge}${statusBadge}${crossMonthBadge}${extraChecks}</td>
                         <td data-p79-schedule-rest class="px-2 py-3 text-center whitespace-nowrap min-w-[260px]" title="${escapeHtml(rosterRestTitle)}">${rosterRestHtml}</td>
