@@ -51,8 +51,12 @@ function verifyNoticeNavigation(){
   const children=new Map(),node=()=>({hidden:false,style:{},textContent:'',setAttribute(){},addEventListener(name,fn){this[name]=fn}});
   const panel={...node(),querySelector(s){if(!children.has(s))children.set(s,{...node(),hidden:s==='[data-p79-popover]'});return children.get(s)}};
   const win={Port79DataCache:{viewerKey:()=>viewer},addEventListener(){},setInterval:f=>{win.tick=f}};
-  const document={readyState:'complete',addEventListener(){},body:{appendChild(){}},head:{appendChild(){}},createElement:t=>t==='aside'?panel:node()};
+  panel.dataset={};
+  const bell={after(element){element.parentElement=tools;}};
+  const tools={querySelector(selector){return selector.startsWith('button')?bell:null},insertBefore(element){element.parentElement=this}};
+  const document={readyState:'complete',addEventListener(){},querySelector:selector=>selector==='#p79WorkspaceTopbar .p79-toolbar-tools'?tools:null,body:{classList:{contains:name=>name==='p79-workspace'},appendChild(){}},head:{appendChild(){}},createElement:t=>t==='aside'?panel:node()};
   vm.runInNewContext(ui,{window:win,document,localStorage:{getItem:k=>store.get(k)||null,setItem:(k,v)=>store.set(k,v)},Date:{now:()=>now},JSON,Math,Number,String,Object,encodeURIComponent});
+  assert.equal(panel.parentElement,tools,'progress must mount in authenticated shared toolbar');assert.equal(panel.dataset.p79BesideBell,'1');
   return {panel,tick:win.tick,dismiss:()=>children.get('[data-p79-dismiss]').click()};
  };
  put('complete',90000);const first=page();assert.equal(first.panel.hidden,false,'fresh completion shown once');
