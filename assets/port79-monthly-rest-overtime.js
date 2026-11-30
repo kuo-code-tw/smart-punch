@@ -2315,7 +2315,7 @@ async function open(settings={}){
   busy=true;stop=false;el.dataset.preplanLocked='true';controls(true);let failure='',latest=null,verified=null,activeRow=null;
   let progressWindow=null;
   const updatePreplanStatus=message=>{setStatus(message);progressWindow?.update(message,selected.filter(r=>r.saved).length);};
-  const readPreplan=(rosterOnly,label)=>retryPreplanRead(()=>a.snapshot(loadedMonth,rosterOnly,false,true),
+  const readPreplan=(rosterOnly,label,prior=null)=>retryPreplanRead(()=>a.snapshot(loadedMonth,rosterOnly,false,true,false,false,{capture:true,prior:prior?.preplanEvidence||null}),
    (attempt,max,delay)=>updatePreplanStatus(label+'｜雲端讀取鎖忙碌，自動重試 '+attempt+'／'+max+'（'+delay/1000+' 秒後）'));
   let notifyBatch=false;const blocked=new Set(),blockedReasons=[];
   try{
@@ -2360,7 +2360,7 @@ async function open(settings={}){
      r.acknowledged=true;
     }
     r.status='雲端已接收／待雲端讀回';updatePreplanStatus(progress+'｜核對原申報編號');paint();controls(true);
-    const fresh=await readPreplan(false,progress+'｜核對原申報編號與下一筆額度');
+    const fresh=await readPreplan(false,progress+'｜核對原申報編號與下一筆額度',latest);
     if(fresh?.provisional===true||!Array.isArray(fresh?.schedules))throw Error('正式班表讀回未確認');
     const meta=fresh.schedules.find(x=>id(x.empId)===id(r.empId))?.schedule?.__meta?.[r.date];
     const report=meta?.overtimeReport;
