@@ -35,26 +35,26 @@ assert.equal(context.matches({empId:'003'},{sections:'63W總務會計課'},looku
 assert.equal(context.organization(people[1]).sections,'','higher levels must not enter unit selection');
 
 const source=fs.readFileSync('assets/port79-org-context.js','utf8');
-assert(!source.includes('<div class="p79-org-heading">'),'redundant hierarchy heading is not rendered');
-assert(!source.includes('p79OrganizationScope')&&!source.includes('data-org-level')&&!source.includes('data-org-clear'),'shared organization scope UI must not be generated');
-const rosters=[{empId:'A01',unit:'79W作業課'},{empId:'B02',unit:'63W總務會計課'}];
+assert(!source.includes('<div class="p79-org-heading">'),'redundant heading stays removed');
+const rosters=[{empId:'A01',name:'甲',unit:'79W作業課',jobTitle:'領班',group:'甲組'},{empId:'B02',name:'乙',unit:'63W總務會計課',jobTitle:'會計',group:'乙組'},{empId:'C03',name:'甲',unit:'79W作業課',jobTitle:'AQC',group:'甲組'}];
+const rosterIndex=context.index(rosters);
+assert.deepEqual(context.filterOptions(rosters,'jobTitles',{sections:'79W作業課'}).map(o=>o.value).sort(),['AQC','領班'].sort());
+assert.deepEqual(context.filterOptions(rosters,'person',{sections:'79W作業課',jobTitles:'領班'}),[{value:'A01',label:'甲｜A01'}]);
+assert(context.matches({empId:'A01'},{sections:'79W作業課',groups:'甲組',jobTitles:'領班',person:'A01'},rosterIndex));
+assert(!context.matches({empId:'C03'},{person:'A01'},rosterIndex),'same name is not same identity');
+assert(!context.matches({empId:'B02'},{sections:'79W作業課'},rosterIndex));
+assert(!context.matches({empId:'UNKNOWN'},{jobTitles:'領班'},rosterIndex));
 const timerCalls=[],listenerCalls=[],elements=[];
 const originalWindow=global.window,originalDocument=global.document,originalSetInterval=global.setInterval,originalClearInterval=global.clearInterval;
 try{
  global.window={addEventListener:(name,fn)=>listenerCalls.push([name,fn])};
- global.document={visibilityState:'visible',createElement:()=>{elements.push(true);throw Error('organization UI must not be mounted')}};
- global.setInterval=(fn)=>{timerCalls.push(fn);return 1};
- global.clearInterval=()=>{};
+ global.document={visibilityState:'visible',createElement:()=>{elements.push(true);throw Error('unauthenticated organization UI must not be mounted')}};
+ global.setInterval=(fn)=>{timerCalls.push(fn);return 1};global.clearInterval=()=>{};
  const scope=context.configure({system:'schedule',people:()=>rosters});
- assert.deepEqual(scope.filter(rosters),rosters,'removing UI must not remove authorized employees');
- assert.deepEqual(Object.values(scope.selection()),['','','',''],'organization scope is inactive for every level');
- assert.equal(scope.person({empId:'A01'}).empId,'A01','roster lookup preserved');
- rosters.push({empId:'C03',unit:'新課'});
- scope.sync();
- assert.equal(scope.person({empId:'C03'}).empId,'C03','roster refresh preserved');
- assert.equal(elements.length,0,'no DOM elements created');
- assert.equal(timerCalls.length,1,'live lookup refresh remains');
- assert.equal(listenerCalls[0][0],'pagehide','interval cleanup remains');
+ assert.deepEqual(scope.filter(rosters),rosters);
+ assert(Object.values(scope.selection()).every(v=>v===''));
+ rosters.push({empId:'D04',unit:'新課'});scope.sync();assert.equal(scope.person({empId:'D04'}).empId,'D04');
+ assert.equal(elements.length,0);assert.equal(timerCalls.length,1);assert.equal(listenerCalls[0][0],'pagehide');
 }finally{
  global.window=originalWindow;global.document=originalDocument;
  global.setInterval=originalSetInterval;global.clearInterval=originalClearInterval;
@@ -64,7 +64,7 @@ assert(hr.includes("getValue(e,'sections')"),'HR dashboard grouping uses canonic
 assert(!hr.includes("||e.section||e.unit||'未設定單位'"),'canonical empty unit must not silently fall back');
 for(const file of ['leave','schedule','aqc-efficiency','hr','history-data']){
  const page=fs.readFileSync(file+'/index.html','utf8');
- assert(page.includes('port79-org-context.js?v=20261112-remove-scope-ui-v3'),file+' loads no-UI organization helper');
+ assert(page.includes('port79-org-context.js?v=20261112-remove-scope-ui-v3'),file+' loads shared organization helper');
  assert(page.includes('org=20261112-unit-source-v2'),file+' retains shared hierarchy reader');
 }
-console.log('PASS hierarchy values, removed scope UI across systems, live organization lookup and cache-busting script references');
+console.log('PASS hierarchy values, restored authorized filters across systems, live organization lookup and cache-busting script references');

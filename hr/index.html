@@ -293,15 +293,22 @@ body[data-p79-system="hr"]>header.top{display:none!important}
     <div><b>🔐 七大系統權限明細</b><div class="muted">點主表的「管理／查看／無」也會開到這裡；可依系統、權限、人員篩選。</div></div>
     <button class="btn" onclick="permissionDialog.close()">關閉</button>
   </div>
-  <div class="filters" style="border:0;padding:0 0 10px;grid-template-columns:1fr 1fr 2fr auto">
+  <div class="filters" style="border:0;padding:0 0 10px;grid-template-columns:repeat(auto-fit,minmax(150px,1fr))">
     <select id="permSystemFilter" onchange="renderPermissionOverview()">
-      <option value="">全部系統</option><option value="attendance">考勤</option><option value="leave">請假</option><option value="schedule">排班</option><option value="efficiency">效率</option><option value="hr">人資</option>
+      <option value="">全部系統</option><option value="attendance">考勤</option><option value="leave">請假</option><option value="schedule">排班</option><option value="efficiency">效率</option><option value="hr">人資</option><option value="workhours">工時統計</option><option value="history">歷史資料</option>
     </select>
     <select id="permLevelFilter" onchange="renderPermissionOverview()">
       <option value="">全部權限</option><option value="manage">管理</option><option value="view">查看</option><option value="none">無權限</option>
     </select>
     <input id="permSearch" placeholder="搜尋工號、姓名、總公司、事業部、事業處、單位、職稱" oninput="renderPermissionOverview()">
-    <button class="btn" onclick="document.getElementById('permSearch').value='';document.getElementById('permLevelFilter').value='';renderPermissionOverview()">清除</button>
+    <select id="permHQ" aria-label="篩選總公司" onchange="renderPermissionOverview()"><option value="">全部總公司</option></select>
+    <select id="permDivision" aria-label="篩選事業部" onchange="renderPermissionOverview()"><option value="">全部事業部</option></select>
+    <select id="permOffice" aria-label="篩選事業處" onchange="renderPermissionOverview()"><option value="">全部事業處</option></select>
+    <select id="permUnit" aria-label="篩選單位" onchange="renderPermissionOverview()"><option value="">全部單位</option></select>
+    <select id="permGroup" aria-label="篩選組別" onchange="renderPermissionOverview()"><option value="">全部組別</option></select>
+    <select id="permJob" aria-label="篩選職稱" onchange="renderPermissionOverview()"><option value="">全部職稱</option></select>
+    <select id="permPerson" aria-label="篩選人員" onchange="renderPermissionOverview()"><option value="">全部人員</option></select>
+    <button class="btn" onclick="clearPermissionFilters()">清除篩選</button>
   </div>
   <div id="permissionCapabilities" class="permission-summary"></div>
   <div class="tablewrap" style="max-height:58vh;margin-top:10px">
@@ -1232,7 +1239,10 @@ function openPermissionOverview(system='',level='',empId=''){if(!canHr('permissi
   $('permSystemFilter').value=system||'';
   $('permLevelFilter').value=level||'';
   const emp=empId?employees.find(e=>String(e.empId)===String(empId)):null;
-  $('permSearch').value=emp?(emp.name||emp.empId):'';
+  $('permSearch').value='';
+  for(const [id]of permissionFilterFields())$(id).value='';
+  populatePermissionFilters();
+  $('permPerson').value=emp?String(emp.empId):'';
   renderPermissionOverview();
   permissionDialog.showModal();
 }
@@ -1242,7 +1252,32 @@ function openPermissionDetail(empId,system){
   const level=normalizePerms(emp)[system]||'none';
   openPermissionOverview(system,level,empId);
 }
+function permissionFilterFields(){return [
+ ['permHQ','總公司',e=>p79HrOrgValue(e,'headquarters')],
+ ['permDivision','事業部',e=>p79HrOrgValue(e,'divisions')],
+ ['permOffice','事業處',e=>p79HrOrgValue(e,'offices')],
+ ['permUnit','單位',e=>p79HrOrgValue(e,'sections')],
+ ['permGroup','組別',e=>String(e.group||e.groupName||e.team||'').trim()],
+ ['permJob','職稱',e=>String(e.jobTitle||e.deptDetail||'').trim()],
+ ['permPerson','人員',e=>String(e.empId||'')]
+ ]}
+function populatePermissionFilters(){
+ const fields=permissionFilterFields();
+ fields.forEach(([id,label,get],i)=>{
+  const el=$(id),current=el.value;
+  const pool=employees.filter(e=>fields.slice(0,i).every(([parent,,read])=>!$(parent).value||read(e)===$(parent).value));
+  const options=new Map();
+  for(const e of pool){const v=get(e);if(v)options.set(v,id==='permPerson'?String(e.name||'')+'｜'+v:v)}
+  el.replaceChildren(new Option('全部'+label,''),...[...options].sort((a,b)=>a[1].localeCompare(b[1],'zh-Hant',{numeric:true})).map(([v,text])=>new Option(text,v)));
+  el.value=options.has(current)?current:'';
+ });
+}
+function clearPermissionFilters(){
+ for(const id of ['permSystemFilter','permLevelFilter','permSearch',...permissionFilterFields().map(([id])=>id)])$(id).value='';
+ renderPermissionOverview();
+}
 function renderPermissionOverview(){
+  populatePermissionFilters();
   const sys=$('permSystemFilter').value,lev=$('permLevelFilter').value,q=$('permSearch').value.trim().toLowerCase();
   const systems=sys?[sys]:SYS.slice();
   if(sys){
@@ -1256,6 +1291,7 @@ function renderPermissionOverview(){
   }
   const rows=[];
   employees.forEach(e=>{
+    if(!permissionFilterFields().every(([id,,get])=>!$(id).value||get(e)===$(id).value))return;
     const p=normalizePerms(e);
     systems.forEach(k=>{
       const level=p[k]||'none';
