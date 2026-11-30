@@ -1,7 +1,7 @@
 <!DOCTYPE html>
 <html data-p79-design="vessel" lang="zh-TW" class="light">
 <head>
-<script src="../assets/port79-attendance-review-navigation.js?v=20261030-v5"></script><script src="../assets/port79-rest-attendance.js?v=20261021-no-punch-roster&rev=20261022-workflow"></script><script src="../assets/port79-overtime-report.js?v=20261109-confirmed-auto-close-v1&electionPunch=20261129-v142&ruleAudit=v164"></script>
+<script src="../assets/port79-attendance-review-navigation.js?v=20261030-v5"></script><script src="../assets/port79-rest-attendance.js?v=20261021-no-punch-roster&rev=20261022-workflow"></script><script src="../assets/port79-overtime-report.js?v=20261109-confirmed-auto-close-v1&electionPunch=20261129-v142&ruleAudit=v164&mixedDisplay=v172"></script>
 <script src="../assets/port79-overtime-shift-match.js?v=20261027-attendance-report-display"></script>
 <script src="../assets/port79-attendance-overtime.js?v=20261127-active-reports-only&formalOnly=20261127-v1"></script><script src="../assets/port79-official-calendar.js?v=20261023-special-overtime"></script><script src="../assets/port79-special-overtime.js?v=20261023-date-editor&election=20261129-v140b"></script><script>window.P79ManagementOptimizationMode=true;</script><script src="../assets/port79-attendance-edit-compare.js?v=20261021-shared-conflict"></script>
 <style id="p79-employee-management-chrome-guard">html:not(.p79-attendance-management-chrome) #p79SevenTop{display:none!important}</style>
@@ -15785,6 +15785,54 @@ function getManualPairRecordAnchor(record) {
             }
             return '';
         }
+        // One read per authenticated session, not one request per row. Never seed missing cloud rules.
+        let p79AttendanceMixedRulesCache=null;
+        function p79AttendanceMixedRules(view){
+            const api=window.P79Overtime,token=view?.token||getAttendanceEmployeeMasterToken();
+            if(!api?.mixedRestExtensionPreview||!token)return [];
+            const cached=p79AttendanceMixedRulesCache;
+            if(cached?.token===token&&(cached.pending||Date.now()<cached.until))return cached.rules;
+            const entry={token,pending:true,rules:[],until:0};
+            p79AttendanceMixedRulesCache=entry;
+            (async()=>{
+                const controller=new AbortController(),timer=setTimeout(()=>controller.abort(),25000);
+                try{
+                    const response=await fetch(getActiveGasUrl()+'?'+new URLSearchParams({action:'getOvertimeConfig',token,gcToken:token,_:String(Date.now())}),{cache:'no-store',signal:controller.signal});
+                    const data=await response.json();
+                    if(!response.ok||data?.ok!==true||!Array.isArray(data.config?.[api.CONFIG]))throw Error('加班規則尚未取得');
+                    entry.rules=api.activeReportRows(data.config[api.CONFIG],data.config);
+                    entry.until=Date.now()+600000;
+                }catch(_){entry.until=Date.now()+60000;}
+                finally{
+                    clearTimeout(timer);entry.pending=false;
+                    if(p79AttendanceMixedRulesCache===entry&&getAttendanceEmployeeMasterToken()===token&&entry.rules.length)p79QueueAttendanceOvertimeRepaint();
+                }
+            })();
+            return [];
+        }
+        function p79AttendanceMixedDisplay(row,report,date,roster,state,view,cover){
+            try{
+                const api=window.P79Overtime;
+                if(!api?.mixedRestExtensionPreview||report?.category!=='休'||Number(report.declaredHours)!==8||
+                    !row?.clockIn||!row?.clockOut||row.overlapIssue||row.pairingIssue||row.timePrecisionIssue||cover)return null;
+                const start=getAttendanceTimestamp(row.clockIn),end=getAttendanceTimestamp(row.clockOut);
+                if(!Number.isFinite(start)||!Number.isFinite(end)||end-start<11*3600000||end-start>13*3600000)return null;
+                const next=new Date(Date.parse(date+'T00:00:00Z')+86400000).toISOString().slice(0,10);
+                const token=view?.token||getAttendanceEmployeeMasterToken();
+                let nextRoster=roster;
+                if(next.slice(0,7)!==date.slice(0,7)){
+                    p79AttendanceLoadViewMonth(next.slice(0,7),view);
+                    const nextState=p79AttendanceOvertimeMonths.get(next.slice(0,7));
+                    if(!nextState?.ready||nextState.token!==token)return null;
+                    nextRoster=p79AttendanceRosterRows(nextState,row.empId,view)[0]?.schedule||{};
+                }
+                const rules=p79AttendanceMixedRules(view);
+                if(!rules.length)return null;
+                return api.mixedRestExtensionPreview({date,start,end,report,rules,api,matcher:window.P79OvertimeShiftMatch,
+                    rosters:[roster.__meta?.[date],nextRoster.__meta?.[next]],
+                    special:!!(window.P79SpecialOvertime?.overlap(start,end)||[]).length});
+            }catch(_){return null;}
+        }
         function p79AttendanceReportedOvertime(row,state,view) {
             const date=p79AttendanceOvertimeDate(row), id=String(row?.empId||'').trim().toUpperCase();
             const roster=p79AttendanceRosterRows(state,id,view)[0]?.schedule||{};
@@ -15824,6 +15872,8 @@ function getManualPairRecordAnchor(record) {
             // Quota allocation and legacy overtime flags are not saved declarations.
             // Only an active saved overtime report may display a code in the overtime column. Leave-cover arrangements alone are not overtime.
             if(!report)return null;
+            const mixed=p79AttendanceMixedDisplay(row,report,reportDate,roster,state,view,substitute);
+            if(mixed)return {label:mixed.attendanceCode,minutes:Number(report.declaredHours)*60,report,mixed,pending:false,originalCode:report.code};
             const ranges={早:['08:00','16:00'],中:['16:00','00:00'],晚:['00:00','08:00']};
             const target=state.rows.find(r=>String(r.empId||'').trim().toUpperCase()===String(cover?.leaveEmpId||meta.forEmpId||'').trim().toUpperCase())?.schedule||{};
             const shift=ranges[roster[date]]?roster[date]:target[date];
@@ -15914,7 +15964,9 @@ function getManualPairRecordAnchor(record) {
                 '<div class="text-[10px] text-slate-500">正常'+escapeText(planned.report.normalStart)+'-'+escapeText(planned.report.normalEnd)+
                 '／加班'+escapeText(planned.report.overtimeStart)+'-'+escapeText(planned.report.overtimeEnd)+
                 '；原雲端班次代碼：'+escapeText(code)+'</div>':'';
-            const detail='<div class="p79-overtime-hidden-detail">'+
+            const mixed=planned.mixed;
+            const mixedHint=mixed?'<div class="text-xs">混合加班：'+escapeText(mixed.position==='before'?mixed.code+' 4h＋'+mixed.restCode+' 8h':mixed.restCode+' 8h＋'+mixed.code+' 4h')+'｜合計建議12小時（分段待核，原申報未改動）</div>':'';
+            const detail='<div class="p79-overtime-hidden-detail">'+mixedHint+
                 extensionHint+
                 (declared||reviewBadge?'<div>'+declared+reviewBadge+'</div>':'')+
                 (planned.minutes!=null&&Number.isFinite(hours)&&hours>0
