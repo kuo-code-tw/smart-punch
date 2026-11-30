@@ -2685,7 +2685,8 @@
      }
      if(independentFiling&&validationRequest.leaveHandoffId)
       throw Error('本人加班不能錯誤關聯原請假單。');
-     if(!editingOriginal&&['休','例','國','延'].includes(selectedCategoryNow)){
+     const manualNewFiling=prefill.manualPlan===true&&!editingOriginal&&!prefill.leaveHandoffId&&!independentFiling;
+      if(!manualNewFiling&&!editingOriginal&&['休','例','國','延'].includes(selectedCategoryNow)){
       const officialRoster=validation.cloud.schedules.find(row=>String(row.empId).trim().toUpperCase()===String(empId).trim().toUpperCase())?.schedule||{};
       const officialMeta=officialRoster.__meta?.[date]||{};
       const actualRosterShift=[officialRoster[date],officialMeta.reportOriginalShift,officialMeta.overtimeOriginalShift]
