@@ -259,6 +259,7 @@ body[data-p79-system="hr"]>header.top{display:none!important}
       <th><button class="thlink" onclick="openPermissionOverview('efficiency')">效率 🔎</button></th>
       <th><button class="thlink" onclick="openPermissionOverview('hr')">人資 🔎</button></th>
       <th><button class="thlink" onclick="openPermissionOverview('history')">歷史資料 🔎</button></th>
+      <th><button class="thlink" onclick="openPermissionOverview('settings')">系統設置 🔎</button></th>
     </tr></thead><tbody id="body"></tbody></table></div>
   </section>
 </main>
@@ -290,12 +291,12 @@ body[data-p79-system="hr"]>header.top{display:none!important}
 
 <dialog id="permissionDialog" class="wide-dialog"><div class="modal">
   <div class="modalhead">
-    <div><b>🔐 七大系統權限明細</b><div class="muted">點主表的「管理／查看／無」也會開到這裡；可依系統、權限、人員篩選。</div></div>
+    <div><b>🔐 系統權限明細（含系統設置）</b><div class="muted">點主表的「管理／查看／無」也會開到這裡；可依系統、權限、人員篩選。</div></div>
     <button class="btn" onclick="permissionDialog.close()">關閉</button>
   </div>
   <div class="filters" style="border:0;padding:0 0 10px;grid-template-columns:repeat(auto-fit,minmax(150px,1fr))">
     <select id="permSystemFilter" onchange="renderPermissionOverview()">
-      <option value="">全部系統</option><option value="attendance">考勤</option><option value="leave">請假</option><option value="schedule">排班</option><option value="efficiency">效率</option><option value="hr">人資</option><option value="workhours">工時統計</option><option value="history">歷史資料</option>
+      <option value="">全部系統</option><option value="attendance">考勤</option><option value="leave">請假</option><option value="schedule">排班</option><option value="efficiency">效率</option><option value="hr">人資</option><option value="workhours">工時統計</option><option value="history">歷史資料</option><option value="settings">系統設置</option>
     </select>
     <select id="permLevelFilter" onchange="renderPermissionOverview()">
       <option value="">全部權限</option><option value="manage">管理</option><option value="view">查看</option><option value="none">無權限</option>
@@ -382,7 +383,7 @@ body[data-p79-system="hr"]>header.top{display:none!important}
     </div>
     <div id="p79EditorLeavePermissionStatus" class="muted" role="status" aria-live="polite" style="margin-top:8px">開啟員工資料後讀取雲端權限…</div>
   </div>
-  <div class="field wide"><label>系統權限（含工時統計與歷史資料；超級管理員固定全部管理）</label><div class="permgrid" id="permGrid"></div></div></div></section>
+  <div class="field wide"><label>系統權限（含工時統計、歷史資料與系統設置；超級管理員固定全部管理）</label><div class="permgrid" id="permGrid"></div></div></div></section>
 
 </div>
 <div class="footer"><div class="muted" id="editHint">離職不會刪除歷史資料；考勤、請假、排班、效率紀錄都會保留。</div><div style="display:flex;gap:8px;flex-wrap:wrap;justify-content:flex-end"><button class="btn danger" id="resignBtn" onclick="resignCurrent()">🚪 辦理離職</button><button class="btn" id="restoreBtn" onclick="restoreCurrent()">↩ 恢復在職／重新到職</button><button class="btn" id="unbindBtn" onclick="unbindCurrent()">解除裝置</button><button type="button" class="btn" id="cancelEditBtn" onclick="editor.close()">取消</button><button class="btn primary" id="saveBtn" onclick="saveCurrent()">💾 儲存</button></div></div>
@@ -458,7 +459,10 @@ let orgSettings={departments:[],jobTitles:[],hiddenJobTitles:[],units:[],headqua
 let orgDraft={departments:[],jobTitles:[],hiddenJobTitles:[],units:[],headquarters:[],divisions:[],offices:[],sections:[]};
 let pickerKind='',pickerTarget='';
 const SYS=['attendance','workhours','leave','schedule','efficiency','hr','history'];
-const LABEL={attendance:'考勤',workhours:'工時統計',leave:'請假',schedule:'排班',efficiency:'效率',hr:'人資',history:'歷史資料'};
+// 系統設置是角色衍生權限，不寫入既有七個模組的 GAS 權限欄位。
+const DISPLAY_SYS=[...SYS,'settings'];
+function settingsPermission(e){return String(e?.adminRole||'employee').toLowerCase()==='superadmin'?'manage':'none';}
+const LABEL={attendance:'考勤',workhours:'工時統計',leave:'請假',schedule:'排班',efficiency:'效率',hr:'人資',history:'歷史資料',settings:'系統設置'};
 const FINE_CATALOG={
  attendance:[['punch','刷卡'],['records.view','查看考勤紀錄'],['realtime.view','查看即時考勤'],['records.create','新增/補登'],['records.edit','修改'],['records.delete','刪除'],['records.export','匯出考勤'],['exceptions.manage','異常處理']],
  workhours:[['attendance.view','查看出勤統計'],['overtime.view','查看加班統計'],['attendance.export','匯出出勤統計'],['overtime.export','匯出加班統計'],['overtime.report','申報加班']],
@@ -614,6 +618,7 @@ function normalizePhone(v){
 }
 function focusFilter(id){const el=$(id);if(el){el.focus();try{el.showPicker?.()}catch(e){}}}
 function systemPermissionDetails(key,level){
+  if(key==='settings')return level==='manage'?{see:['僅超級管理員可進入系統設置'],edit:['管理全域基本設定、登入安全、特殊日時間、公告及電腦版下載權限']}:{see:['不顯示系統設置入口，不可進入'],edit:['不可修改全域設定；系統設置僅超級管理員可使用']};
   if(level==='none')return{see:['不可進入此系統管理功能'],edit:['不可修改']};
   return PERMISSION_CAPS[key]?.[level]||{see:['—'],edit:['—']};
 }
@@ -1249,7 +1254,7 @@ function openPermissionOverview(system='',level='',empId=''){if(!canHr('permissi
 function openPermissionDetail(empId,system){
   const emp=employees.find(e=>String(e.empId)===String(empId));
   if(!emp)return;
-  const level=normalizePerms(emp)[system]||'none';
+  const level=system==='settings'?settingsPermission(emp):normalizePerms(emp)[system]||'none';
   openPermissionOverview(system,level,empId);
 }
 function permissionFilterFields(){return [
@@ -1279,9 +1284,9 @@ function clearPermissionFilters(){
 function renderPermissionOverview(){
   populatePermissionFilters();
   const sys=$('permSystemFilter').value,lev=$('permLevelFilter').value,q=$('permSearch').value.trim().toLowerCase();
-  const systems=sys?[sys]:SYS.slice();
+  const systems=sys?[sys]:DISPLAY_SYS.slice();
   if(sys){
-    const levels=lev?[lev]:['manage','view','none'];
+    const levels=lev?[lev]:sys==='settings'?['manage','none']:['manage','view','none'];
     $('permissionCapabilities').innerHTML=`<b>${LABEL[sys]}權限說明</b><div class="perm-cap-grid">`+levels.map(level=>{
       const d=systemPermissionDetails(sys,level);
       return`<div class="perm-cap-card"><b class="perm ${level}">${permLabel(level)}</b><ul><li><b>可查看：</b>${d.see.map(esc).join('、')}</li><li><b>可修改／執行：</b>${d.edit.map(esc).join('、')}</li></ul></div>`
@@ -1294,7 +1299,7 @@ function renderPermissionOverview(){
     if(!permissionFilterFields().every(([id,,get])=>!$(id).value||get(e)===$(id).value))return;
     const p=normalizePerms(e);
     systems.forEach(k=>{
-      const level=p[k]||'none';
+      const level=k==='settings'?settingsPermission(e):p[k]||'none';
       const hay=`${e.empId||''} ${e.name||''} ${p79HrOrgValue(e,'headquarters')} ${p79HrOrgValue(e,'divisions')} ${p79HrOrgValue(e,'offices')} ${p79HrOrgValue(e,'sections')} ${e.jobTitle||e.deptDetail||''}`.toLowerCase();
       if(lev&&level!==lev)return;
       if(q&&!hay.includes(q))return;
@@ -1352,7 +1357,7 @@ function render(){
         </label>
       </td>
       <td><span class="pill">${roleLabel(String(e.adminRole||'employee'))}</span></td>
-      ${SYS.map(k=>`<td><button type="button" class="permclick ${p[k]}" onclick="openPermissionDetail('${esc(e.empId)}','${k}')" title="點擊查看${LABEL[k]}權限細項">${permLabel(p[k])}</button></td>`).join('')}
+      ${DISPLAY_SYS.map(k=>{const access=k==='settings'?settingsPermission(e):p[k];return `<td><button type="button" class="permclick ${access}" onclick="openPermissionDetail('${esc(e.empId)}','${k}')" title="點擊查看${LABEL[k]}權限細項">${permLabel(access)}</button></td>`}).join('')}
     </tr>`;
   }).join('')||'<tr><td colspan="26" class="muted">沒有符合條件的人員</td></tr>';
   const ps=employees.map(normalizePerms);
@@ -1386,7 +1391,8 @@ function buildPermGrid(e){
   }else{
     ranges=`<div class="permitem" style="grid-column:1/-1"><b>資料可見範圍（各系統分開設定）</b><p class="muted">只影響可看哪些人員；管理功能由上方系統權限決定。指定職稱可選 AQC、ARMG、F/L、領班、指揮手及人資主檔中的其他職稱。</p>${SYS.map(k=>`<div style="display:grid;grid-template-columns:110px minmax(0,1fr);gap:10px;align-items:center;border-top:1px solid #e2e8f0;padding:10px 0"><label for="scope_${k}">${LABEL[k]}</label><div><select id="scope_${k}" onchange="p79ToggleJobScopes('${k}')" ${!canGrant?'disabled':''}>${SCOPE_OPTIONS.map(([v,label])=>`<option value="${v}" ${scopes[k]===v?'selected':''}>${label}</option>`).join('')}</select><div id="scope_jobs_${k}" style="display:${scopes[k]==='assigned'?'flex':'none'};flex-wrap:wrap;gap:8px;margin-top:8px">${availableJobs.map(job=>`<label style="display:inline-flex;align-items:center;gap:6px;border:1px solid #cbd5e1;border-radius:8px;padding:6px 10px"><input type="checkbox" data-job-scope="${k}" value="${esc(job)}" ${Array.isArray(selectedJobs[k])&&selectedJobs[k].map(p79AssignedJobTitle).includes(job)?'checked':''} ${!canGrant?'disabled':''}>${esc(job)}</label>`).join('')}</div></div></div>`).join('')}</div>`;
   }
-  $('permGrid').innerHTML=cards+ranges;
+  const settingsCard=`<div class="permitem"><b>系統設置</b><select id="perm_settings" disabled aria-label="系統設置權限"><option value="none" ${superRole?'':'selected'}>無權限（隱藏入口）</option><option value="manage" ${superRole?'selected':''}>管理後台（超級管理員）</option></select><p class="muted">全域安全設定僅超級管理員可使用，依後台角色自動判定，不可單獨授予一般管理員。</p></div>`;
+  $('permGrid').innerHTML=cards+settingsCard+ranges;
   SYS.forEach(k=>{$('perm_'+k).value=superRole?'manage':employeeRole?'none':p[k];});
   const pwd=$('password');if(pwd){pwd.disabled=employeeRole||!canGrant;if(employeeRole)pwd.value='';const toggle=$('hrPasswordToggle');if(toggle)toggle.disabled=pwd.disabled;}
   p79RenderEditorLeavePermission();
@@ -1715,7 +1721,7 @@ async function clearSessionLogs(){
 }
 
 async function exportEmployees() {
-  await window.p79EnsureXlsx();if(!canHr('people.export'))return alert('沒有匯出人員資料權限');if(typeof XLSX==='undefined')return alert('試算表 元件尚未載入');const rows=employees.slice().sort((a,b)=>p79HrCompareOrgPeople(a,b)).map(e=>{const p=normalizePerms(e),lb=e.leaveBalance||{};return{在職狀態:employmentLabel(e.employmentStatus),考勤號:e.attNo||'',工號:e.empId||'',姓名:e.name||'',總公司:p79HrOrgValue(e,'headquarters'),事業部:p79HrOrgValue(e,'divisions'),事業處:p79HrOrgValue(e,'offices'),單位:p79HrOrgValue(e,'sections'),職稱:e.jobTitle||e.deptDetail||'',電話:normalizePhone(e.phone)||'',到職日:e.startDate||'',報到日期:e.reportingDate||'',離職日期:e.terminationDate||'',最後工作日:e.lastWorkDate||'',離職原因備註:e.terminationReason||'',生日:e.birthday||'',特休剩餘:lb.remaining??'',角色:roleLabel(String(e.adminRole||'employee')),考勤權限:permLabel(p.attendance),工時統計權限:permLabel(p.workhours),請假權限:permLabel(p.leave),排班權限:permLabel(p.schedule),效率權限:permLabel(p.efficiency),人資權限:permLabel(p.hr),歷史資料權限:permLabel(p.history),裝置綁定:e.deviceBound?'已綁定':'未綁定',免綁手機打卡:e.allowPunchWithoutDeviceBinding?'是':'否'}});const wb=XLSX.utils.book_new();XLSX.utils.book_append_sheet(wb,XLSX.utils.json_to_sheet(rows),'人資主檔');XLSX.writeFile(wb,`人資主檔_${new Date().toISOString().slice(0,10)}.xlsx`)}
+  await window.p79EnsureXlsx();if(!canHr('people.export'))return alert('沒有匯出人員資料權限');if(typeof XLSX==='undefined')return alert('試算表 元件尚未載入');const rows=employees.slice().sort((a,b)=>p79HrCompareOrgPeople(a,b)).map(e=>{const p=normalizePerms(e),lb=e.leaveBalance||{};return{在職狀態:employmentLabel(e.employmentStatus),考勤號:e.attNo||'',工號:e.empId||'',姓名:e.name||'',總公司:p79HrOrgValue(e,'headquarters'),事業部:p79HrOrgValue(e,'divisions'),事業處:p79HrOrgValue(e,'offices'),單位:p79HrOrgValue(e,'sections'),職稱:e.jobTitle||e.deptDetail||'',電話:normalizePhone(e.phone)||'',到職日:e.startDate||'',報到日期:e.reportingDate||'',離職日期:e.terminationDate||'',最後工作日:e.lastWorkDate||'',離職原因備註:e.terminationReason||'',生日:e.birthday||'',特休剩餘:lb.remaining??'',角色:roleLabel(String(e.adminRole||'employee')),考勤權限:permLabel(p.attendance),工時統計權限:permLabel(p.workhours),請假權限:permLabel(p.leave),排班權限:permLabel(p.schedule),效率權限:permLabel(p.efficiency),人資權限:permLabel(p.hr),歷史資料權限:permLabel(p.history),系統設置權限:permLabel(settingsPermission(e)),裝置綁定:e.deviceBound?'已綁定':'未綁定',免綁手機打卡:e.allowPunchWithoutDeviceBinding?'是':'否'}});const wb=XLSX.utils.book_new();XLSX.utils.book_append_sheet(wb,XLSX.utils.json_to_sheet(rows),'人資主檔');XLSX.writeFile(wb,`人資主檔_${new Date().toISOString().slice(0,10)}.xlsx`)}
 init();
 </script>
 
@@ -1835,7 +1841,7 @@ if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',
 })();
 </script>
 
-<script src="../assets/port79-seven-top.js?v=20261111-hr-reference-v4&org=20261112-unit-source-v2&menu=20261113-terminal-system-v1&sidebar=20261120-settings-menu-visible-v1"></script>
+<script src="../assets/port79-seven-top.js?v=20261111-hr-reference-v4&org=20261112-unit-source-v2&menu=20261113-terminal-system-v1&sidebar=20261130-settings-role-v1"></script>
 
 <script id="p79-logout-home-v20261004">
 (function(){
@@ -1874,7 +1880,7 @@ window.p79OvertimeContext={gasUrl:()=>GAS_URL,canEditRules:()=>String(session?.a
 <script src="../assets/port79-management-link.js?v=20261017.official1&rev=20261022-workflow&sync=20261104-leave-roster-v1&syncfix=20261114-no-loop-v1"></script><link rel="stylesheet" href="../assets/port79-vessel-theme.css?v=20261018-unified-design">
 <script src="../assets/port79-full-refresh.js?v=20261018.1"></script>
 <link rel="stylesheet" href="../assets/port79-management-workspace.css?v=20261030-compact-content-v1&menu=20261112-clean-v1&nav=20261117-dark-original-v2&harbor=20261117-restored-v1&brand=20261117-restore-v2&ui=20261117-white-reference-v2&theme=20261117-dark-sidebar-coherent-v1">
-<script src="../assets/port79-management-workspace.js?v=20261115-shared-user-activity-v3&nav=20261117-dark-original-v1&brand=20261117-restore-v2&contrast=20261117-inline-v2&ui=20261117-white-reference-v1&sidebar=20261120-settings-menu-visible-v1"></script>
+<script src="../assets/port79-management-workspace.js?v=20261115-shared-user-activity-v3&nav=20261117-dark-original-v1&brand=20261117-restore-v2&contrast=20261117-inline-v2&ui=20261117-white-reference-v1&sidebar=20261130-settings-role-v1"></script>
 <script src="../attendance/v6-engine.js?v=20261101-ship-workday-tooltip&overlap=20261102"></script>
 <script src="./port79-hr-verified-metrics.js?v=20261112-live-panels-v1"></script>
 <style>#p79rDashboard .p79r-kpi .sub:empty{display:none!important}</style>
