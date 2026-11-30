@@ -1393,6 +1393,15 @@ function showSession(session){
     if(badge)badge.textContent=canUse?(role==='employee'&&k==='schedule'?'本人查看':permissionLabel(level)):'';
     if(k==='schedule'){const desc=btn.querySelector('.desc');if(desc)desc.textContent=role==='employee'?'僅能查看自己的班別':'班表查看與排班管理';}
   });
+  // History is not in SYSTEM_KEYS; apply its existing HR permission for managers too.
+  const historyCard=$('cardHistory');
+  if(historyCard&&['admin','superadmin'].includes(role)){
+    const level=session.systemPermissions.history||'none';
+    const canUse=level==='view'||level==='manage';
+    historyCard.hidden=!canUse;
+    historyCard.style.display=canUse?'':'none';
+    historyCard.disabled=!canUse;
+  }
   // Hide the combined History + Backup grid cell only when both controls are hidden.
   const historyStack=$('p79HistoryBackupStack');
   if(historyStack)historyStack.hidden=!!$('cardHistory')?.hidden&&!!$('p79AllBackupPanel')?.hidden;
@@ -2122,7 +2131,7 @@ if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',
 })();
 </script>
 <link rel="stylesheet" href="./assets/port79-management-workspace.css?v=20261117-dark-original-v3&harbor=20261117-restored-v1&brand=20261117-restore-v2&ui=20261117-white-reference-v2&theme=20261117-dark-sidebar-coherent-v1">
-<script src="./assets/port79-management-workspace.js?v=20261117-home-original-ui-v1&brand=20261117-restore-v2&contrast=20261117-inline-v2&ui=20261117-live-status-v1&sidebar=20261120-settings-menu-visible-v1"></script>
+<script src="./assets/port79-management-workspace.js?v=20261117-home-original-ui-v1&brand=20261117-restore-v2&contrast=20261117-inline-v2&ui=20261117-live-status-v1&sidebar=20261130-hr-permission-hide-v1"></script>
 <script src="./assets/port79-home-cloud-status.js?v=20261117-stable-read-v4"></script>
 <link rel="stylesheet" href="./assets/port79-home-dashboard.css?v=20261117-cross-system-value-v2">
 <script src="./attendance/v6-engine.js?v=20261029-dashboard-shared"></script>
