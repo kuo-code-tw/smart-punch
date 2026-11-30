@@ -1121,7 +1121,7 @@ function monthlyQuotaWriteIssue(snapshot,emp,month,category,date,reportId){
 }
 // A manually selected past date is a formal filing, never a retroactive plan.
 function manualRestFormalIssue(snapshot,emp,month,date,rule,asOf=today()){
- if(!emp||!/^\d{4}-\d{2}-\d{2}$/.test(date)||!date.startsWith(month+'-')||date>=asOf)return '請選擇已發生的原出勤日期';
+ if(!emp||!/^\d{4}-\d{2}-\d{2}$/.test(date)||!date.startsWith(month+'-')||date>asOf)return '請選擇已發生的原出勤日期';
  if(!['休','國'].includes(rule?.[0])||!fullDayRule(rule))return '手動補報須符合休／國完整8小時規則';
  const roster=snapshot?.schedules?.find(x=>id(x.empId)===id(emp.empId))?.schedule;
  if(!roster||snapshot.provisional===true||snapshot.readOnlyDueAttendance===true||snapshot.attendanceEvidence?.complete!==true)return '正式班表或考勤未完整核對';
@@ -1134,7 +1134,7 @@ function manualRestFormalIssue(snapshot,emp,month,date,rule,asOf=today()){
  if((snapshot.leaveDates||[]).includes(id(emp.empId)+'|'+date)||g.P79RestAttendance?.isLeaveDay(snapshot,emp.empId,date,roster))return '當日已有請假，請先核對原請假及實際出勤';
  const pairs=(snapshot.pairs||[]).filter(p=>id(p.empId)===id(emp.empId)&&p.date===date);
  if(pairs.length!==1||!fullDayEvidence(snapshot,emp.empId,date,pairs[0]))return '原日期尚無唯一且完整的實際8小時出勤，請先核對上下班打卡';
- const pair=pairs[0],issue=g.P79Overtime?.ruleAttendanceIssue?.(pair.start,pair.end,date,rule,roster);
+ const pair=pairs[0],issue=g.P79Overtime?.ruleAttendanceIssue?.(pair.start,pair.end,date,rule);
  if(issue)return String(issue);
  const b=balance(emp,roster,month,snapshot);
  if((b.typhoonDates||[]).includes(date))return '颱風日須依特殊加班流程核對';
