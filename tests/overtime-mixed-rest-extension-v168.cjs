@@ -22,6 +22,8 @@ const run=(code,s,e,extra={})=>preview({date,start:base+s*H,end:base+e*H,
 const night=run('休24-08',19.75,31+49/60),day=run('休08-16',7+35/60,19+47/60);
 assert.equal(night.position,'before');assert.equal(night.code,'延20-24');
 assert.equal(day.position,'after');assert.equal(day.code,'延16-20');
+assert.equal(night.attendanceCode,'休20-08');assert.equal(day.attendanceCode,'休08-20');
+assert.equal(run('休08-20',7+35/60,19+47/60).attendanceCode,'休08-20');
 for(const result of [night,day]){
  assert.equal(result.total,12);assert.equal(result.restHours,8);assert.equal(result.hours,4);
  assert.equal(result.convertedTotal,18.72);
