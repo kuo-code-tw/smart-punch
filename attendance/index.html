@@ -16410,20 +16410,45 @@ function getManualPairRecordAnchor(record) {
             try{plan=p79PlanSinglePairDuplicateCleanup(row)}catch(error){showToast(error.message,'warning');return;}
             if(!plan.remove.length){showToast('目前已是上下班各一筆','success');return;}
             if(!confirm('本班保留：\n上班 '+plan.keep[0].timeStr+'\n下班 '+plan.keep[1].timeStr+'\n\n刪除其餘 '+plan.remove.length+' 筆重複紀錄（含雲端）。\n規則：最早上班、最晚下班；跨日仍算同一班。\n確定執行？'))return;
-            p79BatchDuplicateBusy=true;p79CloseDuplicateReview();let removed=0;
+            p79BatchDuplicateBusy=true;
+            p79BatchDuplicateProgressHidden=false;
+            if(p79BatchDuplicateProgressHideTimer!==null){
+                clearTimeout(p79BatchDuplicateProgressHideTimer);
+                p79BatchDuplicateProgressHideTimer=null;
+            }
+            p79CloseDuplicateReview();
+            const stats={done:0,total:plan.remove.length,removed:0,converted:0,failed:0,finished:false,aborted:false,lastError:''};
+            const yieldUi=()=>new Promise(resolve=>setTimeout(resolve,0));
+            p79ShowBatchDuplicateProgress(stats);
             try{
+                await yieldUi();
                 for(const target of plan.remove){
-                    const currentPlan=p79PlanSinglePairDuplicateCleanup({records:[...plan.keep,...plan.remove.slice(removed)]});
+                    const currentPlan=p79PlanSinglePairDuplicateCleanup({records:[...plan.keep,...plan.remove.slice(stats.removed)]});
                     if(!currentPlan.keep.every((r,i)=>String(r.id)===String(plan.keep[i].id)))throw Error('保留紀錄已變動，停止整理');
-                    showToast('正在整理重複刷卡 '+removed+'/'+plan.remove.length,'warning');
                     const result=await p79PerformDuplicateCloudRequest({action:'deleteRecord',id:String(target.id)});
-                    if(!result?.ok||result.queued)throw Error(result?.error||'雲端尚未確認刪除，已停止後續操作');
-                    if(!p79ApplyConfirmedAttendanceDelete(String(target.id),{skipRender:true}))throw Error('雲端已確認，本機更新未完成，請重新讀取');
-                    removed++;
+                    if(!result?.ok||result.queued||result.localOnly)throw Error(result?.error||'雲端尚未確認刪除，已停止後續操作');
+                    if(!p79ApplyConfirmedAttendanceDelete(String(target.id),{skipRender:true,deferSave:true}))throw Error('雲端已確認，本機更新未完成，請重新讀取');
+                    stats.removed++;stats.done++;
+                    p79ShowBatchDuplicateProgress(stats);
+                    await yieldUi();
                 }
-                showToast('已刪除 '+removed+' 筆重複紀錄，保留上下班各一筆','success');
-            }catch(error){showToast('已確認刪除 '+removed+' 筆；其餘停止：'+error.message,'warning');}
-            finally{p79BatchDuplicateBusy=false;renderAdminRecordsTable();try{renderAdminLiveTable()}catch(_){} }
+                showToast('已刪除 '+stats.removed+' 筆重複紀錄，保留上下班各一筆','success');
+            }catch(error){
+                stats.failed=1;stats.aborted=true;stats.lastError=String(error?.message||error);
+                showToast('已確認刪除 '+stats.removed+' 筆；其餘停止：'+escapeHtml(stats.lastError),'warning');
+            }finally{
+                stats.finished=true;
+                p79ShowBatchDuplicateProgress(stats);
+                p79BatchDuplicateBusy=false;
+                if(stats.removed){
+                    // Exact-ID tombstones/cache purge ran for every confirmed record.
+                    // Persist and update the visible view once, outside this handler.
+                    setTimeout(()=>{
+                        try{saveRecords();}catch(e){console.warn('重複刷卡整理後儲存失敗',e);}
+                        try{p79RenderOnlyVisibleAttendanceView();}catch(e){console.warn('重複刷卡整理後更新畫面失敗',e);}
+                    },0);
+                }
+            }
         }
 
                 function p79OpenDuplicateReview(index) {
@@ -16947,7 +16972,7 @@ function getManualPairRecordAnchor(record) {
                 records=(Array.isArray(records)?records:[]).filter(r=>String(r?.id??'').trim()!==targetId);
                 removeAttendanceRecordsFromArchive([targetId]);
                 forgetRecentAttendanceMutation(targetId);
-                saveRecords();
+                if(!options?.deferSave)saveRecords();
                 if(!options?.skipRender){
                     renderAdminRecordsTable();
                     try{renderAdminLiveTable()}catch(e){}
