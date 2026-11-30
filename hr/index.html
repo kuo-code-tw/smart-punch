@@ -383,7 +383,7 @@ body[data-p79-system="hr"]>header.top{display:none!important}
     </div>
     <div id="p79EditorLeavePermissionStatus" class="muted" role="status" aria-live="polite" style="margin-top:8px">開啟員工資料後讀取雲端權限…</div>
   </div>
-  <div class="field wide"><label>系統權限（與首頁左側系統名稱一致；超級管理員固定全部管理） <small style="color:var(--muted,#64748b);font-weight:normal">版本 2026.11.30.201</small></label><div class="permgrid" id="permGrid"></div></div></div></section>
+  <div class="field wide"><label>系統權限（與首頁左側系統名稱一致；超級管理員固定全部管理） <small style="color:var(--muted,#64748b);font-weight:normal">版本 2026.11.30.202</small></label><div class="permgrid" id="permGrid"></div></div></div></section>
 
 </div>
 <div class="footer"><div class="muted" id="editHint">離職不會刪除歷史資料；考勤、請假、排班、效率紀錄都會保留。</div><div style="display:flex;gap:8px;flex-wrap:wrap;justify-content:flex-end"><button class="btn danger" id="resignBtn" onclick="resignCurrent()">🚪 辦理離職</button><button class="btn" id="restoreBtn" onclick="restoreCurrent()">↩ 恢復在職／重新到職</button><button class="btn" id="unbindBtn" onclick="unbindCurrent()">解除裝置</button><button type="button" class="btn" id="cancelEditBtn" onclick="editor.close()">取消</button><button class="btn primary" id="saveBtn" onclick="saveCurrent()">💾 儲存</button></div></div>
@@ -451,7 +451,7 @@ body[data-p79-system="hr"]>header.top{display:none!important}
 </script>
 
 <script>
-const APP_VERSION='2026.11.30.201';
+const APP_VERSION='2026.11.30.202';
 const DEFAULT_GAS_URL="https://script.google.com/macros/s/AKfycbzPD0v8QQol_7cMuMUFGnjHxo-9jFnRLEwoWQhW-n3g5GlbbHnaL7EhRAtcymUcdYOEzg/exec";
 let GAS_URL=String(sessionStorage.getItem('port79_gas_url')||DEFAULT_GAS_URL).trim();
 let employees=[],session=null,token='',hrAccess='none',editing=null;
@@ -1391,7 +1391,7 @@ function buildPermGrid(e){
   }else{
     ranges=`<div class="permitem" style="grid-column:1/-1"><b>資料可見範圍（各系統分開設定）</b><p class="muted">只影響可看哪些人員；管理功能由上方系統權限決定。指定職稱可選 AQC、ARMG、F/L、領班、指揮手及人資主檔中的其他職稱。</p>${SYS.map(k=>`<div style="display:grid;grid-template-columns:110px minmax(0,1fr);gap:10px;align-items:center;border-top:1px solid #e2e8f0;padding:10px 0"><label for="scope_${k}">${LABEL[k]}</label><div><select id="scope_${k}" onchange="p79ToggleJobScopes('${k}')" ${!canGrant?'disabled':''}>${SCOPE_OPTIONS.map(([v,label])=>`<option value="${v}" ${scopes[k]===v?'selected':''}>${label}</option>`).join('')}</select><div id="scope_jobs_${k}" style="display:${scopes[k]==='assigned'?'flex':'none'};flex-wrap:wrap;gap:8px;margin-top:8px">${availableJobs.map(job=>`<label style="display:inline-flex;align-items:center;gap:6px;border:1px solid #cbd5e1;border-radius:8px;padding:6px 10px"><input type="checkbox" data-job-scope="${k}" value="${esc(job)}" ${Array.isArray(selectedJobs[k])&&selectedJobs[k].map(p79AssignedJobTitle).includes(job)?'checked':''} ${!canGrant?'disabled':''}>${esc(job)}</label>`).join('')}</div></div></div>`).join('')}</div>`;
   }
-  const settingsCard=`<div class="permitem"><b>系統設置</b><select id="perm_settings" disabled aria-label="系統設置權限"><option value="none" ${superRole?'':'selected'}>無權限（隱藏入口）</option><option value="manage" ${superRole?'selected':''}>管理後台（超級管理員）</option></select><p class="muted">全域安全設定僅超級管理員可使用，依後台角色自動判定，不可單獨授予一般管理員。</p></div>`;
+  const settingsCard=`<div class="permitem"><b>系統設置</b><select id="perm_settings" ${superRole?'':'disabled'} aria-label="系統設置權限">${superRole?'<option value="manage" selected>管理後台（已開放）</option>':'<option value="none" selected>無權限（隱藏入口）</option>'}</select><p class="muted">${superRole?'超級管理員固定擁有完整系統設置權限，不需另外授權，可從左側選單直接進入。':'此人員非超級管理員，系統設置入口不顯示。'}</p></div>`;
   $('permGrid').innerHTML=cards+settingsCard+ranges;
   SYS.forEach(k=>{$('perm_'+k).value=superRole?'manage':employeeRole?'none':p[k];});
   const pwd=$('password');if(pwd){pwd.disabled=employeeRole||!canGrant;if(employeeRole)pwd.value='';const toggle=$('hrPasswordToggle');if(toggle)toggle.disabled=pwd.disabled;}
