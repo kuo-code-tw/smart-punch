@@ -90,6 +90,17 @@ function manualQuotaRevocationIssue(snapshot,emp,roster,date,meta,report){
     snapshot.requiresVerifiedAbsence&&snapshot.attendanceEvidence.absenceAuditReady!==true)return '考勤未完整核對';
  return '';
 }
+// Retry only a conflict proven to occur before a deletion request was sent.
+async function retryRevocationPreflight(run,reload,onRetry){
+ for(let attempt=0;attempt<=2;attempt++){
+  try{return await run();}
+  catch(error){
+   if(error?.revocationPreflightRevisionConflict!==true||attempt===2)throw error;
+   onRetry?.(attempt+1);
+   await reload();
+  }
+ }
+}
 function selectableQuotaRow(r){return !r.linked&&((status(r)==='review'&&r.batchSafe)||(['review','amended'].includes(status(r))&&r.manualRevocation===true));}
 function collect(snapshot,people,month,balance,readOnlyOnIncomplete=false){
  const verified=snapshot?.attendanceEvidence?.complete===true&&snapshot.attendanceEvidence.month===month&&(!snapshot.requiresVerifiedAbsence||snapshot.attendanceEvidence.absenceAuditReady===true);
@@ -404,7 +415,7 @@ function open(options={}){
   link.click();setTimeout(()=>URL.revokeObjectURL(url),1000);
  };
  q('#osRevoke').onclick=async()=>{if(busy||!loaded||data?.limited===true||!ctx.canRevoke()||identity()!==account)return;const picked=data.rows.filter(r=>selected.has(r.id)&&selectableQuotaRow(r)).sort((a,b)=>b.date.localeCompare(a.date)||a.empId.localeCompare(b.empId)||a.id.localeCompare(b.id));if(!picked.length)return;if(picked.some(r=>r.manualRevocation)&&!confirm('勾選包含已出勤、已過日期或已正式申報的加班。撤銷將使原申報不再有效，可能影響加班費；請先確認是錯誤申報且依法應付工時已另行處理。保留原始打卡與撤銷歷程，不修改核准或已結算紀錄。確定撤銷所選項目？'))return;if(picked.some(r=>r.manualCorrection)&&!confirm('所勾選包含已開始的原排工作班。整月其他已休及正式申報已占滿額度；此操作只取消與原班相同的未正式申報預排，不刪除打卡。請先確認不應列為未休假加班。確定繼續？'))return;if(!confirm('確認撤銷以下 '+picked.length+' 筆候選申報？每筆會重新核對，超額解除後不再撤銷其他候選。\n'+picked.map(r=>r.name+' '+r.date+' '+r.type+' '+r.period).join('\n')+'\n原申報與撤銷紀錄會保留；不刪除打卡。'))return;
-  lock(true);let done=0,skipped=0,checked=0,progress=null,reuseReadback=false;
+  lock(true);let done=0,skipped=0,checked=0,progress=null,reuseReadback=false,notifySource=null;
   const updateProgress=text=>{message(text);progress?.update(text,checked,done,skipped);};
   try{
    progress=showBatchCancelProgress(el,picked.length);
@@ -416,20 +427,26 @@ function open(options={}){
     // The locked revoke route still checks the current cloud revision.
     if(reuseReadback){reuseReadback=false;updateProgress(label+'｜核對最新雲端考勤與額度');}
     else{updateProgress(label+'｜重新核對考勤與額度');await load();}
-    if(data?.limited===true||loaded?.saveContext?.cloud?.overtimeRevocationVersion!==1)throw Error('雲端考勤或撤銷功能尚未確認');
-    const current=data.rows.find(r=>r.id===original.id&&r.empId===original.empId&&r.date===original.date&&!r.revocation);
-    if(!current||!selectableQuotaRow(current)){skipped++;checked++;updateProgress(label+'｜無須處理或不再符合安全取消條件');continue;}
-    if(current.linked)throw Error('仍有請假代班連結，未撤銷');
-    if(current.manualRevocation&&!original.manualRevocation)throw Error(label+'｜已變更為須人工確認撤銷的申報，請重新勾選');
-    if(current.manualCorrection&&!original.manualCorrection)throw Error(label+'｜已變更為需要另行確認的當日預排，請重新勾選');
+    let current,expectedOriginal;
+    const receipt=await retryRevocationPreflight(async()=>{
+     if(!ctx.canRevoke()||identity()!==account)throw Error('登入或撤銷權限已變更');
+     if(data?.limited===true||loaded?.saveContext?.cloud?.overtimeRevocationVersion!==1)throw Error('雲端考勤或撤銷功能尚未確認');
+     current=data.rows.find(r=>r.id===original.id&&r.empId===original.empId&&r.date===original.date&&!r.revocation);
+     if(!current||!selectableQuotaRow(current))return null;
+     if(current.linked)throw Error('仍有請假代班連結，未撤銷');
+     if(current.manualRevocation&&!original.manualRevocation)throw Error(label+'｜已變更為須人工確認撤銷的申報，請重新勾選');
+     if(current.manualCorrection&&!original.manualCorrection)throw Error(label+'｜已變更為需要另行確認的當日預排，請重新勾選');
      if(!sameReport(current.report,original.report))throw Error(label+'｜原申報內容已變更（'+changedReportFields(current.report,original.report)+'），請重新核對');
-    const before=loaded.schedules?.find(r=>uid(r.empId)===uid(current.empId))?.schedule;
+     const before=loaded.schedules?.find(r=>uid(r.empId)===uid(current.empId))?.schedule;
      const beforeMeta=before?.__meta?.[current.date]||{};
-     const expectedOriginal=String(beforeMeta.reportOriginalShift??beforeMeta.overtimeOriginalShift??'').trim();
+     expectedOriginal=String(beforeMeta.reportOriginalShift??beforeMeta.overtimeOriginalShift??'').trim();
      if(!expectedOriginal)throw Error(label+'｜缺少原班別，停止撤銷以避免班表無法還原');
      updateProgress(label+'｜送出雲端撤銷');
-    current.onRevocationProgress=text=>updateProgress(label+'｜'+text);
-    const receipt=await ctx.revoke(current,loaded);
+     current.onRevocationProgress=text=>updateProgress(label+'｜'+text);
+     const receipt=await ctx.revoke(current,loaded);
+     return receipt;
+    },load,attempt=>updateProgress(label+'｜班表版本已更新，重新核對原申報及整月額度 '+attempt+'/2'));
+    if(receipt===null){skipped++;checked++;updateProgress(label+'｜無須處理或不再符合安全取消條件');continue;}
     if(receipt?.revocationVerified!==true||receipt.revocation?.reportId!==current.id)throw Error('撤銷回條未確認');
     updateProgress(label+'｜已取得回條，正在讀回核對');await load();
      let state=revocationRosterState(loaded,current,expectedOriginal);
@@ -447,7 +464,8 @@ function open(options={}){
      }
      if(!state.restored)throw Error(label+'｜已撤銷但正式班別未確認還原（目前 '+(state.actual||'未取得')+'，原班 '+expectedOriginal+'）；不再重送撤銷');
      done++;checked++;updateProgress(label+'｜已確認撤銷且正式班別已還原');
-     await g.p79MonthlyRestContext?.syncRepairRoster?.(q('#osMonth').value,loaded);
+     // Defer cross-tab invalidation until the batch stops; avoid competing reads between writes.
+     notifySource=loaded;
      reuseReadback=data.limited!==true&&loaded?.saveContext?.cloud?.overtimeRevocationVersion===1;
    }
    message('已撤銷 '+done+' 筆；已解除超額或無須處理 '+skipped+' 筆。勾選已取消，可篩選「已取消／撤銷」查看紀錄。');ctx.refresh();
@@ -457,7 +475,10 @@ function open(options={}){
    try{ctx.refresh()}catch(_){}
     message('已確認撤銷 '+done+' 筆；其餘未確認：'+e.message+'。請重新讀取核對，勿連續重送。');
    progress?.finish(checked,done,skipped,e.message||String(e));
-  }finally{lock(false);}
+  }finally{
+   if(notifySource){try{await g.p79MonthlyRestContext?.syncRepairRoster?.(q('#osMonth').value,notifySource);}catch(e){console.warn('批次撤銷後同步通知失敗',e);message('已確認撤銷 '+done+' 筆；其他頁面同步通知未完成，請重新整理。');}}
+   lock(false);
+  }
  };
  options();
  if(preferredEmployee){
