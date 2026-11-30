@@ -1769,7 +1769,8 @@
  // Past dates are read-only for planning purposes, not for calendar navigation.
  function manualPlanCalendar(prefill,asOf,editingOriginal=false){
   if(prefill.manualPlan!==true||prefill.editPlannedOnly===true||editingOriginal||prefill.leaveHandoffId||prefill.independentOvertime===true)return null;
-  const month=String(prefill.manualDateMonth||prefill.monthlyRestPlanMonth||'');
+  const monthly=!!(prefill.manualDateMonth||prefill.monthlyRestPlanMonth||prefill.monthlyRestEightHour===true||/每月未休假加班預排/.test(String(prefill.note||'')));
+  const month=String(prefill.manualDateMonth||prefill.monthlyRestPlanMonth||(monthly?String(prefill.date||asOf).slice(0,7):''));
   if(!/^\d{4}-(0[1-9]|1[0-2])$/.test(month))return null;
   const [y,m]=month.split('-').map(Number);
   return {min:month+'-01',max:month+'-'+String(new Date(y,m,0).getDate()).padStart(2,'0'),asOf};
@@ -1847,7 +1848,7 @@
    function updateManualCalendarHint(){
     if(!calendarHint)return;
     const issue=dateInput.value?manualPlanDateIssue(dateInput.value,calendarRange,planToday()):'';
-    calendarHint.textContent=issue||('可手動選擇 '+calendarRange.min+' ～ '+calendarRange.max+'；預排仍須核對班表、出勤與額度。');
+    calendarHint.textContent=issue||('日期已開放：'+calendarRange.min+' ～ '+calendarRange.max+'；預排仍須核對班表、出勤與額度。');
     calendarHint.style.color=issue?'#b91c1c':'#166534';
    }
    updateManualCalendarHint();
