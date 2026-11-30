@@ -15881,7 +15881,7 @@ function getManualPairRecordAnchor(record) {
             const short=t=>{const h=String(Math.floor(t/60)).padStart(2,'0'),m=t%60;return h+(m?':'+String(m).padStart(2,'0'):'');};
             return '延'+short(start)+'-'+short(end);
         }
-        function attendanceRowOvertimeText(row,view,shortReportedAttendance=false,onVisibleFormalReport=null) {
+        function attendanceRowOvertimeText(row,view,shortReportedAttendance=false,onVisibleSavedReport=null) {
             const actual=attendanceRowOvertimeMinutes(row);
             const month=p79AttendanceOvertimeDate(row).slice(0,7);
             const specialDates=p79AttendanceSpecialParts(row,view).map(part=>part.date);
@@ -15891,9 +15891,6 @@ function getManualPairRecordAnchor(record) {
             const states=months.map(key=>p79AttendanceOvertimeMonths.get(key)).filter(state=>state?.ready&&state.token===token);
             const plans=states.map(state=>p79AttendanceReportedOvertime(row,state,view));
             const planned=plans.find(value=>value?.report)||plans.find(Boolean)||null;
-            const visibleReport=planned?.report;
-            // Reuse the exact report selected for the displayed overtime code, even for legacy punch IDs.
-            if(visibleReport?.id && visibleReport.planned!==true && visibleReport.planned!=='true' && visibleReport.status!=='預排待出勤')onVisibleFormalReport?.(visibleReport);
             const estimate=Number.isFinite(actual)&&actual>0?actual:0;
             const escapeText=value=>String(value??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
             // 沒有雲端加班代碼時，仍辨識真正打卡超時，不將未申報視為已申報。
@@ -15901,6 +15898,10 @@ function getManualPairRecordAnchor(record) {
             if(!planned)return estimatedText||'—';
             const code=String(planned.label||'').trim();
             const visibleCode=p79AttendanceOvertimeOnlyCode(planned);
+            // V167: If a persisted report is visibly rendered as an overtime code,
+            // warn about short attendance even when old plan metadata still says pending.
+            // This display-only warning is not a formal approval or a report mutation.
+            if(visibleCode && planned.report?.id)onVisibleSavedReport?.(planned.report);
             const changed=!!planned.reviewState;
             const declared=planned.report?'<span class="ml-1 inline-flex rounded bg-emerald-100 px-1.5 py-0.5 text-[10px] font-bold text-emerald-800">已申報</span>':'';
             const reviewBadge=changed?'<span class="ml-1 rounded bg-amber-100 px-1.5 py-0.5 text-[10px] font-bold text-amber-900">'+(planned.reviewState==='tentative'?'暫估／未簽退':'完整打卡已核對／待同步')+'</span>':'';
@@ -16667,13 +16668,13 @@ function getManualPairRecordAnchor(record) {
                 const overtimeSubmissionState = p79AttendanceOvertimeSubmissionState(row, reportEmployee, overtimeView);
                 // Display-only alert: a saved formal report and a complete attendance pair shorter than eight hours.
                 const attendanceMinutes = attendanceRowAttendanceMinutes(row);
-                let visibleFormalReport = false;
-                const overtimeHoursHtml = attendanceRowOvertimeText(row,overtimeView,false,()=>{visibleFormalReport=true;});
+                let visibleSavedReport = null;
+                const overtimeHoursHtml = attendanceRowOvertimeText(row,overtimeView,false,report=>{visibleSavedReport=report;});
                 const shortReportedAttendance = attendanceMinutes !== null && attendanceMinutes < 480
-                    && (visibleFormalReport || (overtimeSubmissionState === 'reported'
+                    && (!!visibleSavedReport || (overtimeSubmissionState === 'reported'
                     && p79AttendanceOvertimeSubmissionState(row, reportEmployee, overtimeView, true) === 'reported'));
                 const shortAttendanceClass = 'bg-rose-100 text-rose-800 dark:bg-rose-950 dark:text-rose-200';
-                const shortAttendanceTitle = '已正式申報加班，但實際出勤未滿8小時（'+formatDurationMinutes(attendanceMinutes || 0)+'），請核對；不改動原申報';
+                const shortAttendanceTitle = '已有加班紀錄，但實際出勤未滿8小時（'+formatDurationMinutes(attendanceMinutes || 0)+'），請核對；提醒不代表已核准，不改動原申報';
                 const canReportThisRow = p79CanReportOvertime()
                     && !row.overlapIssue
                     && !!(row.clockIn && row.clockOut && reportEmployee?.empId
