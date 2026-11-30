@@ -14186,6 +14186,7 @@ async function p79ExportOvertimeComparison(printMode){
                         const hours=[primary,mixedExtension].reduce((sum,report)=>sum+Number(report.declaredHours),0);
                         const conversion=[primary,mixedExtension].reduce((sum,report)=>sum+Number(report.convertedHours),0);
                         return {...ledgerRow,mixedOfficial:true,splitHasMultipleReports:true,
+                            mixedRestReport:primary,
                             overtimeMinutes:hours*60,timeCheckRequired:!verified,
                             overtimeReport:{...primary,code:primary.mixedOvertimeAttendanceCode,
                                 declaredHours:hours,convertedHours:Math.round(conversion*100)/100}};
@@ -14592,7 +14593,9 @@ function p79OvertimePeriodLabel(report){
                 if(!row.reportVerified||!r?.id||!(row.monthlyRestEightHour||api.monthlyRestReportApplies(r)))continue;
                 const date=String(row.rosterDate||row.dateKey||'').replaceAll('/','-').slice(0,10),key=String(row.empId)+'|'+date+'|'+r.id;
                 if(seen.has(key))continue;seen.add(key);
-                const issue=api.monthlyRestHoursIssue(r);if(!issue)continue;
+                // Mixed rows display both segments' totals; validate the original rest segment only.
+                const restReport=row.mixedOfficial===true&&row.mixedRestReport?.id===r.id?row.mixedRestReport:r;
+                const issue=api.monthlyRestHoursIssue(restReport);if(!issue)continue;
                 items.push({name:row.name||row.empId,date,code:r.code||'',issue,planned:r.planned===true});
             }
             return items;
