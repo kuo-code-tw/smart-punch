@@ -70,4 +70,29 @@ assert(html.includes("const overtimeSubmissionState = p79AttendanceOvertimeSubmi
 assert(html.includes("overtimeSubmissionState === 'none' ? `<button"), 'reported rows have no submit button markup');
 assert(html.includes("if (p79AttendanceOvertimeSubmissionState(row, employee) !== 'none')"), 'stale click must be rejected');
 assert(loaded.includes('2026-11'), 'cross-month request is loaded');
+// V165: the short-attendance warning uses formal reports only and preserves button state.
+const formal = () => context.p79AttendanceOvertimeSubmissionState(row, employee, undefined, true);
+setMonth('2026-10', {[date]: {overtimeReport:{id:'P',planned:true}}});
+assert.equal(status(),'reported','existing duplicate-submission protection stays intact');
+assert.equal(formal(),'none','planned reports must not trigger a warning');
+for(const report of [{id:'P',planned:'true'},{id:'P',status:'預排待出勤'},{id:'P',attendanceInId:'WRONG'},{id:'P',attendanceOutId:'WRONG'}]){
+    setMonth('2026-10', {[date]: {overtimeReport:report}});
+    assert.equal(formal(),'none');
+}
+setMonth('2026-10', {[date]: {overtimeReport:{id:'A',attendanceInId:'IN',attendanceOutId:'OUT'}}});
+assert.equal(formal(),'reported');
+const warningSource=html.match(/const shortReportedAttendance = ([\s\S]*?);/);
+assert(warningSource,'short attendance warning exists');
+const evaluateWarning=(minutes,submission,formalStatus)=>vm.runInNewContext(warningSource[1],{
+    attendanceMinutes:minutes,overtimeSubmissionState:submission,row,reportEmployee:employee,overtimeView:{},
+    p79AttendanceOvertimeSubmissionState:()=>formalStatus
+});
+for(const [minutes,submission,formalStatus,expected] of [
+    [479,'reported','reported',true],[480,'reported','reported',false],[481,'reported','reported',false],
+    [720,'reported','reported',false],[null,'reported','reported',false],
+    [450,'reported','none',false],[450,'none','none',false],[450,'pending','pending',false]
+])assert.equal(evaluateWarning(minutes,submission,formalStatus),expected);
+assert.match(html,/data-p79-attendance-hours[^\n]*shortReportedAttendance \? shortAttendanceClass/);
+assert.match(html,/data-p79-overtime-hours[^\n]*shortReportedAttendance \? shortAttendanceClass/);
+console.log('PASS V165 short formal overtime attendance warning boundaries and both columns');
 console.log('PASS submission button hidden for active declarations, restored only after deletions, including multiple/cross-month reports');
