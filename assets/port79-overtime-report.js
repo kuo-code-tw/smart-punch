@@ -381,14 +381,25 @@
                 api.declarationEnd(end)<right)continue;
             // A legacy 12-hour attendance code declaring 8 hours can anchor
             // a split only if two enabled rules independently cover it.
-            if(!originals.some(r=>{
+            const anchored=originals.some(r=>{
                 const [x,y]=api.interval(date,r[6],r[7]);
                 return (x===normal[0]&&y===normal[1])||(x===left&&y===right);
-            }))continue;
-            choices.push({rule,restRule,span:[left,right],extensionSpan:[a,b],restSpan:normal});
+            });
+            // A stale unapproved rest plan can point to another standard shift.
+            // Use the unique actual envelope as a display proposal, retaining
+            // the original report ID and never changing a confirmed report.
+            const stalePlan=report.planned===true&&
+                !['approvalStatus','approvedBy','approvedAt','reviewedBy','reviewedAt'].some(k=>report[k]!=null&&report[k]!=='')&&
+                String(report.workDate||date)===date&&String(report.coverDate||date)===date&&
+                String(report.overtimeDate||date)===date&&originals.some(r=>{
+                    const [x,y]=api.interval(date,r[6],r[7]);return y-x===8*H;
+                });
+            if(!anchored&&!stalePlan)continue;
+            choices.push({rule,restRule,span:[left,right],extensionSpan:[a,b],restSpan:normal,anchored});
         }
     }
-    const distinct=[...new Map(choices.map(x=>[JSON.stringify([api.report(x.rule),api.report(x.restRule),x.span]),x])).values()];
+    const preferred=choices.some(x=>x.anchored)?choices.filter(x=>x.anchored):choices;
+    const distinct=[...new Map(preferred.map(x=>[JSON.stringify([api.report(x.rule),api.report(x.restRule),x.span]),x])).values()];
     if(distinct.length!==1)return null;
     const chosen=distinct[0];
     for(const [index,meta] of rosters.entries()){
