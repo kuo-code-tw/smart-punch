@@ -59,6 +59,18 @@ function employeeFilterOptions(people,dept='',job=''){
  const employees=inDept.filter(e=>!job||e.job===job);
  return {departments,jobs,employees};
 }
+// Cancellation and original-shift restoration are separate cloud facts.
+function revocationRosterState(snapshot,row,expectedOriginal=''){
+ const roster=snapshot?.schedules?.find(x=>uid(x.empId)===uid(row.empId))?.schedule;
+ const meta=roster?.__meta?.[row.date]||{};
+ const archive=(meta.overtimeRevocations||[]).find(a=>a?.confirmed===true&&String(a.reportId)===String(row.id)&&uid(a.empId)===uid(row.empId)&&a.date===row.date);
+ const active=[meta.overtimeReport,...(Array.isArray(meta.overtimeReports)?meta.overtimeReports:[])].filter(r=>r?.id&&!r.revoked&&!r.deleted&&!(meta.overtimeRevocations||[]).some(a=>a?.confirmed===true&&String(a.reportId)===String(r.id)));
+ const original=String(expectedOriginal||archive?.originalShift||'').trim(),actual=String(roster?.[row.date]||'').trim();
+ const cancelled=!!archive&&!!roster&&!active.some(r=>String(r.id)===String(row.id));
+ const superseded=cancelled&&active.length>0;
+ return {cancelled,superseded,original,actual,restored:cancelled&&!superseded&&!!original&&actual===original,
+  residual:cancelled&&!superseded&&!!original&&actual!==original&&(/^[例休國]\s*\d/.test(actual)||actual===String(archive?.assignedShift||'').trim())};
+}
 function collect(snapshot,people,month,balance,readOnlyOnIncomplete=false){
  const verified=snapshot?.attendanceEvidence?.complete===true&&snapshot.attendanceEvidence.month===month&&(!snapshot.requiresVerifiedAbsence||snapshot.attendanceEvidence.absenceAuditReady===true);
  if(!Array.isArray(snapshot?.schedules)||!verified&&!readOnlyOnIncomplete)throw Error('考勤或班表尚未完整核對，不能判定休假超額');
@@ -101,7 +113,7 @@ function collect(snapshot,people,month,balance,readOnlyOnIncomplete=false){
       excessDays:!audit&&!reason.exempt&&!/^[選颱]/.test(String(report.code||''))?Math.max(excess[report.category]||0,quotaReview?(b.quotaAudit?.totalExcess||0):0):0,issue:!audit?error:'',
       linked:reason.kind==='cover'||!!(m.forEmpId||report.leaveId),reasonLabel:reason.label,
       exemptionNote:reason.detail,exempt:reason.exempt,amendment,note:verified?R.reportNote({empId:emp.empId,date,meta:m,report,roster,snapshot}):String(report.note||''),
-      revocation:audit||null});
+      revocation:audit||null,revocationRoster:audit?revocationRosterState(snapshot,{empId:emp.empId,date,id:report.id}):null});
    };
    if(valid([date,m]))add(m.overtimeReport,null);
    // A verified cloud revocation remains visible whatever its reason:
@@ -296,7 +308,7 @@ function open(options={}){
    const specialStyle=/^選/.test(code)||/選舉|投票/.test(name)?' style="background:#ffebbf!important;color:#975600!important"':/^颱/.test(code)||/颱風|颱假/.test(name)?' style="background:#e9ddfa!important;color:#7040a0!important"':'';
 
    const reviewText=st==='review'?r.category+' 超額 '+r.excessDays+' 天'+(r.linked?'；仍有請假代班連結':r.report.planned?'（含預排）':'')+(r.batchSafe?'｜可批次取消未出勤預排':r.quotaReview?'｜不可勾選：'+r.batchBlockReason:'')
-    :st==='unverified'?r.issue:st==='revoked'?'已取消；不計有效申報'
+    :st==='unverified'?r.issue:st==='revoked'?(r.revocationRoster?.residual?'已取消，但正式班別仍為 '+r.revocationRoster.actual+'；應還原 '+r.revocationRoster.original+'，需核對':'已取消；不計有效申報')
     :st==='amended'?(r.issue?'已修改；休假核對未完成：'+r.issue:
      !r.exempt&&r.excessDays>0?'已修改；'+r.category+' 超額 '+r.excessDays+' 天，仍需核對':
      '修改已核實；仍有效')
@@ -386,19 +398,37 @@ function open(options={}){
     if(!current||status(current)!=='review'||!current.batchSafe){skipped++;checked++;updateProgress(label+'｜無須處理或不再符合安全取消條件');continue;}
     if(current.linked)throw Error('仍有請假代班連結，未撤銷');
     if(!sameReport(current.report,original.report))throw Error(label+'｜原申報內容已變更（'+changedReportFields(current.report,original.report)+'），請重新核對');
-    updateProgress(label+'｜送出雲端撤銷');
+    const before=loaded.schedules?.find(r=>uid(r.empId)===uid(current.empId))?.schedule;
+     const beforeMeta=before?.__meta?.[current.date]||{};
+     const expectedOriginal=String(beforeMeta.reportOriginalShift??beforeMeta.overtimeOriginalShift??'').trim();
+     if(!expectedOriginal)throw Error(label+'｜缺少原班別，停止撤銷以避免班表無法還原');
+     updateProgress(label+'｜送出雲端撤銷');
     const receipt=await ctx.revoke(current,loaded);
     if(receipt?.revocationVerified!==true||receipt.revocation?.reportId!==current.id)throw Error('撤銷回條未確認');
-    done++;updateProgress(label+'｜已取得回條，正在讀回核對');await load();
-    if(!data.rows.some(r=>r.id===current.id&&r.empId===current.empId&&r.date===current.date&&status(r)==='revoked'))throw Error('撤銷已確認，但畫面讀回未完成，請重新讀取核對');
-    checked++;updateProgress(label+'｜已完成雲端讀回核對');
-    reuseReadback=data.limited!==true&&loaded?.saveContext?.cloud?.overtimeRevocationVersion===1;
+    updateProgress(label+'｜已取得回條，正在讀回核對');await load();
+     let state=revocationRosterState(loaded,current,expectedOriginal);
+     if(!state.cancelled||!data.rows.some(r=>r.id===current.id&&r.empId===current.empId&&r.date===current.date&&status(r)==='revoked'))throw Error('撤銷已確認，但畫面讀回未完成，請重新讀取核對');
+     if(state.residual&&!state.superseded){
+      const repair=g.P79MonthlyRest?.abnormalMonthlyRestPlans?.(loaded,ctx.employees(),q('#osMonth').value,current)?.repair?.find(r=>r.restoreRevoked===true&&uid(r.empId)===uid(current.empId)&&r.date===current.date&&String(r.id)===String(current.id)&&r.original===expectedOriginal&&sameReport(r.report,current.report));
+      if(repair){
+       if(!ctx.canRevoke()||identity()!==account)throw Error('登入或撤銷權限已變更');
+       updateProgress(label+'｜申報已取消，補還原正式班別');
+       let repairError=null;
+       try{await ctx.revoke({...repair,repairPreplan:true},loaded)}catch(error){repairError=error}
+       await load();state=revocationRosterState(loaded,current,expectedOriginal);
+       if(!state.restored)throw Error(label+'｜原班別尚未還原'+(repairError?'：'+String(repairError.message||repairError):''));
+      }
+     }
+     if(!state.restored)throw Error(label+'｜已撤銷但正式班別未確認還原（目前 '+(state.actual||'未取得')+'，原班 '+expectedOriginal+'）；不再重送撤銷');
+     done++;checked++;updateProgress(label+'｜已確認撤銷且正式班別已還原');
+     reuseReadback=data.limited!==true&&loaded?.saveContext?.cloud?.overtimeRevocationVersion===1;
    }
    message('已撤銷 '+done+' 筆；已解除超額或無須處理 '+skipped+' 筆。勾選已取消，可篩選「已取消／撤銷」查看紀錄。');ctx.refresh();
    progress.finish(checked,done,skipped);
   }catch(e){
    selected.clear();data=loaded=null;
-   message('已確認撤銷 '+done+' 筆；其餘未確認：'+e.message+'。請重新讀取核對，勿連續重送。');
+   try{ctx.refresh()}catch(_){}
+    message('已確認撤銷 '+done+' 筆；其餘未確認：'+e.message+'。請重新讀取核對，勿連續重送。');
    progress?.finish(checked,done,skipped,e.message||String(e));
   }finally{lock(false);}
  };
@@ -413,5 +443,5 @@ function open(options={}){
  }
  paint();q('#osLoad').click();
 }
-g.P79OvertimeStatus={labels,status,filter,sameReport,changedReportFields,sortEmployeesByStroke,employeeFilterOptions,collect,accountingCsv,auditSummary,updateBanner,open,createReadLane,freshRead,fetch:directFetch};
+g.P79OvertimeStatus={labels,status,filter,revocationRosterState,sameReport,changedReportFields,sortEmployeesByStroke,employeeFilterOptions,collect,accountingCsv,auditSummary,updateBanner,open,createReadLane,freshRead,fetch:directFetch};
 })(window);

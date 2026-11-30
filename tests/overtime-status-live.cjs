@@ -71,3 +71,14 @@ a(statusUi.includes('if(reuseReadback){reuseReadback=false;'));
 a(statusUi.includes('reuseReadback=data.limited!==true&&loaded?.saveContext?.cloud?.overtimeRevocationVersion===1;'));
 a(statusUi.includes("const receipt=await ctx.revoke(current,loaded)"));
 a(html.includes('batchCancelFresh=20261129-v3'));
+
+// A cancelled report is not proof of a restored shift.
+const fixDay='2026-11-30',fixRow={empId:'TEST1',date:fixDay,id:'P30'};
+const fixArchive={confirmed:true,empId:'TEST1',date:fixDay,reportId:'P30',originalShift:'早',assignedShift:'休08-16'};
+const fixSource=(shift,other)=>({schedules:[{empId:'TEST1',schedule:{[fixDay]:shift,__meta:{[fixDay]:{overtimeRevocations:[fixArchive],...(other?{overtimeReport:other}:{})}}}}]});
+a.equal(api.revocationRosterState(fixSource('休08-16'),fixRow).residual,true);
+a.equal(api.revocationRosterState(fixSource('休08-16'),fixRow).restored,false);
+a.equal(api.revocationRosterState(fixSource('早'),fixRow).restored,true);
+a.equal(api.revocationRosterState(fixSource('休08-16',{id:'NEW'}),fixRow).superseded,true);
+a.equal(api.revocationRosterState(fixSource('休08-16',{id:'NEW'}),fixRow).residual,false);
+a.equal(api.revocationRosterState({schedules:[]},fixRow).cancelled,false);
