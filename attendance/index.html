@@ -2202,7 +2202,7 @@ html.dark body[data-p79-system="attendance"] #adminRecordsTableBody tr td[data-p
             </div>
 
             <label class="flex items-center gap-3 rounded-xl border border-indigo-100 p-3 text-sm"><input id="exportPreferCache" type="checkbox" checked class="w-4 h-4">優先使用本機快取（含已連接的電腦資料夾）</label>
-            <p class="text-[11px] text-slate-500">單獨匯出考勤時可使用快取；如一併匯出正式排班表，排班與相關考勤一律讀取最新雲端資料，避免與排班系統不一致。</p>
+            <p class="text-[11px] text-slate-500">勾選後考勤優先使用通過完整性及異動檢查的本機快取，缺少才向雲端讀取。若同時匯出排班，正式班表仍讀取最新雲端資料；考勤快取時間將另列於工作表。若需兩者皆為最新資料，請取消勾選。</p>
             <label class="flex items-center gap-3 rounded-xl border border-indigo-100 p-3 text-sm"><input id="exportIncludeSchedule" type="checkbox" class="w-4 h-4">一併匯出正式排班表（直接採用排班系統完整時段班表）</label>
             <div class="flex flex-wrap items-center justify-between gap-2">
                 <div class="flex items-center gap-2">
@@ -3895,13 +3895,14 @@ html.dark body[data-p79-system="attendance"] #adminRecordsTableBody tr td[data-p
             return !!emp && normalizeAdminRole(emp.adminRole, emp) === 'employee';
         }
 
-        function canCurrentAdminViewDataRow(row) {
+        function canCurrentAdminViewDataRow(row, exportAccess = null) {
             if(window.p79OrgScope&&!window.p79OrgScope.matches(row))return false;
             if (!isAdminLoggedIn || isCurrentViewerSuperAdmin()) return true;
             const rowId = String(row && row.empId || '').trim().toUpperCase();
-            const target = employees.find(emp => String(emp.empId || '').trim().toUpperCase() === rowId);
+            const indexed=exportAccess?.people instanceof Map&&exportAccess?.adminIds instanceof Set;
+            const target = indexed?exportAccess.people.get(rowId):employees.find(emp => String(emp.empId || '').trim().toUpperCase() === rowId);
             if (target) return canCurrentAdminViewEmployee(target);
-            return !normalizeAdminIds(sysConfig.adminIds).includes(rowId);
+            return indexed?!exportAccess.adminIds.has(rowId):!normalizeAdminIds(sysConfig.adminIds).includes(rowId);
         }
 
         function getAdminVisibleEmployees() {
@@ -13594,9 +13595,9 @@ async function loadAttendanceCoreSyncData(showMessage = false) {
             return result;
         }
 
-        function findEmployeeForAttendanceIdentity(item, sourceEmployees = employees) {
+        function findEmployeeForAttendanceIdentity(item, sourceEmployees = employees, exportIndex = null) {
             const list = Array.isArray(sourceEmployees) ? sourceEmployees : [];
-            const idx = getAttendanceEmployeeLookupIndex(list);
+            const idx = exportIndex || getAttendanceEmployeeLookupIndex(list);
             const wantedEmpId = String(item?.empId || '').trim().toUpperCase();
             const wantedAttNo = idx.normAtt(item?.attNo);
             const wantedName = idx.normName(item?.name);
@@ -22944,14 +22945,16 @@ function p79EmployeeDateEligible(emp,date) {
         }
         async function p79ReadAttendanceExportScope(month,options={}) {
             const current=getTodayAttendanceIso().slice(0,7),previous=shiftAttendanceMonthKey(month,-1),next=shiftAttendanceMonthKey(month,1);
-            const read=key=>p79ReadAttendanceExportMonth(key,options);
+            const read=async key=>{const rows=await p79ReadAttendanceExportMonth(key,options);options.onMonth?.(key,rows.length);return rows;};
             const last=month+'-'+String(new Date(Number(month.slice(0,4)),Number(month.slice(5)),0).getDate()).padStart(2,'0');
             const [center,before,after]=await Promise.all([read(month),!options.start||options.start===month+'-01'?read(previous):Promise.resolve([]),next<=current&&(!options.end||options.end===last)?read(next):Promise.resolve([])]);
             const edgeBefore=previous+'-'+String(new Date(Number(month.slice(0,4)),Number(month.slice(5))-1,0).getDate()).padStart(2,'0');
             const date=r=>getAttendanceDateKey(r.timeStr||'').replaceAll('/','-');
             const source=center.concat(before.filter(r=>date(r)===edgeBefore),after.filter(r=>date(r)===next+'-01'));
+            options.onPairing?.(source.length);
+            if(options.onPairing)await new Promise(resolve=>setTimeout(resolve,0));
             const build=window.P79AttendanceV6?.buildShifts||buildDailyAttendanceRows,shifts=build(source);
-            return {records:p79SelectAttendanceExportShifts(source,month,undefined,undefined,shifts),source,shifts};
+            return {records:p79SelectAttendanceExportShifts(source,month,options.start,options.end,shifts),source,shifts};
         }
         // The attendance export never reclassifies the roster. The official schedule
         // page loads its own authenticated month and runs its canonical export model.
@@ -22996,16 +22999,71 @@ function p79EmployeeDateEligible(emp,date) {
             }
         }
 
+        // Per-export index: preserve the original 15-minute alternate-punch rule
+        // without scanning the complete month for every missing reference.
         function p79AuditAttendanceExportPairs(source,month = '') {
-            const ids=new Set(source.map(record=>String(record.id??''))),issues=[];
+            const ids=new Set(source.map(record=>String(record.id??''))),issues=[],times=new Map();
+            const empKey=record=>String(record.empId||'').trim().toUpperCase();
+            for(const record of source){
+                const emp=empKey(record);if(!emp)continue;
+                const type=getAttendanceRecordType(record),ts=getAttendanceTimestamp(record);
+                if(!Number.isFinite(ts))continue;
+                const key=emp+'|'+type;
+                if(!times.has(key))times.set(key,[]);
+                times.get(key).push(ts);
+            }
+            for(const list of times.values())list.sort((a,b)=>a-b);
+            const hasAlternate=(emp,type,ts)=>{
+                if(!emp||!Number.isFinite(ts))return false;
+                const list=times.get(emp+'|'+type)||[],lo=ts-15*60000,hi=ts+15*60000;
+                let a=0,b=list.length;
+                while(a<b){const mid=(a+b)>>>1;if(list[mid]<lo)a=mid+1;else b=mid;}
+                return a<list.length&&list[a]<=hi;
+            };
             source.forEach(record=>['In','Out'].forEach(side=>{
                 const targetId=String(record['manualPairClock'+side+'Id']||''),time=record['manualPairClock'+side+'TimeStr'];
                 if(!targetId||!time||ids.has(targetId)||(month&&getAttendanceDateKey(time).replaceAll('/','-').slice(0,7)!==month))return;
                 const type=side==='In'?'IN':'OUT',ts=getAttendanceTimestamp({timeStr:time});
-                const alternate=source.some(other=>getAttendanceRecordType(other)===type&&String(other.empId||'').trim().toUpperCase()===String(record.empId||'').trim().toUpperCase()&&String(record.empId||'').trim()&&Math.abs(getAttendanceTimestamp(other)-ts)<=15*60000);
-                if(!alternate)issues.push([record.attNo||'',record.empId||'',record.name||'',record.timeStr||'',record.status||'',side==='In'?'缺少原配對簽到':'缺少原配對簽退',time,targetId,String(record.id||'')]);
+                if(!hasAlternate(empKey(record),type,ts))issues.push([record.attNo||'',record.empId||'',record.name||'',record.timeStr||'',record.status||'',side==='In'?'缺少原配對簽到':'缺少原配對簽退',time,targetId,String(record.id||'')]);
             }));
             return issues;
+        }
+        async function p79PrepareAttendanceExportRows(exportSource,selectedFields,companyFilter,identityPool,update,guard) {
+            const identityIndex=getAttendanceEmployeeLookupIndex(identityPool);
+            const people=new Map();
+            for(const emp of employees){const id=String(emp.empId||'').trim().toUpperCase();if(!people.has(id))people.set(id,emp);}
+            const access={people,adminIds:new Set(normalizeAdminIds(sysConfig.adminIds))};
+            const visibleRecords=[],sheetRows=[selectedFields.map(f=>f.label)],total=exportSource.length;
+            // Reuse one identity index and one identity resolution per record.
+            // Yield between batches so the actual processed count remains visible.
+            const pause=()=>new Promise(resolve=>setTimeout(resolve,0));
+            for(let i=0;i<total;i++){
+                if(i%500===0){update('正在整理原始考勤與選取欄位：'+i+' / '+total+' 筆（'+Math.floor(i/total*100)+'%）');await pause();guard();}
+                const r=exportSource[i];
+                if(!canCurrentAdminViewDataRow(r,access))continue;
+                const currentEmployee=findEmployeeForAttendanceIdentity(r,identityPool,identityIndex);
+                if(companyFilter!=='ALL'){
+                    const id=String(r.empId||currentEmployee?.empId||'').trim().toUpperCase();
+                    if((id.match(/^([A-Z]+)/)?.[1]||'')!==companyFilter)continue;
+                }
+                visibleRecords.push(r);
+                sheetRows.push(selectedFields.map(f=>{
+                    if(f.key==='attNo')return currentEmployee?.attNo??r.attNo??'';
+                    if(f.key==='empId')return currentEmployee?.empId||r.empId||'';
+                    if(f.key==='name')return currentEmployee?.name||r.name||'';
+                    if(f.key==='dept')return currentEmployee?.dept||r.dept||'';
+                    if(f.key==='jobTitle')return currentEmployee?.jobTitle||currentEmployee?.deptDetail||'';
+                    if(f.key==='time')return formatDateTime(r.timeStr)||'';
+                    if(f.key==='status')return r.status||'';
+                    if(f.key==='location')return formatAttendanceLocationDisplay(r.location)||'';
+                    if(f.key==='note')return r.note||'';
+                    return '';
+                }));
+            }
+            guard();
+            update('原始考勤整理完成：'+total+' / '+total+' 筆（100%），符合匯出條件 '+visibleRecords.length+' 筆');
+            await pause();guard();
+            return {visibleRecords,sheetRows};
         }
         async function exportSelectedRecordsExcel() {
             if (!requireAdminAction('attendanceExport', '匯出考勤')) return;
@@ -23046,49 +23104,28 @@ function p79EmployeeDateEligible(emp,date) {
             const includeSchedule=document.getElementById('exportIncludeSchedule')?.checked===true;
             if(includeSchedule&&!p79RequireScheduleExport())return;
             const preferCache=document.getElementById('exportPreferCache')?.checked!==false,sources=[];
-            const readOptions={preferCache,sources,start,end};
+            const exportCredential=getAttendanceEmployeeMasterToken(),exportViewer=window.Port79DataCache?.viewerKey?.(),exportScopeKey=JSON.stringify(window.p79OrgScope?.selection?.()||{}),exportSuper=isCurrentViewerSuperAdmin(),exportLoggedIn=isAdminLoggedIn;
+            const guard=()=>{if(exportCredential!==getAttendanceEmployeeMasterToken()||exportViewer!==window.Port79DataCache?.viewerKey?.()||exportScopeKey!==JSON.stringify(window.p79OrgScope?.selection?.()||{})||exportSuper!==isCurrentViewerSuperAdmin()||exportLoggedIn!==isAdminLoggedIn||!requireAdminAction('attendanceExport','匯出考勤')||(includeSchedule&&!p79RequireScheduleExport()))throw Error('登入、權限或篩選條件已變更，請重新匯出');};
+            const readOptions={preferCache,sources,start,end,onMonth:(key,count)=>update('已讀取 '+key+'：'+count+' 筆（'+(sources.find(item=>item.month===key)?.source||'考勤')+'），正在準備其餘資料…'),onPairing:count=>update('正在建立跨日考勤配對：'+count+' 筆原始打卡…')};
             update((preferCache?'正在優先讀取本機快取，缺少資料才讀取雲端：':'正在讀取雲端最新資料：')+exportMonth+' 考勤'+(includeSchedule?'與排班':'')+'（連線逾時會顯示錯誤，不會無限等待）…');
             const [exportScope]=await Promise.all([
-                p79ReadAttendanceExportScope(exportMonth,includeSchedule?{...readOptions,preferCache:false}:readOptions),
+                p79ReadAttendanceExportScope(exportMonth,readOptions),
                 window.p79LoadXlsxLibrary()
             ]);
             if(!window.XLSX?.utils)throw Error('試算表 元件未成功載入，請再試一次');
             if (!requireAdminAction('attendanceExport', '匯出考勤')) return;
-            update('正在整理原始考勤與選取欄位…');
+            guard();
+            update('正在建立員工身分索引…');
+            await new Promise(resolve=>setTimeout(resolve,0));guard();
             const identityPool=getAttendanceIdentityEmployeePool();
-            const exportSource=p79SelectAttendanceExportShifts(exportScope.source,exportMonth,start,end,exportScope.shifts);
-            const visibleRecords = exportSource
-                .filter(canCurrentAdminViewDataRow)
-                .filter(record => {
-                    if (companyFilter === 'ALL') return true;
-                    const matchedEmployee = findEmployeeForAttendanceIdentity(record,identityPool);
-                    const recordEmpId = String(record.empId || matchedEmployee?.empId || '').trim().toUpperCase();
-                    const company = recordEmpId.match(/^([A-Z]+)/)?.[1] || '';
-                    return company === companyFilter;
-                });
+            const {visibleRecords,sheetRows}=await p79PrepareAttendanceExportRows(exportScope.records,selectedFields,companyFilter,identityPool,update,guard);
             if (visibleRecords.length === 0 && !includeSchedule) {
                 showToast(`${exportMonth} 沒有${companyFilter === 'ALL' ? '' : companyFilter + ' 工號的'}考勤紀錄可供匯出`, "warning");
                 return;
             }
             if (!ensureExcelLibrary()) throw Error('試算表 元件尚未就緒');
-            const sheetRows = [selectedFields.map(f => f.label)];
-            visibleRecords.forEach(r => {
-                const currentEmployee = findEmployeeForAttendanceIdentity(r, identityPool);
-                const rowData = selectedFields.map(f => {
-                    let val = "";
-                    if (f.key === 'attNo') val = currentEmployee?.attNo ?? r.attNo ?? '';
-                    if (f.key === 'empId') val = currentEmployee?.empId || r.empId || '';
-                    if (f.key === 'name') val = currentEmployee?.name || r.name || '';
-                    if (f.key === 'dept') val = currentEmployee?.dept || r.dept || '';
-                    if (f.key === 'jobTitle') val = currentEmployee?.jobTitle || currentEmployee?.deptDetail || '';
-                    if (f.key === 'time') val = formatDateTime(r.timeStr) || '';
-                    if (f.key === 'status') val = r.status || '';
-                    if (f.key === 'location') val = formatAttendanceLocationDisplay(r.location) || '';
-                    if (f.key === 'note') val = r.note || '';
-                    return val;
-                });
-                sheetRows.push(rowData);
-            });
+            update('正在建立考勤工作表：'+visibleRecords.length+' 筆…');
+            await new Promise(resolve=>setTimeout(resolve,0));guard();
             const worksheet = XLSX.utils.aoa_to_sheet(sheetRows);
             worksheet['!cols'] = selectedFields.map(field => ({ wch: ({ attNo: 10, empId: 15, name: 14, dept: 16, jobTitle: 14, time: 22, status: 14, location: 28, note: 28 })[field.key] || 16 }));
             const workbook = XLSX.utils.book_new();
@@ -23107,6 +23144,8 @@ function p79EmployeeDateEligible(emp,date) {
                 }
                 XLSX.utils.book_append_sheet(workbook,scheduleSheet,exportMonth+'職稱班表');
             }
+            update('正在核對缺漏考勤：'+visibleRecords.length+' 筆…');
+            await new Promise(resolve=>setTimeout(resolve,0));guard();
             const missingPairs=p79AuditAttendanceExportPairs(visibleRecords,exportMonth);
             if(missingPairs.length){
                 const auditSheet=XLSX.utils.aoa_to_sheet([['考勤號','工號','姓名','現存打卡時間','現存狀態','缺漏','配對內記載的時間（待核對）','缺少紀錄ID','現存紀錄ID'],...missingPairs]);
@@ -23115,9 +23154,11 @@ function p79EmployeeDateEligible(emp,date) {
             }
             if(sources.some(item=>item.source==='本機快取')){
                 const rows=[['資料','月份','來源','資料保存時間（台北）'],...sources.map(item=>[item.action==='getScheduleDataSecure'?'排班':'考勤',item.month,item.source,new Intl.DateTimeFormat('sv-SE',{timeZone:'Asia/Taipei',dateStyle:'short',timeStyle:'medium'}).format(new Date(item.savedAt))])];
+                if(includeSchedule)rows.push(['正式排班',exportMonth,'排班系統最新雲端資料','考勤可能為較早的本機快取；以各列來源時間為準']);
                 const sheet=XLSX.utils.aoa_to_sheet(rows);sheet['!cols']=[12,12,16,24].map(wch=>({wch}));XLSX.utils.book_append_sheet(workbook,sheet,'資料來源與快取時間');
             }
-            update('正在產生 試算表 檔案…');
+            update('正在產生 Excel 檔案（'+visibleRecords.length+' 筆，資料整理已完成）…');
+            await new Promise(resolve=>setTimeout(resolve,0));guard();
             const companySuffix = companyFilter === 'ALL' ? 'AP_AN' : companyFilter;
             XLSX.writeFile(workbook, `${sysConfig.companyName || defaultConfig.companyName}_考勤紀錄_${dateLabel}_${companySuffix}.xlsx`);
             closeExportRecordsModal();
