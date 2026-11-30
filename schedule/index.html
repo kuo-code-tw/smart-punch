@@ -1808,6 +1808,7 @@ document.documentElement.dataset.p79SchedulePage=new URLSearchParams(location.se
       <span id="p79OfficialHolidayStatus" hidden aria-hidden="true"></span>
       <span id="p79QuickMonthStatus" hidden aria-hidden="true"></span>
       <div id="p79ScheduleDataSource" role="status" aria-live="polite" style="flex-basis:100%" class="text-xs text-slate-600 dark:text-slate-300 py-1"></div>
+      <div id="p79ScheduleTitlePolicyStatus" role="status" aria-live="polite" style="flex-basis:100%" class="text-xs text-slate-600 dark:text-slate-300">正在核對人資雲端職稱設定…</div>
     </section>
 
     <!-- Two independent navigation pages that share the existing scheduler instance. -->
@@ -2862,6 +2863,7 @@ document.documentElement.dataset.p79SchedulePage=new URLSearchParams(location.se
     const ALL_ROLE_ORDER = ['領班', '指揮手', 'AQC', 'ARMG', 'F/L', '課長', '主任', '副理'];
     // Authorized, read-only HR visibility; NEVER alter schedule/personnel source records.
     let p79ScheduleHiddenJobTitles=new Set(),p79ScheduleTitleVisibilityCheckedAt=0;
+    let p79ScheduleTitleVerifiedAt=0,p79ScheduleTitleVerifiedToken='',p79ScheduleTitleReadPending=null,p79ScheduleTitleReadError='';
     let p79SpecialWorkTimes={election:{},typhoon:{}};
     let p79SpecialOvertimeRows=[];
     let p79SpecialOvertimeRulesReady=false;
@@ -2891,6 +2893,81 @@ document.documentElement.dataset.p79SchedulePage=new URLSearchParams(location.se
     function p79ScheduleTitleHidden(role){return p79ScheduleHiddenJobTitles.has(p79ScheduleTitleKey(role))}
     function p79ScheduleTitleLabel(role){return p79ScheduleTitleHidden(role)?'其他職稱':String(role||'其他職稱')}
     window.P79ScheduleTitleHidden=p79ScheduleTitleHidden;
+    // HR's formal cloud configuration is the only authority for hidden job titles.
+    function p79ScheduleParseHiddenTitles(config){
+      if(!config||typeof config!=='object'||Array.isArray(config))throw Error('人資組織設定來源不完整');
+      const legacy=config.hrOrgOptionsV1,extended=config.hrOrgOptionsV2;
+      if(legacy!==undefined&&(!legacy||!['departments','jobTitles','units'].every(k=>Array.isArray(legacy[k]))))
+        throw Error('人資組織設定格式不完整');
+      if(extended!==undefined&&(!extended||typeof extended!=='object'||!['divisions','offices','sections'].every(k=>Array.isArray(extended[k]))))
+        throw Error('人資四層組織設定格式不完整');
+      if(!legacy&&!extended&&!['departments','jobTitles','units'].some(k=>Array.isArray(config[k])))
+        throw Error('未取得正式人資職稱設定');
+      const raw=extended?.hiddenJobTitles;
+      if(raw!==undefined&&!Array.isArray(raw))throw Error('隱藏職稱設定格式錯誤');
+      return new Set((raw||[]).map(p79ScheduleTitleKey).filter(Boolean));
+    }
+    function p79ScheduleTitlePolicySignature(){
+      return JSON.stringify([...p79ScheduleHiddenJobTitles].sort());
+    }
+    function p79SchedulePaintTitlePolicy(){
+      const node=document.getElementById('p79ScheduleTitlePolicyStatus');
+      if(!node)return;
+      node.textContent=p79ScheduleTitleReadError?'人資職稱同步未確認｜'+p79ScheduleTitleReadError+'｜匯入／匯出前將重新核對':
+        p79ScheduleTitleVerifiedAt?'人資職稱已同步｜'+new Date(p79ScheduleTitleVerifiedAt).toLocaleString('zh-TW',{timeZone:'Asia/Taipei',hour12:false})+'｜隱藏 '+p79ScheduleHiddenJobTitles.size+' 個職稱':
+        '正在核對人資雲端職稱設定…';
+    }
+    async function p79ScheduleReadCanonicalTitlePolicy(){
+      const auth=currentPort79SsoToken();
+      if(!auth)throw Error('缺少正式雲端登入資訊');
+      if(p79ScheduleTitleReadPending?.token===auth)return p79ScheduleTitleReadPending.task;
+      if(p79ScheduleTitleVerifiedToken!==auth){
+        p79ScheduleTitleVerifiedToken='';p79ScheduleTitleVerifiedAt=0;p79ScheduleHiddenJobTitles=new Set();
+      }
+      p79ScheduleTitleVisibilityCheckedAt=Date.now();
+      const task=(async()=>{
+        const ctl=new AbortController(),tm=setTimeout(()=>ctl.abort(),25000);
+        try{
+          const url=new URL(GAS_URL);
+          for(const [key,value] of Object.entries({action:'hrGetOrgOptions',token:auth,gcToken:auth,fresh:'1',_:Date.now()}))url.searchParams.set(key,value);
+          const res=await fetch(url.toString(),{cache:'no-store',redirect:'follow',signal:ctl.signal});
+          if(!res.ok)throw Error('人資設定讀取 HTTP '+res.status);
+          const payload=await res.json();
+          if(payload?.ok!==true||payload.fromCache===true||payload.retryable)throw Error(String(payload?.error||'人資雲端設定未核對'));
+          const hidden=p79ScheduleParseHiddenTitles(payload.config);
+          if(auth!==currentPort79SsoToken())throw Error('登入已變更，請重新核對人資設定');
+          const changed=p79ScheduleTitlePolicySignature()!==JSON.stringify([...hidden].sort());
+          p79ScheduleHiddenJobTitles=hidden;p79ScheduleTitleVerifiedToken=auth;
+          p79ScheduleTitleVerifiedAt=Date.now();p79ScheduleTitleReadError='';
+          if(p79ScheduleTitleHidden(activeRoleTab)){
+            activeRoleTab='';
+            try{sessionStorage.removeItem('port79_schedule_active_role_tab')}catch(e){}
+          }
+          if(p79ScheduleTitleHidden(mgmtRoleFilter))mgmtRoleFilter='ALL';
+          p79SchedulePaintTitlePolicy();
+          if(changed&&!p79ScheduleExportBridgeMode&&document.getElementById('main-role-tabs-container'))buildRoleTabsAndRender();
+          return payload.config;
+        }catch(error){
+          if(auth===currentPort79SsoToken()){
+            p79ScheduleTitleReadError=error?.name==='AbortError'?'雲端讀取逾時':String(error?.message||error);
+            p79SchedulePaintTitlePolicy();
+          }
+          throw error;
+        }finally{clearTimeout(tm);}
+      })();
+      p79ScheduleTitleReadPending={token:auth,task};
+      try{return await task}finally{if(p79ScheduleTitleReadPending?.task===task)p79ScheduleTitleReadPending=null;}
+    }
+    async function p79ScheduleVerifyTransferTitles(expectedMonth,expectedSignature){
+      const auth=currentPort79SsoToken();
+      await p79ScheduleReadCanonicalTitlePolicy();
+      if(!auth||auth!==currentPort79SsoToken()||expectedMonth!==currentScheduleMonthKey())
+        throw Error('登入或月份已變更，請重新選擇職稱');
+      const signature=p79ScheduleTitlePolicySignature();
+      if(expectedSignature!==undefined&&signature!==expectedSignature)
+        throw Error('人資隱藏職稱設定已變更，請重新選擇職稱');
+      return signature;
+    }
     async function p79ScheduleReadHiddenJobTitles(){
       const auth=currentPort79SsoToken();
       if(!auth)return false;
@@ -2906,15 +2983,13 @@ document.documentElement.dataset.p79SchedulePage=new URLSearchParams(location.se
         return result.config;
       };
       // Read the SAME settings endpoint as system settings, independently of getData.
-      const specialSettingsRequest=getSpecialConfig('hrGetOrgOptions').catch(error=>{console.warn('特殊日系統設定讀取失敗',error);return null;});
+      const specialSettingsRequest=p79ScheduleReadCanonicalTitlePolicy().catch(error=>{console.warn('正式人資職稱／系統設定讀取失敗',error);return null;});
       const specialRulesRequest=getSpecialConfig('getOvertimeConfig').catch(error=>{console.warn('特殊日加班時段讀取失敗',error);return null;});
       try{
         const [dataConfig,settingsConfig,ruleConfig]=await Promise.all([
           getSpecialConfig('getData').catch(error=>{console.warn('一般排班設定讀取失敗',error);return null;}),
           specialSettingsRequest,specialRulesRequest]);
         if(auth!==currentPort79SsoToken())return false;
-        const raw=(dataConfig||settingsConfig)?.hrOrgOptionsV2?.hiddenJobTitles;
-        if(Array.isArray(raw))p79ScheduleHiddenJobTitles=new Set(raw.map(p79ScheduleTitleKey).filter(Boolean));
         const systemConfig=settingsConfig?.p79SystemSettingsV1?settingsConfig:dataConfig||settingsConfig||{};
         p79SpecialWorkTimes=p79ReadSpecialWorkTimes(systemConfig);
         p79SpecialOvertimeSettings={...dataConfig,...ruleConfig,p79SystemSettingsV1:systemConfig.p79SystemSettingsV1};
@@ -2929,7 +3004,7 @@ document.documentElement.dataset.p79SchedulePage=new URLSearchParams(location.se
         }
         if(p79ScheduleTitleHidden(mgmtRoleFilter))mgmtRoleFilter='ALL';
         if(document.getElementById('main-role-tabs-container'))buildRoleTabsAndRender();
-        return true;
+        return !!settingsConfig;
       }catch(e){console.warn('排班職稱隱藏設定暫不可用，原始班表不受影響',e);return false}
       finally{clearTimeout(timer)}
     }
@@ -5719,6 +5794,7 @@ function p79EmployeeDateEligible(emp,date) {
       const workspace=document.getElementById('app-main-container');
       if(workspace){workspace.setAttribute('aria-busy','true');workspace.innerHTML='<div role="status" class="p-6 text-slate-600">正在讀取 '+month+' 班表…</div>';}
       p79StartSchedulePreview(month);
+      void p79ScheduleReadCanonicalTitlePolicy().catch(error=>console.warn('月份切換人資職稱核對失敗',error));
       try{
         const ok=await loadScheduleCloudWithRetry('month',1);
         if(currentScheduleMonthKey()!==month)return;
@@ -9010,11 +9086,16 @@ async function p79SaveScheduleOvertimeDraft(draft){
         alert('❌ 找不到班表匯入元件，請使用修正版排班頁。');
         return;
       }
-      const selectedRoles=await window.P79ScheduleTransferRoles.select({employees,mode:'import',month:currentScheduleMonthKey(),priority:getRolePriority});
+      const importMonth=currentScheduleMonthKey();
+      let titleSignature;
+      try{titleSignature=await p79ScheduleVerifyTransferTitles(importMonth)}catch(e){return alert('人資職稱同步未完成，暫停匯入：'+e.message);}
+      const selectedRoles=await window.P79ScheduleTransferRoles.select({employees,mode:'import',month:importMonth,priority:getRolePriority});
       if(!selectedRoles)return;
       if(!canManageSchedule()||!scheduleCanEditNow())return alert('排班編輯權已變更，請重新取得編輯權後再匯入');
       input.dataset.roleSelection=JSON.stringify(selectedRoles);
-      input.dataset.importMonth=currentScheduleMonthKey();
+      if(importMonth!==currentScheduleMonthKey())return alert('月份已變更，請重新選擇匯入職稱');
+      input.dataset.importMonth=importMonth;
+      input.dataset.titlePolicySignature=titleSignature;
       input.value = '';
       input.click();
     }
@@ -9080,6 +9161,9 @@ async function p79SaveScheduleOvertimeDraft(draft){
         const yearMonth = String(document.getElementById('month-picker')?.value || '').trim();
         if (!/^\d{4}-\d{2}$/.test(yearMonth)) throw new Error('目前排班月份格式不正確');
         if(input.dataset.importMonth!==yearMonth)throw new Error('排班月份已變更，請重新選擇職稱與匯入檔案');
+        await p79ScheduleVerifyTransferTitles(yearMonth,input.dataset.titlePolicySignature);
+        if(selectedRoles.some(p79ScheduleTitleHidden))throw Error('所選職稱已隱藏，請重新選擇');
+        if(!canManageSchedule()||!scheduleCanEditNow())throw Error('排班編輯權已變更，請重新取得編輯權');
         const [year, month] = yearMonth.split('-').map(Number);
         const totalDays = getDaysInMonth(year, month);
 
@@ -9116,7 +9200,7 @@ async function p79SaveScheduleOvertimeDraft(draft){
             if (rawId || rawName) notFound.push(rawId || rawName);
             continue;
           }
-          if(!selectedRoles.includes(window.P79ScheduleTransferRoles.role(emp)))continue;
+          if(p79ScheduleTitleHidden(window.P79ScheduleTransferRoles.role(emp))||!selectedRoles.includes(window.P79ScheduleTransferRoles.role(emp)))continue;
           matchedRows++;
 
           // V10.26：組別與排班屬性是「排班月份設定」，可由系統匯出的 試算表 還原。
@@ -9216,7 +9300,7 @@ async function p79SaveScheduleOvertimeDraft(draft){
         const cloudSide = /Google Apps Script|Google 雲端|雲端|GAS|已成功讀取並套用/.test(msg);
         alert((cloudSide ? '⚠️ 試算表 已讀取，但雲端儲存失敗：\n' : '❌ 班表匯入失敗：\n') + msg);
       } finally {
-        if (input){input.value='';delete input.dataset.roleSelection;delete input.dataset.importMonth;}
+        if (input){input.value='';delete input.dataset.roleSelection;delete input.dataset.importMonth;delete input.dataset.titlePolicySignature;}
       }
     }
 
@@ -9411,13 +9495,14 @@ async function p79SaveScheduleOvertimeDraft(draft){
       const [year, month] = yearMonth.split('-').map(Number);
       const totalDays = getDaysInMonth(year, month);
 
+      let titleSignature;
+      try{titleSignature=await p79ScheduleVerifyTransferTitles(yearMonth)}catch(e){return alert('人資職稱同步未完成，暫停匯出：'+e.message);}
       const selection=await window.P79ScheduleTransferRoles.select({employees,mode:'export',month:yearMonth,priority:getRolePriority,includeOvertimeOption:true});
       if(!selection)return;
       const selectedRoles=Array.isArray(selection)?selection:selection.roles;
       const showOvertime=Array.isArray(selection)||selection.showOvertime!==false;
       if(document.getElementById('month-picker').value!==yearMonth)return alert('月份已變更，請重新選擇匯出職稱');
-      const selectedEmployees=window.P79ScheduleTransferRoles.filter(employees,selectedRoles);
-      if(!selectedEmployees.length)return alert('已勾選的職稱目前沒有人員');
+
       // 排班畫面可能已讀齊考勤；有特殊日時才需要確認該證據。
       // 不允許在核對失敗時靜默匯出原班別，造成颱／選遺失。
       const typhoonMarkers=typeof p79TyphoonDates==='function'?p79TyphoonDates():[];
@@ -9437,6 +9522,10 @@ async function p79SaveScheduleOvertimeDraft(draft){
         if(!p79SpecialOvertimeRulesReady)return alert('正式加班選項尚未核對，請重新讀取設定後再匯出。');
       }
       if(currentScheduleMonthKey()!==yearMonth)return alert('月份已變更，請重新匯出');
+      try{await p79ScheduleVerifyTransferTitles(yearMonth,titleSignature)}catch(e){return alert('人資職稱同步未完成，暫停匯出：'+e.message);}
+      if(selectedRoles.some(p79ScheduleTitleHidden))return alert('所選職稱已隱藏，請重新選擇');
+      const selectedEmployees=window.P79ScheduleTransferRoles.filter(employees,selectedRoles).filter(emp=>!p79ScheduleTitleHidden(window.P79ScheduleTransferRoles.role(emp)));
+      if(!selectedEmployees.length)return alert('已勾選的職稱目前沒有人員');
       const {sortedEmps,exportHeaders,exportRows,exportTyphoonNotes}=p79BuildOfficialScheduleExport(yearMonth,selectedEmployees,showOvertime);
 
       const ws = XLSX.utils.json_to_sheet(exportRows, {
@@ -9471,6 +9560,8 @@ async function p79SaveScheduleOvertimeDraft(draft){
         ['月份',yearMonth],
         ['班表時段顯示',showOvertime?'完整時段':'正常班別（加班資料保留於明細）'],
         ['班表來源',fromProvisional?'10/28 歷史備援，非月底正式定稿':'系統正式月份查詢'],
+        ['人資職稱核對時間',new Date(p79ScheduleTitleVerifiedAt).toLocaleString('zh-TW',{timeZone:'Asia/Taipei',hour12:false})],
+        ['人資隱藏職稱',[...p79ScheduleHiddenJobTitles].sort().join('、')||'無'],
         ['加班來源','當月排班 __meta 申報；已取消的申報不重複計入'],
         ['核對時數規則','僅已核對出勤、換算時數有效且未取消且未經正式整班無卡核實的申報納入小計'],
         ['注意','10/29～10/31 後續異動及漏報仍需比對，不可直接作為最終核薪']
