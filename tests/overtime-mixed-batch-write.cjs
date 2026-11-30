@@ -28,14 +28,22 @@ const old = roster({overtimeReport:{id,planned:true,code:rest[1]}});
 async function run(mode) {
     let posts = 0, reads = 0;
     const state = {rows:[old],token:'synthetic-token'};
+    const records = [
+        {empId,id:'SYN-IN',status:'上班簽到',time:1},
+        {empId,id:'SYN-OUT',status:'下班簽退',time:2}
+    ];
+    if(mode==='duplicate')records.push({...records[0],id:'DUP-IN'});
+    if(mode==='changed')records[0].time=3;
     const env = vm.createContext({
         currentPort79SsoToken:()=>'synthetic-token',getActiveGasUrl:()=>'https://example.invalid',
         p79CanReportOvertime:()=>true,p79AssertDirectReportActive:()=>{},
+        getAttendanceRecordType:r=>r.status==='上班簽到'?'IN':'OUT',
+        p79DirectAttendanceTimestamp:r=>r.time,
         p79WorkOvertimeMonths:new Map([['2026-11',state]]),p79OvertimeCalculationCache:{},
         AbortController,setTimeout,clearTimeout,
         window:{P79Overtime:{
             prepareSaveValidation:async()=>({cloud:{revision:'rev',capabilities:{mixedRestExtensionV1:true},
-                schedules:[++reads===1?old:roster(day)]}}),
+                records,schedules:[++reads===1?old:roster(day)]}}),
             report:rule=>makeReport(rule,''),
             verifySavedReport:(draft,result)=>{
                 assert.equal(result.report.id,draft.id);
@@ -49,17 +57,27 @@ async function run(mode) {
             assert.equal(body.replaceReportId,id);
             assert.equal(body.mixedRestExtension,true);
             assert.equal(body.expectedRules.length,2);
+            assert.equal(body.attendanceInId,'SYN-IN');
+            assert.equal(body.attendanceOutId,'SYN-OUT');
             if(mode==='lost')throw new TypeError('synthetic lost response');
             return {ok:true,json:async()=>({ok:true,directOvertimeSaved:true,id,
                 day:mode==='partial'?{...day,overtimeReports:[]}:day})};
         }
     });
     vm.runInContext(page.slice(start,end),env);
+    const request=mode==='missing-display-id'?{...item,row:{...item.row,clockIn:{},clockOut:{}}}:item;
+    if(mode==='duplicate'||mode==='changed'){
+        await assert.rejects(env.p79ConfirmMixedOvertime(request),/正式打卡無法唯一確認/);
+        assert.equal(posts,0);
+        assert.equal(reads,1);
+        assert.equal(state.rows[0],old);
+        return;
+    }
     if(mode==='partial'){
-        await assert.rejects(env.p79ConfirmMixedOvertime(item),/尚未確認完整兩段/);
+        await assert.rejects(env.p79ConfirmMixedOvertime(request),/尚未確認完整兩段/);
         assert.equal(state.rows[0],old);
     }else{
-        await env.p79ConfirmMixedOvertime(item);
+        await env.p79ConfirmMixedOvertime(request);
         assert.equal(state.rows[0].schedule.__meta[date].overtimeReports.length,1);
         assert.equal(state.rows[0].schedule.__meta[date].overtimeReport.planned,false);
     }
@@ -118,9 +136,38 @@ async function verifyMultiPersonBatch() {
     assert.equal(renders,1);
 }
 
+
+// Real candidate function: display IDs and stale local approval text cannot
+// prevent scoped official preflight; actual missing punches still cannot file.
+function verifyMixedCandidatePreflight() {
+    const start=page.indexOf('function p79PlannedBulkCandidate(');
+    const end=page.indexOf('function p79RefreshPlannedBulkControls(',start);
+    const state={token:'synthetic-token',ready:true,mixedRestExtensionV1:true};
+    const env=vm.createContext({
+        p79CanReportOvertime:()=>true,normalizeScheduleDateKey:x=>x,
+        p79OvertimeCoverDateWarning:()=>null,p79OvertimePendingReason:()=>({code:'review'}),
+        p79DirectAttendanceTimestamp:p=>p.time,p79OvertimeAttendanceIssue:()=>'',
+        p79WorkOvertimeRoster:()=>({}),p79WorkPlannedElection:()=>null,
+        p79WorkMixedRestExtensionPreview:()=>({...item.mixed,convertedTotal:18.72}),
+        p79WorkOvertimeMonths:new Map([['2026-11',state]]),
+        currentPort79SsoToken:()=>'synthetic-token',p79PlannedBulkKey:()=>id,
+        window:{P79Overtime:{activeReportRules:()=>[rest,extension]},P79OvertimeShiftMatch:{}},
+        console
+    });
+    vm.runInContext(page.slice(start,end),env);
+    const row={empId,rosterDate:date,reportVerified:true,
+        overtimeReport:{id,planned:true,approvalStatus:' ',workDate:date.replaceAll('-','/')},
+        clockIn:{time:1},clockOut:{time:2}};
+    assert.ok(env.p79PlannedBulkCandidate(row,date)?.mixed);
+    assert.equal(env.p79PlannedBulkCandidate({...row,clockOut:null},date),null);
+    state.token='other-token';
+    assert.equal(env.p79PlannedBulkCandidate(row,date),null);
+}
+
 (async()=>{
+    verifyMixedCandidatePreflight();
     verifyPlannedListEntry();
     await verifyMultiPersonBatch();
-    for(const mode of ['complete','partial','lost'])await run(mode);
+    for(const mode of ['complete','partial','lost','missing-display-id','duplicate','changed'])await run(mode);
     console.log('PASS mixed batch write: one POST, both segments verified, partial receipt refused, lost response recovered by readback');
 })().catch(error=>{console.error(error);process.exitCode=1;});

@@ -14923,13 +14923,12 @@ function p79OvertimePeriodLabel(report){
             }
             const mixed=typeof p79WorkMixedRestExtensionPreview==='function'&&p79WorkMixedRestExtensionPreview(row);
             if(mixed){
-                const state=p79WorkOvertimeMonths.get(date.slice(0,7));
-                if(!state?.ready||state.token!==currentPort79SsoToken()||state.mixedRestExtensionV1!==true||
-                    state.cachePreview||state.pending||state.error||!row.clockIn.id||!row.clockOut.id||
-                    mixed.convertedTotal==null||report.leaveId||rowTarget||originalTarget||
-                    ['approvalStatus','approvedBy','approvedAt','reviewedBy','reviewedAt'].some(k=>report[k]!=null&&report[k]!=='')||
-                    /每月未休假|跨月補報/.test(String(report.note||''))||
-                    ![report.workDate,report.overtimeDate,report.coverDate].every(day=>!day||day===date))return null;
+                const state=p79WorkOvertimeMonths.get(date.slice(0,7)),token=currentPort79SsoToken();
+                // A preview is only permission to start a fresh scoped preflight,
+                // never permission to write. Cached punch IDs, review metadata and
+                // capability flags must not prevent requesting the official context.
+                if(!token||(state?.token&&state.token!==token)||!String(row.empId||'').trim()||
+                    mixed.convertedTotal==null||report.leaveId||rowTarget||originalTarget)return null;
                 return {row,date,report,start,end,rule:mixed.restRule,mixed,key:p79PlannedBulkKey(row)};
             }
             const matchedRules=rules.filter(rule=>{
@@ -15045,7 +15044,30 @@ function p79OvertimePeriodLabel(report){
             const old=empRow?.schedule?.__meta?.[date]?.overtimeReport;
             if(cloud.capabilities?.mixedRestExtensionV1!==true||old?.id!==id||old.planned!==true||
                 old.code!==report.code)throw Error('正式 GAS 或原預排已變更，請重新讀取核對');
-            const inId=String(row.clockIn.id),outId=String(row.clockOut.id);
+            // Use the official scoped punch records, not IDs from the display
+            // or local cache. Never guess from a name or choose among duplicates.
+            const official=(cloud.records||[]).filter(record=>
+                String(record.empId||'').trim().toUpperCase()===empId);
+            const officialPunch=(type,time)=>{
+                const matches=official.filter(record=>getAttendanceRecordType(record)===type&&
+                    p79DirectAttendanceTimestamp(record)===time);
+                const key=String(matches[0]?.id??'').trim();
+                if(matches.length!==1||!key||official.filter(record=>String(record.id??'').trim()===key).length!==1)
+                    throw Error((type==='IN'?'上班':'下班')+'正式打卡無法唯一確認（時間已變更、缺卡或重複），未送出申報');
+                return key;
+            };
+            const inId=officialPunch('IN',item.start),outId=officialPunch('OUT',item.end);
+            if(inId===outId)throw Error('正式上下班打卡識別碼重複，未送出申報');
+            // Explain genuine authoritative blockers instead of silently hiding
+            // the filing control. GAS still performs all original write guards.
+            if(['approvalStatus','approvedBy','approvedAt','reviewedBy','reviewedAt'].some(k=>String(old[k]??'').trim()!=='')||
+                /已核准|已審核|已確認|已通過|核准完成|已核對|已出勤|已完成/.test(String(old.status||'')))
+                throw Error('正式原預排已有審核或確認紀錄，請依原審核更正程序處理；未送出申報');
+            if(old.leaveId||old.forEmpId)throw Error('正式原預排有請假代班關聯，不能當作本人混合加班；未送出申報');
+            if(!['workDate','overtimeDate','coverDate'].every(k=>String(old[k]||date)===date))
+                throw Error('正式原預排的工作日、加班日或代班日不一致，未送出申報');
+            if(/每月未休假|跨月補報/.test(String(old.note||'')))
+                throw Error('正式原預排屬於未休假或跨月補報，須沿用原申報流程；未送出申報');
             const expectedRules=[mixed.restRule,mixed.extensionRule].map(rule=>rule.slice(0,10).map(String));
             const verify=day=>{
                 const segments=[day?.overtimeReport,day?.overtimeReports?.[0]];
@@ -15391,11 +15413,18 @@ function p79OvertimePeriodLabel(report){
             if(mixed){
                 const month=normalizeScheduleDateKey(row.rosterDate||row.dateKey).slice(0,7);
                 const state=p79WorkOvertimeMonths.get(month);
-                if(!state?.ready||state.cachePreview||state.pending||state.error)
-                    return {label:'正式資料待確認',detail:'請等候正式班表與出勤資料讀取完成。'};
-                if(state.mixedRestExtensionV1!==true)
-                    return {label:'GAS 版本待更新',detail:'目前連線的 GAS 未開放混合加班申報，請管理員核對部署版本。'};
-                return {label:'混合申報條件待核',detail:'請核對正式打卡識別碼、原預排、換算規則及申報權限。'};
+                const token=currentPort79SsoToken(),report=row.overtimeReport||{};
+                if(!token||(state?.token&&state.token!==token)||!p79CanReportOvertime())
+                    return {label:'登入或權限待核',detail:'目前登入身分或申報權限不符，請重新登入。'};
+                if(!String(row.empId||'').trim()||!report.id||row.reportVerified!==true||report.planned!==true)
+                    return {label:'原預排待核',detail:'無法確認原預排身分，不能建立重複申報。'};
+                if(!row.clockIn||!row.clockOut||row.timeCheckRequired||row.attendanceIssue||row.pairingIssue)
+                    return {label:'考勤待核',detail:'缺卡或實際出勤有異常，請核對原始打卡。'};
+                if(mixed.convertedTotal==null)
+                    return {label:'換算規則待核',detail:'休息日或延長加班換算時數不完整。'};
+                if(report.leaveId||row.forEmpId||report.forEmpId)
+                    return {label:'代班關聯待核',detail:'原預排有代班關聯，須沿用代班申報流程。'};
+                return {label:'原預排資格待核',detail:'原預排日期或考勤狀態尚未符合申報資格，請核對該筆原始紀錄。'};
             }
             try{
                 const report=row.overtimeReport||{},date=normalizeScheduleDateKey(row.rosterDate||row.dateKey);
