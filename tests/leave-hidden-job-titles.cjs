@@ -9,7 +9,13 @@ assert.deepEqual(policy.hiddenFromConfig({hrOrgOptionsV1:{jobTitles:['F/L','領�
 assert.throws(()=>policy.hiddenFromConfig({}),/正式人資職稱設定/);
 assert(html.includes('port79-hidden-job-titles.js?v=20261117-hr-hidden-v1'));
 assert(html.indexOf('port79-hidden-job-titles.js')<html.indexOf('port79-leave-reference-visual.js'));
-assert(html.includes('filter(job=>verified&&visibility.isVisible(job))'),'original leave-review filter must honor hidden job list');
+assert(html.includes('window.p79AuthorizedManagementFilters=')&&html.includes("['view','manage'].includes(leaveAccess)"));
+assert(html.includes('filter(job=>verified&&visibility.isVisible(job))'),'original leave filter uses shared presentation policy');
+const adminWindow={p79AuthorizedManagementFilters:()=>true};
+vm.runInNewContext(script,{window:adminWindow});
+assert.equal(adminWindow.Port79JobTitleVisibility.ready(),true);
+assert.equal(adminWindow.Port79JobTitleVisibility.isVisible('領班'),true);
+assert.equal(adminWindow.Port79JobTitleVisibility.isVisible('F/L'),true);
 const requests=[];
 global.fetch=async url=>{
  requests.push(url);
@@ -21,6 +27,10 @@ global.fetch=async url=>{
 (async()=>{
  assert.equal(policy.ready(),false);
  assert.equal(policy.isHidden('司機'),true,'deny all until official policy verified');
+ await adminWindow.Port79JobTitleVisibility.load();
+ assert.equal(requests.length,0,'authorized admin filter never calls HR config');
+ adminWindow.p79AuthorizedManagementFilters=()=>false;
+ assert.equal(adminWindow.Port79JobTitleVisibility.ready(),false,'logout does not grant access');
  await policy.load({gasUrl:'https://example.com/exec',token:'authorized'});
  assert.equal(policy.ready(),true);
  assert.equal(policy.isHidden('領班'),true);

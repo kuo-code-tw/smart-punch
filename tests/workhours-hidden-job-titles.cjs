@@ -38,6 +38,12 @@ assert.equal(api.ready(),false);
 assert.deepEqual(JSON.parse(JSON.stringify(api.desiredOptions('job',options,people))),
  [{value:'ALL',label:'人資隱藏職稱設定待核對',disabled:false}],
  'policy unreadable: no hidden role names may be presented');
+// Existing standalone HR preference is unchanged; authenticated admin gets all original options.
+root.Port79JobTitleVisibility.managementFilters=()=>true;
+root.Port79JobTitleVisibility.ready=()=>true;
+assert.deepEqual(JSON.parse(JSON.stringify(api.desiredOptions('job',options,people))),options);
+root.Port79JobTitleVisibility.managementFilters=()=>false;
+root.Port79JobTitleVisibility.ready=()=>status==='ready';
 status='ready';
 assert.equal(api.visible('F/L'),false);
 assert.equal(api.visible('領班'),false);
@@ -55,6 +61,10 @@ assert.deepEqual(JSON.parse(JSON.stringify(api.desiredOptions('person',employeeO
  ['ALL','003'],'name selector also excludes people whose titles were hidden');
 assert.equal(api.eligiblePersonOption({value:'UNKNOWN',label:'未核對的紀錄'},people),true,
  'never infer hidden status of unrelated historical record');
+root.Port79JobTitleVisibility.managementFilters=()=>true;
+assert.deepEqual(JSON.parse(JSON.stringify(api.desiredOptions('person',employeeOptions,people))),employeeOptions);
+assert(html.includes('window.p79AuthorizedManagementFilters=')&&html.includes('canReadAdminCloudData()&&hasValidHomepageAdminSession()'));
+assert(html.includes('adminFilters=20261130-v1'));
 assert(html.includes('id="overtimeDeptFilter"'),'unit filter remains');
 assert(html.includes('id="attendanceStatsDept"'),'attendance units remain');
 assert(ui.includes("el.dispatchEvent(new Event('change'"),'invalid selected job triggers original dependent filter refresh');

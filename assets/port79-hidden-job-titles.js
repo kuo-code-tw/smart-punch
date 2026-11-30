@@ -1,11 +1,9 @@
-/* Official read-only hidden-job-title policy shared by management selectors.
- * HR owns hrOrgOptionsV2.hiddenJobTitles; never infer it from employee records.
- * Fail closed when official config cannot be verified: no stale all-title list. */
+/* HR presentation preference, not a data-access permission. Authenticated management pages use their existing authorized roster and do not depend on HR settings. */
 (function(root,factory){
- const api=factory();
+ const api=factory(root);
  if(typeof module==='object'&&module.exports)module.exports=api;
  if(root)root.Port79JobTitleVisibility=api;
-})(typeof window==='undefined'?null:window,function(){
+})(typeof window==='undefined'?null:window,function(root){
  'use strict';
  const state={status:'idle',keys:new Set(),revision:0,endpoint:'',identity:'',updated:0,pending:null};
  const key=value=>String(value??'').normalize('NFKC').replace(/[\s\/_-]+/g,'').toUpperCase();
@@ -18,18 +16,21 @@
   if(hidden!==undefined&&!Array.isArray(hidden))throw Error('隱藏職稱設定格式錯誤');
   return [...new Set((hidden||[]).map(key).filter(Boolean))];
  }
- function ready(){return state.status==='ready';}
- function isHidden(title){return !ready()||state.keys.has(key(title));}
- function isVisible(title){return ready()&&!state.keys.has(key(title));}
- function status(){return state.status;}
+ function managementFilters(){try{return root?.p79AuthorizedManagementFilters?.()===true}catch(_){return false}}
+ function ready(){return managementFilters()||state.status==='ready';}
+ function isHidden(title){return !managementFilters()&&(!ready()||state.keys.has(key(title)));}
+ function isVisible(title){return managementFilters()||(ready()&&!state.keys.has(key(title)));}
+ function status(){return managementFilters()?'ready':state.status;}
  function revision(){return state.revision;}
  async function load({gasUrl,token,force=false,timeoutMs=16000}={}){
+  // No HR permission or extra cloud request is needed for authorized management filters.
+  if(managementFilters())return true;
   const endpoint=String(gasUrl||'').trim(),identity=String(token||'').trim();
   if(!endpoint||!identity)throw Error('缺少正式雲端登入資訊，職稱選單暫不開放');
   const changed=endpoint!==state.endpoint||identity!==state.identity;
   if(changed){state.endpoint=endpoint;state.identity=identity;state.status='idle';state.keys=new Set();state.updated=0;state.revision++;}
   // A same-identity background check cannot blank the last verified title policy.
-  const hadVerifiedSnapshot=!changed&&ready();
+  const hadVerifiedSnapshot=!changed&&state.status==='ready';
   if(!force&&hadVerifiedSnapshot&&Date.now()-state.updated<45000)return true;
   if(state.pending)return state.pending;
   if(!hadVerifiedSnapshot){state.status='loading';state.keys=new Set();state.revision++;}
@@ -60,5 +61,5 @@
   state.pending=task;
   try{return await task}finally{if(state.pending===task)state.pending=null;}
  }
- return{key,hiddenFromConfig,ready,isHidden,isVisible,status,revision,load};
+ return{key,hiddenFromConfig,managementFilters,ready,isHidden,isVisible,status,revision,load};
 });

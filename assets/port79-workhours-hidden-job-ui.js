@@ -1,5 +1,5 @@
 /* Work-hours/Overtime read-only title selector policy, 2026-11-17.
- * HR org settings remain the ONLY source of hidden job titles.
+ * Authorized admin filters use the original page options; HR hiding is not an access gate.
  * Never change attendance, overtime, employee, leave or exported records. */
 (function(root,factory){
  const api=factory(root);
@@ -41,6 +41,7 @@
   return !person||visible(title(person));
  }
  function desiredOptions(role,raw,people){
+  if(policy()?.managementFilters?.()===true)return raw;
   if(!ready())return [{value:'ALL',label:'人資隱藏職稱設定待核對',disabled:false}];
   return raw.filter(o=>role==='job'
    ?(o.value==='ALL'||o.value===''||visible(o.value))
@@ -130,6 +131,7 @@
  }
  async function load(force=false){
   const p=policy();if(!p?.load)return false;
+  if(p.managementFilters?.()===true){queue();return true;}
   const creds=credentials();
   if(!creds.gasUrl||!creds.token)return false;
   const now=Date.now();
