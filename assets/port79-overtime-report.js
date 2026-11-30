@@ -1873,10 +1873,10 @@
     if(!calendarHint)return;
     const issue=dateInput.value?manualPlanDateIssue(dateInput.value,calendarRange,planToday()):'';
     const formal=!!dateInput.value&&!issue&&dateInput.value<planToday();
-    calendarHint.textContent=issue||(formal?'已選原出勤日期：可直接正式補報，儲存時核對完整實際出勤及未休額度。':('日期已開放：'+calendarRange.min+' ～ '+calendarRange.max+'；預排仍須核對班表、出勤與額度。'));
+    calendarHint.textContent=issue||(formal?'已選原出勤日期：可直接正式補報，儲存時核對完整實際出勤及未休額度。':('日期已開放：'+calendarRange.min+' ～ '+calendarRange.max+'；已有完整打卡可直接正式補報，尚未出勤則依原預排流程。'));
     calendarHint.style.color=issue?'#b91c1c':'#166534';
     const stage=el.querySelector('#p79OtStage');
-    if(stage)stage.textContent=formal?'確認正式補報':'儲存預排';
+    if(stage)stage.textContent=formal?'確認正式補報':dateInput.value===planToday()?'確認儲存（有完整打卡直接補報）':'儲存預排';
    }
    updateManualCalendarHint();
    // All authorized admins get the same native calendar picker for editable
@@ -2179,7 +2179,7 @@
        }
        select.value='';preview();
       }
-      rosterHint.textContent='正式班表：'+(shift||'未確認')+'｜'+(choice.issue||(manuallySelectedPeriod?'已保留手動選擇，儲存時重新核對':'所選加班類型與班表不符'));
+      rosterHint.textContent='正式班表參考：'+(shift||'未確認')+'｜'+(manuallySelectedPeriod?'已保留手動選擇；儲存時以實際打卡核對':'請手動選擇加班類型與時段；原班別不阻擋手動補報');
       return;
      }
      lastOfficialShift=shift;lastRosterDate=date;lastRosterEmployee=empId;
@@ -2586,7 +2586,7 @@
      if(!/^\d{4}-\d{2}-\d{2}$/.test(date)||!empId)throw Error('請選擇員工與日期');
      const calendarIssue=manualPlanDateIssue(date,calendarRange,planToday());
      if(calendarIssue){updateManualCalendarHint();throw Error(calendarIssue);}
-     const manualMonthlyFormal=!!calendarRange&&date<planToday();
+     let manualMonthlyFormal=!!calendarRange&&date<planToday();
      const chosen=selectedRow();if(!chosen)throw Error('請先選擇正確出勤時段；若沒有符合的選項，請新增加班規則');
      if(prefill.monthlyRestEightHour===true||prefill.monthlyRestPlanMonth){
       const issue=global.P79MonthlyRest?.monthlyRestHoursIssue?.(chosen);
@@ -2657,6 +2657,8 @@
        throw Error('申報視窗已關閉或內容已變更，取消重新核對。');
       el.querySelector('#p79OtStatus').textContent='雲端正在處理其他資料，未寫入加班；自動重試核對 '+attempt+'/'+total+'（約 '+seconds+' 秒後）…';
      });
+     // A completed same-day IN/OUT pair can be filed just like an earlier day.
+     if(calendarRange&&date===planToday()&&reportAttendancePairs(validation.cloud.records,empId,date,report(chosen)).length>0)manualMonthlyFormal=true;
      if(prefill.editPlannedOnly===true&&validation.cloud?.capabilities?.plannedOvertimeEditV1!==true)throw Error('正式後端尚未支援修改預排，原預排保留。');
      if(manualCoverage&&validation.cloud?.capabilities?.manualOvertimeCoverageV1!==true)throw Error('正式後端尚未支援實際加班時段核對，原預排保留。');
      // Older GAS stores only the punch/work date. Never silently credit 04-08 to 11/08.
