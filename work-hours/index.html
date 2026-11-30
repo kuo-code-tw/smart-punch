@@ -13703,6 +13703,60 @@ async function p79ExportOvertimeComparison(printMode){
             if(state?.ready&&state.token===currentPort79SsoToken())return state.rows.find(r=>String(r.empId).trim().toUpperCase()===id)?.schedule||{};
             return (schedules||[]).find(r=>String(r.empId).trim().toUpperCase()===id&&(!r.month||normalizeScheduleMonthKey(r.month)===month))?.schedule||{};
         }
+
+        // Mixed cross-day preview: preserve saved rest plan, show the extra
+        // independently configured extension as a suggestion, never paid hours.
+        function p79MixedRestExtensionPreview({date,start,end,report,rules,api,matcher,rosters=[],special=false}){
+    if(special||!report?.id||report.category!=='休'||report.leaveId||report.forEmpId||
+        !Number.isFinite(start)||!Number.isFinite(end)||end<=start||end-start>18*3600000||
+        !/^\d{4}-\d{2}-\d{2}$/.test(date)||!Array.isArray(rules)||!api||!matcher)return null;
+    const H=3600000,T=45*60000,base=Date.parse(date+'T00:00:00+08:00');
+    // Only an actual cross-midnight rest interval with an enabled rule qualifies.
+    const rest=rules.filter(r=>r[0]==='休'&&r[1]===report.code&&api.ruleType(r)==='休息日加班'&&
+        matcher.sameReport(report,r)&&Number(r[2])===Number(report.declaredHours)&&matcher.minute(r[6])===1440);
+    if(!rest.length)return null;
+    const normal=api.interval(date,rest[0][6],rest[0][7]);
+    if(normal[0]!==base+24*H||normal[1]-normal[0]!==Number(report.declaredHours)*H||
+        Math.abs(end-normal[1])>T||api.declarationEnd(end)<normal[1])return null;
+    // A second persisted report must not be shown as an unfiled suggestion.
+    for(const meta of rosters){
+        if(meta?.overtimeExcluded||meta?.forEmpId||meta?.coverAssignmentId)return null;
+        const reports=[meta?.overtimeReport,...(Array.isArray(meta?.overtimeReports)?meta.overtimeReports:[])].filter(Boolean);
+        if(reports.some(r=>r.id&&String(r.id)!==String(report.id)&&!r.revoked&&!r.deleted&&
+            !(meta?.overtimeRevocations||[]).some(v=>v.confirmed&&String(v.reportId)===String(r.id))))return null;
+    }
+    const candidates=[];
+    for(const r of rules){
+        if(r[0]!=='延'||api.ruleType(r)!=='平日延時加班'||r[8]!=='before'||api.specialExtensionKind(r))continue;
+        const ns=api.interval(date,r[4],r[5]),raw=api.interval(date,r[6],r[7]);
+        if(ns[0]!==normal[0]||ns[1]!==normal[1])continue;
+        const offset=ns[0]-raw[1],a=raw[0]+offset,b=raw[1]+offset;
+        if(offset%(24*H)!==0||a<base||b!==normal[0]||b-a!==Number(r[2])*H||
+            Math.abs(start-a)>T||start>b||b>api.declarationEnd(end))continue;
+        candidates.push(r);
+    }
+    const distinct=[...new Map(candidates.map(r=>[JSON.stringify(api.report(r)),r])).values()];
+    if(distinct.length!==1)return null;
+    const rule=distinct[0],hours=Number(rule[2]),restHours=Number(report.declaredHours);
+    return {code:api.displayPeriodCode(rule).split('｜')[0],ruleCode:rule[1],hours,restHours,total:hours+restHours};
+}
+        function p79WorkMixedRestExtensionPreview(row){
+            try{
+                if(!row?.reportVerified||row.timeCheckRequired||row.specialSplitPart||row.specialPriorityReviewPart||
+                    row.electionConflict||row.p79ArrangedCovers?.length||row.forEmpId||!row.clockIn||!row.clockOut)return null;
+                const date=normalizeScheduleDateKey(row.rosterDate||row.dateKey);
+                if(!date)return null;
+                const start=p79DirectAttendanceTimestamp(row.clockIn),end=p79DirectAttendanceTimestamp(row.clockOut);
+                if(p79OvertimeAttendanceIssue(row,start,end))return null;
+                const api=window.P79Overtime,matcher=window.P79OvertimeShiftMatch;
+                const next=new Date(Date.parse(date+'T00:00:00+08:00')+32*3600000).toISOString().slice(0,10);
+                const rosters=[p79WorkOvertimeRoster(row.empId,date)?.__meta?.[date],
+                    p79WorkOvertimeRoster(row.empId,next)?.__meta?.[next]];
+                return p79MixedRestExtensionPreview({date,start,end,report:row.overtimeReport,
+                    rules:api.activeReportRules(),api,matcher,rosters,
+                    special:(globalThis.P79SpecialOvertime?.overlap(start,end)||[]).length>0});
+            }catch(_){return null;}
+        }
         function p79WorkOvertimePeriodReview(row){
             // All employees use configured overtime periods; original declarations are never rewritten here.
             const date=normalizeScheduleDateKey(row?.rosterDate||row?.dateKey);
@@ -15595,7 +15649,11 @@ function p79OvertimePeriodLabel(report){
                     ?p79WorkSpecialPendingText(specialPartName,splitPart.row[1],splitPart.minutes/60,splitPart.convertedHours,'待申報'):'';
                 const overtimeColorClass=p79WorkOvertimeColorClass(row,inlineCandidate?.rule);
                 const extensionDisplay=p79WorkExtensionDisplay(row,{savedPlan,wrongDate:!!p79WrongCoverDate,changingPeriod,noPunchRest,crossDayMismatch:p79CrossDayPunchMismatch});
-                const overtimeShortText=extensionDisplay||priorityReviewText||splitPreview||[
+                const mixedPreview=p79WorkMixedRestExtensionPreview(row);
+                const mixedText=mixedPreview?mixedPreview.code+'｜延加｜建議'+mixedPreview.hours+'h＋'+
+                    row.overtimeReport.code+'｜休加｜'+(savedPlan?'預排':'已申報')+mixedPreview.restHours+
+                    'h｜合計建議'+mixedPreview.total+'h｜分段待核':'';
+                const overtimeShortText=mixedText||extensionDisplay||priorityReviewText||splitPreview||[
                     row.timeCheckRequired?(noPunchRest?'疑似多報・無卡':'出勤待核'):'',
                     !row.timeCheckRequired&&row.overtimeReport?.attendanceReview?'已出勤・申報時段待核':'',
                     p79WrongCoverDate?'歸屬待核→'+p79WrongCoverDate.date:'',
@@ -15614,6 +15672,8 @@ function p79OvertimePeriodLabel(report){
                     inlineCandidate?'可申報 '+inlineCandidate.rule[1]+' '+inlineCandidate.rule[2]+'h':changingPeriod?'時段待核':''
                 ].filter(Boolean).join('｜')||'—';
                 const overtimeFullTitle=[
+                    mixedText,
+                    mixedPreview?'延時規則：'+mixedPreview.ruleCode+'；僅顯示待核對建議。原休息日申報未變更；現有核對按鈕只處理原單，尚未支援混合一次申報。':'',
                     extensionDisplay||priorityReviewText||splitPreview||electionPreview,
                     priorityReview?.row[0]==='延'?'建議正常班 '+priorityReview.row[4]+'-'+priorityReview.row[5]+'／加班 '+priorityReview.row[6]+'-'+priorityReview.row[7]:'',
                     row.timeCheckRequired?String(row.attendanceIssue||'出勤待核對'):'',
