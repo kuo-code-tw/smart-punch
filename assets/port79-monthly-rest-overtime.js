@@ -1128,7 +1128,8 @@ function manualRestFormalIssue(snapshot,emp,month,date,rule,asOf=today()){
  if(!monthlyPlanPeople([emp],snapshot,month).length)return '人員不屬於原月份適用範圍';
  const m=roster.__meta?.[date]||{};
  if(monthlyRestElectionPeriod(date,rule,roster)||/^[選颱]/.test(String(rule[1]||'')))return '特殊日加班須依專用規則申報';
- if(automaticRestCategory(roster,date,month)!==rule[0])return '原正式班表未確認為所選假別；請核對原班表及配休，不可將一般工作日直接列為休假日加班';
+ // Manual formal supplements use the selected rule; original roster classification is advisory.
+  // Keep fresh attendance, special-day, duplicate and remaining-quota checks.
  if(m.overtimeReport||hasActiveExtraReport(m)||m.overtime||m.forEmpId||m.coverAssignmentId||m.overtimeExcluded)return '當日已有加班、代班或排除紀錄，請核對原申報，避免重複';
  if((snapshot.leaveDates||[]).includes(id(emp.empId)+'|'+date)||g.P79RestAttendance?.isLeaveDay(snapshot,emp.empId,date,roster))return '當日已有請假，請先核對原請假及實際出勤';
  const pairs=(snapshot.pairs||[]).filter(p=>id(p.empId)===id(emp.empId)&&p.date===date);
