@@ -1765,6 +1765,21 @@
   return prefix+' 請依已核准代班、預排或完成的上下班打卡核對加班時段。';
  }
  function showReportLoading(){const el=dialog('申報加班','<p id="p79OtStatus">正在同時核對代班安排與加班選項…</p>');el.onclose=()=>el.remove();return el;}
+ // New monthly manual plans may browse any date in the selected month.
+ // Past dates are read-only for planning purposes, not for calendar navigation.
+ function manualPlanCalendar(prefill,asOf,editingOriginal=false){
+  if(prefill.manualPlan!==true||prefill.editPlannedOnly===true||editingOriginal||prefill.leaveHandoffId||prefill.independentOvertime===true)return null;
+  const month=String(prefill.manualDateMonth||prefill.monthlyRestPlanMonth||'');
+  if(!/^\d{4}-(0[1-9]|1[0-2])$/.test(month))return null;
+  const [y,m]=month.split('-').map(Number);
+  return {min:month+'-01',max:month+'-'+String(new Date(y,m,0).getDate()).padStart(2,'0'),asOf};
+ }
+ function manualPlanDateIssue(date,range,asOf){
+  if(!range)return '';
+  if(!/^\d{4}-\d{2}-\d{2}$/.test(date)||date<range.min||date>range.max)return '請選擇本次核對月份內的日期。';
+  if(date<asOf)return '所選日期已過，可查詢正式班表；如有完整實際出勤，請至每月未休假加班正式申報／跨月補報流程核對，不得新增未出勤預排。';
+  return '';
+ }
  async function openReport(prefill={}){
   const loading=showReportLoading();
   try{
@@ -1817,6 +1832,25 @@
     if(prefill.manualPlan===true&&prefill.pickDateExplicitly===true)el.querySelector('#p79OtDate').value='';
    const forSelect=el.querySelector('#p79OtForEmp'),empSelect=el.querySelector('#p79OtEmp');
    const dateInput=el.querySelector('#p79OtDate'),leaveDateSelect=el.querySelector('#p79OtLeaveDates'),leaveDateWrap=el.querySelector('#p79OtLeaveDatesWrap');
+   const planToday=()=>new Intl.DateTimeFormat('sv-SE',{timeZone:'Asia/Taipei'}).format(new Date());
+   const calendarRange=manualPlanCalendar(prefill,planToday(),editingOriginal);
+   let calendarHint=null;
+   if(calendarRange){
+    dateInput.min=calendarRange.min;dateInput.max=calendarRange.max;
+    dateInput.readOnly=false;dateInput.disabled=false;
+    dateInput.title='可選擇本月份所有日期；過去日期僅供查詢及正式補報核對';
+    calendarHint=document.createElement('small');
+    calendarHint.style.cssText='display:block;margin-top:5px;line-height:1.4;font-size:12px';
+    calendarHint.setAttribute('aria-live','polite');
+    dateInput.closest('label')?.appendChild(calendarHint);
+   }
+   function updateManualCalendarHint(){
+    if(!calendarHint)return;
+    const issue=dateInput.value?manualPlanDateIssue(dateInput.value,calendarRange,planToday()):'';
+    calendarHint.textContent=issue||('可手動選擇 '+calendarRange.min+' ～ '+calendarRange.max+'；預排仍須核對班表、出勤與額度。');
+    calendarHint.style.color=issue?'#b91c1c':'#166534';
+   }
+   updateManualCalendarHint();
    // All authorized admins get the same native calendar picker for editable
    // dates. A linked approved-cover date remains intentionally locked for
    // both admin roles; changing it would misfile an overtime declaration.
@@ -2268,7 +2302,7 @@
       '；實際出勤日 '+String(prefill.workDate||prefill.date)+' 固定，不能改成請假日期。';
      return;
     }
-    manuallySelectedType=false;manuallySelectedPeriod=false;lastOfficialShift='';lastRosterDate='';if(forSelect.value&&approvedDates.length)leaveDateSelect.value=approvedDates.includes(dateInput.value)?dateInput.value:'';refresh();leaveVerified=false;void refreshOfficialLeaveCandidates();void refreshOfficialRosterHint();};
+    updateManualCalendarHint();manuallySelectedType=false;manuallySelectedPeriod=false;lastOfficialShift='';lastRosterDate='';if(forSelect.value&&approvedDates.length)leaveDateSelect.value=approvedDates.includes(dateInput.value)?dateInput.value:'';refresh();leaveVerified=false;void refreshOfficialLeaveCandidates();void refreshOfficialRosterHint();};
    refreshTypes();el.querySelector('#p79OtStatus').textContent=typeOptions(dialogRuleConfig(),rows).length?'請選擇員工、日期與出勤時段。':'雲端目前沒有可用的加班類型。請按下方「＋新增／管理加班類型與時段」，先新增類型，再設定出勤時段。';
    if(prefill.empId||prefill.forEmpId){
     el.querySelector('#p79OtDate').value=prefill.date||el.querySelector('#p79OtDate').value;
@@ -2429,8 +2463,13 @@
    global.addEventListener?.('p79-overtime-options-saved',optionsSaved);
    el.p79Cleanup=()=>global.removeEventListener?.('p79-overtime-options-saved',optionsSaved);
    el.onclose=()=>{el.p79Cleanup();el.remove();};
-   if(prefill.manualPlan===true){el.querySelector('#p79OtStage').textContent='儲存預排';if(prefill.editPlannedOnly!==true)el.querySelector('#p79OtDate').min=new Intl.DateTimeFormat('sv-SE',{timeZone:'Asia/Taipei'}).format(new Date());
-    if(prefill.monthlyRestPlanMonth){const [y,m]=prefill.monthlyRestPlanMonth.split('-').map(Number);dateInput.max=prefill.monthlyRestPlanMonth+'-'+String(new Date(y,m,0).getDate()).padStart(2,'0');}
+   if(prefill.manualPlan===true){
+    el.querySelector('#p79OtStage').textContent='儲存預排';
+    if(calendarRange){dateInput.min=calendarRange.min;dateInput.max=calendarRange.max;updateManualCalendarHint();}
+    else{
+     if(prefill.editPlannedOnly!==true)dateInput.min=planToday();
+     if(prefill.monthlyRestPlanMonth){const [y,m]=prefill.monthlyRestPlanMonth.split('-').map(Number);dateInput.max=prefill.monthlyRestPlanMonth+'-'+String(new Date(y,m,0).getDate()).padStart(2,'0');}
+    }
    }
    if(prefill.readonlyWrongDate===true){
     const reason='原預排仍在 '+String(prefill.coverDate||'原請假日')+
@@ -2493,9 +2532,12 @@
     submissionBusy=true;let completed=false;
     const stageButton=el.querySelector('#p79OtStage');stageButton.disabled=true;
     el.querySelector('#p79OtStatus').textContent='正在核對最新出勤、班表與加班設定…';
-    try{const chosen=selectedRow();if(!chosen)throw Error('請先選擇正確出勤時段；若沒有符合的選項，請新增加班規則');
+    try{
      const date=el.querySelector('#p79OtDate').value,empId=el.querySelector('#p79OtEmp').value;
      if(!/^\d{4}-\d{2}-\d{2}$/.test(date)||!empId)throw Error('請選擇員工與日期');
+     const calendarIssue=manualPlanDateIssue(date,calendarRange,planToday());
+     if(calendarIssue){updateManualCalendarHint();throw Error(calendarIssue);}
+     const chosen=selectedRow();if(!chosen)throw Error('請先選擇正確出勤時段；若沒有符合的選項，請新增加班規則');
      if(prefill.monthlyRestEightHour===true||prefill.monthlyRestPlanMonth){
       const issue=global.P79MonthlyRest?.monthlyRestHoursIssue?.(chosen);
       if(issue){const message=(people.find(e=>String(e.empId)===String(empId))?.name||empId)+'｜'+date+'｜'+issue;global.alert?.('申報時段警示：\n'+message);throw Error(message);}
