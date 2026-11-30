@@ -13712,7 +13712,7 @@ async function p79ExportOvertimeComparison(printMode){
         function p79WorkMixedRestExtensionPreview(row){
             try{
                 if(!row?.reportVerified||row.timeCheckRequired||row.specialSplitPart||row.specialPriorityReviewPart||
-                    row.electionConflict||row.p79ArrangedCovers?.length||row.forEmpId||!row.clockIn||!row.clockOut)return null;
+                    row.electionConflict||row.forEmpId||!row.clockIn||!row.clockOut)return null;
                 const date=normalizeScheduleDateKey(row.rosterDate||row.dateKey);
                 if(!date)return null;
                 const start=p79DirectAttendanceTimestamp(row.clockIn),end=p79DirectAttendanceTimestamp(row.clockOut);
@@ -15068,6 +15068,8 @@ function p79OvertimePeriodLabel(report){
                 throw Error('正式原預排的工作日、加班日或代班日不一致，未送出申報');
             const monthly = /每月未休假|未休假加班預排|跨月補報/.test(
                 String(old.note||'')+' '+String(empRow.schedule.__meta[date].note||''));
+            if(cloud.capabilities?.mixedLeaveCoverWindowV1!==true)
+                throw Error('正式 GAS 尚未部署混合加班代班時段核對，未送出申報');
             if(monthly&&cloud.capabilities?.mixedMonthlyRestQuotaV1!==true)
                 throw Error('正式 GAS 尚未部署混合未休假額度核對，原預排保留，未送出申報');
             const expectedRules=[mixed.restRule,mixed.extensionRule].map(rule=>rule.slice(0,10).map(String));

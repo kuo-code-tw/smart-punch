@@ -76,6 +76,43 @@ function p79MixedMonthlyRestQuota_(meta, original, date) {
     category:original.category, hours:Number(original.declaredHours)};
 }
 
+// A dated, approved assignment blocks only the window it actually covers.
+function p79AssertMixedLeaveCoverWindow_(rows, request, envelope, covers, leaves) {
+  const {date, empId} = request;
+  const ranges = {早:[8,16], 中:[16,24], 晚:[24,32]};
+  const hour = 3600000;
+  const base = Date.parse(date + 'T00:00:00+08:00');
+  const dayAt = instant => new Date(instant + 8 * hour).toISOString().slice(0,10);
+  const firstDay = dayAt(base - 24 * hour);
+  const lastDay = dayAt(envelope.end - 1);
+  for (const cover of covers) {
+    const index = (cover.workerIds || []).map(normalizeEmpId_).indexOf(empId);
+    if (index < 0 || cover.endDate < firstDay || cover.startDate > lastDay) continue;
+    const leave = leaves.find(item => String(item.id) === String(cover.leaveId) &&
+      normalizeEmpId_(item.empId) === normalizeEmpId_(cover.leaveEmpId) && item.status === '已核准');
+    if (!leave) continue;
+    const leaveStart = p79DateOnly_(leave.startDate || leave.startTime);
+    const leaveEnd = p79DateOnly_(leave.endDate || leave.endTime || leaveStart);
+    for (let midnight = base - 24 * hour; dayAt(midnight) <= lastDay; midnight += 24 * hour) {
+      const day = dayAt(midnight);
+      if (day < cover.startDate || day > cover.endDate || day < leaveStart || day > leaveEnd) continue;
+      const target = rows.find(row => normalizeEmpId_(row.empId) === normalizeEmpId_(cover.leaveEmpId) &&
+        p79DirectCoverShiftV107_(row,day));
+      const shift = p79DirectCoverShiftV107_(target,day);
+      const bounds = ranges[shift];
+      if (!bounds) throw Error(day + ' 已核准的代班原班別無法確認，請核對代班時段');
+      const split = cover.mode === 'two';
+      const start = midnight + (bounds[0] + (split ? 4 * index : 0)) * hour;
+      const end = start + (split ? 4 : 8) * hour;
+      if (start < envelope.end && envelope.start < end) {
+        const stamp = instant => new Date(instant + 8 * hour).toISOString().slice(0,16).replace('T',' ');
+        throw Error(day + ' 原請假日的核准代班時段 ' + stamp(start) + ' 至 ' + stamp(end) +
+          ' 與本人加班重疊，請核對代班歸屬');
+      }
+    }
+  }
+}
+
 function p79PlanMixedOvertime_(rows, guardRows, request, attendance, covers, leaves, specialDays) {
   const {date, id, empId, rules} = request;
   const schedule = rows.find(row => normalizeEmpId_(row.empId) === empId)?.schedule;
@@ -88,9 +125,7 @@ function p79PlanMixedOvertime_(rows, guardRows, request, attendance, covers, lea
       meta.forEmpId || meta.coverAssignmentId || meta.leaveId || original.leaveId || original.forEmpId ||
       p79OtAutoApproved_(original) ||
       ['workDate','overtimeDate','coverDate'].some(key => String(original[key] || date) !== date) ||
-      p79PlannedRestOriginalForAuto_(meta) !== '休' ||
-      covers.some(link => (link.workerIds || []).map(normalizeEmpId_).includes(empId) &&
-        link.startDate <= date && date <= link.endDate)) {
+      p79PlannedRestOriginalForAuto_(meta) !== '休') {
     throw Error('原預排、休息日或既有關聯需要核對');
   }
   const quota = p79MixedMonthlyRestQuota_(meta, original, date);
@@ -103,6 +138,7 @@ function p79PlanMixedOvertime_(rows, guardRows, request, attendance, covers, lea
   const firstDay = new Date(Math.min(attendance.start, envelope.start) + 8 * 3600000).toISOString().slice(0, 10);
   const lastDay = new Date(Math.max(attendance.end, envelope.end - 1) + 8 * 3600000).toISOString().slice(0, 10);
   if (specialDays.some(day => day >= firstDay && day <= lastDay)) throw Error('涉及特殊日，請沿用特殊日核對');
+  p79AssertMixedLeaveCoverWindow_(guardRows, request, envelope, covers, leaves);
   p79AssertOvertimeReportNotRevoked_(guardRows, secondaryId);
   for (const row of guardRows) {
     for (const day of Object.values(row.schedule?.__meta || {})) {

@@ -22,9 +22,9 @@ if (start < 0 || !code.slice(start).includes("/每月未休假|跨月補報/") |
     throw Error('Expected the original version 146 mixed report module at the end of the source');
 }
 code = code.slice(0, start) + fs.readFileSync(path.join(__dirname, '../backend/overtime-mixed-rest-extension.gs'), 'utf8');
-replace('mixedRestExtensionV1:true}', 'mixedRestExtensionV1:true,mixedMonthlyRestQuotaV1:true}');
+replace('mixedRestExtensionV1:true}', 'mixedRestExtensionV1:true,mixedMonthlyRestQuotaV1:true,mixedLeaveCoverWindowV1:true}');
 replace('        overtimeReportCacheMetaVersion: 1,',
-    '        overtimeReportCacheMetaVersion: 1,\n        mixedMonthlyRestQuotaV1: true,');
+    '        overtimeReportCacheMetaVersion: 1,\n        mixedMonthlyRestQuotaV1: true,\n        mixedLeaveCoverWindowV1: true,');
 replace("'mixedOvertimeExtensionId'];", "'mixedOvertimeExtensionId','mixedMonthlyRestQuota'];");
 new Script(code, {filename:output});
 fs.writeFileSync(output, code, {flag:'wx',mode:0o600});

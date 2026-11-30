@@ -24,11 +24,12 @@ const helpers = [
     'p79DirectMinute_', 'p79DirectInterval_', 'p79DirectRuleEnvelope_', 'p79DirectResolvedRule_',
     'p79V145SpecialExtension_', 'p79AssertElectionNoOverlapV140_', 'p79DirectConversionReceipt_',
     'p79OtAutoApproved_', 'p79PlannedRestOriginalForAuto_', 'p79AssertPlannedEditV1_',
-    'p79DirectCoverDateV107_', 'p79DirectDatesV108_', 'p79IsElectionRuleV140_',
+    'p79DirectCoverDateV107_', 'p79DirectCoverShiftV107_', 'p79DirectDatesV108_', 'p79IsElectionRuleV140_',
     'p79DirectReportSameRequest_', 'p79PlanDirectReport_', 'p79AssertOvertimeReportNotRevoked_'
 ];
 const ctx = vm.createContext({
     normalizeEmpId_: value => String(value || '').toUpperCase(),
+    p79DateOnly_: value => String(value || '').slice(0,10).replaceAll('/','-'),
     normalizeId_: value => String(value || '').trim()
 });
 vm.runInContext(helpers.map(extract).join('\n') + '\n' + mixed, ctx);
@@ -119,6 +120,22 @@ for (const [note, rosterNote, handlingMonth] of [
     assert.equal(after.reported.休, 1);
     assert.equal(before.remaining.休, after.remaining.休);
 }
+const coverTarget = {empId:'LEAVE-EMP',schedule:{[date]:'早'}};
+const cover = {leaveId:'LEAVE',leaveEmpId:'LEAVE-EMP',startDate:date,endDate:date,mode:'two',
+    workerIds:['FIRST',empId]};
+const leave = {id:cover.leaveId,empId:cover.leaveEmpId,startDate:date,endDate:date,status:'已核准'};
+const checkCover = (example, arrangement, record, target=coverTarget) =>
+    ctx.p79PlanMixedOvertime_(example.rows,[...example.rows,target],example.request,example.attendance,
+        [arrangement],[record],[]);
+const nightCover = fixture(2, epoch(19,45), epoch(31,49));
+const dayCover = fixture(1, epoch(7,35), epoch(19,47));
+assert.equal(checkCover(nightCover,cover,leave).extension[2],4);
+assert.throws(() => checkCover(dayCover,{...cover,workerIds:[empId,'SECOND']},leave),
+    /2026-11-29 08:00 至 2026-11-29 12:00/);
+assert.equal(checkCover(dayCover,cover,{...leave,status:'已取消'}).rest[2],8);
+assert.throws(() => checkCover(nightCover,cover,leave,{...coverTarget,schedule:{[date]:'晚'}}),
+    /2026-11-30 04:00 至 2026-11-30 08:00/);
+console.log('PASS approved cover windows: independent, overlap, canceled and overnight');
 const wrongMonth = fixture(2, epoch(19,45), epoch(31,49));
 wrongMonth.meta.overtimeReport.note = '跨月補報（2026-12補報，原加班歸屬2026-10）';
 assert.throws(() => wrongMonth.plan(), /原加班歸屬/);

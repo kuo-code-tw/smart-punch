@@ -48,7 +48,7 @@ async function run(mode) {
         p79WorkOvertimeMonths:new Map([['2026-11',state]]),p79OvertimeCalculationCache:{},
         AbortController,setTimeout,clearTimeout,
         window:{P79Overtime:{
-            prepareSaveValidation:async()=>({cloud:{revision:'rev',capabilities:{mixedRestExtensionV1:true,mixedMonthlyRestQuotaV1:mode!=='monthly-old-gas'},
+            prepareSaveValidation:async()=>({cloud:{revision:'rev',capabilities:{mixedRestExtensionV1:true,mixedLeaveCoverWindowV1:mode!=='old-cover-gas',mixedMonthlyRestQuotaV1:mode!=='monthly-old-gas'},
                 records,schedules:[++reads===1?old:roster(savedDay)]}}),
             report:rule=>makeReport(rule,''),
             verifySavedReport:(draft,result)=>{
@@ -77,6 +77,11 @@ async function run(mode) {
         assert.equal(posts,0);
         assert.equal(reads,1);
         assert.equal(state.rows[0],old);
+        return;
+    }
+    if(mode==='old-cover-gas'){
+        await assert.rejects(env.p79ConfirmMixedOvertime(request),/尚未部署混合加班代班時段核對/);
+        assert.equal(posts,0);
         return;
     }
     if(mode==='monthly-old-gas'){
@@ -184,6 +189,6 @@ function verifyMixedCandidatePreflight() {
     verifyMixedCandidatePreflight();
     verifyPlannedListEntry();
     await verifyMultiPersonBatch();
-    for(const mode of ['monthly','monthly-old-gas','monthly-bad-receipt','complete','partial','lost','missing-display-id','duplicate','changed'])await run(mode);
+    for(const mode of ['monthly','old-cover-gas','monthly-old-gas','monthly-bad-receipt','complete','partial','lost','missing-display-id','duplicate','changed'])await run(mode);
     console.log('PASS mixed batch write: one POST, both segments verified, partial receipt refused, lost response recovered by readback');
 })().catch(error=>{console.error(error);process.exitCode=1;});
