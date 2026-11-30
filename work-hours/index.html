@@ -13765,7 +13765,15 @@ async function p79ExportOvertimeComparison(printMode){
             })()))return null;
     }
     const {rule,restRule}=chosen,rest=api.report(restRule),extension=api.report(rule);
-    return {code:api.displayPeriodCode(rule).split('｜')[0],ruleCode:rule[1],restCode:restRule[1],hours:4,restHours:8,total:12,
+    // The attendance label describes the complete envelope, not a paid rule.
+    // Keep the original two rule identities for conversion and review.
+    const periodTime=epoch=>{
+        const minutes=Math.round((epoch-base)/60000),m=((minutes%1440)+1440)%1440;
+        const hh=m===0?'24':String(Math.floor(m/60)).padStart(2,'0');
+        return hh+(m%60?':'+String(m%60).padStart(2,'0'):'');
+    };
+    const attendanceCode='休'+periodTime(chosen.span[0])+'-'+periodTime(chosen.span[1]);
+    return {attendanceCode,code:api.displayPeriodCode(rule).split('｜')[0],ruleCode:rule[1],restCode:restRule[1],hours:4,restHours:8,total:12,
         position:rule[8],restChanged:report.code!==restRule[1],
         restConverted:rest.convertedHours,extensionConverted:extension.convertedHours,
         convertedTotal:rest.convertedHours==null||extension.convertedHours==null?null:
@@ -15420,7 +15428,7 @@ function p79OvertimePeriodLabel(report){
                     '<td class="p-3 font-semibold whitespace-nowrap">'+escapeHtml(row.name||'')+'</td>'+
                     '<td class="p-3">'+escapeHtml(p79OvertimeUnitForRow(row)||'—')+'</td>'+
                     '<td class="p-3">'+escapeHtml(row.jobTitle||'')+'</td>'+
-                    '<td class="p-3 font-mono whitespace-nowrap">'+(mixed?escapeHtml(mixed.position==='before'?mixed.code+' ＋ '+mixed.restCode:mixed.restCode+' ＋ '+mixed.code)+'<span class="block text-xs text-amber-700">'+(mixed.position==='before'?'延加 4h ＋ 休加 8h':'休加 8h ＋ 延加 4h')+'（待核）</span>':escapeHtml(matched?.election&&!corrected?'選舉日｜原預排 '+period:period)+periodHint+(matched?.election?.crossDay?'<span class="block text-xs text-amber-700">選舉日／隔日分段待核</span>':''))+'</td>'+
+                    '<td class="p-3 font-mono whitespace-nowrap">'+(mixed?escapeHtml(mixed.attendanceCode)+'<span class="block text-xs text-amber-700">'+(mixed.position==='before'?'延加 4h ＋ 休加 8h':'休加 8h ＋ 延加 4h')+'（待核）</span>':escapeHtml(matched?.election&&!corrected?'選舉日｜原預排 '+period:period)+periodHint+(matched?.election?.crossDay?'<span class="block text-xs text-amber-700">選舉日／隔日分段待核</span>':''))+'</td>'+
                     '<td class="p-3 whitespace-nowrap">'+(mixed?mixed.total+' 小時（建議）':Number.isFinite(hours)&&hours>0?hours+' 小時'+(matched?.election?.rule?'（建議）':''):'待核對')+'</td>'+
                     '<td class="p-3 whitespace-nowrap">'+inCell+'</td>'+
                     '<td class="p-3 whitespace-nowrap">'+outCell+'</td>'+
@@ -15745,8 +15753,8 @@ function p79OvertimePeriodLabel(report){
                 const extensionDisplay=p79WorkExtensionDisplay(row,{savedPlan,wrongDate:!!p79WrongCoverDate,changingPeriod,noPunchRest,crossDayMismatch:p79CrossDayPunchMismatch});
                 const mixedPreview=p79WorkMixedRestExtensionPreview(row);
                 const mixedText=mixedPreview?[
-                    ...(mixedPreview.position==='before'?[mixedPreview.code+'｜延加｜建議4h',mixedPreview.restCode+'｜休加｜'+(mixedPreview.restChanged?'建議':savedPlan?'預排':'已申報')+'8h']:
-                        [mixedPreview.restCode+'｜休加｜'+(mixedPreview.restChanged?'建議':savedPlan?'預排':'已申報')+'8h',mixedPreview.code+'｜延加｜建議4h']),
+                    mixedPreview.attendanceCode,
+                    ...(mixedPreview.position==='before'?['延加4h','休加8h']:['休加8h','延加4h']),
                     '合計建議12h',mixedPreview.convertedTotal==null?'換算待核':'建議換算 '+mixedPreview.convertedTotal+'h','分段待核'
                 ].join('｜'):'';
                 const electionPlan=savedPlan?p79ResolvePlannedOvertimePeriod(row)?.election:null;
@@ -15774,7 +15782,7 @@ function p79OvertimePeriodLabel(report){
                 const overtimeFullTitle=[
                     electionPlanText,
                     mixedText,
-                    mixedPreview?'原申報：'+row.overtimeReport.code+'；延時規則：'+mixedPreview.ruleCode+'；休息日規則：'+mixedPreview.restCode+'；僅顯示待核對建議。原申報未變更；正式集中申報需後端支援。':'',
+                    mixedPreview?'完整出勤：'+mixedPreview.attendanceCode+'；原申報：'+row.overtimeReport.code+'；延時 '+mixedPreview.code+' 4h（規則 '+mixedPreview.ruleCode+'）；休息日 '+mixedPreview.restCode+' 8h；僅顯示待核對建議。原申報未變更；正式集中申報需後端支援。':'',
                     extensionDisplay||priorityReviewText||splitPreview||electionPreview,
                     priorityReview?.row[0]==='延'?'建議正常班 '+priorityReview.row[4]+'-'+priorityReview.row[5]+'／加班 '+priorityReview.row[6]+'-'+priorityReview.row[7]:'',
                     row.timeCheckRequired?String(row.attendanceIssue||'出勤待核對'):'',
