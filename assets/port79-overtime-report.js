@@ -350,7 +350,7 @@
  // Planned review must consult actual election-date overlap before the
  // original report category. Never automatically confirm a partial cross-day
  // claim or invent a period missing from the current conversion table.
- function mixedRestExtensionPreview({date,start,end,report,rules,api=global.P79Overtime,matcher=null,rosters=[],special=false}){
+ function mixedRestExtensionPreview({date,start,end,report,rules,api=global.P79Overtime,matcher=null,rosters=[],special=false,reviewExisting=false}){
     // One 8-hour rest segment and one adjacent 4-hour extension, before or after.
     // Review proposal only; never create or pay a report.
     if(special||!report?.id||report.category!=='休'||report.leaveId||report.forEmpId||
@@ -405,7 +405,7 @@
     for(const [index,meta] of rosters.entries()){
         if(index===0&&(meta?.overtimeExcluded||meta?.forEmpId||meta?.coverAssignmentId))return null;
         const reports=[meta?.overtimeReport,...(Array.isArray(meta?.overtimeReports)?meta.overtimeReports:[])].filter(Boolean);
-        if(reports.some(r=>r.id&&String(r.id)!==String(report.id)&&!r.revoked&&!r.deleted&&
+        if(!reviewExisting&&reports.some(r=>r.id&&String(r.id)!==String(report.id)&&!r.revoked&&!r.deleted&&
             !(meta?.overtimeRevocations||[]).some(v=>v.confirmed&&String(v.reportId)===String(r.id))&&
             (()=>{
                 try{

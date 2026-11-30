@@ -48,7 +48,7 @@ async function run(mode) {
         p79WorkOvertimeMonths:new Map([['2026-11',state]]),p79OvertimeCalculationCache:{},
         AbortController,setTimeout,clearTimeout,
         window:{P79Overtime:{
-            prepareSaveValidation:async()=>({cloud:{revision:'rev',capabilities:{mixedRestExtensionV1:true,mixedLeaveCoverWindowV1:mode!=='old-cover-gas',mixedMonthlyRestQuotaV1:mode!=='monthly-old-gas'},
+            prepareSaveValidation:async()=>({cloud:{revision:'rev',capabilities:{mixedRestExtensionV1:true,mixedLeaveCoverReconciliationV1:mode!=='old-cover-gas',mixedMonthlyRestQuotaV1:mode!=='monthly-old-gas'},
                 records,schedules:[++reads===1?old:roster(savedDay)]}}),
             report:rule=>makeReport(rule,''),
             verifySavedReport:(draft,result)=>{

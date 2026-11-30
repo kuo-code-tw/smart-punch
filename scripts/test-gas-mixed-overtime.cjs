@@ -130,11 +130,34 @@ const checkCover = (example, arrangement, record, target=coverTarget) =>
 const nightCover = fixture(2, epoch(19,45), epoch(31,49));
 const dayCover = fixture(1, epoch(7,35), epoch(19,47));
 assert.equal(checkCover(nightCover,cover,leave).extension[2],4);
-assert.throws(() => checkCover(dayCover,{...cover,workerIds:[empId,'SECOND']},leave),
-    /2026-11-29 08:00 至 2026-11-29 12:00/);
+const covered = checkCover(dayCover,{...cover,workerIds:[empId,'SECOND']},leave);
+assert.equal(covered.coverWork.length,1);
+assert.equal(covered.coverWork[0].minutes,240);
+assert.equal(covered.coverWork[0].category,'休');
+const coveredMeta=covered.rows[0].schedule.__meta[date];
+assert.equal(coveredMeta.overtimeReport.declaredHours,8);
+assert.equal(coveredMeta.overtimeReports[0].declaredHours,4);
+assert.throws(()=>ctx.p79AssertNoAttributedCoverOverlap_(covered.rows,empId,'2026-11-28',
+    ['延','延24-12',4,6.02,'24','08','08','12','after']),/已併入正式加班/);
+assert.doesNotThrow(()=>ctx.p79AssertNoAttributedCoverOverlap_(covered.rows,empId,date,rules[3]));
+assert.throws(()=>ctx.p79MixedOvertimeReceipt_({...coveredMeta,overtimeReport:{
+    ...coveredMeta.overtimeReport,mixedLeaveCoverWork:[]
+}},dayCover.request,covered,dayCover.attendance),/讀回/);
 assert.equal(checkCover(dayCover,cover,{...leave,status:'已取消'}).rest[2],8);
 assert.throws(() => checkCover(nightCover,cover,leave,{...coverTarget,schedule:{[date]:'晚'}}),
-    /2026-11-30 04:00 至 2026-11-30 08:00/);
+    /代班時段未被正式打卡完整涵蓋/);
+const already = {...coveredMeta.overtimeReports[0],id:'SYN-SAVED-EXT',note:'原正式申報'};
+delete already.mixedOvertimeOriginalId;
+dayCover.meta.overtimeReports=[already];
+const reused=checkCover(dayCover,{...cover,workerIds:[empId,'SECOND']},leave);
+assert.equal(reused.secondaryId,already.id);
+const reusedDay=reused.rows[0].schedule.__meta[date];
+assert.equal(reusedDay.overtimeReports.length,1);
+assert.equal(reusedDay.overtimeReports[0].note,'原正式申報');
+assert.equal(ctx.p79MixedOvertimeReceipt_(reusedDay,dayCover.request,reused,dayCover.attendance)[1].id,already.id);
+dayCover.meta.overtimeReports=[{...already,category:'休',code:'休08-12',overtimeStart:'08',
+    overtimeEnd:'12',position:'full'}];
+assert.throws(()=>dayCover.plan(),/重疊 240 分鐘，剩餘 480 分鐘/);
 console.log('PASS approved cover windows: independent, overlap, canceled and overnight');
 const wrongMonth = fixture(2, epoch(19,45), epoch(31,49));
 wrongMonth.meta.overtimeReport.note = '跨月補報（2026-12補報，原加班歸屬2026-10）';

@@ -7,7 +7,7 @@
 <script defer src="../assets/port79-hidden-job-titles.js?v=20261117-hr-hidden-v1&refresh=20261118-stable-v1"></script>
 <script defer src="../assets/port79-workhours-hidden-job-ui.js?v=20261117-hr-filter-v1&refresh=20261118-stable-v1&compactNotice=20261127-v1"></script>
 <script defer src="../assets/port79-overtime-upload-queue.js?v=20261125-local-outbox-v1"></script>
-<script src="../assets/port79-overtime-report.js?v=20261114-fix-date-validation-v3&recovery=20261113-r3&monthlyPlan=20261124-v7-write-priority&outbox=20261125-v1&bulkReview=20261125-v2&pendingEdit=20261125-v1&punchTime=20261126-v1&eightHourAlert=20261127-v1&electionPunch=20261129-v146&configGuard=v147&ruleAudit=v164&electionReview=v167&mixedShared=v171"></script>
+<script src="../assets/port79-overtime-report.js?mixedCover=20261130&v=20261114-fix-date-validation-v3&recovery=20261113-r3&monthlyPlan=20261124-v7-write-priority&outbox=20261125-v1&bulkReview=20261125-v2&pendingEdit=20261125-v1&punchTime=20261126-v1&eightHourAlert=20261127-v1&electionPunch=20261129-v146&configGuard=v147&ruleAudit=v164&electionReview=v167&mixedShared=v171"></script>
 <script src="../assets/port79-overtime-shift-match.js?v=20261124-planned-review-v3"></script>
 <script src="../assets/port79-leave-cover-suggest.js?v=20261108-night-cover-credit-prev-day-v1"></script>
 <!-- 2026-10-27: 班別改變時先暫估，完整打卡與雲端覆核後以原申報 ID 修改；列表、統計、匯出共享正式申報。 -->
@@ -13722,7 +13722,7 @@ async function p79ExportOvertimeComparison(printMode){
                 const rosters=[p79WorkOvertimeRoster(row.empId,date)?.__meta?.[date],
                     p79WorkOvertimeRoster(row.empId,next)?.__meta?.[next]];
                 return p79MixedRestExtensionPreview({date,start,end,report:row.overtimeReport,
-                    rules:api.activeReportRules(),api,matcher,rosters,
+                    rules:api.activeReportRules(),api,matcher,rosters,reviewExisting:true,
                     special:(globalThis.P79SpecialOvertime?.overlap(start,end)||[]).length>0});
             }catch(_){return null;}
         }
@@ -15068,14 +15068,18 @@ function p79OvertimePeriodLabel(report){
                 throw Error('正式原預排的工作日、加班日或代班日不一致，未送出申報');
             const monthly = /每月未休假|未休假加班預排|跨月補報/.test(
                 String(old.note||'')+' '+String(empRow.schedule.__meta[date].note||''));
-            if(cloud.capabilities?.mixedLeaveCoverWindowV1!==true)
+            if(cloud.capabilities?.mixedLeaveCoverReconciliationV1!==true)
                 throw Error('正式 GAS 尚未部署混合加班代班時段核對，未送出申報');
             if(monthly&&cloud.capabilities?.mixedMonthlyRestQuotaV1!==true)
                 throw Error('正式 GAS 尚未部署混合未休假額度核對，原預排保留，未送出申報');
             const expectedRules=[mixed.restRule,mixed.extensionRule].map(rule=>rule.slice(0,10).map(String));
             const verify=day=>{
                 const segments=[day?.overtimeReport,day?.overtimeReports?.[0]];
-                if(day?.overtimeReports?.length!==1||segments[0]?.mixedOvertimeExtensionId!==id+'-MIX-EXT'||
+                const extensionId=segments[0]?.mixedOvertimeExtensionId;
+                const existing=empRow.schedule.__meta[date].overtimeReports||[];
+                const expectedExtensionId=existing.length===1&&existing[0]?.planned===false
+                    ?existing[0].id:id+'-MIX-EXT';
+                if(day?.overtimeReports?.length!==1||extensionId!==expectedExtensionId||
                     segments[1]?.mixedOvertimeOriginalId!==id||segments.some(segment=>segment?.planned!==false||
                     segment.workDate!==date||segment.overtimeDate!==date||String(segment.attendanceInId)!==inId||
                     String(segment.attendanceOutId)!==outId))throw Error('雲端尚未確認完整兩段，請讀回原申報');
@@ -15086,7 +15090,7 @@ function p79OvertimePeriodLabel(report){
                         throw Error('雲端尚未確認混合加班原未休假額度，請讀回原申報');
                 }
                 segments.forEach((segment,index)=>api.verifySavedReport({
-                    id:index?id+'-MIX-EXT':id,rule:api.report(index?mixed.extensionRule:mixed.restRule)
+                    id:index?extensionId:id,rule:api.report(index?mixed.extensionRule:mixed.restRule)
                 },{report:segment}));
                 return segments;
             };
@@ -15870,6 +15874,9 @@ function p79OvertimePeriodLabel(report){
                 const overtimeFullTitle=[
                     electionPlanText,
                     mixedText,
+                    row.mixedOfficial&&row.overtimeReport.mixedLeaveCoverWork?.length?
+                        '併入加班的代班：'+row.overtimeReport.mixedLeaveCoverWork.map(part=>
+                            part.date+' '+formatDurationMinutes(part.minutes)).join('、')+'；時數只計一次':'',
                     mixedPreview?'完整出勤：'+mixedPreview.attendanceCode+'；原申報：'+row.overtimeReport.code+'；延時 '+mixedPreview.code+' 4h（規則 '+mixedPreview.ruleCode+'）；休息日 '+mixedPreview.restCode+' 8h；'+(mixedPreview.convertedTotal==null?'換算待核':'建議換算 '+mixedPreview.convertedTotal+'h')+'；僅顯示待核對建議，原申報未變更。':'',
                     extensionDisplay||priorityReviewText||splitPreview||electionPreview,
                     priorityReview?.row[0]==='延'?'建議正常班 '+priorityReview.row[4]+'-'+priorityReview.row[5]+'／加班 '+priorityReview.row[6]+'-'+priorityReview.row[7]:'',
