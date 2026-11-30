@@ -70,20 +70,19 @@ function decorateNav(){
 function homeNavAllowed(key,source){
  const s=account(),role=String(s.adminRole||s.role||'employee').toLowerCase();
  if(key==='settings')return ['admin','superadmin'].includes(role)&&!s.punchOnly;
- if(key==='history')return !!source&&!source.hidden&&!source.disabled&&source.style.display!=='none';
- if(role==='superadmin'&&!s.punchOnly)return true;
- if(role==='employee'||s.punchOnly)return false;
- return ['view','manage'].includes(String(s.systemPermissions?.[key]||'').toLowerCase());
+ // Reuse the homepage cards already evaluated from HR system permissions.
+ if(!['admin','superadmin'].includes(role)||s.punchOnly)return false;
+ return !!source&&!source.hidden&&!source.disabled&&source.style.display!=='none';
 }
 function buildHomeNav(){
  const nav=d.createElement('nav');nav.id='p79SevenNav';nav.setAttribute('aria-label','系統模組');
  const ids={attendance:'cardAttendance',schedule:'cardSchedule',leave:'cardLeave',hr:'cardHr',workhours:'cardWorkhours',efficiency:'cardEfficiency',history:'cardHistory'};
  order.forEach(key=>{
-  const source=d.getElementById(ids[key]),allowed=homeNavAllowed(key,source);
+  const source=d.getElementById(ids[key]);
+  if(!homeNavAllowed(key,source))return;
   const a=d.createElement('a');a.href='./'+paths[key];
   a.innerHTML=icon(key)+'<span>'+meta[key][0]+'</span><span class="p79-nav-arrow">›</span>';
   a.dataset.p79Decorated='1';
-  if(!allowed){a.setAttribute('aria-disabled','true');a.title='此帳號尚無此系統權限';}
   a.addEventListener('click',e=>{
    e.preventDefault();
    if(!homeNavAllowed(key,source))return;
@@ -213,7 +212,7 @@ function decorateHome(){const intro=d.querySelector('.p79-modern-home-intro');if
 function updateAccount(){const s=account();const name=String(s.name||s.empName||s.empId||'尚未登入');const role=String(s.adminRole||s.role||'');bar.querySelector('.p79-user-name').textContent=name;bar.querySelector('.p79-user-role').textContent=role==='superadmin'?'超級管理員':role==='admin'?'管理員':'登入狀態待確認';const date=new Intl.DateTimeFormat('zh-TW',{timeZone:'Asia/Taipei',year:'numeric',month:'long',day:'numeric',weekday:'long'}).format(new Date());d.querySelectorAll('.p79-page-date,.p79-home-date').forEach(x=>{x.textContent=date;});const greeting=d.querySelector('.p79-home-greeting');if(greeting)greeting.textContent='您好，'+name;}
 function openSearch(){if(!enabled())return;let dialog=d.getElementById('p79WorkspaceSearch');if(dialog){dialog.showModal();dialog.querySelector('input').focus();return;}
  dialog=d.createElement('dialog');dialog.id='p79WorkspaceSearch';dialog.setAttribute('aria-label','搜尋系統功能');dialog.innerHTML='<div class="p79-search-head"><label for="p79WorkspaceQuery">搜尋功能</label><button type="button" aria-label="關閉搜尋">✕</button></div><input id="p79WorkspaceQuery" type="search" placeholder="輸入模組、報表或功能名稱…" autocomplete="off"><div class="p79-search-results"></div><p class="p79-search-hint">只顯示目前帳號可使用的功能</p>';d.body.append(dialog);const input=dialog.querySelector('input'),result=dialog.querySelector('.p79-search-results');dialog.querySelector('button').onclick=()=>dialog.close();dialog.addEventListener('click',e=>{if(e.target===dialog)dialog.close();});dialog.addEventListener('close',()=>dialog.remove());
- function render(){result.replaceChildren();const q=input.value.trim().toLocaleLowerCase();const sources=[...shell.querySelectorAll('#p79SevenNav a'),...d.querySelectorAll('#p79SevenStandardMenu button[data-action]')].filter(x=>!x.disabled&&!x.hidden&&!['logout-system','reset-cloud','clearDeleted'].includes(x.dataset.action));sources.filter(x=>x.textContent.toLocaleLowerCase().includes(q)).forEach(source=>{const b=button(source.textContent.trim(),'p79-search-result','',()=>{dialog.close();source.click();});b.textContent=source.textContent.trim();result.append(b);});if(!result.children.length){const empty=d.createElement('p');empty.textContent='找不到符合的功能，請換個關鍵字。';result.append(empty);}}
+ function render(){result.replaceChildren();const q=input.value.trim().toLocaleLowerCase();const sources=[...shell.querySelectorAll('#p79SevenNav a'),...d.querySelectorAll('#p79SevenStandardMenu button[data-action]')].filter(x=>!x.disabled&&!x.hidden&&x.getAttribute('aria-disabled')!=='true'&&!['logout-system','reset-cloud','clearDeleted'].includes(x.dataset.action));sources.filter(x=>x.textContent.toLocaleLowerCase().includes(q)).forEach(source=>{const b=button(source.textContent.trim(),'p79-search-result','',()=>{dialog.close();source.click();});b.textContent=source.textContent.trim();result.append(b);});if(!result.children.length){const empty=d.createElement('p');empty.textContent='找不到符合的功能，請換個關鍵字。';result.append(empty);}}
  input.addEventListener('input',render);render();dialog.showModal();input.focus();}
 function syncHomePermissions(){const signature=JSON.stringify([...d.querySelectorAll('#systems .system-card')].map(x=>[x.id,x.hidden,x.disabled,x.style.display]));if(signature===homePermissionSignature){syncHomeFunctionMenu();return;}homePermissionSignature=signature;const old=shell.querySelector('#p79SevenNav'),nav=buildHomeNav();navObserver?.disconnect();old.replaceWith(nav);decorateNav();navObserver=new MutationObserver(decorateNav);navObserver.observe(nav,{childList:true});const ids={attendance:'cardAttendance',schedule:'cardSchedule',workhours:'cardWorkhours',efficiency:'cardEfficiency',hr:'cardHr',history:'cardHistory'};const quick=d.querySelector('.p79-quick-grid');if(quick){quick.replaceChildren();Object.entries(ids).forEach(([k,id])=>{const source=d.getElementById(id);if(!source||source.hidden||source.disabled||source.style.display==='none')return;quick.append(button(source.querySelector('.name')?.textContent?.trim()||meta[k][0],'p79-quick-link',icon(k)+'<span>'+(source.querySelector('.name')?.textContent?.trim()||meta[k][0])+'</span>',()=>source.click()));});}syncHomeFunctionMenu();}
 function sync(){frame=0;const on=enabled();d.body.classList.toggle('p79-workspace',!!on);if(!on){d.body.classList.remove('p79-nav-open','p79-nav-collapsed');d.getElementById('p79WorkspaceSearch')?.close();return;}if(!shell&&!buildShell())return;if(home)syncHomePermissions();updateAccount();
