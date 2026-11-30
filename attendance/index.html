@@ -1085,20 +1085,20 @@ body[data-p79-system="attendance"] #attendanceRecordsToolbar #attendanceExcelLoa
    申報時數、已申報、預排與稽核資訊僅於滑鼠移入或鍵盤聚焦時顯示。
    尚未有正式代碼的實際超時估算仍可辨識，避免遺漏未申報加班。 */
 #adminRecordsTableBody td[data-p79-overtime-hours] { cursor: help; }
-/* V166: force both warning cells above shared striped table/theme styles. */
+/* V168: red text only; retain original table background, borders and font weight. */
 html body[data-p79-system="attendance"] #adminRecordsTableBody tr td[data-p79-short-reported="1"] {
-  background-color: #fee2e2 !important; color: #991b1b !important; font-weight: 800 !important;
+  color: #dc2626 !important;
 }
 html body[data-p79-system="attendance"] #adminRecordsTableBody tr td[data-p79-short-reported="1"] .p79-overtime-code-visible,
 html body[data-p79-system="attendance"] #adminRecordsTableBody tr td[data-p79-short-reported="1"] .p79-overtime-primary-visible {
-  color: #991b1b !important;
+  color: #dc2626 !important;
 }
 html.dark body[data-p79-system="attendance"] #adminRecordsTableBody tr td[data-p79-short-reported="1"] {
-  background-color: #450a0a !important; color: #fecaca !important;
+  color: #f87171 !important;
 }
 html.dark body[data-p79-system="attendance"] #adminRecordsTableBody tr td[data-p79-short-reported="1"] .p79-overtime-code-visible,
 html.dark body[data-p79-system="attendance"] #adminRecordsTableBody tr td[data-p79-short-reported="1"] .p79-overtime-primary-visible {
-  color: #fecaca !important;
+  color: #f87171 !important;
 }
 #adminRecordsTableBody td[data-p79-overtime-hours] .p79-overtime-code-visible,
 #adminRecordsTableBody td[data-p79-overtime-hours] .p79-overtime-primary-visible {
@@ -15907,7 +15907,7 @@ function getManualPairRecordAnchor(record) {
             const reviewBadge=changed?'<span class="ml-1 rounded bg-amber-100 px-1.5 py-0.5 text-[10px] font-bold text-amber-900">'+(planned.reviewState==='tentative'?'暫估／未簽退':'完整打卡已核對／待同步')+'</span>':'';
             const original=changed?'<div class="text-[10px] text-amber-800">原雲端申報：'+escapeText(planned.originalCode)+'（尚未改寫）</div>':'';
             // 只有正式申報的班別代碼才顯示在加班欄：國、休、例、代、延等都適用。
-            const visible=visibleCode?'<div class="p79-overtime-code-visible '+(shortReportedAttendance?'text-rose-800 dark:text-rose-200':'text-cyan-700 dark:text-cyan-300')+'">'+escapeText(visibleCode)+'</div>':estimatedText;
+            const visible=visibleCode?'<div class="p79-overtime-code-visible '+(shortReportedAttendance?'text-red-600 dark:text-red-400':'text-cyan-700 dark:text-cyan-300')+'">'+escapeText(visibleCode)+'</div>':estimatedText;
             // 所有申報狀態和時數都移到 hover / focus 區；不得重複顯示在主欄。
             const hours=Number(planned.minutes);
             const extensionHint=visibleCode!==code&&planned.report?
@@ -16673,7 +16673,7 @@ function getManualPairRecordAnchor(record) {
                 const shortReportedAttendance = attendanceMinutes !== null && attendanceMinutes < 480
                     && (!!visibleSavedReport || (overtimeSubmissionState === 'reported'
                     && p79AttendanceOvertimeSubmissionState(row, reportEmployee, overtimeView, true) === 'reported'));
-                const shortAttendanceClass = 'bg-rose-100 text-rose-800 dark:bg-rose-950 dark:text-rose-200';
+                const shortAttendanceClass = 'text-red-600 dark:text-red-400';
                 const shortAttendanceTitle = '已有加班紀錄，但實際出勤未滿8小時（'+formatDurationMinutes(attendanceMinutes || 0)+'），請核對；提醒不代表已核准，不改動原申報';
                 const canReportThisRow = p79CanReportOvertime()
                     && !row.overlapIssue
