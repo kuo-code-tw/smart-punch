@@ -265,6 +265,19 @@ function balance(emp,roster,month,snapshot=null,employmentStart=null){
    ledger.push({date:d,kind:'off',category:'休',actual,verifiedNoWorkRest:true,statusNote:'正式考勤已核實原排工作班整班無卡，依排班畫面判休，計入休息日額度'});
    continue;
   }
+  // Verified no-work on an originally scheduled rest day remains rest,
+  // including cancelled cover preplans crossing an election day.
+  const originalRest=String(m.reportOriginalShift??m.overtimeOriginalShift??'').trim();
+  if(confirmedReport(m,r)&&r.planned===true&&cats.includes(originalRest)&&
+     g.P79RestAttendance?.verifiedNoWork?.(snapshot,emp.empId,d)===true&&
+     !g.P79RestAttendance?.isLeaveDay(snapshot,emp.empId,d,roster)&&!hasActiveExtraReport(m)){
+   const category=cats.includes(m.restCategory)?m.restCategory:originalRest;
+   off[category]++;
+   ledger.push({date:d,kind:'off',category,actual:'rest',reportId:r.id,
+     statusNote:'原排休，預排未出勤已核實；恢復休假額度，不計未休假加班'});
+   conflicts.push({date:d,reportId:r.id,reason:'原排休且已核實未出勤，預排不得轉正式申報；原紀錄待核對取消'});
+   continue;
+  }
   if(electionProtected.has(d)){
    const conflict=confirmedReport(m,r)&&r.planned===true&&isMonthlyRestDeclaration(r,m)&&!/^選/.test(String(r.code||''))&&!/選舉|投票/.test(String(r.typeName||''));
    ledger.push({date:d,kind:conflict?'specialDayPreplanConflict':'election',category:'',actual,reportId:r?.id,statusNote:conflict?'一般未休假預排與選舉日重疊，原紀錄待更正':'選舉日獨立計算，不占例休國額度'});
@@ -407,7 +420,14 @@ function balance(emp,roster,month,snapshot=null,employmentStart=null){
  const totalRemaining=Math.max(0,totalQuota-totalOccupied);
  const categoryExcess=Object.fromEntries(cats.map(c=>[c,Math.max(0,off[c]+reserved[c]+reported[c]-counts[c])]));
  const quotaBlocked=evidenceReady&&(totalExcess>0||cats.some(c=>categoryExcess[c]>0));
- const absenceReviewPending=snapshot?.requiresVerifiedAbsence===true&&(!snapshot?.attendanceEvidence?.absenceAuditReady||
+ const unresolvedRestPlans=dates.filter(d=>{
+  const m=roster.__meta?.[d]||{},r=m.overtimeReport;
+  return d<today()&&confirmedReport(m,r)&&r.planned===true&&
+   cats.includes(String(m.reportOriginalShift??m.overtimeOriginalShift??'').trim())&&
+   ['rest','unknown','missing'].includes(g.P79RestAttendance?.state(snapshot,emp.empId,d))&&
+   g.P79RestAttendance?.verifiedNoWork?.(snapshot,emp.empId,d)!==true;
+ });
+ const absenceReviewPending=snapshot?.requiresVerifiedAbsence===true&&(unresolvedRestPlans.length>0||!snapshot?.attendanceEvidence?.absenceAuditReady||
   dates.some(d=>d<today()&&['早','中','晚'].includes(String(roster[d]||'').trim())&&
     !typhoonProtected.has(d)&&!g.P79RestAttendance?.isLeaveDay(snapshot,emp.empId,d,roster)&&
     !confirmedReport(roster.__meta?.[d]||{},roster.__meta?.[d]?.overtimeReport)&&
@@ -1049,6 +1069,8 @@ function monthlyQuotaRequiresCheck(draft,meta={}){
  if(!cats.includes(rule.category)||/^[選颱]/.test(String(rule.code||''))||draft.leaveHandoffId||draft.forEmpId||meta.forEmpId||meta.coverAssignmentId)return false;
  const monthly=draft.monthlyRestEightHour===true||!!draft.monthlyRestPlanMonth||monthlyRestReportApplies({...rule,note:draft.note},meta)||existing?.id===draft.id&&monthlyRestReportApplies(existing,meta);
  if(!monthly)return false;
+ // Finalizing a saved plan must recheck the whole month.
+ if(existing?.planned===true&&draft.plannedReview===true)return true;
  return !(existing?.id&&String(existing.id)===String(draft.id)&&existing.category===rule.category&&monthlyRestReportApplies(existing,meta));
 }
 function monthlyQuotaWriteIssue(snapshot,emp,month,category,date,reportId){
@@ -1060,6 +1082,11 @@ function monthlyQuotaWriteIssue(snapshot,emp,month,category,date,reportId){
  let b;try{b=balance(emp,roster,month,snapshot);}catch(e){return String(e.message||e);}
  if(b.quotaAudit?.absenceReviewPending)return '原排工作日無卡狀態尚未完成正式核對，不再新增';
  if(b.quotaAudit?.quotaBlocked)return '已有例／休／國超額，停止新增，請先核對既有申報及預排';
+ // A valid reservation consumes its own slot; do not require a second slot.
+ if(existing?.planned===true&&String(existing.id)===String(reportId)&&existing.category===category){
+  if(b.ledger.some(x=>x.date===date&&x.reportId===existing.id&&x.kind==='reportedPendingAttendance'))return '';
+  return '原預排已不占有效未休假額度，不得轉正式申報；請核對取消';
+ }
  if(!b.dates.includes(date)||!(b.remaining[category]>0))return '最新雲端'+category+'額度不足，不再新增';
  return '';
 }
