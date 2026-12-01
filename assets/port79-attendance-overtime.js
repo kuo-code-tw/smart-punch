@@ -203,14 +203,28 @@ function p79ReviewCloudRead(month){
   finally{clearTimeout(tm);state.pending=false;if(p79ReviewCloudCache.get(key)===state&&p79ReviewCloudToken()===token)refreshCurrentStrip();}
  })();return state.task;
 }
+// Retry reads and explicit lock refusals. An ambiguous write is never replayed.
+async function p79ReviewCloudRequest(send,token,signal,readOnly=false){
+ for(let attempt=0;;attempt++){
+  if(signal.aborted)throw new DOMException('雲端讀取逾時','AbortError');
+  if(p79ReviewCloudToken()!==token)throw Error('查核期間登入已改變');
+  const response=await send(),data=await response.json();
+  const retryable=data?.ok===false&&data.retryable===true&&
+   (readOnly||data.rejectedBeforeWrite===true);
+  if(!retryable)return {response,data};
+  if(attempt===3)throw Error('雲端持續忙碌，已自動重試三次，請稍後再查核');
+  const delay=Math.min(5000,Math.max(1500*(attempt+1),Number(data.retryAfterMs)||0));
+  await new Promise(resolve=>setTimeout(resolve,delay));
+ }
+}
 async function p79ReviewCloudWrite(date,signature,checked,token){
  const base=typeof getActiveGasUrl==='function'?String(getActiveGasUrl()||''):'';
  if(!base||!token||p79ReviewCloudToken()!==token)throw Error('登入狀態已失效');
  const ctl=new AbortController(),tm=setTimeout(()=>ctl.abort(),30000);
  try{
-  const r=await g.fetch(base,{method:'POST',headers:{'Content-Type':'text/plain;charset=utf-8'},
-   body:JSON.stringify({action:'setOvertimeDateReviewState',gcToken:token,date,fingerprint:signature,checked}),signal:ctl.signal});
-  const d=await r.json();
+  const body=JSON.stringify({action:'setOvertimeDateReviewState',gcToken:token,date,fingerprint:signature,checked});
+  const {response:r,data:d}=await p79ReviewCloudRequest(()=>g.fetch(base,{method:'POST',
+   headers:{'Content-Type':'text/plain;charset=utf-8'},body,signal:ctl.signal}),token,ctl.signal);
   if(!r.ok||d?.ok!==true||d.action!=='setOvertimeDateReviewState'||d.date!==date||
      d.fingerprint!==signature||d.checked!==checked)throw Error(d?.error||'GAS 尚未部署雲端核對儲存接口');
   if(p79ReviewCloudToken()!==token)throw Error('查核期間登入已改變');
@@ -437,13 +451,17 @@ async function recheckAndMarkReviewed(date,checked=true){
    url.searchParams.set('gcToken',token);
    url.searchParams.set('month',month);
    url.searchParams.set('_',String(Date.now()));
-   const response=await g.fetch(url.toString(),{cache:'no-store',signal:controller.signal});
-   let data=await response.json();
+   const {response,data:snapshot}=await p79ReviewCloudRequest(
+    ()=>g.fetch(url.toString(),{cache:'no-store',signal:controller.signal}),token,controller.signal,true);
+   let data=snapshot;
    if(!response.ok||data?.ok!==true)throw Error(data?.error||'雲端未完成正式資料核對');
    let attendanceConfirmation=null;
    if(data.plannedRestAttendanceVersion===1&&data.plannedRestAttendanceCanConfirm===true){
-    const receipt=await g.fetch(base,{method:'POST',headers:{'Content-Type':'text/plain;charset=utf-8'},body:JSON.stringify({action:'confirmAttendanceDayAndReconcile',gcToken:token,date,expectedRevision:data.revision,requestId:'ATTCONF-'+g.crypto.randomUUID()}),signal:controller.signal});
-    const result=await receipt.json();
+    const body=JSON.stringify({action:'confirmAttendanceDayAndReconcile',gcToken:token,date,
+     expectedRevision:data.revision,requestId:'ATTCONF-'+g.crypto.randomUUID()});
+    const {response:receipt,data:result}=await p79ReviewCloudRequest(
+     ()=>g.fetch(base,{method:'POST',headers:{'Content-Type':'text/plain;charset=utf-8'},body,
+      signal:controller.signal}),token,controller.signal);
     if(!receipt.ok||result?.ok!==true||result.plannedRestAttendanceVersion!==1||result.date!==date||!Array.isArray(result.schedules))throw Error(result?.error||'正式考勤確認未完成，未標記查核成功');
     attendanceConfirmation=result;data=result;
    }
