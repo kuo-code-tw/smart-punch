@@ -362,7 +362,17 @@ function create(ctx){
    return changed||!s.evidence.complete||now()-s.evidence.checkedAt>=60000?
      refresh(month):Promise.resolve(s.evidence);
  }
- return{refresh,status,refreshIfStale};
+ // Confirmed attendance writes invalidate cached physical months and any
+ // older in-flight audit, including cross-midnight neighbor month reads.
+ function refreshAfterWrite(month){
+   const prior=status(month);
+   reads.clear();
+   states.clear();
+   if(prior.token===ctx.token()&&prior.evidence?.complete===true)
+     states.set(month,{...prior,pending:false});
+   return refresh(month);
+ }
+ return{refresh,status,refreshIfStale,refreshAfterWrite};
 }
 g.P79ScheduleRestEvidence={create,detectNightSplitRest};
 })(window);

@@ -33,7 +33,7 @@
 <script src="../assets/port79-overtime-reason.js?v=20261030-readonly-audit-v4"></script>
 <script src="../assets/port79-monthly-rest-overtime.js?v=20261123-true-simple-official-v2&fullRoster=20261124-v21&reconcile=20261028-shared-v2&exempt=20261028-typhoon-v3&tdz=20261030-options-v1&noWork=20261106&result=20261125-confirmed-popup-v1&electionGuard=20261127-v1&leaveQuota=20261127-v139&actualElection=20261129-v140b&electionQuota=20261129-v141&absenceAudit=20261129-v1&manualDateRange=20261130-v2&manualFormalDate=20261130-v1"></script>
 <script src="../assets/port79-schedule-rest-summary.js?v=20261030-confirmed-rest-count&leaveQuota=20261127-v139"></script>
-<script src="../assets/port79-schedule-rest-evidence.js?v=20261129-calendar-pairs-v152"></script>
+<script src="../assets/port79-schedule-rest-evidence.js?v=20261202-attendance-write-sync-v153"></script>
 <script src="../assets/port79-schedule-transfer-roles.js?v=20261125-export-overtime-option-v1"></script>
 <script id="p79-default-light-v20261001">
 (function(){
@@ -4224,7 +4224,16 @@ document.documentElement.dataset.p79SchedulePage=new URLSearchParams(location.se
           if(ok)lastOvertimeNotification=raw;
         }).catch(error=>console.warn('加班修改後排班讀回失敗：',error));
       };
+      let attendanceWriteRefreshTimer=null;
       window.addEventListener('storage',event=>{
+        if(event.key==='port79_attendance_sync_notice_v1'&&event.newValue){
+          clearTimeout(attendanceWriteRefreshTimer);
+          attendanceWriteRefreshTimer=setTimeout(()=>{
+            const month=currentScheduleMonthKey();
+            if(currentPort79SsoToken()&&/^\d{4}-\d{2}$/.test(month)&&employees.length)
+              void p79ScheduleRestClient().refreshAfterWrite(month);
+          },150);
+        }
         if(event.key==='p79_schedule_overtime_changed_v1')refreshChangedOvertime();
         if(event.key==='p79_leave_data_changed_v1'&&event.newValue){
           try{
@@ -8629,13 +8638,13 @@ async function p79SaveScheduleOvertimeDraft(draft){
       // may display 打卡待核; a verified no-punch day still becomes 休.
       const scheduledRest=['休','例','國','颱','年','特','事','病','公','喪','離','離職'].includes(rosterShift);
       const evidenceReady=ctx.attendanceEvidence?.complete===true;
-      const punchPending=!scheduledRest&&evidenceReady&&attendanceState==='missing'&&
+      const regularRest=['休','例','國'].includes(rosterShift);
+      const punchPending=(!scheduledRest||regularRest)&&evidenceReady&&attendanceState==='missing'&&
         dayStr<scheduleTaipeiTodayKey()&&!ownApprovedLeave;
       const attendanceUnverified=!scheduledRest&&!evidenceReady&&
         dayStr<scheduleTaipeiTodayKey()&&!ownApprovedLeave;
       const shiftVal=noPunchRest?'休':actualShift||
         (verifiedRestAttendance||pairedWork&&rosterShift==='待排班'||pairedWork&&['休','例','國'].includes(rosterShift)?'已出勤':
-        scheduledRest?rosterShift:
         punchPending?'打卡待核':rosterShift);
       // Prefer the checked monthly ledger; if it is not ready yet, retain the
       // shared automatic allocation instead of resetting a valid 國 to 休.
