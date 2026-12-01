@@ -6,7 +6,8 @@
 <meta name="theme-color" content="#eaf4ff">
 <title>碼頭進出站管理｜79碼頭</title>
 <link rel="stylesheet" href="./gate-dashboard.css?v=20261201-four-directions-v1">
-<script defer src="./gate-dashboard.js?v=20261201-four-directions-v1"></script>
+<script defer src="https://cdn.sheetjs.com/xlsx-0.20.3/package/dist/xlsx.full.min.js"></script>
+<script defer src="./gate-dashboard.js?v=20261201-export-file-v1"></script>
 <script>
 (function(){
   if(new URLSearchParams(location.search).get('embed')!=='1'||window.parent===window)return;
@@ -46,6 +47,7 @@
       <button class="mode selected" id="modeDay" aria-pressed="true">▣　日統計</button>
       <button class="mode" id="modeMonth" aria-pressed="false">▦　月統計</button>
       <button class="mode" id="modeYear" aria-pressed="false">▤　年統計</button>
+      <button type="button" class="mode" id="exportFile" title="匯出所選期間的正式統計資料">⇩　匯出檔案</button>
     </div>
     <div class="filter-spacer"></div>
     <span class="picker-label">▣　統計日期</span>
