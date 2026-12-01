@@ -1,4 +1,5 @@
 <!DOCTYPE html>
+<!-- PORT79 2026.12.01 CROSS-MONTH-IDENTITY: preserve distinct dated events when archive IDs repeat; merge all available boundary sources. -->
 <!-- PORT79 2026.12.01 CROSS-MONTH-BOUNDARY: explicit center, two-day boundary, fallback sources, bounded automatic retries. -->
 <html data-p79-design="vessel" lang="zh-TW" class="light">
 <head>
@@ -24198,11 +24199,15 @@ window.p79AttendanceRecordCounts = function(){
     if(!r||typeof r!=='object')return out;
     const id=String(r.id??'').trim();
     const ty=getAttendanceRecordType(r);
-    if(id)out.push('ID:'+id+'|TYPE:'+ty);
+    // Imported IDs can repeat across monthly archives. Scope aliases to the actual worker and event time.
+    const worker=String(r.attNo||r.empId||r.name||'').replace(/\s+/g,'').toUpperCase();
+    const eventTime=String(r.timeStr||'').trim();
+    const normalizedTime=normalizeImportedAttendanceTime(eventTime)||eventTime;
+    if(id&&worker&&normalizedTime)out.push('ID:'+id+'|WORKER:'+worker+'|TIME:'+normalizedTime+'|TYPE:'+ty);
     const ev=String(getAttendanceImportEventKey(r)||'').trim();
     if(ev)out.push('EV:'+stripManualPairSuffixFromEventKey(ev)+'|TYPE:'+ty);
     const src=String(r.sourceEventKey||'').trim();
-    if(src)out.push('SRC:'+stripManualPairSuffixFromEventKey(src)+'|TYPE:'+ty);
+    if(src&&worker&&normalizedTime)out.push('SRC:'+stripManualPairSuffixFromEventKey(src)+'|WORKER:'+worker+'|TIME:'+normalizedTime+'|TYPE:'+ty);
     const emp=String(r.attNo||r.empId||r.name||'').replace(/\s+/g,'').toUpperCase();
     const tm=normalizeImportedAttendanceTime(r.timeStr);
     if(emp&&tm&&ty!=='OTHER')out.push(`RAW:${emp}|${tm}|${ty}`);
@@ -24429,7 +24434,8 @@ window.p79AttendanceRecordCounts = function(){
     const days=new Set([edge,month<center?edge-1:edge+1].map(d=>month+'-'+String(d).padStart(2,'0')));
     const atEdge=r=>days.has(String(getAttendanceDateKey(r.timeStr||r.time||r.dateTime||'')||'').slice(0,10).replaceAll('/','-'));
     const groups=replies.map(r=>r.status==='fulfilled'?normRows(r.value.records):[]);
-    if(replies.some(r=>r.status==='rejected')||!groups.some(rows=>rows.some(atEdge))){
+    // A nonempty archive is not proof that every worker's boundary punch is present.
+    {
       // Archived data or a partial raw reply must not silently hide the matching event.
       const fallback=await Promise.allSettled([
         readApi('getAttendanceMonthData',{month},`跨月相容邊界 ${month}`,30000),
@@ -24438,22 +24444,7 @@ window.p79AttendanceRecordCounts = function(){
       fallback.forEach(r=>{if(r.status==='fulfilled')groups.push(normRows(r.value.records));});
       if(fallback.every(r=>r.status==='rejected')&&replies.some(r=>r.status==='rejected'))throw new Error('跨月邊界尚未完整讀取');
     }
-    const primary=groups[0].filter(atEdge);
-    const seen=new Set(primary.flatMap(stableAliasKeys));
-    const extra=groups.slice(1).flat().filter(r=>{
-      if(!atEdge(r))return false;
-      const keys=stableAliasKeys(r);
-      if(keys.some(k=>seen.has(k))){
-        const index=primary.findIndex(p=>stableAliasKeys(p).some(k=>keys.includes(k)));
-        if(index>=0){
-          const precise=p79AttendancePreciseVersion(primary[index],r);
-          if(precise===r)primary[index]=r;
-        }
-        return false;
-      }
-      keys.forEach(k=>seen.add(k));return true;
-    });
-    return [...primary,...extra];
+    return losslessMerge(groups.map(rows=>rows.filter(atEdge)));
   }
 
   async function syncMonth(month, options={}){
