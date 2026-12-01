@@ -1,4 +1,5 @@
 <!DOCTYPE html>
+<!-- PORT79 2026.12.01: authenticated cross-device schedule title catalog and month inheritance. -->
 <html data-p79-design="vessel" lang="zh-TW">
 <head><script src="../assets/port79-official-calendar.js?v=20261023-1"></script><script>window.P79ManagementOptimizationMode=true;</script>
 <script src="../assets/port79-special-overtime.js?v=20261023-date-editor&election=20261129-v140b"></script><script src="../assets/port79-special-days-editor.js?v=20261027-cloud-v60"></script><script src="../assets/port79-typhoon-leave-sync.js?v=20261025-1"></script>
@@ -2928,12 +2929,25 @@ document.documentElement.dataset.p79SchedulePage=new URLSearchParams(location.se
         return Array.isArray(names)?names.map(p79ScheduleValidCustomRole).filter(Boolean):[];
       }))];
     }
+    function p79ScheduleMergeCustomRoles(...lists){
+      const roles=new Map();
+      for(const list of lists)for(const value of list||[]){
+        const name=p79ScheduleValidCustomRole(value),key=p79ScheduleTitleKey(name);
+        if(name&&!roles.has(key))roles.set(key,name);
+      }
+      return [...roles.values()];
+    }
     function p79ScheduleCurrentCustomRoles(){
       if(typeof p79ScheduleCloudRows==='undefined'||typeof currentScheduleMonthKey!=='function')return [];
       const month=currentScheduleMonthKey();
       const inherited=typeof p79ScheduleInheritedCatalog==='undefined'?null:p79ScheduleInheritedCatalog;
-      return !p79ScheduleCloudRows.length&&inherited?.month===month&&inherited.token===currentPort79SsoToken()?inherited.roles:
-        p79ScheduleCustomRoles(p79ScheduleCloudRows,month);
+      const token=typeof currentPort79SsoToken==='function'?currentPort79SsoToken():'';
+      const history=typeof p79ScheduleRoleHistory==='undefined'?null:p79ScheduleRoleHistory;
+      return p79ScheduleMergeCustomRoles(
+        p79ScheduleCustomRoles(p79ScheduleCloudRows,month),
+        !p79ScheduleCloudRows.length&&inherited?.month===month&&inherited.token===token?inherited.roles:[],
+        history?.month===month&&history.token===token?history.roles:[]
+      );
     }
     function p79ScheduleAttachCustomRoles(rows,month,roles){
       // Preserve all rows, days, leave/overtime metadata and personnel fields.
@@ -2986,10 +3000,25 @@ document.documentElement.dataset.p79SchedulePage=new URLSearchParams(location.se
         try{
           const url=new URL(GAS_URL);
           for(const [key,value] of Object.entries({action:'hrGetOrgOptions',token:auth,gcToken:auth,fresh:'1',_:Date.now()}))url.searchParams.set(key,value);
-          const res=await fetch(url.toString(),{cache:'no-store',redirect:'follow',signal:ctl.signal});
-          if(!res.ok)throw Error('人資設定讀取 HTTP '+res.status);
-          const payload=await res.json();
-          if(payload?.ok!==true||payload.fromCache===true||payload.retryable)throw Error(String(payload?.error||'人資雲端設定未核對'));
+          const read=async target=>{
+            const res=await fetch(target.toString(),{cache:'no-store',redirect:'follow',signal:ctl.signal});
+            if(!res.ok)throw Error('人資設定讀取 HTTP '+res.status);
+            const payload=await res.json();
+            if(payload?.ok!==true||payload.fromCache===true||payload.retryable)throw Error(String(payload?.error||'人資雲端設定未核對'));
+            // Accept only an independently validated organization configuration.
+            p79ScheduleParseHiddenTitles(payload.config);
+            return payload;
+          };
+          let payload;
+          try{payload=await read(url);}
+          catch(primaryError){
+            if(ctl.signal.aborted||auth!==currentPort79SsoToken())throw primaryError;
+            // Schedule-only accounts may be denied the HR-specific endpoint.
+            // Use only the config actually returned by the existing authorized
+            // general read; no elevated token, no bypass, no synthetic policy.
+            const fallback=new URL(url.toString());fallback.searchParams.set('action','getData');
+            try{payload=await read(fallback);}catch(_){throw primaryError;}
+          }
           const hidden=p79ScheduleParseHiddenTitles(payload.config);
           const org=p79ScheduleReadOrgChoices(payload.config);
           if(auth!==currentPort79SsoToken())throw Error('登入已變更，請重新核對人資設定');
@@ -3483,7 +3512,7 @@ document.documentElement.dataset.p79SchedulePage=new URLSearchParams(location.se
       port79ScheduleAutoSyncBusy = true;
       try {
         for (let attempt=1; attempt<=retryCount; attempt++) {
-          const ok = await loadCloudData(false);
+          const ok = await loadCloudData(false,['login','manual','manual-cloud-sync','month'].includes(reason));
           if (ok) {
             port79ScheduleLastAutoSyncAt = Date.now();
             const yearMonth = document.getElementById('month-picker')?.value;
@@ -4675,6 +4704,55 @@ function p79EmployeeDateEligible(emp,date) {
 
     let p79ScheduleCloudRows=[];
     let p79ScheduleInheritedCatalog=null;
+    // Read-only, account/month-scoped catalog recovery. Current official roster
+    // rows remain authoritative; older rows contribute names only, never staff,
+    // shifts, attendance, permissions or assignments. A previously populated
+    // month must inherit names too, not just an empty newly opened month.
+    let p79ScheduleRoleHistory=null;
+    async function p79RefreshScheduleRoleHistory(month,token,force=false){
+      if(!token||token!==currentPort79SsoToken()||month!==currentScheduleMonthKey()||
+         month<scheduleTaipeiTodayKey().slice(0,7))return false;
+      let state=p79ScheduleRoleHistory;
+      if(!state||state.month!==month||state.token!==token){
+        state={month,token,roles:[],at:0,pending:null};
+        p79ScheduleRoleHistory=state;
+      }
+      if(state.pending)return state.pending;
+      if(!force&&state.at&&Date.now()-state.at<120000)return true;
+      const active=()=>p79ScheduleRoleHistory===state&&month===currentScheduleMonthKey()&&
+        token===currentPort79SsoToken()&&p79ScheduleHasOfficialData();
+      const task=(async()=>{
+        try{
+          let roles=[];
+          // The most recent verified nonempty role catalog is the carry-forward
+          // source. Look past old snapshots without a catalog, at most four months.
+          for(let distance=1;distance<=4;distance++){
+            const previous=p79ScheduleGroupPreviousMonth(month,distance);
+            if(!previous||!active())return false;
+            const source=await p79ScheduleReadGuardMonth(previous);
+            if(!active())return false;
+            roles=p79ScheduleCustomRoles(source.rows,previous);
+            if(roles.length)break;
+          }
+          if(!active())return false;
+          const changed=JSON.stringify(state.roles)!==JSON.stringify(roles);
+          state.roles=roles;state.at=Date.now();
+          if(changed){
+            // Refresh the catalog and selectors without writing any roster data.
+            window.p79OrgScope?.sync?.();
+            buildRoleTabsAndRender();
+          }
+          return true;
+        }catch(error){
+          // Retain the last verified same-account catalog on transport failure.
+          state.at=Date.now();
+          console.warn('共用排班職稱繼承尚未核對',String(error?.message||error));
+          return false;
+        }
+      })();
+      state.pending=task;
+      try{return await task;}finally{if(state.pending===task)state.pending=null;}
+    }
     async function p79ReadNewMonthPersonnel(month,token){
       // Only use a verified earlier cloud snapshot. Never write to the source month.
       for(let distance=1;distance<=4;distance++){
@@ -4861,7 +4939,7 @@ function p79EmployeeDateEligible(emp,date) {
 
     }
 
-    async function loadCloudData(showAlert = false) {
+    async function loadCloudData(showAlert = false, forceFullRead = false) {
       const requestMonth=currentScheduleMonthKey();
       const requestEpoch=p79SchedulePreviewEpoch;
       const requestToken=currentPort79SsoToken();
@@ -4882,7 +4960,7 @@ function p79EmployeeDateEligible(emp,date) {
         const timer = controller ? setTimeout(() => controller.abort(), 25000) : null;
         let data;
         try {
-          data=await window.Port79DataCache?.readScheduleMonthDelta?.(requestMonth,{
+          if(!forceFullRead)data=await window.Port79DataCache?.readScheduleMonthDelta?.(requestMonth,{
             url:GAS_URL,credential:token,signal:controller?.signal
           });
           if(!data){
@@ -4898,7 +4976,7 @@ function p79EmployeeDateEligible(emp,date) {
           if(p79ScheduleCloudReadController===controller)p79ScheduleCloudReadController=null;
         }
         if(requestMonth!==currentScheduleMonthKey()||requestEpoch!==p79SchedulePreviewEpoch||requestToken!==currentPort79SsoToken())return false;
-        if (!data.ok) throw new Error(data.error || '讀取失敗');
+        if (!data.ok||data.fromCache===true||data.retryable) throw new Error(data.error || '正式雲端班表尚未核對');
         if(!Array.isArray(data.employees)||!Array.isArray(data.schedules)||(data.month&&String(data.month)!==requestMonth))throw new Error('排班資料不完整或月份不符，已保留目前畫面');
 
         // 10 月正式歷史表遺失時：只在原月份顯示備援，不能賦予寫入權。
@@ -4992,6 +5070,7 @@ function p79EmployeeDateEligible(emp,date) {
           p79ScheduleGroupHistoryUnverifiedMonth='';
         }
         p79ConfirmScheduleSource(data,requestMonth,requestStartedAt,requestViewer,token);
+        void p79RefreshScheduleRoleHistory(requestMonth,token,forceFullRead);
         // Re-enable authorized controls as soon as the official receipt arrives.
         applyScheduleAccessUi();
         // The cloud receipt and its formal overtime metadata are now trusted.
@@ -5256,7 +5335,7 @@ function p79EmployeeDateEligible(emp,date) {
         const response=await fetch(url,{cache:'no-store',redirect:'follow',signal:controller.signal});
         if(!response.ok)throw Error('HTTP '+response.status);
         const data=await response.json();
-        if(data?.ok!==true||!Array.isArray(data.schedules)||
+        if(data?.ok!==true||data.fromCache===true||data.retryable||!Array.isArray(data.schedules)||
            data.month&&String(data.month)!==month)
           throw Error(String(data?.error||'雲端返回不完整月份資料'));
         const rows=data.schedules.map(r=>({...r,month:r.month||month}));
@@ -5659,7 +5738,7 @@ function p79EmployeeDateEligible(emp,date) {
           const version=p79ScheduleLocalMutationVersion;
           await p79ScheduleVerifyBeforeWrite(month,version);
           // No roster regeneration, personnel override or attendance recalculation here.
-          const roles=p79ScheduleCustomRoles(p79ScheduleCloudRows,month);
+          const roles=p79ScheduleCurrentCustomRoles();
           const schedules=p79ScheduleAttachCustomRoles(p79ScheduleCloudRows,month,[...roles,name]);
           const payload={action:'syncSchedules',month,schedules,expectedEmployeeCount:schedules.length,saveRequestId:p79CreateScheduleSaveRequestId()};
           if(p79ScheduleBaseDigest)payload.expectedScheduleDigest=p79ScheduleBaseDigest;
@@ -10703,7 +10782,7 @@ html #app-main-container .p79-month-schedule-table .p79-rest-election,html.dark 
 html #app-main-container .p79-month-schedule-table .p79-rest-typhoon,html.dark #app-main-container .p79-month-schedule-table .p79-rest-typhoon,#app-main-container [title^="颱風日｜保留原排"]{background:#e9ddfa!important;color:#7040a0!important}
 
 </style>
-<script>window.Port79OrgContext.configure({system:'schedule',container:()=>document.getElementById('p79ScheduleOrgFilterHost'),people:()=>employees.map(e=>({...e,jobTitle:e.role})),choices:()=>p79ScheduleCanonicalOrg,visibleChoice:(kind,value)=>kind!=='jobTitles'||!p79ScheduleTitleHidden(value),render:()=>{if(activeRoleTab==='EMP_MGMT')renderEmployeeManagementView();else renderRoleScheduleView();}});</script>
+<script>window.Port79OrgContext.configure({system:'schedule',container:()=>document.getElementById('p79ScheduleOrgFilterHost'),people:()=>employees.map(e=>({...e,jobTitle:e.role})),choices:()=>({...p79ScheduleCanonicalOrg,jobTitles:p79ScheduleViewRoles()}),visibleChoice:(kind,value)=>kind!=='jobTitles'||!p79ScheduleTitleHidden(value),render:()=>{if(activeRoleTab==='EMP_MGMT')renderEmployeeManagementView();else renderRoleScheduleView();}});</script>
 <script id="p79-schedule-two-page-controller">
 /* Router changes only visibility and URL; no second schedule store or write path. */
 function p79SchedulePageValue(value){return value==='month'?'month':'daily';}
