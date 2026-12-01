@@ -16,7 +16,7 @@ function harness(){
  document:{documentElement:{dataset},getElementById:id=>({'month-picker':picker,p79QuickMonthStatus:status,p79SchedulePageNotice:note,'app-main-container':workspace,scheduleDateFrom:range.from,scheduleDateTo:range.to})[id]||null,addEventListener(){}},
  window:{Port79CalendarRange:{syncAll(){state.syncs++}},addEventListener(){},dispatchEvent(){}},Event:class{},requestAnimationFrame:f=>f(),
  get activeRoleTab(){return state.role},set activeRoleTab(v){state.role=v},get activeGroupFilter(){return state.group},set activeGroupFilter(v){state.group=v},
- MAIN_ROLES:['AQC','ARMG'],p79ScheduleTitleHidden:()=>false,
+ MAIN_ROLES:['AQC','ARMG'],p79ScheduleViewRoles:()=>['AQC','ARMG'],p79ScheduleTitleHidden:()=>false,
  readScheduleRoleCollapseMap:()=>map,P79_ROLE_COLLAPSE_KEY:'collapse',localStorage:{setItem:(k,v)=>storage.set(k,v)},sessionStorage:{setItem:(k,v)=>storage.set(k,v)},
  p79QuickMonthBusy:false,get port79ScheduleDirty(){return state.dirty},scheduleSaveTimer:null,personnelSaveTimer:null,port79ScheduleWriteInFlight:null,
  p79ScheduleSourceState:source,p79ScheduleCloudReadController:{abort(){state.aborts++}},p79ScheduleAttendanceViewVersion:0,p79ScheduleAttendanceHasSynced:true,

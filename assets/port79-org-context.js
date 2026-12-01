@@ -109,11 +109,20 @@ function configure(config){
   if(viewer!==who){viewer=who;clear()}
   if(!s){if(bar){bar.hidden=true;for(const el of bar.querySelectorAll('[data-org-level]'))el.replaceChildren();bar.querySelector('[data-org-summary]').textContent=''}return}
   mount();if(!bar)return;bar.hidden=false;
-  const next=JSON.stringify([selection,people.map(e=>[norm(e.name||e.employeeName||e.empName),...filterLevels.map(([k])=>filterValue(e,k))])]);
+  const choices=config.choices?.()||{};
+  const next=JSON.stringify([selection,choices,people.map(e=>[norm(e.name||e.employeeName||e.empName),...filterLevels.map(([k])=>filterValue(e,k))])]);
   if(next===signature)return;signature=next;
   for(const [kind,label]of filterLevels){
    const select=bar.querySelector('[data-org-level="'+kind+'"]');
    const options=filterOptions(people,kind,selection);
+   // A flat HR catalog cannot prove parent-child relationships. Offer empty configured
+   // choices only without upstream restrictions; scoped options still come from actual people.
+   const at=filterLevels.findIndex(([k])=>k===kind);
+   if(!filterLevels.slice(0,at).some(([k])=>selection[k])&&Array.isArray(choices[kind])){
+    for(const v of choices[kind])if(typeof v==='string'&&v.trim()&&!options.some(o=>o.value===v))options.push({value:v,label:v});
+   }
+   if(config.visibleChoice)for(let i=options.length-1;i>=0;i--)if(!config.visibleChoice(kind,options[i].value))options.splice(i,1);
+   options.sort((a,b)=>a.label.localeCompare(b.label,'zh-Hant',{numeric:true}));
    const all=doc.createElement('option');all.value='';all.textContent='全部'+label;
    const nodes=[all];
    for(const item of options){const el=doc.createElement('option');el.value=item.value;el.textContent=item.label;nodes.push(el)}

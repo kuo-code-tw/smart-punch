@@ -1535,7 +1535,7 @@ html.dark #app-main-container .p79-month-schedule-table .p79-shift-select.p79-su
 @media(max-width:1050px){#p79ScheduleQuickBar{grid-template-columns:minmax(0,1fr)!important}#p79ScheduleQuickBar .p79-quick-month,#p79ScheduleQuickBar .p79-quick-actions{grid-column:1!important;justify-content:flex-start!important}#p79ScheduleQuickBar .p79-quick-actions{grid-row:2!important}#p79ScheduleQuickBar .p79-official-message{grid-row:3!important}#p79ScheduleQuickBar .p79-quick-guide{grid-row:4!important}}
 @media(max-width:600px){#p79ScheduleQuickBar{padding:8px!important}#p79ScheduleQuickBar .p79-quick-actions>button{font-size:11px!important;padding:5px 8px!important}#p79ScheduleQuickBar .p79-quick-legend>div{right:auto!important;left:0!important}}
 </style><link rel="stylesheet" href="../assets/port79-org-context.css?v=20261112-unified-v1">
-<script src="../assets/port79-org-context.js?v=20261112-remove-scope-ui-v3"></script>
+<script src="../assets/port79-org-context.js?v=20261112-remove-scope-ui-v3&catalog=20261201-v1"></script>
 <style id="p79-schedule-two-page-design-v1">
 /* Two URLs, one live scheduler: only presentation changes. Do not duplicate
    schedule state, IndexedDB, cloud save, attendance or editor-lock handlers. */
@@ -1855,6 +1855,8 @@ document.documentElement.dataset.p79SchedulePage=new URLSearchParams(location.se
     </div>
   </section>
 
+  <div id="p79ScheduleOrgFilterHost" class="max-w-[1920px] mx-auto w-full px-4 sm:px-6 no-print"></div>
+  <style>html[data-p79-schedule-page="daily"] #p79ScheduleOrgFilterHost{display:none!important}</style>
   <!-- 4. 主要顯示區 -->
   <main class="max-w-[1920px] mx-auto w-full px-4 sm:px-6 py-4 flex-1" id="app-main-container">
     <!-- 動態內容 -->
@@ -2863,6 +2865,7 @@ document.documentElement.dataset.p79SchedulePage=new URLSearchParams(location.se
     const ALL_ROLE_ORDER = ['領班', '指揮手', 'AQC', 'ARMG', 'F/L', '課長', '主任', '副理'];
     // Authorized, read-only HR visibility; NEVER alter schedule/personnel source records.
     let p79ScheduleHiddenJobTitles=new Set(),p79ScheduleTitleVisibilityCheckedAt=0;
+    let p79ScheduleCanonicalOrg=null;
     let p79ScheduleTitleVerifiedAt=0,p79ScheduleTitleVerifiedToken='',p79ScheduleTitleReadPending=null,p79ScheduleTitleReadError='';
     let p79SpecialWorkTimes={election:{},typhoon:{}};
     let p79SpecialOvertimeRows=[];
@@ -2907,6 +2910,29 @@ document.documentElement.dataset.p79SchedulePage=new URLSearchParams(location.se
       if(raw!==undefined&&!Array.isArray(raw))throw Error('隱藏職稱設定格式錯誤');
       return new Set((raw||[]).map(p79ScheduleTitleKey).filter(Boolean));
     }
+    // Display-only canonical organization choices; legacy automatic roster generation is unchanged.
+    function p79ScheduleReadOrgChoices(config){
+      const hidden=p79ScheduleParseHiddenTitles(config),legacy=config.hrOrgOptionsV1||config,ext=config.hrOrgOptionsV2||{};
+      const clean=values=>[...new Set((Array.isArray(values)?values:[]).filter(v=>typeof v==='string').map(v=>v.trim()).filter(v=>v&&v!=='ALL'&&v!=='EMP_MGMT'))];
+      const out={jobTitles:clean(legacy.jobTitles),headquarters:clean(ext.headquarters),divisions:clean(ext.divisions),offices:clean(ext.offices),sections:clean(ext.sections)};
+      out.jobTitles=out.jobTitles.filter(v=>!hidden.has(p79ScheduleTitleKey(v)));
+      return out;
+    }
+    function p79ScheduleViewRoles(){
+      const configured=p79ScheduleCanonicalOrg?.jobTitles;
+      const actual=typeof employees==='undefined'?[]:employees.map(e=>e.role);
+      // Preserve actual/historical roles even when a master option was removed;
+      // hide titles only by the explicit canonical visibility policy.
+      const pool=[...(configured||MAIN_ROLES),...actual];
+      return [...new Set(pool.map(v=>String(v||'').trim()).filter(v=>v&&v!=='ALL'&&v!=='EMP_MGMT'&&!p79ScheduleTitleHidden(v)))].sort((a,b)=>{
+        const rank=v=>{const i=ALL_ROLE_ORDER.indexOf(v);return i<0?999:i};
+        return rank(a)-rank(b)||a.localeCompare(b,'zh-Hant',{numeric:true});
+      });
+    }
+    function p79ScheduleAssignableRoles(){
+      // When verified, only configured nonhidden titles are new assignment options.
+      return (p79ScheduleCanonicalOrg?.jobTitles||ALL_ROLE_ORDER).filter(v=>!p79ScheduleTitleHidden(v));
+    }
     function p79ScheduleTitlePolicySignature(){
       return JSON.stringify([...p79ScheduleHiddenJobTitles].sort());
     }
@@ -2922,7 +2948,7 @@ document.documentElement.dataset.p79SchedulePage=new URLSearchParams(location.se
       if(!auth)throw Error('缺少正式雲端登入資訊');
       if(p79ScheduleTitleReadPending?.token===auth)return p79ScheduleTitleReadPending.task;
       if(p79ScheduleTitleVerifiedToken!==auth){
-        p79ScheduleTitleVerifiedToken='';p79ScheduleTitleVerifiedAt=0;p79ScheduleHiddenJobTitles=new Set();
+        p79ScheduleTitleVerifiedToken='';p79ScheduleTitleVerifiedAt=0;p79ScheduleHiddenJobTitles=new Set();p79ScheduleCanonicalOrg=null;
       }
       p79ScheduleTitleVisibilityCheckedAt=Date.now();
       const task=(async()=>{
@@ -2935,8 +2961,10 @@ document.documentElement.dataset.p79SchedulePage=new URLSearchParams(location.se
           const payload=await res.json();
           if(payload?.ok!==true||payload.fromCache===true||payload.retryable)throw Error(String(payload?.error||'人資雲端設定未核對'));
           const hidden=p79ScheduleParseHiddenTitles(payload.config);
+          const org=p79ScheduleReadOrgChoices(payload.config);
           if(auth!==currentPort79SsoToken())throw Error('登入已變更，請重新核對人資設定');
-          const changed=p79ScheduleTitlePolicySignature()!==JSON.stringify([...hidden].sort());
+          const changed=p79ScheduleTitlePolicySignature()!==JSON.stringify([...hidden].sort())||JSON.stringify(p79ScheduleCanonicalOrg)!==JSON.stringify(org);
+          p79ScheduleCanonicalOrg=org;
           p79ScheduleHiddenJobTitles=hidden;p79ScheduleTitleVerifiedToken=auth;
           p79ScheduleTitleVerifiedAt=Date.now();p79ScheduleTitleReadError='';
           if(p79ScheduleTitleHidden(activeRoleTab)){
@@ -2945,6 +2973,7 @@ document.documentElement.dataset.p79SchedulePage=new URLSearchParams(location.se
           }
           if(p79ScheduleTitleHidden(mgmtRoleFilter))mgmtRoleFilter='ALL';
           p79SchedulePaintTitlePolicy();
+          window.p79OrgScope?.sync?.();
           if(changed&&!p79ScheduleExportBridgeMode&&document.getElementById('main-role-tabs-container'))buildRoleTabsAndRender();
           return payload.config;
         }catch(error){
@@ -5484,7 +5513,8 @@ function p79EmployeeDateEligible(emp,date) {
     }
     function p79RefreshRoleTabColors() {
       document.querySelectorAll('#main-role-tabs-container button[onclick^="switchRoleTab"]').forEach(button=>{
-        const role=button.getAttribute('onclick').match(/switchRoleTab\('([^']+)'/)[1];
+        const role=button.dataset.roleTab||button.getAttribute('onclick').match(/switchRoleTab\('([^']+)'/)?.[1];
+        if(!role)return;
         const selected=activeRoleTab===role&&(role==='EMP_MGMT'||!isScheduleRoleRosterCollapsed(role));
         button.setAttribute('aria-pressed',String(selected));
       });
@@ -5853,7 +5883,7 @@ function p79EmployeeDateEligible(emp,date) {
       if (!container) return;
 
       // 若儲存的是舊職稱，才清除；正常單位切換不可自行歸零。
-      if (activeRoleTab && activeRoleTab !== 'ALL' && activeRoleTab !== 'EMP_MGMT' && (!MAIN_ROLES.includes(activeRoleTab)||p79ScheduleTitleHidden(activeRoleTab))) {
+      if (activeRoleTab && activeRoleTab !== 'ALL' && activeRoleTab !== 'EMP_MGMT' && (!p79ScheduleViewRoles().includes(activeRoleTab)||p79ScheduleTitleHidden(activeRoleTab))) {
         activeRoleTab = '';
         try { sessionStorage.removeItem('port79_schedule_active_role_tab'); } catch (e) {}
       }
@@ -5875,23 +5905,23 @@ function p79EmployeeDateEligible(emp,date) {
 
       html += `<div class="h-6 w-px bg-slate-300 mx-1"></div>`;
 
-      MAIN_ROLES.filter(rName=>!p79ScheduleTitleHidden(rName)).forEach(rName => {
+      p79ScheduleViewRoles().forEach(rName => {
         const count = employees.filter(e => e.role === rName).length;
         const isActive = (activeRoleTab === rName);
 
         if(isActive) {
           html += `
-            <button type="button" onclick="switchRoleTab('${rName}',event)" class="px-4 py-2 text-sm font-bold rounded-xl shadow-md transition flex items-center gap-2 bg-indigo-600 text-white border border-indigo-600">
+            <button type="button" data-role-tab="${scheduleEscapeHtml(rName)}" onclick="switchRoleTab(this.dataset.roleTab,event)" class="px-4 py-2 text-sm font-bold rounded-xl shadow-md transition flex items-center gap-2 bg-indigo-600 text-white border border-indigo-600">
               <i class="fa-solid fa-id-badge"></i>
-              <span>${rName}</span>
+              <span>${scheduleEscapeHtml(rName)}</span>
               <span class="bg-white/20 text-white text-xs px-2 py-0.5 rounded-full">${count}人</span>
             </button>
           `;
         } else {
           html += `
-            <button type="button" onclick="switchRoleTab('${rName}',event)" class="px-4 py-2 text-sm font-bold transition flex items-center gap-2 bg-white text-slate-600 hover:bg-slate-100 border border-slate-200">
+            <button type="button" data-role-tab="${scheduleEscapeHtml(rName)}" onclick="switchRoleTab(this.dataset.roleTab,event)" class="px-4 py-2 text-sm font-bold transition flex items-center gap-2 bg-white text-slate-600 hover:bg-slate-100 border border-slate-200">
               <i class="fa-solid fa-id-badge text-indigo-400"></i>
-              <span>${rName}</span>
+              <span>${scheduleEscapeHtml(rName)}</span>
               <span class="bg-slate-100 text-slate-600 text-xs px-2 py-0.5 rounded-full border border-slate-200">${count}人</span>
             </button>
           `;
@@ -6033,7 +6063,7 @@ function p79EmployeeDateEligible(emp,date) {
     }
 
     function getRoleOptionsHtml(selectedRole) {
-      const roles=[...new Set([...ALL_ROLE_ORDER,selectedRole].filter(Boolean))];
+      const roles=[...new Set([...p79ScheduleAssignableRoles(),selectedRole].filter(Boolean))];
       return roles.filter(r=>!p79ScheduleTitleHidden(r)||r===selectedRole).map(r=>{
         const label=p79ScheduleTitleHidden(r)?'（原職稱已隱藏）':r;
         return `<option value="${scheduleEscapeHtml(r)}" ${selectedRole===r?'selected':''}>${scheduleEscapeHtml(label)}</option>`;
@@ -6586,7 +6616,7 @@ async function p79SaveScheduleOvertimeDraft(draft){
       try {
         const saved=JSON.parse(localStorage.getItem(P79_ROLE_COLLAPSE_KEY)||'{}');
         const out={};
-        for(const role of ['ALL',...MAIN_ROLES])out[role]=saved?.[role]===true;
+        for(const role of Object.keys(saved||{}))if(!['__proto__','prototype','constructor'].includes(role))out[role]=saved?.[role]===true;
         return out;
       } catch(_) {return {};}
     })();
@@ -6945,7 +6975,7 @@ async function p79SaveScheduleOvertimeDraft(draft){
         return;
       }
 
-      const titleLabel = (activeRoleTab === 'ALL') ? '全部人員排班表' : `${activeRoleTab} 單位專屬排班表 (含跨單位支援)`;
+      const titleLabel = (activeRoleTab === 'ALL') ? '全部人員排班表' : `${scheduleEscapeHtml(activeRoleTab)} 單位專屬排班表 (含跨單位支援)`;
       // Always audit the ENTIRE month/staff, independent of the current group filter.
       const monthlyAudit=monthEvidence?.evidence?.auditSummary;
       const auditBanner=monthEvidence?.error?'考勤核對失敗：'+monthEvidence.error:
@@ -7455,12 +7485,12 @@ async function p79SaveScheduleOvertimeDraft(draft){
         </button>
       `;
 
-      ALL_ROLE_ORDER.filter(rKey=>!p79ScheduleTitleHidden(rKey)).forEach(rKey => {
+      p79ScheduleViewRoles().forEach(rKey => {
         if (roleCounts[rKey]) {
           const isActive = (mgmtRoleFilter === rKey);
           roleFilterBtnsHtml += `
-            <button onclick="setMgmtRoleFilter('${rKey}')" class="px-3 py-1 rounded-lg text-xs font-bold transition ${isActive?'bg-purple-600 text-white shadow-sm':'bg-slate-100 text-slate-700 hover:bg-slate-200 border border-slate-300'}">
-              ${rKey} (${roleCounts[rKey]})
+            <button data-role-filter="${scheduleEscapeHtml(rKey)}" onclick="setMgmtRoleFilter(this.dataset.roleFilter)" class="px-3 py-1 rounded-lg text-xs font-bold transition ${isActive?'bg-purple-600 text-white shadow-sm':'bg-slate-100 text-slate-700 hover:bg-slate-200 border border-slate-300'}">
+              ${scheduleEscapeHtml(rKey)} (${roleCounts[rKey]})
             </button>
           `;
         }
@@ -8950,7 +8980,7 @@ async function p79SaveScheduleOvertimeDraft(draft){
       document.getElementById('emp-id-input').value = "";
       document.getElementById('emp-name-input').value = "";
       const roleInput=document.getElementById('emp-role-input');
-      const firstVisibleRole=ALL_ROLE_ORDER.find(r=>!p79ScheduleTitleHidden(r))||'';
+      const firstVisibleRole=p79ScheduleAssignableRoles()[0]||'';
       roleInput.innerHTML=getRoleOptionsHtml(firstVisibleRole);
       roleInput.value=firstVisibleRole;
       document.getElementById('emp-lock-input').value = "ROTATION";
@@ -10443,7 +10473,7 @@ html #app-main-container .p79-month-schedule-table .p79-rest-election,html.dark 
 html #app-main-container .p79-month-schedule-table .p79-rest-typhoon,html.dark #app-main-container .p79-month-schedule-table .p79-rest-typhoon,#app-main-container [title^="颱風日｜保留原排"]{background:#e9ddfa!important;color:#7040a0!important}
 
 </style>
-<script>window.Port79OrgContext.configure({system:'schedule',people:()=>employeeMasterBase.length?employeeMasterBase:employees,render:()=>{renderRoleScheduleView();renderEmployeeManagementView();}});</script>
+<script>window.Port79OrgContext.configure({system:'schedule',container:()=>document.getElementById('p79ScheduleOrgFilterHost'),people:()=>employees.map(e=>({...e,jobTitle:e.role})),choices:()=>p79ScheduleCanonicalOrg,visibleChoice:(kind,value)=>kind!=='jobTitles'||!p79ScheduleTitleHidden(value),render:()=>{if(activeRoleTab==='EMP_MGMT')renderEmployeeManagementView();else renderRoleScheduleView();}});</script>
 <script id="p79-schedule-two-page-controller">
 /* Router changes only visibility and URL; no second schedule store or write path. */
 function p79SchedulePageValue(value){return value==='month'?'month':'daily';}
@@ -10466,7 +10496,7 @@ function p79ActivateSelectedMonthPage(){
  document.documentElement.dataset.p79SchedulePage='month';
  if(changed)p79ScheduleSetPageUrl('month');
  p79ScheduleRefreshPageNav();
- if(!activeRoleTab||activeRoleTab==='EMP_MGMT'||(activeRoleTab!=='ALL'&&(!MAIN_ROLES.includes(activeRoleTab)||p79ScheduleTitleHidden(activeRoleTab)))){
+ if(!activeRoleTab||activeRoleTab==='EMP_MGMT'||(activeRoleTab!=='ALL'&&(!p79ScheduleViewRoles().includes(activeRoleTab)||p79ScheduleTitleHidden(activeRoleTab)))){
   activeRoleTab='ALL';activeGroupFilter='ALL';
   try{sessionStorage.setItem('port79_schedule_active_role_tab','ALL')}catch(e){}
  }
