@@ -44,11 +44,11 @@ async function request(s,action,month,prior,params={}){
 async function readAttendanceSources(s,month,center){
  const raw=await request(s,'getAttendanceMonthRaw',month);
  if(raw.month!==month||!Array.isArray(raw.records))throw Error('原始考勤月份不完整：'+month);
- const direct=await request(s,'getAttendanceMainDirect',month);
+ const direct=await request(s,'getAttendanceMainDirect',month).catch(()=>request(s,'getAttendanceMonthData',month));
  if(!Array.isArray(direct.records)||(direct.month!=null&&String(direct.month)!==month))throw Error('主考勤資料尚未讀齊：'+month);
  let rows=[...raw.records,...direct.records];
  if(month!==center){
-  const history=await request(s,'historyGetMonthData',month,null,{type:'attendance'});
+  const history=await request(s,'historyGetMonthData',month,null,{type:'attendance'}).catch(()=>request(s,'getAttendanceMonthData',month));
   if(!Array.isArray(history.records)||(history.month!=null&&String(history.month)!==month))throw Error('跨月歷史考勤尚未讀齊：'+month);
   const edge=month<center?new Date(Number(month.slice(0,4)),Number(month.slice(5,7)),0).getDate():1;
   const days=new Set([edge,month<center?edge-1:edge+1].map(d=>month+'-'+String(d).padStart(2,'0')));
@@ -57,7 +57,7 @@ async function readAttendanceSources(s,month,center){
  }
  // Do not use a delta against this composite snapshot: its raw revisions
  // describe only the primary server response, not a delta-compatible base.
- assert(s);return {...raw,records:rows,recordCount:rows.length,attendanceSourcesVersion:2};
+ assert(s);const unique=[...new Map(rows.map(row=>[JSON.stringify(row),row])).values()];return {...raw,records:unique,recordCount:unique.length,attendanceSourcesVersion:2};
 }
 async function meta(s,month,force=false){
  const k=key(s,month)+'|'+s.token+'|'+s.stamp+'|'+s.generation,m=metaMemo.get(k);
