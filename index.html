@@ -200,7 +200,7 @@ html.dark #port79CalendarModeBox,html[data-theme="dark"] #port79CalendarModeBox{
 <!-- PORT79 v2026.09.29.10.19 MOBILE-ADMIN-LOGIN-WARM-CACHE -->
 
 <script src="./assets/port79-data-cache.js?v=20261123-quick-preload-shared-v1&bg=20261123-progress-v1&startup=20261125-history-on-demand-v3&workhours=20261125-prewarm-v1&manualBg=20261126-v1&compactProgress=20261127-v1&noAutoHistory=20261127-v1&componentSync=20261127-v1&rowDelta=20261127-v2&toolbarBell=20261127-v1"></script>
-<script src="./assets/port79-workhours-cache.js?v=20261125-workhours-prewarm-v1&componentSync=20261127-v1&rowDelta=20261127-v1&attendanceUnified=20261201-v2"></script>
+<script src="./assets/port79-workhours-cache.js?v=20261125-workhours-prewarm-v1&componentSync=20261127-v1&rowDelta=20261127-v1&attendanceUnified=20261201-v3"></script>
 <script src="./assets/port79-browser-auto-start.js?v=20261125-history-on-demand-v2&workhours=20261125-prewarm-v1&noAutoHistory=20261127-v1&componentSync=20261127-v1"></script>
 <script src="./assets/port79-ui-trim.js"></script>
 
@@ -736,7 +736,7 @@ const YARD_HOME_PATH='./yard-dashboard/?v=20261113-home-capacity-v1';
 const YARD_HOME_STORAGE_PREFIX='p79_yard_private_v1_';
 const YARD_HOME_CAPACITY_PREFIX='p79_yard_capacity_overrides_v1_';
 const YARD_HOME_ALLOWED_PREFIX='p79_yard_allowed_container_counts_v1_';
-const PATHS={attendance:'./attendance/?v=20261130-mixed-display-v172',workhours:'./work-hours/?v=20261201-attendance-unified-v2',leave:'./leave/?v=20261129-rule-audit-v164',schedule:'./schedule/?v=20261130-hr-title-sync-v1',efficiency:'./aqc-efficiency/?v='+BUILD_VERSION,hr:'./hr/?v=20261130-hr-permissions-v202'};
+const PATHS={attendance:'./attendance/?v=20261201-correction-lineage-v3',workhours:'./work-hours/?v=20261201-attendance-unified-v3',leave:'./leave/?v=20261129-rule-audit-v164',schedule:'./schedule/?v=20261130-hr-title-sync-v1',efficiency:'./aqc-efficiency/?v='+BUILD_VERSION,hr:'./hr/?v=20261130-hr-permissions-v202'};
 const SYSTEM_VERSIONS={attendance:'',leave:'',schedule:'',efficiency:'',hr:''};
 const SYSTEM_KEYS=['attendance','workhours','leave','schedule','efficiency','hr'];
 let currentSession=null, loginBusy=false;
@@ -2199,7 +2199,7 @@ if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',
 <script src="./assets/port79-management-workspace.js?v=20261117-home-original-ui-v1&brand=20261117-restore-v2&contrast=20261117-inline-v2&ui=20261117-live-status-v1&sidebar=20261130-settings-role-v1"></script>
 <script src="./assets/port79-home-cloud-status.js?v=20261117-stable-read-v4"></script>
 <link rel="stylesheet" href="./assets/port79-home-dashboard.css?v=20261117-cross-system-value-v2">
-<script src="./attendance/v6-engine.js?v=20261029-dashboard-shared"></script>
+<script src="./attendance/v6-engine.js?v=20261029-dashboard-shared&correctionLineage=20261201-v3"></script>
 <script src="./assets/port79-rest-attendance.js?v=20261111-home-rest-proof-v1"></script>
 <script src="./assets/port79-schedule-punch-restore.js?v=20261111-home-rest-proof-v1"></script>
 <script src="./assets/port79-schedule-rest-evidence.js?v=20261111-home-rest-proof-v1"></script>
