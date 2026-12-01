@@ -1,0 +1,17 @@
+'use strict';
+const assert=require('node:assert/strict'),fs=require('node:fs');
+const h=fs.readFileSync('schedule/index.html','utf8');
+const start=h.indexOf('    function p79SharedScheduleGroups('),end=h.indexOf('    function p79ScheduleGroupStyle(',start);
+assert(start>0&&end>start);
+const month='2026-12',rows=[{empId:'E',month,group:'A組',schedule:{'2026-12-01':'早',__personnel:{role:'AQC',group:'A組',groupOptions:['A組'],scheduleCustomRoles:['組長']},__meta:{'2026-12-01':{overtime:true}}}}];
+const ctx=new Function('rows','month','let p79ScheduleCloudRows=rows;const currentScheduleMonthKey=()=>month,activeRoleTab="ALL",employees=[{role:"AQC",group:"A組"}],scheduleRoleGroupOptions={[month]:{AQC:["A組"]}};'+h.slice(start,end)+';return {valid:p79ValidSharedScheduleGroup,attach:p79AttachSharedScheduleGroups,read:p79SharedScheduleGroups,list:scheduleRoleGroupList,set:v=>p79ScheduleCloudRows=v};')(rows,month);
+const before=JSON.stringify(rows),next=ctx.attach(rows,month,['組長']);
+assert.equal(JSON.stringify(rows),before);assert.equal(next[0].schedule['2026-12-01'],'早');assert.equal(next[0].schedule.__meta['2026-12-01'].overtime,true);assert.deepEqual(next[0].schedule.__personnel.scheduleCustomRoles,['組長']);assert.equal(next[0].schedule.__personnel.group,'A組');
+assert.deepEqual(ctx.read(next,month),['組長']);assert.deepEqual(ctx.read(next,'2026-11'),[]);
+ctx.set(next);assert(ctx.list('ALL').includes('組長'));assert(ctx.list('AQC').includes('組長'));assert(ctx.list('AQC').includes('A組'));
+ctx.set(ctx.attach(next,month,[]));assert(!ctx.list('ALL').includes('組長'));assert(ctx.list('AQC').includes('A組'));
+assert(!ctx.valid('ALL'));assert(!ctx.valid('<script>'));assert(ctx.valid('組長'));
+assert(h.includes("if(activeRoleTab==='ALL'||(activeRoleTab==='EMP_MGMT'&&mgmtRoleFilter==='ALL'))return p79EditSharedScheduleGroup(false)"));
+assert(h.includes('scheduleSharedGroups:sharedGroups'));assert(h.includes("activeGroupFilter=name;if(activeRoleTab==='EMP_MGMT')activeRoleTab='ALL'"));
+assert(h.includes("employees.some(e=>e.group===name)||p79ScheduleCloudRows.some"));
+console.log('PASS all-person shared group catalog, zero-person group, original roster preservation, month isolation and safe deletion guards');

@@ -5286,6 +5286,7 @@ function p79EmployeeDateEligible(emp,date) {
       if (scheduleEditLockState.mine) p79ApplyAutomaticRestMetadata();
       const snapshotVersion=p79ScheduleLocalMutationVersion;
       const customRoles=typeof p79ScheduleCurrentCustomRoles==='function'?p79ScheduleCurrentCustomRoles():[];
+      const sharedGroups=typeof p79CurrentSharedScheduleGroups==='function'?p79CurrentSharedScheduleGroups(yearMonth):[];
       let schedules = employees.map(emp => {
         const monthData = {};
         const allEmp = monthlyScheduleData[emp.id] || {};
@@ -5304,7 +5305,8 @@ function p79EmployeeDateEligible(emp,date) {
           role: emp.role || 'AQC',
           group: emp.group || '不分組',
           groupExplicit:schedulePersonnelOverrides[yearMonth]?.[emp.id]?.groupExplicit===true,
-          groupOptions:scheduleRoleGroupList(emp.role,yearMonth).filter(g=>g!=='不分組'),
+          groupOptions:scheduleRoleGroupList(emp.role,yearMonth).filter(g=>g!=='不分組'&&!sharedGroups.includes(g)),
+          ...(sharedGroups.length?{scheduleSharedGroups:sharedGroups}:{}),
           ...(customRoles.length?{scheduleCustomRoles:customRoles}:{}),
           lockType: emp.lockType || 'ROTATION',
           order: scheduleOrderNumber(emp.order)
@@ -5529,12 +5531,39 @@ function p79EmployeeDateEligible(emp,date) {
       return idx === -1 ? 999 : idx;
     }
 
+    // Shared groups belong to the selected month's saved schedule, not the HR title master.
+    function p79SharedScheduleGroups(rows,month){
+      return [...new Set((rows||[]).filter(row=>String(row.month||month)===month).flatMap(row=>{
+        const names=row.schedule?.__personnel?.scheduleSharedGroups;
+        return Array.isArray(names)?names.filter(p79ValidSharedScheduleGroup):[];
+      }))];
+    }
+    function p79ValidSharedScheduleGroup(name){
+      return typeof name==='string'&&name===name.trim()&&name.length>0&&name.length<=30&&/^[\p{L}\p{N} _/-]+$/u.test(name)&&!['ALL','EMP_MGMT','__PROTO__','CONSTRUCTOR','PROTOTYPE','不分組','不輪班','全部','全部人員'].includes(name.toUpperCase());
+    }
+    function p79CurrentSharedScheduleGroups(month=currentScheduleMonthKey()){
+      return p79SharedScheduleGroups(p79ScheduleCloudRows,month);
+    }
+    function p79AttachSharedScheduleGroups(rows,month,groups){
+      const next=JSON.parse(JSON.stringify(rows));
+      if(!next.length)throw Error('目前月份尚無正式班表');
+      if(groups.some(g=>!p79ValidSharedScheduleGroup(g)))throw Error('組別名稱不合法');
+      const names=[...new Set(groups)];
+      for(const row of next){
+        if(String(row.month||month)!==month||!row.schedule||typeof row.schedule!=='object'||Array.isArray(row.schedule))throw Error('正式班表月份或內容不符');
+        const old=row.schedule.__personnel;
+        if(old!=null&&(typeof old!=='object'||Array.isArray(old)))throw Error('人員排班屬性不完整');
+        row.schedule.__personnel={...(old||{}),scheduleSharedGroups:names};
+      }
+      return next;
+    }
     function scheduleRoleGroupList(role=activeRoleTab,month=currentScheduleMonthKey()) {
       const all=!role||role==='ALL'||role==='EMP_MGMT';
       const configured=scheduleRoleGroupOptions[month]||{};
       const groups=all?Object.values(configured).flat():configured[role];
       const assigned=employees.filter(e=>all||e.role===role).map(e=>e.group).filter(Boolean);
-      return [...new Set(['不分組',...assigned,...(Array.isArray(groups)?groups:[])])].filter(Boolean).sort((a,b)=>{const rank=g=>g==='不分組'?1:g==='不輪班'?2:0;return rank(a)-rank(b)||String(a).localeCompare(String(b),'zh-Hant',{numeric:true});});
+      const shared=typeof p79CurrentSharedScheduleGroups==='function'?p79CurrentSharedScheduleGroups(month):[];
+      return [...new Set(['不分組',...assigned,...(Array.isArray(groups)?groups:[]),...shared])].filter(Boolean).sort((a,b)=>{const rank=g=>g==='不分組'?1:g==='不輪班'?2:0;return rank(a)-rank(b)||String(a).localeCompare(String(b),'zh-Hant',{numeric:true});});
     }
     function p79ScheduleGroupStyle(group,selected=false) {
       const colors=[['#eff6ff','#1d4ed8'],['#ecfdf5','#047857'],['#f5f3ff','#6d28d9'],['#fff7ed','#c2410c'],['#fdf2f8','#be185d'],['#ecfeff','#0e7490']];
@@ -5611,7 +5640,7 @@ function p79EmployeeDateEligible(emp,date) {
       if(!await flushSchedulePendingWrites())return false;
       const wasDirty=port79ScheduleDirty,month=currentScheduleMonthKey(),before=JSON.parse(JSON.stringify(scheduleRoleGroupOptions)),members=employees.filter(e=>e.role===role&&removed.includes(e.group)).map(e=>({emp:e,group:e.group}));
       if(!scheduleRoleGroupOptions[month])scheduleRoleGroupOptions[month]={};
-      scheduleRoleGroupOptions[month][role]=groups.filter(g=>g!=='不分組');
+      scheduleRoleGroupOptions[month][role]=groups.filter(g=>g!=='不分組'&&!p79CurrentSharedScheduleGroups(month).includes(g));
       members.forEach(x=>{x.emp.group='不分組';savePersonnelOverrideForCurrentMonth(x.emp);});
       p79MarkScheduleLocalMutation();activeGroupFilter='ALL';buildRoleTabsAndRender();
       const ok=await runScheduleCloudWrite(()=>saveScheduleMonthToCloud(false));
@@ -5764,7 +5793,54 @@ function p79EmployeeDateEligible(emp,date) {
       el.style.display = (algo === 'CUSTOM_DAYS') ? 'flex' : 'none';
     }
 
+    let p79SharedGroupBusy=false;
+    async function p79EditSharedScheduleGroup(remove=false){
+      if(p79SharedGroupBusy||!await p79EnsureGroupEdit())return false;
+      const month=currentScheduleMonthKey(),token=currentPort79SsoToken();
+      if(month==='2026-10'||!p79ScheduleHasOfficialData()||p79ScheduleSourceState.kind!=='live'||!p79ScheduleCloudRows.length){alert('請先載入可編輯的正式班表');return false;}
+      const shared=p79CurrentSharedScheduleGroups(month);
+      if(remove&&!shared.length){alert('目前沒有自訂共用組別；如需刪除單位專屬組別，請選擇該單位。');return false;}
+      const input=prompt(remove?'刪除共用組別（僅限無人員的組別）：'+shared.join('、'):'新增【全部人員】共用組別名稱（例如：組長）');
+      if(input===null)return false;
+      const name=String(input).trim().normalize('NFKC');
+      if(!p79ValidSharedScheduleGroup(name)){alert('請輸入30字內有效組別名稱');return false;}
+      if(remove&&!shared.includes(name)){alert('此組別不是共用組別，請選擇原單位管理');return false;}
+      if(!remove&&scheduleRoleGroupList('ALL',month).includes(name)){alert('已有此組別');return false;}
+      if(remove&&employees.some(e=>e.group===name)){alert('此組別尚有人員，請先調整組別後再刪除');return false;}
+      if(remove&&!confirm('確定刪除空的共用組別「'+name+'」？'))return false;
+      p79SharedGroupBusy=true;
+      try{
+        if(!await flushSchedulePendingWrites()||month!==currentScheduleMonthKey()||token!==currentPort79SsoToken()||!requireScheduleEditLock(false))throw Error('排班尚未完成儲存或編輯權已變更');
+        const ok=await runScheduleCloudWrite(async()=>{
+          const version=p79ScheduleLocalMutationVersion;
+          await p79ScheduleVerifyBeforeWrite(month,version);
+          if(month!==currentScheduleMonthKey()||token!==currentPort79SsoToken()||!requireScheduleEditLock(false))return false;
+          const names=p79CurrentSharedScheduleGroups(month);
+          if(remove&&(!names.includes(name)||employees.some(e=>e.group===name)||p79ScheduleCloudRows.some(row=>String(row.schedule?.__personnel?.group||row.group||'')===name)))throw Error('組別狀態已變更或仍有正式班表人員');
+          if(!remove&&scheduleRoleGroupList('ALL',month).includes(name))throw Error('已有此組別，請重新核對');
+          const schedules=p79AttachSharedScheduleGroups(p79ScheduleCloudRows,month,remove?names.filter(g=>g!==name):[...names,name]);
+          const payload={action:'syncSchedules',month,schedules,expectedEmployeeCount:schedules.length,saveRequestId:p79CreateScheduleSaveRequestId()};
+          if(p79ScheduleBaseDigest)payload.expectedScheduleDigest=p79ScheduleBaseDigest;
+          try{await cloudPost(payload)}catch(error){console.warn('組別寫入結果需核對',error);}
+          const verified=await p79ScheduleVerifyAfterWrite(month,schedules);
+          if(month!==currentScheduleMonthKey()||token!==currentPort79SsoToken())return false;
+          p79ScheduleCloudRows=JSON.parse(JSON.stringify(verified.rows));
+          const digest=String(verified.digest||'');
+          p79ScheduleBaseDigest=/^[0-9a-f]{64}$/.test(digest)?digest:'';
+          p79MarkScheduleCloudWriteConfirmed(version);
+          if(!remove){activeGroupFilter=name;if(activeRoleTab==='EMP_MGMT')activeRoleTab='ALL';}
+          else if(activeGroupFilter===name)activeGroupFilter='ALL';
+          buildRoleTabsAndRender();
+          return true;
+        });
+        if(!ok)throw Error('雲端尚未確認組別變更，請重新讀取核對，不要重複送出');
+        showScheduleNotice((remove?'已刪除':'已新增')+'共用組別「'+name+'」','success',5000);
+        return true;
+      }catch(e){showScheduleNotice(String(e?.message||e),'error',10000);return false;}
+      finally{p79SharedGroupBusy=false;}
+    }
     async function promptAddNewGroup() {
+      if(activeRoleTab==='ALL'||(activeRoleTab==='EMP_MGMT'&&mgmtRoleFilter==='ALL'))return p79EditSharedScheduleGroup(false);
       const role=p79RoleGroupTarget();if(!role||!await p79EnsureGroupEdit())return;
       const name=String(prompt('新增【'+role+'】的組別名稱：')||'').trim();if(!name)return;
       if(name.length>30||/[<>"'\\]/.test(name)){alert('組別名稱請使用30字以內的中英文或數字');return;}
@@ -5774,8 +5850,9 @@ function p79EmployeeDateEligible(emp,date) {
       alert('已新增【'+role+'／'+name+'】');
     }
     async function promptDeleteGroup() {
+      if(activeRoleTab==='ALL'||(activeRoleTab==='EMP_MGMT'&&mgmtRoleFilter==='ALL'))return p79EditSharedScheduleGroup(true);
       const role=p79RoleGroupTarget();if(!role||!await p79EnsureGroupEdit())return;
-      const groups=scheduleRoleGroupList(role).filter(g=>g!=='不分組');
+      const groups=scheduleRoleGroupList(role).filter(g=>g!=='不分組'&&!p79CurrentSharedScheduleGroups().includes(g));
       if(!groups.length)return alert('此單位沒有使用組別；需要時可按新增組別。');
       const name=String(prompt('刪除【'+role+'】組別：'+groups.join('、')+'；輸入「全部」可取消此單位全部組別。')||'').trim();if(!name)return;
       const removed=name==='全部'?groups:[name];if(removed.some(g=>!groups.includes(g)))return alert('此單位沒有該組別');
