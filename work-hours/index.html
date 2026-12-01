@@ -18,7 +18,7 @@
 <script src="../assets/port79-planned-rest-reconciliation.js?v=20261106-workhours-no-punch-v1"></script>
 <script src="../assets/port79-workhours-no-punch-autocancel.js?v=20261106-workhours-no-punch-v1&verifiedRosterScan=20261127-v1"></script>
 <script src="../assets/port79-overtime-reason.js?v=20261030-readonly-audit-v4"></script>
-<script src="../assets/port79-monthly-rest-overtime.js?v=20261123-true-simple-official-v2&preview=20261028-month-end-all-roles-v6&manual=20261029-checkbox-in-monthly-v7&fill=20261028-all-quota-v7&reconcile=20261028-shared-v2&exempt=20261028-typhoon-v3&weekly=20261029-weekly-rest-audit-v2-real-dates&tdz=20261030-options-v1&dashboard=20261123-review-checkbox-v3&fullRoster=20261124-v21&result=20261125-confirmed-popup-v1&quotaPreview=20261125-v26&autoRematch=20261125-v27&weeklyDefault=20261125-mon-sun-v28&restPlanGuard=20261125-v29&crossMonthWeekly=20261125-v30&weeklyQuotaLayout=20261125-v31&saved-rest=20261125-v32&eligibilityLayout=20261125-v33&sharedShiftPeriod=20261125-v34&roster-rest-first=20261125-v37&cloudPreplan=20261125-v44&localPreplan=20261125-v1&compactReason=20261126-v1&loadFix=20261126-v1&cutoffPicker=20261127-v1&savedPreplan=20261127-v1&jobFilter=20261127-v1&preplanReadback=20261127-v2&cutoffPersist=20261127-v1&singlePending=20261127-v1&sequentialPreplan=20261127-v1&electionGuard=20261127-v1&repairPreplan=20261127-v1&restore20261127=v8&repairSpeed=20261127-v1&preplanProgress=20261127-v2&eightHourAlert=20261127-v1&preplanLockRetry=20261127-v1&preplanContinue=20261127-v1&directReportProgress=20261127-v1&preplanLabel=20261127-v1&cutoffCloud=20261127-v137&residualAndShift=20261127-v138&leaveQuota=20261127-v139&actualElection=20261129-v140b&electionQuota=20261129-v141&preplanQuotaAudit=20261129-v1&quotaWriteGuard=20261129-v3&absenceAudit=20261129-v1&preplanReadReuse=20261130-v1&manualDateRange=20261130-v2&manualFormalDate=20261130-v1&manualPunchPriority=20261130-v1"></script>
+<script src="../assets/port79-monthly-rest-overtime.js?v=20261123-true-simple-official-v2&preview=20261028-month-end-all-roles-v6&manual=20261029-checkbox-in-monthly-v7&fill=20261028-all-quota-v7&reconcile=20261028-shared-v2&exempt=20261028-typhoon-v3&weekly=20261029-weekly-rest-audit-v2-real-dates&tdz=20261030-options-v1&dashboard=20261123-review-checkbox-v3&fullRoster=20261124-v21&result=20261125-confirmed-popup-v1&quotaPreview=20261125-v26&autoRematch=20261125-v27&weeklyDefault=20261125-mon-sun-v28&restPlanGuard=20261125-v29&crossMonthWeekly=20261125-v30&weeklyQuotaLayout=20261125-v31&saved-rest=20261125-v32&eligibilityLayout=20261125-v33&sharedShiftPeriod=20261125-v34&roster-rest-first=20261125-v37&cloudPreplan=20261125-v44&localPreplan=20261125-v1&compactReason=20261126-v1&loadFix=20261126-v1&cutoffPicker=20261127-v1&savedPreplan=20261127-v1&jobFilter=20261127-v1&preplanReadback=20261127-v2&cutoffPersist=20261127-v1&singlePending=20261127-v1&sequentialPreplan=20261127-v1&electionGuard=20261127-v1&repairPreplan=20261127-v1&restore20261127=v8&repairSpeed=20261127-v1&preplanProgress=20261127-v2&eightHourAlert=20261127-v1&preplanLockRetry=20261127-v1&preplanContinue=20261127-v1&directReportProgress=20261127-v1&preplanLabel=20261127-v1&cutoffCloud=20261127-v137&residualAndShift=20261127-v138&leaveQuota=20261127-v139&actualElection=20261129-v140b&electionQuota=20261129-v141&preplanQuotaAudit=20261129-v1&quotaWriteGuard=20261129-v3&absenceAudit=20261129-v1&preplanReadReuse=20261130-v1&manualDateRange=20261130-v2&manualFormalDate=20261130-v1&manualPunchPriority=20261130-v1&batchProgress=20261201-v1"></script>
 <script src="../assets/port79-overtime-status.js?v=20261027-dept-job-name-onefield-v3&batchCancelFresh=20261129-v5&readLane=20261129-v1&manualQuotaRevoke=20261130-v1&revokeLockRetry=20261130-v1&batchRevisionRecovery=20261130-v1&monthlyReviewScope=20261130-v1"></script>
 <!-- PORT79 2026-10-06 統一單月月曆日期選擇｜work-hours -->
 <!-- PORT79 2026-10-04 PERFORMANCE-SLIM-WORKHOURS：Delta只更新目前畫面、快取寫入去抖、移除1.5秒掃描。 -->
@@ -13951,12 +13951,12 @@ async function p79ExportOvertimeComparison(printMode){
             p79PlannedBulkBusy=true;p79OvertimeWritePriority++;
             try{
                 p79RefreshMainBulkReport(rows);
-                modal.update('正在核對所有分頁共 '+items.length+' 筆',0);
+                modal.update('正在核對所有分頁共 '+items.length+' 筆',0,0,'');
                 await new Promise(resolve=>setTimeout(resolve,0));
                 for(const item of items){
                     if(currentPort79SsoToken()!==token||getActiveGasUrl()!==url||!p79CanReportOvertime())throw Error('登入或申報權限已變更，停止後續申報');
                     const label=(processed+1)+'／'+items.length+'｜'+(item.row.name||item.empId)+' '+item.date;
-                    const progress=stage=>{const message=label+'｜'+stage+'（已確認 '+done+' 筆；已處理 '+processed+' 筆）';say(message);modal.update(message,done);};
+                    const progress=stage=>{const message=label+'｜'+stage+'（已確認 '+done+' 筆；已處理 '+processed+' 筆）';say(message);modal.update(message,done,processed,failures.join('\n'));};
                     try{
                         progress('核對最新出勤與換算');
                         if(item.kind==='planned')await p79ConfirmPlannedOvertimeCandidate(item,progress,undefined,markMonth);
@@ -13966,7 +13966,7 @@ async function p79ExportOvertimeComparison(printMode){
                                 expectedPunchStart:item.start,expectedPunchEnd:item.end,
                                 expectedInId:String(item.row.clockIn.id||''),expectedOutId:String(item.row.clockOut.id||''),
                                 leaveHandoffId:'',forEmpId:'',note:'',autoSave:true,onProgress:progress,batchNotifyMonth:markMonth};
-                            const validation=await api.prepareSaveValidation(draft,true,undefined,{maxAttempts:3,rulesTimeout:25000,contextTimeout:45000,onStage:progress});
+                            const validation=await api.prepareSaveValidation(draft,true,undefined,{maxAttempts:2,rulesTimeout:15000,contextTimeout:25000,onStage:progress});
                             if(currentPort79SsoToken()!==token||getActiveGasUrl()!==url||!p79CanReportOvertime())throw Error('登入或權限已變更');
                             const roster=validation.cloud.schedules.find(r=>String(r.empId).trim().toUpperCase()===item.empId)?.schedule;
                             const rules=api.activeReportRows(validation.rules.rows,validation.rules.config);
@@ -13980,6 +13980,7 @@ async function p79ExportOvertimeComparison(printMode){
                     }catch(error){failures.push((item.row.name||item.empId)+' '+item.date+'：'+String(error?.message||error));}
                     processed++;
                     progress('已處理 '+processed+'／'+items.length+' 筆');
+                    if(failures.length&&/寫入結果尚未確認|登入或資料來源已變更，未確認寫入結果|正式雙日期讀回不符/.test(failures[failures.length-1])){failures.push('已停止後續申報，請先核對雲端原報單，勿重複送出。');modal.update('已停止後續申報',done,processed,failures.join('\n'));break;}
                     await new Promise(resolve=>setTimeout(resolve,0));
                 }
             }catch(error){failures.push(String(error?.message||error));}
@@ -15296,7 +15297,7 @@ function p79OvertimePeriodLabel(report){
             // conversion-table check as the individual report editor.
             // Batch confirmation gets bounded retries without the short direct-row deadline.
             if(progress){draft.onProgress=progress;if(operation){draft.directRow=true;draft.directOperation=operation;}else draft.batchReview=true;}
-            const policy=operation?{maxAttempts:3,maxDelay:2500,rulesTimeout:10000,contextTimeout:12000,onStage:progress}:draft.batchReview?{maxAttempts:4,maxDelay:5500,rulesTimeout:25000,contextTimeout:45000,onStage:progress}:{};
+            const policy=operation?{maxAttempts:3,maxDelay:2500,rulesTimeout:10000,contextTimeout:12000,onStage:progress}:draft.batchReview?{maxAttempts:2,maxDelay:2500,rulesTimeout:15000,contextTimeout:25000,onStage:progress}:{};
             const validation=await api.prepareSaveValidation(draft,true,progress?()=>progress('雲端忙碌，重試'):undefined,policy);
             p79AssertDirectReportActive(operation);
             const active=api.activeReportRows(validation.rules.rows,validation.rules.config);
@@ -18337,9 +18338,9 @@ async function p79SaveWorkOvertimeDraft(draft,batch=null,lockRetry=0){
  const token=currentPort79SsoToken();if(!token||!p79CanReportOvertime())throw Error('沒有申報權限');
  const month=draft.date.slice(0,7),url=getActiveGasUrl();
  const read=async (action,label)=>{
-  const maxAttempts=draft.deferPreplanNotice===true?4:draft.directRow?2:4;
+  const maxAttempts=draft.deferPreplanNotice===true?4:(draft.directRow||draft.batchReview)?2:4;
   for(let attempt=1;attempt<=maxAttempts;attempt++){
-   const ctl=new AbortController(),timer=setTimeout(()=>ctl.abort(),draft.directRow?12000:45000);
+   const ctl=new AbortController(),timer=setTimeout(()=>ctl.abort(),draft.directRow?12000:draft.batchReview?20000:45000);
    try{
     const response=await fetch(url+'?action='+action+'&month='+month+'&empId='+encodeURIComponent(draft.empId)+'&date='+encodeURIComponent(draft.date)+'&leaveHandoffId='+encodeURIComponent(draft.leaveHandoffId||'')+'&coverDate='+encodeURIComponent(draft.coverDate||draft.date)+'&overtimeDate='+encodeURIComponent(draft.overtimeDate||draft.date)+'&gcToken='+encodeURIComponent(token)+'&token='+encodeURIComponent(token)+'&_='+Date.now(),{cache:'no-store',signal:ctl.signal});
     const data=await response.json();
