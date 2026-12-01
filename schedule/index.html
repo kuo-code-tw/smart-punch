@@ -1835,7 +1835,7 @@ document.documentElement.dataset.p79SchedulePage=new URLSearchParams(location.se
       <p>直接查看今日早班、中班、晚班、休假及加班／代班，考勤狀態依原系統核對</p></div>
       <a href="?view=month" onclick="return p79GoScheduleView(event,'month')" class="rounded-xl bg-blue-600 px-4 py-2 text-sm font-black text-white no-underline">查看月排班表 →</a>
     </div>
-    <div id="p79DailyMonthMismatchNotice" hidden>目前月份不是本月，今日人員名單尚未載入。<button type="button" onclick="p79QuickScheduleMonth(0)">載入本月班表</button></div>
+    <div id="p79DailyMonthMismatchNotice" hidden>目前月份不是本月，今日人員名單尚未載入。<button type="button" onclick="p79SelectSchedulePage('daily')">載入本月班表</button></div>
     <div class="today-schedule-card p-3">
       <div class="flex flex-wrap items-center justify-between gap-2">
         <div class="p79-today-heading-inline">
@@ -3566,6 +3566,12 @@ document.documentElement.dataset.p79SchedulePage=new URLSearchParams(location.se
       const leaveSummaryEl=document.getElementById('todayScheduleLeaveSummary');
       if(!summaryEl||!countsEl||!detailEl)return;
       if(dateEl) dateEl.textContent=dateKey.replace(/-/g,'/');
+      if(typeof p79ScheduleSourceState!=='undefined'&&typeof p79ScheduleHasOfficialData==='function'&&!p79ScheduleHasOfficialData()&&!(p79ScheduleSourceState.month===currentScheduleMonthKey()&&['cache','provisional'].includes(p79ScheduleSourceState.kind))){
+        summaryEl.textContent='';detailEl.innerHTML='';if(leaveSummaryEl)leaveSummaryEl.textContent='';
+        countsEl.textContent=p79ScheduleSourceState.error?'今日班表尚未核對，請重新讀取。':'正在讀取今日班表…';
+        for(const id of ['p79RefAllCount','p79RefPresentCount','p79RefAbsentCount','p79RefLeaveCount','p79RefOvertimeCount']){const node=document.getElementById(id);if(node)node.textContent='待核對';}
+        return;
+      }
 
       // V10.20：這個面板只依「今天正式班表」分組。
       // 實際打卡只顯示綠色提示，不再決定誰出現在名單裡。
@@ -5763,7 +5769,7 @@ function p79EmployeeDateEligible(emp,date) {
     function scheduleMonthBounds(monthKey){const [y,m]=String(monthKey||'').split('-').map(Number);if(!y||!m)return['',''];const last=new Date(y,m,0).getDate();return[`${y}-${String(m).padStart(2,'0')}-01`,`${y}-${String(m).padStart(2,'0')}-${String(last).padStart(2,'0')}`];}
     function updateScheduleDateRangeSummary(){const a=document.getElementById('scheduleDateFrom')?.value||'',b=document.getElementById('scheduleDateTo')?.value||'',el=document.getElementById('scheduleDateRangeSummary');if(el)el.innerHTML=`<i class="fa-regular fa-calendar-check text-indigo-500 mr-1"></i>${!a&&!b?'日期範圍':a&&b?`${a} ～ ${b}`:a?`${a} 起`:`至 ${b}`}`;}
     function setScheduleFullMonthRange(){const month=document.getElementById('month-picker')?.value||scheduleTaipeiTodayKey().slice(0,7),[a,b]=scheduleMonthBounds(month);document.getElementById('scheduleDateFrom').value=a;document.getElementById('scheduleDateTo').value=b;updateScheduleDateRangeSummary();buildRoleTabsAndRender();}
-    async function onScheduleMonthPickerChange(){
+    async function onScheduleMonthPickerChange({openMonthView=true}={}){
       // A month picker changes its value before onchange. Save the old month's
       // pending edits under the OLD month, never under the selected new month.
       const monthPicker=document.getElementById('month-picker');
@@ -5774,8 +5780,9 @@ function p79EmployeeDateEligible(emp,date) {
         monthPicker.value=previousMonth;
         const saved=await flushSchedulePendingWrites();
         if(!saved){
+          window.Port79CalendarRange?.syncAll?.();
           showScheduleNotice('前一月份班表尚未成功儲存，已取消月份切換以保護排班資料。','error',10000);
-          return;
+          return false;
         }
         monthPicker.value=requestedMonth;
       }
@@ -5794,15 +5801,19 @@ function p79EmployeeDateEligible(emp,date) {
       const workspace=document.getElementById('app-main-container');
       if(workspace){workspace.setAttribute('aria-busy','true');workspace.innerHTML='<div role="status" class="p-6 text-slate-600">正在讀取 '+month+' 班表…</div>';}
       p79StartSchedulePreview(month);
+      if(openMonthView)p79ActivateSelectedMonthPage();
+      else renderTodaySchedulePanel();
+      window.Port79CalendarRange?.syncAll?.();
       void p79ScheduleReadCanonicalTitlePolicy().catch(error=>console.warn('月份切換人資職稱核對失敗',error));
       try{
         const ok=await loadScheduleCloudWithRetry('month',1);
-        if(currentScheduleMonthKey()!==month)return;
+        if(currentScheduleMonthKey()!==month||monthRequestVersion!==p79ScheduleAttendanceViewVersion)return false;
         if(status)status.textContent=ok?'':month+' 雲端讀取未完成，請按重新讀取；目前內容尚未確認';
         if(!ok&&p79ScheduleSourceState.kind==='cache'){buildRoleTabsAndRender();renderTodaySchedulePanel();}
         else if(!ok&&workspace){workspace.innerHTML='<div role="status" class="p-6 text-slate-600">此月份尚無可用班表，請按重新讀取。</div>';}
-        if(scheduleCanShowLiveAttendance())refreshScheduleAttendanceState(false);
-      }catch(e){if(currentScheduleMonthKey()===month&&monthRequestVersion===p79ScheduleAttendanceViewVersion&&status)status.textContent='月份讀取失敗，請按重新讀取';console.warn('月份切換雲端載入失敗',e);}
+        if(scheduleCanShowLiveAttendance()){renderTodaySchedulePanel();refreshScheduleAttendanceState(false);}
+        return ok;
+      }catch(e){if(currentScheduleMonthKey()===month&&monthRequestVersion===p79ScheduleAttendanceViewVersion&&status)status.textContent='月份讀取失敗，請按重新讀取';console.warn('月份切換雲端載入失敗',e);return false;}
       finally{if(monthRequestVersion===p79ScheduleAttendanceViewVersion)workspace?.setAttribute('aria-busy','false');}
     }
     async function onScheduleDateRangeChange(side){
@@ -5845,6 +5856,10 @@ function p79EmployeeDateEligible(emp,date) {
       if (activeRoleTab && activeRoleTab !== 'ALL' && activeRoleTab !== 'EMP_MGMT' && (!MAIN_ROLES.includes(activeRoleTab)||p79ScheduleTitleHidden(activeRoleTab))) {
         activeRoleTab = '';
         try { sessionStorage.removeItem('port79_schedule_active_role_tab'); } catch (e) {}
+      }
+      if(!activeRoleTab&&document.documentElement?.dataset?.p79SchedulePage==='month'){
+        activeRoleTab='ALL';activeGroupFilter='ALL';
+        try{sessionStorage.setItem('port79_schedule_active_role_tab','ALL')}catch(e){}
       }
 
       let html = '';
@@ -10314,7 +10329,10 @@ async function p79QuickScheduleMonth(step){
  const picker=document.getElementById('month-picker'),status=document.getElementById('p79QuickMonthStatus');
  const old=picker.value,base=/^\d{4}-\d{2}$/.test(old)?old:scheduleTaipeiTodayKey().slice(0,7),parts=base.split('-').map(Number);
  const date=new Date(parts[0],parts[1]-1+step,1,12),next=step===0?scheduleTaipeiTodayKey().slice(0,7):date.getFullYear()+'-'+String(date.getMonth()+1).padStart(2,'0');
- if(next===old)return;
+ if(next===old){
+   if(document.documentElement?.dataset?.p79SchedulePage!=='month'&&typeof p79SelectSchedulePage==='function')await p79SelectSchedulePage('month');
+   return;
+ }
  // Only unfinished writes block navigation; an obsolete read may be cancelled safely.
  if(port79ScheduleDirty||scheduleSaveTimer||personnelSaveTimer||port79ScheduleWriteInFlight){
    p79QuickMonthBusy=true;status.textContent='正在確認尚未儲存的班表修改…';
@@ -10442,11 +10460,31 @@ function p79ScheduleRefreshPageNav(){
   else link.removeAttribute('aria-current');
  }
 }
+// Month navigation uses this after the old month's write guard and preview reset.
+function p79ActivateSelectedMonthPage(){
+ const changed=document.documentElement.dataset.p79SchedulePage!=='month';
+ document.documentElement.dataset.p79SchedulePage='month';
+ if(changed)p79ScheduleSetPageUrl('month');
+ p79ScheduleRefreshPageNav();
+ if(!activeRoleTab||activeRoleTab==='EMP_MGMT'||(activeRoleTab!=='ALL'&&(!MAIN_ROLES.includes(activeRoleTab)||p79ScheduleTitleHidden(activeRoleTab)))){
+  activeRoleTab='ALL';activeGroupFilter='ALL';
+  try{sessionStorage.setItem('port79_schedule_active_role_tab','ALL')}catch(e){}
+ }
+ // Expand the selected roster without rendering the previous month's data.
+ try{
+  const map=readScheduleRoleCollapseMap();
+  if(map[activeRoleTab]){map[activeRoleTab]=false;localStorage.setItem(P79_ROLE_COLLAPSE_KEY,JSON.stringify(map));}
+ }catch(e){}
+ applyScheduleAttendanceMonthScope();
+}
 async function p79SelectSchedulePage(next,{updateUrl=true}={}){
  next=p79SchedulePageValue(next);
  const current=p79SchedulePageValue(document.documentElement.dataset.p79SchedulePage);
  const note=document.getElementById('p79SchedulePageNotice');
- if(next===current){
+ const picker=document.getElementById('month-picker');
+ const todayMonth=typeof scheduleTaipeiTodayKey==='function'?scheduleTaipeiTodayKey().slice(0,7):'';
+ const restoreToday=next==='daily'&&picker&&todayMonth&&picker.value!==todayMonth;
+ if(next===current&&!restoreToday){
   if(updateUrl)p79ScheduleSetPageUrl(next,true);
   p79ScheduleRefreshPageNav();
   return true;
@@ -10474,7 +10512,10 @@ async function p79SelectSchedulePage(next,{updateUrl=true}={}){
  p79ScheduleRefreshPageNav();
  if(next==='daily'){
   if(typeof todayScheduleExpanded!=='undefined')todayScheduleExpanded=true;
-  if(typeof renderTodaySchedulePanel==='function')renderTodaySchedulePanel();
+  if(restoreToday){
+   picker.value=todayMonth;
+   await onScheduleMonthPickerChange({openMonthView:false});
+  }else if(typeof renderTodaySchedulePanel==='function')renderTodaySchedulePanel();
  }else{
   // Hidden tables measure zero width: rerender only after the page is visible
   // so the original sticky name column and horizontal scroll remain aligned.
