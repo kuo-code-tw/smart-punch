@@ -11,6 +11,25 @@
  const esc=x=>String(x??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
  const dateTaipei=()=>new Intl.DateTimeFormat('sv-SE',{timeZone:'Asia/Taipei',year:'numeric',month:'2-digit',day:'2-digit'}).format(new Date());
  const state={tab:'all',page:1,all:[],current:null};
+ // Follow Taipei's current month while the default full-month range is selected.
+ // Preserve a deliberate historical or custom date range.
+ let defaultMonth='';
+ function monthRange(month){
+  const [y,m]=month.split('-').map(Number);
+  return [month+'-01',month+'-'+String(new Date(Date.UTC(y,m,0)).getUTCDate()).padStart(2,'0')];
+ }
+ function syncDefaultMonth(){
+  const start=id('prStart'),end=id('prEnd');if(!start||!end)return false;
+  const month=dateTaipei().slice(0,7);
+  if(month===defaultMonth)return false;
+  const previous=defaultMonth?monthRange(defaultMonth):null;
+  const follow=!previous||start.value===previous[0]&&end.value===previous[1];
+  defaultMonth=month;
+  if(!follow)return false;
+  [start.value,end.value]=monthRange(month);
+  state.page=1;state.all=[];
+  return true;
+ }
  // Read-only, same-account local snapshots. Never inject preview rows into
  // the authoritative ledger or grant write/export permission from a cache.
  const localDisplay={key:'',month:'',roster:null,raw:null,loading:false,done:false,revision:0,generation:0};
@@ -252,7 +271,7 @@
   const reportsAvailable=isVerified||Array.isArray(rosterRows);
   // Keep using the native verified ledger for a confirmed month. While waiting
   // or after a transient read failure, build a separate DISPLAY-ONLY snapshot.
-  const verifiedRows=isVerified&&typeof buildOvertimeStatisticsRows==='function'?buildOvertimeStatisticsRows():[];
+  const verifiedRows=isVerified&&typeof buildOvertimeStatisticsRows==='function'?buildOvertimeStatisticsRows(month):[];
   const source=isVerified?[...(Array.isArray(verifiedRows)?verifiedRows:[]),...(p79OvertimeCalculationCache?.plannedRows||[])]:
     cachedReportRows(rosterRows,month,allow);
   const reports=[],seen=new Set();
@@ -430,7 +449,7 @@
   if(!shown.length){const r=body.insertRow(),c=r.insertCell();c.colSpan=11;c.textContent=state.current?.ok&&state.current.reportsAvailable!==false?(state.current.reportPreview?'本機快取沒有符合條件的申報，雲端尚未核對':'沒有符合條件的正式申報'):'本機尚無此月份加班資料';}
   for(const r of shown){
    const tr=body.insertRow();
-   const cells=['□',r.submitDate||em,r.name,r.unit||em,r.job,r.workDate,
+   const cells=['□',r.submitDate||em,r.name,r.unit||em,r.job,r.creditDate||r.workDate,
     r.rawHours==null?em:format(r.rawHours)+' 小時',
     listCategory(r),
     r.reason||em];
@@ -470,11 +489,12 @@
  let lastAutoSignature='';
  function refreshOnChange(){
   if(!id('viewAdmin')?.classList.contains('p79-ref-active')||document.hidden)return;
+  const rolled=syncDefaultMonth();
   const signature=autoSignature();
-  if(signature===lastAutoSignature)return;
+  if(!rolled&&signature===lastAutoSignature)return;
   lastAutoSignature=signature;refresh();
  }
- function refresh(force=false){if(!id('p79WorkhoursReference'))return;try{paint(compute(force))}
+ function refresh(force=false){if(!id('p79WorkhoursReference'))return;try{syncDefaultMonth();paint(compute(force))}
   catch(e){say('prDataStatus','無法核對正式資料：'+String(e?.message||e));id('prDataStatus').dataset.error='true'}}
  // The default overview is a genuine page in the same navigation, not a
  // separate destination that must be reached via an extra back button.
@@ -503,9 +523,7 @@
   back.style.cssText='border:0;border-radius:8px;padding:7px 12px;background:#087afa;color:white;font-weight:900;margin:8px 0';
   back.addEventListener('click',()=>{if(showReference())window.P79OvertimeTabs?.syncTo?.('home')});
   host.insertBefore(back,id('p79WorkhoursReference').nextSibling);
-  id('prStart').value=dateTaipei().slice(0,7)+'-01';
-  const now=dateTaipei();const [y,m]=now.slice(0,7).split('-').map(Number);
-  id('prEnd').value=y+'-'+String(m).padStart(2,'0')+'-'+String(new Date(y,m,0).getDate()).padStart(2,'0');
+  syncDefaultMonth();
   id('prForm').addEventListener('submit',event=>{event.preventDefault();state.page=1;refresh(true)});
   for(const key of ['prListUnit','prListJob','prListType','prListName']){
    id(key)?.addEventListener('change',()=>{

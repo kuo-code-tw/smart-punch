@@ -14123,19 +14123,20 @@ async function p79ExportOvertimeComparison(printMode){
             }
             return {...meta,p79AttendanceRestRecovered:true,overtimeReport:{...report,attendanceState:'worked',attendanceReview:nextReview}};
         }
-        function buildOvertimeStatisticsRows() {
+        function buildOvertimeStatisticsRows(requestedMonth='') {
             const visibleEmployees = p79WorkhoursEligibleEmployees();
             const visibleEmployeeIds = new Set(visibleEmployees.map(emp => String(emp.empId || '').trim().toUpperCase()).filter(Boolean));
             // The overtime roster already has the validated workhours dataScope.
             // Do not apply the unrelated attendance-admin "employee only" filter:
             // a 領班 may also be an admin account and still be explicitly authorized.
-            const selectedMonth=typeof document!=='undefined'?document.getElementById('overtimeMonthFilter')?.value:'';
+            const explicitMonth=/^\d{4}-(0[1-9]|1[0-2])$/.test(requestedMonth)?requestedMonth:'';
+            const selectedMonth=explicitMonth||(typeof document!=='undefined'?document.getElementById('overtimeMonthFilter')?.value:'');
             const visibleMonths=/^\d{4}-\d{2}$/.test(selectedMonth||'')?new Set(p79WorkRestMonths(selectedMonth)):null;
             const scopedSchedules=(schedules||[]).filter(r=>!visibleMonths||visibleMonths.has(String(r.month||'')));
             const sourceRecords = p79WorkOvertimeScopedPunches(records.filter(record=>
                 !visibleMonths||visibleMonths.has(attendanceRecordMonthKey(record))),visibleEmployeeIds);
 
-            p79LoadWorkOvertimeMonths(sourceRecords);
+            p79LoadWorkOvertimeMonths(sourceRecords,explicitMonth);
             // 一次掃描可見員工的加班 metadata；不逐位重掃全部月份班表。
             const restMetaByEmp=new Map(visibleEmployees.map(emp=>[String(emp.empId).trim().toUpperCase(),{}]));
             scopedSchedules.forEach(row=>{
@@ -14153,7 +14154,7 @@ async function p79ExportOvertimeComparison(printMode){
             // 正式雲端班表是唯一有效來源：已讀取的月份不得沿用本機舊申報，否則刪除後會復活。
             p79WorkOvertimeMonths.forEach((state,month)=>{
                 if(!state.ready||state.token!==currentPort79SsoToken())return;
-                if(document.getElementById('overtimeMonthFilter')?.value){const selected=document.getElementById('overtimeMonthFilter').value,next=/^\d{4}-\d{2}$/.test(selected)?new Date(Date.UTC(Number(selected.slice(0,4)),Number(selected.slice(5,7)),1)).toISOString().slice(0,7):'';if(!['ALL',month].includes(selected)&&month!==next)return;}
+                if(selectedMonth){const selected=selectedMonth,next=/^\d{4}-\d{2}$/.test(selected)?new Date(Date.UTC(Number(selected.slice(0,4)),Number(selected.slice(5,7)),1)).toISOString().slice(0,7):'';if(!['ALL',month].includes(selected)&&month!==next)return;}
                 restMetaByEmp.forEach(map=>Object.keys(map).forEach(date=>{if(date.startsWith(month+'-'))delete map[date];}));
                 p79MergeWorkOvertimeSnapshot(state,restMetaByEmp);
             });
@@ -14161,7 +14162,7 @@ async function p79ExportOvertimeComparison(printMode){
             // pairing cache: filtering should not stringify every punch twice.
             const attendanceSignature=JSON.stringify([sourceRecords,visibleEmployees]);
             const activeOvertimeRules=P79Overtime.activeReportRules();
-            const signature = JSON.stringify([activeOvertimeRules,sysConfig.p79SystemSettingsV1?.specialOvertimePriority,attendanceSignature, [...restMetaByEmp],scopedSchedules.map(r=>[r.empId,r.month,r.schedule]),[...p79WorkOvertimeMonths].map(([m,s])=>[m,s.ready?s.rows:null]),globalThis.P79SpecialOvertime?.signature?.()||'']);
+            const signature = JSON.stringify([selectedMonth,activeOvertimeRules,sysConfig.p79SystemSettingsV1?.specialOvertimePriority,attendanceSignature, [...restMetaByEmp],scopedSchedules.map(r=>[r.empId,r.month,r.schedule]),[...p79WorkOvertimeMonths].map(([m,s])=>[m,s.ready?s.rows:null]),globalThis.P79SpecialOvertime?.signature?.()||'']);
             if (p79OvertimeCalculationCache?.signature === signature) return p79OvertimeCalculationCache.rows;
             // 每個班次查人員用索引；保留考勤號／姓名重複時不配對的既有規則。
             const employeeById = new Map(), employeeByAtt = new Map(), employeeByName = new Map();
@@ -19254,7 +19255,7 @@ window.addEventListener('focus',p79RefreshVisibleOvertimeEvidence);
 <script src="../assets/port79-management-workspace.js?v=20261115-shared-user-activity-v3&sidebar=20261130-settings-role-v1"></script>
 <!-- User-approved work-hours dashboard: private to this page; original controller stays intact. -->
 <link rel="stylesheet" href="../assets/port79-workhours-reference-dashboard.css?v=20261123-reference-home-tabs-v3&listFilters=20261126-inline-v4">
-<script defer src="../assets/port79-workhours-reference-dashboard.js?v=20261123-reference-home-tabs-v3&reuse=20261117-local-first-v3&refresh=20261118-stable-v1&columns=20261118-no-id-v1&kpis=20261118-ops-v1&query=20261125-official-retry-v1&overviewLocal=20261125-v1&listFilters=20261126-inline-v4&personfilter=20261127-v1"></script>
+<script defer src="../assets/port79-workhours-reference-dashboard.js?v=20261123-reference-home-tabs-v3&reuse=20261117-local-first-v3&refresh=20261118-stable-v1&columns=20261118-no-id-v1&kpis=20261118-ops-v1&query=20261125-official-retry-v1&overviewLocal=20261125-v1&listFilters=20261126-inline-v4&personfilter=20261127-v1&monthRollover=20261201-v1"></script>
 <script>window.Port79OrgContext.configure({system:'workhours',container:()=>document.getElementById('viewAdmin'),people:()=>employees,render:()=>{if(typeof p79RenderOnlyVisibleAttendanceView==='function')p79RenderOnlyVisibleAttendanceView();}});</script>
 <script>window.p79WorkhoursRosterForVisibility=()=>typeof employees==='undefined'||!Array.isArray(employees)?[]:employees;</script>
 <!-- PORT79 approved overtime workspace: visual-only tabs; original records and handlers retained. -->
