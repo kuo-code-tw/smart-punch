@@ -1670,7 +1670,7 @@ document.documentElement.dataset.p79SchedulePage=new URLSearchParams(location.se
     <div class="p79-ref-kpi p79-ref-kpi-total"><div class="p79-ref-kpi-icon"><i class="fa-solid fa-users"></i></div><div><span>本日排班總人數</span><strong id="p79RefAllCount">—</strong><small>依正式班表核算</small></div></div>
     <div class="p79-ref-kpi p79-ref-kpi-attended"><div class="p79-ref-kpi-icon"><i class="fa-solid fa-calendar-check"></i></div><div><span>已簽到人數</span><strong id="p79RefPresentCount">—</strong><small id="p79RefPresentNote">等待正式考勤同步</small></div></div>
     <div class="p79-ref-kpi p79-ref-kpi-pending"><div class="p79-ref-kpi-icon"><i class="fa-solid fa-triangle-exclamation"></i></div><div><span>未出勤中人數</span><strong id="p79RefAbsentCount">—</strong><small>含已簽退，非缺勤認定</small></div></div>
-    <div class="p79-ref-kpi p79-ref-kpi-leave"><div class="p79-ref-kpi-icon"><i class="fa-solid fa-bed"></i></div><div><span>休假人數</span><strong id="p79RefLeaveCount">—</strong><small>依正式班表及核准請假</small></div></div>
+    <div class="p79-ref-kpi p79-ref-kpi-leave"><div class="p79-ref-kpi-icon"><i class="fa-solid fa-bed"></i></div><div><span>排休／請假人數</span><strong id="p79RefLeaveCount">—</strong><small>依正式班表及核准請假</small></div></div>
     <div class="p79-ref-kpi p79-ref-kpi-cover"><div class="p79-ref-kpi-icon"><i class="fa-solid fa-right-left"></i></div><div><span>加班／代班</span><strong id="p79RefCoverCount">—</strong><small>依今日班表附加紀錄</small></div></div>
   </div>
 </section>
@@ -3577,7 +3577,7 @@ document.documentElement.dataset.p79SchedulePage=new URLSearchParams(location.se
       if(leave) return scheduleLeaveTypeText(leave);
       const s=String(shift||'').trim();
       const map={
-        '休':'排休','特':'年假','年':'年假','事':'事假','病':'病假',
+        '休':'排休','例':'例休','國':'國定假日','特':'特休假','年':'年假','事':'事假','病':'病假',
         '公':'公假','喪':'喪假','颱':'颱風假','離':'離職'
       };
       return map[s] || s || '休假';
@@ -3605,7 +3605,19 @@ document.documentElement.dataset.p79SchedulePage=new URLSearchParams(location.se
       // V10.20：這個面板只依「今天正式班表」分組。
       // 實際打卡只顯示綠色提示，不再決定誰出現在名單裡。
       const groups={早:[],中:[],晚:[],休假:[],其他:[],加班代班:[]};
-      const leaveShiftCodes=new Set(['休','特','年','事','病','公','喪','颱','離']);
+      const restShiftCodes=new Set(['休','例','國','颱','離','離職']);
+      const personalLeaveCodes=new Set(['特','年','事','病','公','喪']);
+      const todayLeaveIds=new Set();
+      // Display placement only: use the saved roster or explicitly saved original shift.
+      const placement=(raw,meta,approved)=>{
+        const manualLeave=personalLeaveCodes.has(raw);
+        const isLeave=!!approved||manualLeave||restShiftCodes.has(raw);
+        const original=String(meta?.leaveOriginalShift||'').trim();
+        const shift=manualLeave&&['早','中','晚','休','例','國','颱','離'].includes(original)?original:raw;
+        const group=['早','中','晚'].includes(shift)?shift:restShiftCodes.has(shift)?'休假':(shift||approved?'其他':'');
+        return {shift,group,isLeave,unknownLeaveShift:(manualLeave||!!approved)&&group==='其他',
+          leaveLabel:scheduleRosterLeaveLabel(raw,approved)};
+      };
       // Only display saved, effective reports or cloud leave-cover assignments.
       // Do not interpret a stale overtime flag as a revoked official report.
       const coverRosterVerified=typeof p79ScheduleHasOfficialData==='function'?p79ScheduleHasOfficialData():true;
@@ -3653,24 +3665,11 @@ document.documentElement.dataset.p79SchedulePage=new URLSearchParams(location.se
         const meta=monthlyScheduleMeta?.[emp.id]?.[dateKey]||{};
         const todayOvertime=dailyOvertimeEvidence(emp.id,meta);
         const approvedLeave=approvedLeaveForEmployee(emp?.id,dateKey,emp?.name);
-        const item={
-          emp,shift,meta,dateKey,todayOvertime,
-          leave:approvedLeave,
-          leaveLabel:scheduleRosterLeaveLabel(shift,approvedLeave)
-        };
-
-        // 已核准請假優先歸到休假；否則完全依班表代碼分類。
-        if(approvedLeave || leaveShiftCodes.has(shift)){
-          groups.休假.push(item);
-        }else if(shift==='早'){
-          groups.早.push(item);
-        }else if(shift==='中'){
-          groups.中.push(item);
-        }else if(shift==='晚'&&nightDateKey===dateKey){
-          groups.晚.push(item);
-        }else if(shift&&shift!=='晚'){
-          groups.其他.push(item);
-        }
+        const place=placement(shift,meta,approvedLeave);
+        const item={emp,meta,dateKey,todayOvertime,leave:approvedLeave,...place};
+        if(place.isLeave)todayLeaveIds.add(String(emp.id));
+        // Approved leave is a badge on the original shift, not a transfer to rest.
+        if(place.group&&(place.group!=='晚'||nightDateKey===dateKey))groups[place.group].push(item);
 
         if(todayOvertime.has){
           groups.加班代班.push(item);
@@ -3680,12 +3679,14 @@ document.documentElement.dataset.p79SchedulePage=new URLSearchParams(location.se
         (employees||[]).forEach(emp=>{
           if(!p79EmployeeDateEligible(emp,nightDateKey))return;
           if(/主任|課長|副理|經理|協理|處長|部長|總監|副總|總經理|董事長|執行長|廠長/.test(String(emp.role||emp.jobTitle||'')))return;
-          if(String(nightSource.data?.[emp.id]?.[nightDateKey]||'').trim()!=='晚')return;
-          if(approvedLeaveForEmployee(emp.id,nightDateKey,emp.name))return;
+          const raw=String(nightSource.data?.[emp.id]?.[nightDateKey]||'').trim();
           const meta=nightSource.meta?.[emp.id]?.[nightDateKey]||{};
+          const approved=approvedLeaveForEmployee(emp.id,nightDateKey,emp.name);
+          const place=placement(raw,meta,approved);
+          if(place.group!=='晚')return;
           const personnel=nightSource.data?.[emp.id]?.__personnel;
           const nightEmp=personnel?{...emp,role:personnel.role||emp.role,group:personnel.group||emp.group}:emp;
-          groups.晚.push({emp:nightEmp,shift:'晚',meta,dateKey:nightDateKey});
+          groups.晚.push({emp:nightEmp,meta,dateKey:nightDateKey,leave:approved,...place});
         });
       }
 
@@ -3704,6 +3705,7 @@ document.documentElement.dataset.p79SchedulePage=new URLSearchParams(location.se
       [...groups.早,...groups.中,...groups.晚,...groups.其他].forEach(x=>scheduledWorking.set(x.emp.id,x));
       const totalScheduled=scheduledWorking.size;
       const leaveCount=groups.休假.length;
+      const todayLeaveCount=todayLeaveIds.size;
       // All headline numbers reflect the actual current roster and verified live attendance.
       const currentAttendance=p79ScheduleAttendanceHasSynced&&!p79ScheduleAttendanceAuthExpired&&Date.now()-p79ScheduleAttendanceLastSyncedAt<=45000;
       // Main KPI compares the same roster-eligible headcount against active
@@ -3715,14 +3717,14 @@ document.documentElement.dataset.p79SchedulePage=new URLSearchParams(location.se
       kpi('p79RefAllCount',allIncluded.size+' 人');
       kpi('p79RefPresentCount',currentAttendance?checkedIn+' 人':'待核對');
       kpi('p79RefAbsentCount',currentAttendance?Math.max(0,allIncluded.size-checkedIn)+' 人':'待核對');
-      kpi('p79RefLeaveCount',leaveCount+' 人');
+      kpi('p79RefLeaveCount',todayLeaveCount+' 人');
       kpi('p79RefCoverCount',coverRosterVerified?groups.加班代班.length+' 人':'待核對');
       kpi('p79RefPresentNote',currentAttendance?'目前出勤中（未簽退）':'等待正式考勤同步');
 
       summaryEl.textContent='';
       if(dateEl)dateEl.textContent='';
 
-      // V10.22：上方「今日休假」整列取消，休假人員只在下方休假區顯示。
+      // Leave badges stay in the original roster column; avoid a duplicate list above.
       if(leaveSummaryEl){
         leaveSummaryEl.classList.add('hidden');
         leaveSummaryEl.innerHTML='';
@@ -3747,17 +3749,18 @@ document.documentElement.dataset.p79SchedulePage=new URLSearchParams(location.se
         if(x.todayOvertime?.hasCover||(!x.todayOvertime&&(x.meta?.forEmpId||x.meta?.type==='substitute')))
           badges.push('<span class="today-person-badge bg-fuchsia-100 text-fuchsia-700">代</span>');
 
-        const isLeave=!!x.leave || leaveShiftCodes.has(String(x.shift||''));
+        const isLeave=x.isLeave===true;
         const leaveBadge=isLeave
           ? `<span class="today-leave-pill ${scheduleLeavePillClass(x.leaveLabel)}">${scheduleEscapeHtml(x.leaveLabel)}</span>`
           : '';
         const activeBadge=scheduleDutyBadge(x.shift,x.emp?.id,true,x.dateKey);
+        const unknownBadge=x.unknownLeaveShift?'<span class="today-person-badge bg-amber-100 text-amber-800">原班別待核</span>':'';
 
         return `<div class="today-person-row" title="${scheduleEscapeHtml(x.emp?.name||'')}｜${scheduleEscapeHtml(p79ScheduleTitleLabel(x.emp?.role))}｜${scheduleEscapeHtml(x.emp?.group||'不分組')}">
           <div class="today-person-name">
             <span>${scheduleEscapeHtml(x.emp?.name||'—')}</span>
             ${activeBadge}
-            ${leaveBadge}
+            ${leaveBadge}${unknownBadge}
             <span class="today-person-badges">${badges.join('')}</span>
           </div>
           <div class="today-person-meta">${scheduleEscapeHtml(p79ScheduleTitleLabel(x.emp?.role))}｜${scheduleEscapeHtml(x.emp?.group||'不分組')}</div>
