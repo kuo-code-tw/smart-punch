@@ -1,0 +1,16 @@
+'use strict';
+const fs=require('node:fs'),assert=require('node:assert/strict');
+const h=fs.readFileSync('schedule/index.html','utf8');
+const a=h.indexOf('    function p79ScheduleValidCustomRole('),b=h.indexOf('    function p79ScheduleTitlePolicySignature(',a);
+assert(a>=0&&b>a);
+const month='2026-12',rows=[{empId:'A',month,role:'AQC',group:'A組',schedule:{'2026-12-01':'早',__meta:{'2026-12-01':{overtimeReport:{id:'OT'}}},__personnel:{role:'AQC',group:'A組'}}},{empId:'B',month,role:'領班',schedule:{'2026-12-01':'休'}}];
+const ctx=new Function('rows','month','let p79ScheduleCloudRows=rows,p79ScheduleCanonicalOrg={jobTitles:["AQC","領班"]};const employees=[{role:"AQC"}],MAIN_ROLES=["AQC"],ALL_ROLE_ORDER=["領班","AQC"];const currentScheduleMonthKey=()=>month,p79ScheduleTitleHidden=()=>false;'+h.slice(a,b)+';return {valid:p79ScheduleValidCustomRole,attach:p79ScheduleAttachCustomRoles,read:p79ScheduleCustomRoles,view:p79ScheduleViewRoles,assign:p79ScheduleAssignableRoles,set:v=>p79ScheduleCloudRows=v};')(rows,month);
+const before=JSON.stringify(rows);
+assert.equal(ctx.valid('組長'),'組長');assert.equal(ctx.valid('EMP_MGMT'),'');assert.equal(ctx.valid('<script>'),'');
+const next=ctx.attach(rows,month,['組長','組長','副組長']);
+assert.deepEqual(ctx.read(next,month),['組長','副組長']);assert.deepEqual(ctx.read(next,'2026-11'),[]);
+assert.equal(JSON.stringify(rows),before);
+assert.equal(next[0].schedule['2026-12-01'],'早');assert.equal(next[0].schedule.__meta['2026-12-01'].overtimeReport.id,'OT');assert.equal(next[0].schedule.__personnel.group,'A組');
+ctx.set(next);assert(ctx.view().includes('組長'));assert(ctx.assign().includes('副組長'));
+assert(h.includes('onclick="p79AddScheduleRole()"'));assert(h.includes('await p79ScheduleVerifyBeforeWrite(month,version)'));assert(h.includes('await p79ScheduleVerifyAfterWrite(month,schedules)'));
+console.log('PASS month-scoped custom role persistence, zero-person choices, safe names, immutable roster and official write/read guards');

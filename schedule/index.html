@@ -1791,7 +1791,7 @@ document.documentElement.dataset.p79SchedulePage=new URLSearchParams(location.se
         <button type="button" id="schedule-quick-refresh-btn" onclick="manualRefreshSchedule()">重新讀取</button>
 <button type="button" id="p79PullOfficialHolidays" onclick="p79PullOfficialHolidays()" class="p79-official-action">↻ 拉取官方假日</button>
         <button type="button" id="p79TyphoonDayButton" onclick="p79ToggleTyphoonDay()" title="編輯多筆颱風假及選舉日">颱風假／選舉日</button>
-        <details class="p79-quick-more"><summary>更多功能 ▾</summary><div><button type="button" data-schedule-edit="1" onclick="P79ScheduleContinuation.open()">延續到下個月</button><button type="button" onclick="p79OpenScheduleModeModal()">輪班規則</button><a href="https://kpd.kcg.gov.tw/Content_List.aspx?n=413120497DC2AD9C" target="_blank" rel="noopener noreferrer">高雄停班公告 ↗</a></div></details>
+        <details class="p79-quick-more"><summary>更多功能 ▾</summary><div><button type="button" data-schedule-edit="1" onclick="P79ScheduleContinuation.open()">延續到下個月</button><button type="button" data-schedule-edit="1" onclick="p79AddScheduleRole()">新增排班職稱</button><button type="button" onclick="p79OpenScheduleModeModal()">輪班規則</button><a href="https://kpd.kcg.gov.tw/Content_List.aspx?n=413120497DC2AD9C" target="_blank" rel="noopener noreferrer">高雄停班公告 ↗</a></div></details>
         <details class="p79-quick-legend"><summary>班別圖例 ▾</summary><div id="schedule-legend-left">
           <div class="flex items-center space-x-2 font-bold text-slate-700 dark:text-slate-200"><i class="fa-solid fa-circle-info text-indigo-500"></i><span>班別顏色：</span></div>
           <div class="flex flex-wrap justify-start items-center gap-2 font-semibold">
@@ -2918,12 +2918,39 @@ document.documentElement.dataset.p79SchedulePage=new URLSearchParams(location.se
       out.jobTitles=out.jobTitles.filter(v=>!hidden.has(p79ScheduleTitleKey(v)));
       return out;
     }
+    function p79ScheduleValidCustomRole(value){
+      const name=String(value||'').trim().normalize('NFKC');
+      return /^[\p{L}\p{N} /_-]{1,24}$/u.test(name)&&!['ALL','EMP_MGMT','ADMIN','SUPERADMIN','EMPLOYEE','__PROTO__','CONSTRUCTOR','PROTOTYPE'].includes(name.toUpperCase())?name:'';
+    }
+    function p79ScheduleCustomRoles(rows,month){
+      return [...new Set((rows||[]).filter(row=>String(row.month||month)===month).flatMap(row=>{
+        const names=row.schedule?.__personnel?.scheduleCustomRoles;
+        return Array.isArray(names)?names.map(p79ScheduleValidCustomRole).filter(Boolean):[];
+      }))];
+    }
+    function p79ScheduleCurrentCustomRoles(){
+      return typeof p79ScheduleCloudRows==='undefined'||typeof currentScheduleMonthKey!=='function'?[]:
+        p79ScheduleCustomRoles(p79ScheduleCloudRows,currentScheduleMonthKey());
+    }
+    function p79ScheduleAttachCustomRoles(rows,month,roles){
+      // Preserve all rows, days, leave/overtime metadata and personnel fields.
+      const next=JSON.parse(JSON.stringify(rows));
+      if(!next.length)throw Error('目前月份尚無正式班表，無法儲存排班職稱');
+      const names=[...new Set(roles.map(p79ScheduleValidCustomRole).filter(Boolean))];
+      for(const row of next){
+        if(String(row.month||month)!==month||!row.schedule||typeof row.schedule!=='object'||Array.isArray(row.schedule))throw Error('正式班表月份或內容不符');
+        const old=row.schedule.__personnel;
+        if(old!=null&&(typeof old!=='object'||Array.isArray(old)))throw Error('人員排班屬性不完整');
+        row.schedule.__personnel={...(old||{}),scheduleCustomRoles:names};
+      }
+      return next;
+    }
     function p79ScheduleViewRoles(){
       const configured=p79ScheduleCanonicalOrg?.jobTitles;
       const actual=typeof employees==='undefined'?[]:employees.map(e=>e.role);
       // Preserve actual/historical roles even when a master option was removed;
       // hide titles only by the explicit canonical visibility policy.
-      const pool=[...(configured||MAIN_ROLES),...actual];
+      const pool=[...(configured||MAIN_ROLES),...p79ScheduleCurrentCustomRoles(),...actual];
       return [...new Set(pool.map(v=>String(v||'').trim()).filter(v=>v&&v!=='ALL'&&v!=='EMP_MGMT'&&!p79ScheduleTitleHidden(v)))].sort((a,b)=>{
         const rank=v=>{const i=ALL_ROLE_ORDER.indexOf(v);return i<0?999:i};
         return rank(a)-rank(b)||a.localeCompare(b,'zh-Hant',{numeric:true});
@@ -2931,7 +2958,7 @@ document.documentElement.dataset.p79SchedulePage=new URLSearchParams(location.se
     }
     function p79ScheduleAssignableRoles(){
       // When verified, only configured nonhidden titles are new assignment options.
-      return (p79ScheduleCanonicalOrg?.jobTitles||ALL_ROLE_ORDER).filter(v=>!p79ScheduleTitleHidden(v));
+      return [...new Set([...(p79ScheduleCanonicalOrg?.jobTitles||ALL_ROLE_ORDER),...p79ScheduleCurrentCustomRoles()])].filter(v=>!p79ScheduleTitleHidden(v));
     }
     function p79ScheduleTitlePolicySignature(){
       return JSON.stringify([...p79ScheduleHiddenJobTitles].sort());
@@ -5258,6 +5285,7 @@ function p79EmployeeDateEligible(emp,date) {
       if(scheduleEditLockState.mine)await p79ApplyNoPunchRestFromOfficial(yearMonth);
       if (scheduleEditLockState.mine) p79ApplyAutomaticRestMetadata();
       const snapshotVersion=p79ScheduleLocalMutationVersion;
+      const customRoles=typeof p79ScheduleCurrentCustomRoles==='function'?p79ScheduleCurrentCustomRoles():[];
       let schedules = employees.map(emp => {
         const monthData = {};
         const allEmp = monthlyScheduleData[emp.id] || {};
@@ -5277,6 +5305,7 @@ function p79EmployeeDateEligible(emp,date) {
           group: emp.group || '不分組',
           groupExplicit:schedulePersonnelOverrides[yearMonth]?.[emp.id]?.groupExplicit===true,
           groupOptions:scheduleRoleGroupList(emp.role,yearMonth).filter(g=>g!=='不分組'),
+          ...(customRoles.length?{scheduleCustomRoles:customRoles}:{}),
           lockType: emp.lockType || 'ROTATION',
           order: scheduleOrderNumber(emp.order)
         };
@@ -5532,6 +5561,51 @@ function p79EmployeeDateEligible(emp,date) {
       if(!canManageSchedule()){alert('沒有排班管理權限');return false;}
       if(!scheduleCanEditNow())return requireScheduleEditLock();
       return requireScheduleEditLock();
+    }
+    let p79ScheduleRoleAddBusy=false;
+    async function p79AddScheduleRole(){
+      if(p79ScheduleRoleAddBusy||!requireScheduleEditLock())return false;
+      const month=currentScheduleMonthKey(),token=currentPort79SsoToken();
+      if(month==='2026-10'){alert('此月份正在安全核對，暫停整月寫入');return false;}
+      if(!p79ScheduleHasOfficialData()||p79ScheduleSourceState.kind!=='live'||!p79ScheduleCloudRows.length){alert('請先載入正式班表');return false;}
+      const input=prompt('新增目前月份的排班職稱（例如：組長、副組長）。不會修改人資正式職稱。');
+      if(input===null)return false;
+      const name=p79ScheduleValidCustomRole(input);
+      if(!name){alert('請輸入有效職稱（1～24字，僅文字、數字、空格、斜線、底線或連字號）');return false;}
+      if(p79ScheduleTitleHidden(name)){alert('此職稱已在人資設定隱藏，請先解除隱藏');return false;}
+      if(p79ScheduleViewRoles().some(r=>p79ScheduleTitleKey(r)===p79ScheduleTitleKey(name))){alert('此排班職稱已存在');return false;}
+      p79ScheduleRoleAddBusy=true;
+      try{
+        if(!await flushSchedulePendingWrites()||month!==currentScheduleMonthKey()||token!==currentPort79SsoToken()||!requireScheduleEditLock(false))throw Error('原有排班尚未完成儲存或編輯權已變更');
+        const ok=await runScheduleCloudWrite(async()=>{
+          const version=p79ScheduleLocalMutationVersion;
+          await p79ScheduleVerifyBeforeWrite(month,version);
+          // No roster regeneration, personnel override or attendance recalculation here.
+          const roles=p79ScheduleCustomRoles(p79ScheduleCloudRows,month);
+          const schedules=p79ScheduleAttachCustomRoles(p79ScheduleCloudRows,month,[...roles,name]);
+          const payload={action:'syncSchedules',month,schedules,expectedEmployeeCount:schedules.length,saveRequestId:p79CreateScheduleSaveRequestId()};
+          if(p79ScheduleBaseDigest)payload.expectedScheduleDigest=p79ScheduleBaseDigest;
+          try{await cloudPost(payload)}
+          catch(error){
+            // A lost reply can already be committed. Read back only; never resend.
+            console.warn('排班職稱寫入結果需核對',error);
+          }
+          const verified=await p79ScheduleVerifyAfterWrite(month,schedules);
+          if(month!==currentScheduleMonthKey()||token!==currentPort79SsoToken())return false;
+          p79ScheduleCloudRows=JSON.parse(JSON.stringify(verified.rows));
+          const digest=String(verified.digest||'');
+          p79ScheduleBaseDigest=/^[0-9a-f]{64}$/.test(digest)?digest:'';
+          p79MarkScheduleCloudWriteConfirmed(version);
+          activeRoleTab=name;activeGroupFilter='ALL';
+          try{sessionStorage.setItem('port79_schedule_active_role_tab',name)}catch(e){}
+          buildRoleTabsAndRender();
+          return true;
+        });
+        if(!ok)throw Error('雲端尚未確認新增結果；請先重新讀取核對，不要重複新增');
+        showScheduleNotice('已新增排班職稱「'+name+'」並完成雲端核對','success',5000);
+        return true;
+      }catch(e){showScheduleNotice(String(e?.message||e),'error',10000);return false;}
+      finally{p79ScheduleRoleAddBusy=false;}
     }
     async function p79CommitRoleGroups(role,groups,removed=[]){
       if(!await flushSchedulePendingWrites())return false;
