@@ -16,4 +16,17 @@ assert(code.includes("const officialRoster=validation.cloud.schedules.find"),'sa
 assert(code.includes("['早','中','晚'].includes(actualRosterShift)"),'regular work shift blocked as rest overtime');
 assert(code.includes('void refreshOfficialRosterHint()'),'dialog loads official shift');
 assert(code.includes("rows.some(matches)?'尚未選定出勤時段"),'unselected rule is not mislabeled as missing configuration');
-console.log('PASS: official roster read-only hint, no invented future overtime, guard prevents workday rest-report misclassification');
+const manual=api.directManualFiling;
+assert.equal(manual({empId:'E1',date:'2026-11-27',category:'休',code:'休16-24'}),true);
+assert.equal(manual({},true),false);
+for(const prefill of [{attendance:{}},{leaveHandoffId:'L'},{savedReport:true},{reportId:'R'},{forEmpId:'X'},{plannedReview:true},{manualPlan:true},{monthlyRestPlanMonth:'2026-11'},{independentOvertime:true},{specialSplitSelection:true}])assert.equal(manual(prefill),false);
+const start=code.indexOf('const manualNewFiling='),end=code.indexOf('// 已存在的平日延時加班預排',start);
+const guard=new Function('prefill','editingOriginal','independentFiling','selectedCategoryNow','forSelect','validation','empId','date','chosen','directManualFiling','isElectionRule','ruleType','specialDateKind','specialExtensionKind',code.slice(start,end));
+const date='2026-11-27',empId='E1';
+const run=(prefill,category,shift,forEmpId='')=>guard(prefill,false,false,category,{value:forEmpId},{cloud:{schedules:[{empId,schedule:{[date]:shift}}]}},empId,date,[category,'休16-24'],manual,()=>false,()=>'',()=>'',()=>false);
+assert.doesNotThrow(()=>run({},'休','中'),'manual rest overtime on a normal middle shift');
+assert.doesNotThrow(()=>run({},'延','休'),'manual extension on a rest day');
+assert.throws(()=>run({attendance:{}},'休','中'),/正式班表/);
+assert.throws(()=>run({leaveHandoffId:'L'},'休','中'),/正式班表/);
+assert.throws(()=>run({},'延','休','OTHER'),/正式班表/);
+console.log('PASS manual filing bypasses roster mismatch; automatic, linked and original contexts retain guards');
