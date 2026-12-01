@@ -36,7 +36,7 @@
     <span class="brand-icon" aria-hidden="true">⚓</span><strong>碼頭進出站管理</strong>
   </a>
   <nav class="topnav" aria-label="功能導覽">
-    <a href="#main">進出站統計</a><a href="#composition">櫃型分布</a><a href="#details" id="detailTitle">日統計明細</a><a href="../gate-import/" id="gateDashboardImportLink">資料匯入</a><a href="#status">資料狀態</a>
+    <a href="#main">進出站統計</a><a href="#composition">櫃型分布</a><a href="#details" id="detailNav">統計明細</a><a href="../gate-import/" id="gateDashboardImportLink">資料匯入</a><a href="#status">資料狀態</a>
   </nav>
   <div class="top-meta"><span class="update" id="freshness">↻ 尚未讀取正式資料</span><span class="top-query">查詢日期</span><input type="date" id="topDate" aria-label="查詢日期"></div>
 </header>
@@ -95,7 +95,7 @@
 
   <section class="bottom-grid" id="details">
     <article class="panel small-panel">
-      <div class="plain-head"><h2>▣　每日進出站櫃量統計（近 5 日）</h2></div>
+      <div class="plain-head"><h2 id="detailTitle">▣　每日進出站櫃量統計（近 5 日）</h2></div>
       <div class="table-wrap"><table><thead><tr><th id="detailPeriodHeading">日期</th><th>進站櫃量</th><th>出站櫃量</th><th>總櫃量</th><th id="detailCompareHeading">較前日</th></tr></thead><tbody id="dailyRows"><tr><td colspan="5" class="empty-state">正在讀取正式資料…</td></tr></tbody></table></div>
     </article>
     <article class="panel small-panel">
