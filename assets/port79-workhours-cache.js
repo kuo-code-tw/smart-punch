@@ -27,16 +27,37 @@ function identity(){const c=context(),token=c?.token?.(),viewer=g.Port79DataCach
 function assert(s){const n=identity();if(n.token!==s.token||n.viewer!==s.viewer||n.url!==s.url||n.generation!==s.generation||n.stamp!==s.stamp||n.scope!==s.scope)throw Error('登入或資料版本已變更，請重新讀取');}
 function key(s,month){return s.viewer+'|system|workhours|verified-v1|'+encodeURIComponent(s.url)+'|'+month;}
 function monthsFor(month){if(!/^\d{4}-(0[1-9]|1[0-2])$/.test(month))throw Error('月份格式不正確');const d=new Date(month+'-01T00:00:00Z'),current=new Intl.DateTimeFormat('sv-SE',{timeZone:'Asia/Taipei',year:'numeric',month:'2-digit'}).format(new Date()),offset=n=>new Date(Date.UTC(d.getUTCFullYear(),d.getUTCMonth()+n,1)).toISOString().slice(0,7);return [offset(-1),month,...(offset(1)<=current?[offset(1)]:[])];}
-async function request(s,action,month,prior){
+async function request(s,action,month,prior,params={}){
  assert(s);
  if(prior&&g.Port79DataCache?.readMonthDelta){
   const delta=await g.Port79DataCache.readMonthDelta(action,month,prior,{url:s.url,credential:s.token});
   assert(s);
   if(delta)return delta;
  }
- assert(s);const u=new URL(s.url);u.searchParams.set('action',action);u.searchParams.set('month',month);u.searchParams.set('token',s.token);u.searchParams.set('gcToken',s.token);
+ assert(s);const u=new URL(s.url);u.searchParams.set('action',action);u.searchParams.set('month',month);u.searchParams.set('token',s.token);u.searchParams.set('gcToken',s.token);Object.entries(params).forEach(([k,v])=>u.searchParams.set(k,String(v)));u.searchParams.set('_',String(Date.now()));
  const ctl=new AbortController(),timer=setTimeout(()=>ctl.abort(),45000);
  try{const r=await g.fetch(u.toString(),{cache:'no-store',signal:ctl.signal}),d=await r.json();assert(s);if(r.ok===false||d?.ok!==true||d.retryable)throw Error(d?.error||'雲端讀取未完成');return d;}catch(e){if(e?.name==='AbortError')throw Error('雲端版本或月份讀取逾時，已保留本機資料，請重新核對');throw e;}finally{clearTimeout(timer);}
+}
+// Keep the raw API revision and scope contract, but reconcile the same direct
+// attendance source used by attendance management. Archived neighboring
+// months additionally supply the two-day cross-month pairing boundary.
+async function readAttendanceSources(s,month,center){
+ const raw=await request(s,'getAttendanceMonthRaw',month);
+ if(raw.month!==month||!Array.isArray(raw.records))throw Error('原始考勤月份不完整：'+month);
+ const direct=await request(s,'getAttendanceMainDirect',month);
+ if(!Array.isArray(direct.records)||(direct.month!=null&&String(direct.month)!==month))throw Error('主考勤資料尚未讀齊：'+month);
+ let rows=[...raw.records,...direct.records];
+ if(month!==center){
+  const history=await request(s,'historyGetMonthData',month,null,{type:'attendance'});
+  if(!Array.isArray(history.records)||(history.month!=null&&String(history.month)!==month))throw Error('跨月歷史考勤尚未讀齊：'+month);
+  const edge=month<center?new Date(Number(month.slice(0,4)),Number(month.slice(5,7)),0).getDate():1;
+  const days=new Set([edge,month<center?edge-1:edge+1].map(d=>month+'-'+String(d).padStart(2,'0')));
+  const dateKey=r=>{const m=String(r?.timeStr||r?.time||r?.dateTime||'').match(/^(\d{3,4})[-/](\d{1,2})[-/](\d{1,2})/);return m?String(Number(m[1])<1911?Number(m[1])+1911:Number(m[1]))+'-'+m[2].padStart(2,'0')+'-'+m[3].padStart(2,'0'):'';};
+  rows.push(...history.records.filter(r=>days.has(dateKey(r))));
+ }
+ // Do not use a delta against this composite snapshot: its raw revisions
+ // describe only the primary server response, not a delta-compatible base.
+ assert(s);return {...raw,records:rows,recordCount:rows.length,attendanceSourcesVersion:2};
 }
 async function meta(s,month,force=false){
  const k=key(s,month)+'|'+s.token+'|'+s.stamp+'|'+s.generation,m=metaMemo.get(k);
@@ -46,7 +67,7 @@ async function meta(s,month,force=false){
 }
 function valid(b,month,s){
  const months=monthsFor(month);
- return (!s.scope||b?.localScope===s.scope)&&b?.schema===1&&b.month===month&&b.viewer===s.viewer&&b.url===s.url&&typeof b.version==='string'&&b.version&&b.config?.ok===true&&b.config.config&&typeof b.config.config==='object'&&b.roster?.ok===true&&b.roster.month===month&&b.meta?.version===b.version&&Array.isArray(b.roster.employees)&&Array.isArray(b.roster.schedules)&&b.roster.schedules.every(r=>r&&String(r.month)===month&&r.schedule&&typeof r.schedule==='object'&&!Array.isArray(r.schedule))&&months.every(m=>b.raw?.[m]?.ok===true&&b.raw[m].month===m&&Array.isArray(b.raw[m].records));
+ return (!s.scope||b?.localScope===s.scope)&&b?.schema===1&&b.attendanceSourcesVersion===2&&b.month===month&&b.viewer===s.viewer&&b.url===s.url&&typeof b.version==='string'&&b.version&&b.config?.ok===true&&b.config.config&&typeof b.config.config==='object'&&b.roster?.ok===true&&b.roster.month===month&&b.meta?.version===b.version&&Array.isArray(b.roster.employees)&&Array.isArray(b.roster.schedules)&&b.roster.schedules.every(r=>r&&String(r.month)===month&&r.schedule&&typeof r.schedule==='object'&&!Array.isArray(r.schedule))&&months.every(m=>b.raw?.[m]?.ok===true&&b.raw[m].month===m&&Array.isArray(b.raw[m].records));
 }
 async function saved(s,month,versionCheckOnly=false){
  const k=key(s,month),stamp=Number(s.stamp)||0;if(valid(memory.get(k),month,s)&&Number(memory.get(k).savedAt||0)>0&&(versionCheckOnly||Number(memory.get(k).savedAt||0)>=stamp))return memory.get(k);
@@ -85,7 +106,7 @@ function load(month,options={}){
   // this result. UI still filters people through the current authenticated scope.
   if(prior&&!observers.get(k)?.preview)publish(k,'onPreview',{...copy(prior),preview:true,source:'本機快取，背景核對中'});
   let before=await metaRead;assert(s);
-  if(candidate&&candidate.version===before.version){
+  if(!options.force&&candidate&&candidate.version===before.version){
    const hit={...candidate,source:'本機有效快取',preview:false,meta:before,savedAt:prior?candidate.savedAt:Math.max(Date.now(),Number(s.stamp)||0)};
    if(prior){remember(key(s,month),hit);verifiedMemo.set(key(s,month),{version:hit.version,token:s.token,stamp:s.stamp});return hit;}
    const row={key:key(s,month),kind:'system',system:'workhours',month,savedAt:hit.savedAt,size:JSON.stringify(hit).length,data:copy(hit),...(s.scope?{displayScope:s.scope,cacheEndpoint:s.url}:{})};
@@ -101,7 +122,7 @@ function load(month,options={}){
    // GAS can hold a shared document lock for schedule reads. Fetching the roster,
    // multiple raw months and config together can exhaust its 8-second lock wait.
    // Start with the roster and then read at most two other resources concurrently.
-   const months=monthsFor(month),reuse=reusableParts(candidate,before,s,month);
+   const months=monthsFor(month),reuse=reusableParts(candidate,before,s,month);if(options.force)reuse.raw=false;
    // Reuse a just-finished authenticated roster request already made by the
    // visible overtime page. This removes a duplicate GAS sheet read, not its
    // version, identity or per-scope verification.
@@ -116,7 +137,7 @@ function load(month,options={}){
    publish(k,'onRoster',{month,roster,preview:true,source:reuse.roster?'班表版本未變，沿用本機':'雲端班表已讀取，考勤核對中'});
    const batches=[];
    if(!reuse.raw)for(let offset=0;offset<months.length;offset+=2){
-    const group=await Promise.all(months.slice(offset,offset+2).map(m=>request(s,'getAttendanceMonthRaw',m,candidate?.raw?.[m])));
+    const group=await Promise.all(months.slice(offset,offset+2).map(m=>readAttendanceSources(s,m,month)));
     batches.push(...group);assert(s);
    }
    const raw=reuse.raw?copy(candidate.raw):Object.fromEntries(months.map((m,i)=>[m,batches[i]]));
@@ -124,7 +145,7 @@ function load(month,options={}){
    if(!months.every(m=>raw[m]?.ok===true&&raw[m].month===m&&Array.isArray(raw[m].records)))throw Error('跨月考勤尚未讀齊');
    publish(k,'onAttendance',{month,roster,raw,preview:true,source:reuse.raw?'考勤版本未變，沿用本機，背景核對版本中':'雲端考勤已讀取，背景核對版本中'});
    const config=await request(s,'getOvertimeConfig',month);assert(s);
-   const b={schema:1,month,viewer:s.viewer,url:s.url,localScope:s.scope,version:before.version,roster,raw,config,meta:before};
+   const b={schema:1,attendanceSourcesVersion:2,month,viewer:s.viewer,url:s.url,localScope:s.scope,version:before.version,roster,raw,config,meta:before};
    if(!valid(b,month,s))throw Error('完整班表或跨月考勤尚未讀齊，未覆蓋原快取');
    const after=await meta(s,month,true);assert(s);
    if(before.version!==after.version||!compatible(b,after)){before=after;continue;}
