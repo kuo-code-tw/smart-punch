@@ -13672,6 +13672,10 @@ async function loadAttendanceCoreSyncData(showMessage = false) {
         async function p79DeleteOvertimeRecord(row,button){
             if(!row||!p79CanDeleteOvertime()||button.disabled)return;
             if(p79PlannedBulkBusy){showToast('正在核對申報，完成後再刪除','warning');return;}
+            // The progress panel survives list re-rendering and blocks another
+            // delete while this request is still in flight.
+            const existingProgress=typeof document!=='undefined'?document.getElementById('p79DeleteOvertimeProgress'):null;
+            if(existingProgress?.dataset.active==='true'){existingProgress.focus();return;}
             const estimateOnly=p79CanExcludeOvertimeEstimate(row);
             if(!row.reportVerified&&!row.coverCandidate&&!row.coverAlreadyArranged&&!estimateOnly)
                 return alert('這筆不是可以直接刪除的正式加班申報，且可能有班表或代班連結，請先核對原始紀錄。');
@@ -13687,6 +13691,43 @@ async function loadAttendanceCoreSyncData(showMessage = false) {
                 ? '刪除 '+row.name+' '+date+' 的加班，並取消當日對應的代班安排？同筆安排若有兩位代班人員，兩位當日安排都會取消；其他日期、請假與打卡紀錄保留。'
                 : '刪除 '+row.name+' '+date+' 這筆手動／獨立加班申報？本次不應影響其他人的代班、請假或打卡紀錄。'))return;
             const token=currentPort79SsoToken(),clientId='overtime-delete-'+crypto.randomUUID();
+            let progressPercent=0,cloudConfirmed=false,progressPanel=null;
+            // Each milestone comes from the real network/write/read-back flow;
+            // never advance on an animation or elapsed-time estimate.
+            const progress=(percent,label,detail='',state='working')=>{
+                progressPercent=Math.max(progressPercent,percent);
+                if(!progressPanel)return;
+                const panel=progressPanel;
+                panel.dataset.active=state==='working'?'true':'false';
+                panel.dataset.state=state;
+                panel.querySelector('[data-progress-value]').textContent=progressPercent+'%';
+                panel.querySelector('progress').value=progressPercent;
+                panel.querySelector('[data-progress-label]').textContent=label;
+                panel.querySelector('[data-progress-detail]').textContent=detail;
+                panel.querySelector('progress').style.accentColor=state==='success'?'#16a34a':state==='error'?'#dc2626':state==='warning'?'#d97706':'#2563eb';
+                panel.querySelector('[data-progress-close]').hidden=state==='working';
+            };
+            if(typeof document!=='undefined'&&document.body&&typeof document.createElement==='function'){
+                existingProgress?.remove();
+                const panel=document.createElement('section');
+                panel.id='p79DeleteOvertimeProgress';panel.tabIndex=-1;
+                panel.setAttribute('role','region');panel.setAttribute('aria-label','刪除加班申報進度');
+                panel.style.cssText='position:fixed;z-index:2147483000;left:50%;top:50%;transform:translate(-50%,-50%);width:min(460px,calc(100vw - 32px));box-sizing:border-box;background:var(--p79-panel,#fff);color:#172554;border:1px solid #94a3b8;border-radius:16px;padding:20px;box-shadow:0 16px 64px #0f172a55;font-size:15px;line-height:1.65;';
+                panel.innerHTML='<div style="display:flex;justify-content:space-between;align-items:center;gap:12px"><strong style="font-size:18px">刪除加班申報</strong><strong data-progress-value>0%</strong></div>'+
+                    '<p data-progress-target style="margin:6px 0 10px;color:#475569;overflow-wrap:anywhere"></p>'+
+                    '<progress max="100" value="0" aria-label="刪除處理階段進度" style="display:block;width:100%;height:16px;accent-color:#2563eb"></progress>'+
+                    '<div role="status" aria-live="polite" aria-atomic="true" style="margin-top:12px"><strong data-progress-label></strong><p data-progress-detail style="margin:4px 0 0;white-space:pre-wrap;overflow-wrap:anywhere;color:#475569"></p></div>'+
+                    '<button type="button" data-progress-close hidden style="margin-top:14px;width:100%;padding:8px;border:1px solid #94a3b8;border-radius:8px;background:#f1f5f9;color:#172554;font-weight:700">關閉</button>';
+                panel.querySelector('[data-progress-target]').textContent=String(row.name||row.empId)+'　'+date;
+                panel.querySelector('[data-progress-close]').onclick=()=>panel.remove();
+                progressPanel=panel;document.body.appendChild(panel);
+            }
+            const finishNotice=(percent,label,message,state)=>{
+                progress(percent,label,message,state);
+                // Non-DOM integrations retain their original message contract.
+                if(!progressPanel)alert(message);
+            };
+            progress(5,'準備刪除','正在取得雲端寫入權限，請勿重複點擊。');
             // Retry a write only when the cloud explicitly guarantees that no
             // mutation occurred. A timeout or unknown POST must never be replayed.
             const retryLimit=6;
@@ -13696,6 +13737,7 @@ async function loadAttendanceCoreSyncData(showMessage = false) {
             const retryDelay=async(attempt,data,label)=>{
                 const ms=Math.min(8000,Math.max(1500,Number(data?.retryAfterMs)||1500)*(attempt+1));
                 button.textContent=label+'（自動重試 '+(attempt+1)+'/'+(retryLimit-1)+'）';
+                progress(progressPercent,label,'雲端忙碌，將自動重試 '+(attempt+1)+'/'+(retryLimit-1)+'；約 '+Math.ceil(ms/1000)+' 秒後繼續。');
                 await new Promise(resolve=>setTimeout(resolve,ms));
             };
             const rpc=async(action,payload={})=>{
@@ -13738,6 +13780,7 @@ async function loadAttendanceCoreSyncData(showMessage = false) {
             try{
                 const lock=await rpc('scheduleAcquireEditLock');if(!lock.mine)throw Error('班表正由 '+(lock.ownerName||'其他人')+' 編輯，請稍後再試');acquired=true;
                 // 取得當下正式班表版號，避免使用過期快取造成刪除一直被拒絕。
+                progress(20,'核對最新班表','已取得寫入權限，正在確認原申報及雲端版本。');
                 const latest=await readRoster('核對最新班表');
                 if(!latest?.ok||!latest.revision||!Array.isArray(latest.schedules))throw Error('無法取得最新班表版本，未執行刪除；請稍後重試');
                 if(latest.overtimeLinkedDelete!==true)throw Error('雲端尚未開放安全刪除，未執行刪除');
@@ -13761,14 +13804,20 @@ async function loadAttendanceCoreSyncData(showMessage = false) {
                     if(!currentId||currentId!==String(row.overtimeReport?.id||'').trim())
                         throw Error('這筆原申報已被其他操作修改或刪除，為避免刪到新的申報，本次未刪除；請重新讀取。');
                 }
+                progress(40,'正在執行雲端刪除','已核對申報，正在送出刪除請求。');
                 const deleted=await rpc('deleteOvertimeAssignment',{empId:row.empId,date,expectedRevision:latest.revision,expectedReportId:estimateOnly?'':row.overtimeReport?.id||''});
                 // 刪除後立即核對雲端正式班表；不寫入永久 overtimeExcluded，避免新申報被誤擋。
+                progress(60,'確認刪除結果','雲端已回覆，正在重新讀取正式班表確認是否刪除。');
                 const fresh=await readRoster('核對刪除結果');
                 if(!fresh?.ok||!Array.isArray(fresh.schedules))throw Error('刪除指令已送出，但最新班表讀回失敗，請重新整理核對');
-                const remaining=fresh.schedules.find(r=>String(r.empId||'').trim().toUpperCase()===String(row.empId||'').trim().toUpperCase())?.schedule?.__meta?.[date];
+                const verifiedRoster=fresh.schedules.find(r=>String(r.empId||'').trim().toUpperCase()===String(row.empId||'').trim().toUpperCase());
+                if(!verifiedRoster)throw Error('雲端讀回缺少此人正式班表，尚未確認刪除結果');
+                const remaining=verifiedRoster.schedule?.__meta?.[date];
                 if(remaining?.overtimeReport||remaining?.overtime)throw Error('雲端仍存在此筆加班，不顯示刪除成功；請查核雲端資料');
                 if(estimateOnly&&remaining?.overtimeExcluded!==true)
                     throw Error('雲端尚未確認加班估算的排除註記，請重新讀取，未宣告排除成功');
+                cloudConfirmed=true;
+                progress(80,'雲端已確認刪除','正在同步班表及工時統計，原始打卡紀錄保留。');
                 await release(); // Do not hold the edit lease during display refresh or alert.
                 try{localStorage.setItem('p79_schedule_overtime_changed_v1',JSON.stringify({month,empId:row.empId,date,at:Date.now()}));}catch(_){}
                 const affected=new Set((deleted.affectedEmployeeIds||[row.empId]).map(id=>String(id).trim().toUpperCase()));
@@ -13784,14 +13833,15 @@ async function loadAttendanceCoreSyncData(showMessage = false) {
                 if(!refreshed?.ready||refreshed.error)throw Error('已確認刪除，但重新同步失敗：'+(refreshed?.error||'班表未讀取完成'));
                 p79OvertimeCalculationCache=null;
                 renderOvertimeStats();
-                alert(estimateOnly?'加班已從清單刪除，原始打卡保留。':'加班已刪除，並已同步雲端班表。');
+                finishNotice(100,'刪除成功',estimateOnly?'加班已從清單刪除，原始打卡保留。':'加班已刪除，並已同步雲端班表。','success');
             }catch(error){
                 await release();
                 const message=String(error?.message||error);
                 const oldState=p79WorkOvertimeMonths.get(month);
                 if(oldState)oldState.at=0;
                 p79LoadWorkOvertimeMonths(records);
-                alert('刪除未確認：'+message+'。系統已重新讀取最新班表；請等待畫面更新後再確認該筆是否仍存在，勿連續重複刪除。');
+                if(cloudConfirmed)finishNotice(progressPercent,'雲端已刪除，畫面同步未完成','雲端已確認刪除；'+message+'。請重新整理畫面，不需再次刪除。','warning');
+                else finishNotice(progressPercent,'刪除未確認','刪除未確認：'+message+'。系統已重新讀取最新班表；請等待畫面更新後再確認該筆是否仍存在，勿連續重複刪除。','error');
             }
             finally{await release();button.disabled=false;button.textContent=originalButtonText;}
         }
