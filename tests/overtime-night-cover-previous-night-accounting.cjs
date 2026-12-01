@@ -36,7 +36,8 @@ const draft={date:next,overtimeDate:date,empId:'EARLY',rule:{category:'延',code
  await assert.rejects(ctx.p79SaveWorkOvertimeDraft(draft),/正式 GAS 尚未確認/);
  assert.equal(writes,0,'legacy GAS must not receive a wrong-date POST');
  assert(work.includes('overtimeDate:linked.overtimeDate'),'work-hours planned ledger carries 11/07 credit');
- assert(work.includes('歸屬待核→'),'work-hours shows unresolved legacy cloud attribution');
+ assert(work.includes('p79WrongCoverDate?.message'),'work-hours retains unresolved legacy cloud attribution detail');
+ assert(work.includes('title="'+"'+escapeHtml(p79AttributionDetail)+'"+'"'),'legacy attribution detail is visible on hover');
  assert(leave.includes('overtimeDate:plan?.overtimeDate'),'leave handoff retains both dates');
  assert(leave.includes('workDate:draft.date,overtimeDate'),'GAS POST requires separate work/credit dates');
  assert(leave.includes("String(result.report?.overtimeDate||'')!==overtimeDate"),'GAS success must read back the right credit date');

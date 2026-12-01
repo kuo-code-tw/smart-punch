@@ -74,7 +74,8 @@ assert.equal(ctx.p79OvertimeCoverDateWarning({
  'mid-shift 24-04 belongs to 11/07 and must not be flagged');
 
 assert(work.includes('function p79OvertimeCoverDateWarning(row)'),'old wrong-date plan is visibly audited');
-assert(work.includes('歸屬待核→'),'existing single-date report must warn without silently moving its cloud ID');
+assert(work.includes('p79WrongCoverDate?.message'),'existing single-date report must warn without silently moving its cloud ID');
+assert(work.includes('p79-attribution-dot'),'legacy warning is exposed through the compact status dot');
 assert(work.includes('map[linked.workDate]'),'virtual night-cover plan uses the worker workdate');
 assert(work.includes('overtimeDate:linked.overtimeDate'),'virtual night-cover ledger also preserves original-night overtime date');
 assert(leave.includes('p79BuildLeaveCoverWorkdayEntries(leaveId,leave.empId,assignments)'),'existing leave covers use the fixed date handoff');
