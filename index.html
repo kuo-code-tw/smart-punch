@@ -1181,6 +1181,10 @@ async function readJson(response,label){const raw=await response.text();const te
 // Keep one deadline through headers AND body; GAS may deliver headers before JSON.
 async function fetchTimeout(url,options={},timeoutMs=10000,label='連線'){
   const controller=typeof AbortController!=='undefined'?new AbortController():null;
+  const upstream=options.signal;
+  const cancel=()=>{try{controller?.abort()}catch{}};
+  if(upstream?.aborted)throw new Error(`${label}已取消`);
+  upstream?.addEventListener?.('abort',cancel,{once:true});
   let timer;
   const deadline=new Promise((_,reject)=>{timer=setTimeout(()=>{
     reject(new Error(`${label}逾時`));
@@ -1188,12 +1192,12 @@ async function fetchTimeout(url,options={},timeoutMs=10000,label='連線'){
   },timeoutMs)});
   try{
     return await Promise.race([(async()=>{
-      const response=await fetch(url,{...options,signal:controller?.signal});
+      const response=await fetch(url,{...options,signal:controller?.signal||upstream});
       const raw=await response.text();
       // These JSON callers need only status and text; do not read the network body twice.
       return {ok:response.ok,status:response.status,text:async()=>raw};
     })(),deadline]);
-  }finally{clearTimeout(timer)}
+  }finally{clearTimeout(timer);upstream?.removeEventListener?.('abort',cancel)}
 }
 async function verifyUser(loginId,password,mode='punch'){
   const account=String(loginId||'').trim();
@@ -1324,6 +1328,7 @@ function clearSession(){
 
   // 讓下一次輸入一定會重新走 account.oninput → scheduleIdentityLookup。
   try{$('account').focus()}catch(e){}
+  p79ScheduleCloudProbe(1000);
 }
 // A phone requesting a desktop website may report a viewport wider than 900px.
 function p79IsAdminPhoneDevice(){
@@ -1420,7 +1425,7 @@ async function punchLogin(){
   if(loginBusy)return;
   const loginId=$('account').value.trim();
   if(!loginId){$('status').className='status error';$('status').textContent='請輸入員工編號。';return}
-  loginBusy=true;$('punchLoginBtn').disabled=true;$('manageLoginBtn').disabled=true;$('punchLoginBtn').textContent='進入打卡中...';$('status').className='status';$('status').textContent='正在讀取手機安全員工資料...';
+  loginBusy=true;p79NoteLoginActivity();$('punchLoginBtn').disabled=true;$('manageLoginBtn').disabled=true;$('punchLoginBtn').textContent='進入打卡中...';$('status').className='status';$('status').textContent='正在讀取手機安全員工資料...';
   try{
     // v9.2：30 天內的加密員工快取可直接進打卡；超過 24 小時會標記待雲端驗證，但不阻擋打卡。
     // 慢速手機的加密快取最多等待 900ms；逾時後改走原有雲端身分驗證。
@@ -1451,7 +1456,7 @@ async function punchLogin(){
 
     try{ sessionStorage.setItem('port79_entry_mode','punch'); }catch(e){}
     location.replace(PATHS.attendance||'./attendance/');
-  }catch(e){$('status').className='status error';$('status').textContent='打卡登入失敗：'+(e?.message||e);$('punchLoginBtn').disabled=false;$('manageLoginBtn').disabled=false;$('punchLoginBtn').textContent='🕒 進入打卡'}finally{loginBusy=false}
+  }catch(e){$('status').className='status error';$('status').textContent='打卡登入失敗：'+(e?.message||e);$('punchLoginBtn').disabled=false;$('manageLoginBtn').disabled=false;$('punchLoginBtn').textContent='🕒 進入打卡'}finally{loginBusy=false;p79ScheduleCloudProbe(1000)}
 }
 let identityLookupTimer=null, identityLookupSeq=0, passwordTouched=false;
 let identityWarmPromise=null, identityWarmAccount='';
@@ -1550,7 +1555,7 @@ async function manageLogin(){
   const password=String($('password').value||'');
   try{$('password').blur()}catch{}
   if(!password){$('status').className='status error';$('status').textContent='請輸入管理員密碼。';return}
-  loginBusy=true;$('punchLoginBtn').disabled=true;$('manageLoginBtn').disabled=true;$('manageLoginBtn').textContent='管理登入中...';$('status').className='status';$('status').textContent='正在驗證管理權限...';
+  loginBusy=true;p79NoteLoginActivity();$('punchLoginBtn').disabled=true;$('manageLoginBtn').disabled=true;$('manageLoginBtn').textContent='管理登入中...';$('status').className='status';$('status').textContent='正在驗證管理權限...';
   let slowTimer=null,verySlowTimer=null;
   try{
     // 管理密碼驗證優先，不等待非必要的身分預熱（原本最長 6 秒）。
@@ -1575,9 +1580,9 @@ async function manageLogin(){
     Promise.resolve().then(()=>p79RememberVerifiedEmployee(normalized)).catch(e=>console.warn('管理登入快取更新未完成：',e));
   }
   catch(e){$('status').className='status error';const detail=String(e?.message||e);$('status').textContent=/Failed to fetch|NetworkError|Load failed|網路連線失敗/i.test(detail)?'管理登入暫時無法連線到驗證伺服器，請檢查網路後再試；這不代表密碼錯誤或沒有管理權限。':'管理登入失敗：'+detail}
-  finally{if(slowTimer)clearTimeout(slowTimer);if(verySlowTimer)clearTimeout(verySlowTimer);loginBusy=false;$('punchLoginBtn').disabled=false;$('manageLoginBtn').disabled=false;$('punchLoginBtn').textContent='🕒 進入打卡';$('manageLoginBtn').textContent='🛡️ 管理員登入'}
+  finally{if(slowTimer)clearTimeout(slowTimer);if(verySlowTimer)clearTimeout(verySlowTimer);loginBusy=false;p79ScheduleCloudProbe(1000);$('punchLoginBtn').disabled=false;$('manageLoginBtn').disabled=false;$('punchLoginBtn').textContent='🕒 進入打卡';$('manageLoginBtn').textContent='🛡️ 管理員登入'}
 }
-$('punchLoginBtn').onclick=punchLogin;$('manageLoginBtn').onclick=manageLogin;$('account').oninput=()=>{if(port79DeploymentUpdating)return;passwordTouched=false;++identityLookupSeq;identityWarmPromise=null;identityWarmAccount='';$('password').value='';$('password').disabled=true;$('password').placeholder='正在判斷身分...';scheduleIdentityLookup()};$('account').onblur=()=>{if($('account').value.trim()&&!passwordTouched)autoDetectLoginIdentity()};$('account').onkeydown=e=>{if(e.key==='Enter'){e.preventDefault();autoDetectLoginIdentity().then(()=>{if(!$('password').disabled)$('password').focus();else punchLogin()})}};$('password').oninput=()=>{passwordTouched=true};$('password').onkeydown=e=>{if(e.key==='Enter')manageLogin()};$('logoutBtn').onclick=clearSession;
+$('punchLoginBtn').onclick=punchLogin;$('manageLoginBtn').onclick=manageLogin;$('account').oninput=()=>{if(port79DeploymentUpdating)return;p79NoteLoginActivity();passwordTouched=false;++identityLookupSeq;identityWarmPromise=null;identityWarmAccount='';$('password').value='';$('password').disabled=true;$('password').placeholder='正在判斷身分...';scheduleIdentityLookup()};$('account').onblur=()=>{if($('account').value.trim()&&!passwordTouched)autoDetectLoginIdentity()};$('account').onkeydown=e=>{if(e.key==='Enter'){e.preventDefault();autoDetectLoginIdentity().then(()=>{if(!$('password').disabled)$('password').focus();else punchLogin()})}};$('password').oninput=()=>{p79NoteLoginActivity();passwordTouched=true};$('password').onkeydown=e=>{if(e.key==='Enter')manageLogin()};$('logoutBtn').onclick=clearSession;
 
 function getToken(){return String(sessionStorage.getItem('port79_user_token')||sessionStorage.getItem('port79_admin_token')||'').trim()}
 function buildSsoHref(base){
@@ -1819,37 +1824,97 @@ async function restore(){
     return;
   }
   let session=null;try{session=JSON.parse(sessionStorage.getItem('port79_user_session')||'null')}catch{}const token=getToken();if(!session){return}currentSession=session;showSession(session);setTimeout(()=>window.Port79DataCache?.preloadCurrent?.(),120);if(!token)return;window.__port79CachedSessionRefreshPending=true;setTimeout(async()=>{try{const data=await verifySession(token);if(!data?.ok||getToken()!==token)return;const fresh={...session,empId:String(data.empId||session.empId||'').trim().toUpperCase(),name:String(data.name||session.name||''),dept:String(data.dept||session.dept||''),jobTitle:String(data.jobTitle||session.jobTitle||''),adminRole:String(data.adminRole||session.adminRole||'employee').toLowerCase(),systemPermissions:normalizePermissions(data.systemPermissions,String(data.adminRole||session.adminRole||'employee').toLowerCase()),finePermissions:data.finePermissions||session.finePermissions||{},dataScope:data.dataScope||session.dataScope||{}};sessionStorage.setItem('port79_user_session',JSON.stringify(fresh));currentSession=fresh;showSession(fresh);setTimeout(()=>void window.P79BrowserStartup?.start?.(token),0)}catch(e){console.warn('背景登入狀態驗證失敗，保留本分頁登入狀態：',e)}finally{window.__port79CachedSessionRefreshPending=false;try{window.dispatchEvent(new Event('port79-home-session-refreshed'))}catch(_){}}},0)}
+// Login health probe: one request chain and one timer, never hold a remembered ID as a lock.
+let p79CloudProbeTimer=null,p79CloudProbeRunning=false,p79CloudProbeController=null;
+let p79CloudProbeEpoch=0,p79LastLoginActivity=0;
+const P79_CLOUD_INPUT_IDLE_MS=4000,P79_CLOUD_RETRY_MS=30000,P79_CLOUD_OK_MS=120000;
+function p79ScheduleCloudProbe(delay=1000){
+  if(p79CloudProbeTimer!==null){clearTimeout(p79CloudProbeTimer);p79CloudProbeTimer=null}
+  if(currentSession||document.hidden)return;
+  p79CloudProbeTimer=setTimeout(()=>{p79CloudProbeTimer=null;void probeGasConnection()},delay);
+}
+function p79NoteLoginActivity(){
+  p79LastLoginActivity=Date.now();
+  p79CloudProbeEpoch++;
+  try{p79CloudProbeController?.abort()}catch{}
+  if(!currentSession){
+    const el=$('cloudProbe');
+    if(el&&p79CloudProbeRunning){el.textContent='☁️ 登入優先｜閒置後自動恢復檢查';el.style.color='var(--muted)'}
+    p79ScheduleCloudProbe(P79_CLOUD_INPUT_IDLE_MS);
+  }
+}
+function p79CloudProbeDeferred(){
+  return loginBusy||port79DeploymentUpdating||!!identityWarmPromise||
+    (p79LastLoginActivity>0&&Date.now()-p79LastLoginActivity<P79_CLOUD_INPUT_IDLE_MS);
+}
 async function probeGasConnection(){
   const el=$('cloudProbe');
-  if(!el)return;
-  // 登入輸入/驗證期間完全不做健康檢查，避免 ping 與登入同時喚醒 GAS。
-  if(loginBusy||String($('account')?.value||'').trim()){
-    el.textContent='☁️ 登入優先｜雲端健康檢查暫停';el.style.color='var(--muted)';
-    return;
+  if(!el||currentSession||document.hidden||p79CloudProbeRunning)return;
+  if(p79CloudProbeDeferred()){
+    el.textContent='☁️ 登入優先｜閒置後自動恢復檢查';el.style.color='var(--muted)';
+    p79ScheduleCloudProbe(P79_CLOUD_INPUT_IDLE_MS);return;
   }
-  if(navigator.onLine===false){el.textContent='🟠 目前離線｜手機快取仍可使用';el.style.color='#d97706';return}
+  if(navigator.onLine===false){
+    el.textContent='🟠 目前離線｜手機快取仍可使用';el.style.color='#d97706';
+    p79ScheduleCloudProbe(P79_CLOUD_RETRY_MS);return;
+  }
+  p79CloudProbeRunning=true;
+  const controller=typeof AbortController!=='undefined'?new AbortController():null;
+  p79CloudProbeController=controller;
+  const epoch=p79CloudProbeEpoch;
+  const valid=()=>epoch===p79CloudProbeEpoch&&!currentSession&&!document.hidden&&!p79CloudProbeDeferred()&&navigator.onLine!==false;
+  const request=options=>({...options,signal:controller?.signal});
+  let next=P79_CLOUD_RETRY_MS,last=null;
   el.textContent='☁️ 背景檢查雲端中…';el.style.color='var(--muted)';
-  let last=null;
   try{
-    const url=GAS_URL+'?action=ping&t='+Date.now();
-    const res=await fetchTimeout(url,{method:'GET',cache:'no-store',redirect:'follow'},5500,'雲端 GET 檢查');
-    const data=await readJson(res,'雲端 GET 檢查');
-    if(!data?.ok)throw new Error(data?.error||'GET 健康檢查失敗');
-    p79MarkCloudOnline('雲端連線正常');return;
-  }catch(e){last=e}
-  // 真正執行一次備援重試，避免舊版顯示「會重試」卻沒有重試。
-  await new Promise(r=>setTimeout(r,250));
-  try{
-    const res=await fetchTimeout(GAS_URL,{method:'POST',headers:{'Content-Type':'text/plain;charset=utf-8'},body:JSON.stringify({action:'pingPost'}),cache:'no-store',redirect:'follow'},7500,'雲端 POST 備援檢查');
-    const data=await readJson(res,'雲端 POST 備援檢查');
-    if(!data?.ok)throw new Error(data?.error||'POST 健康檢查失敗');
-    p79MarkCloudOnline('雲端連線正常');return;
-  }catch(e){last=e}
-  el.textContent='🟠 雲端目前回應較慢｜本機資料可先使用，登入或同步時會再連線';
-  el.style.color='#d97706';
-  console.warn('GAS 健康檢查兩次皆未完成：',last);
+    try{
+      const url=GAS_URL+'?action=ping&t='+Date.now();
+      const res=await fetchTimeout(url,request({method:'GET',cache:'no-store',redirect:'follow'}),5500,'雲端 GET 檢查');
+      const data=await readJson(res,'雲端 GET 檢查');
+      if(!data?.ok)throw new Error(data?.error||'GET 健康檢查失敗');
+      if(valid()){p79MarkCloudOnline('雲端連線正常');next=P79_CLOUD_OK_MS}
+      return;
+    }catch(e){last=e}
+    if(!valid())return;
+    await new Promise(r=>setTimeout(r,250));
+    if(!valid())return;
+    try{
+      const res=await fetchTimeout(GAS_URL,request({method:'POST',headers:{'Content-Type':'text/plain;charset=utf-8'},body:JSON.stringify({action:'pingPost'}),cache:'no-store',redirect:'follow'}),7500,'雲端 POST 備援檢查');
+      const data=await readJson(res,'雲端 POST 備援檢查');
+      if(!data?.ok)throw new Error(data?.error||'POST 健康檢查失敗');
+      if(valid()){p79MarkCloudOnline('雲端連線正常');next=P79_CLOUD_OK_MS}
+      return;
+    }catch(e){last=e}
+    if(valid()){
+      el.textContent='🟠 雲端目前回應較慢｜本機資料可先使用，30秒後自動重試';
+      el.style.color='#d97706';
+      console.warn('GAS 健康檢查兩次皆未完成：',last);
+    }
+  }finally{
+    p79CloudProbeRunning=false;p79CloudProbeController=null;
+    p79ScheduleCloudProbe(epoch!==p79CloudProbeEpoch||p79CloudProbeDeferred()?P79_CLOUD_INPUT_IDLE_MS:next);
+  }
 }
-
+function p79StartCloudProbeWatch(){
+  window.addEventListener('online',()=>p79ScheduleCloudProbe(1000));
+  window.addEventListener('offline',()=>{
+    p79CloudProbeEpoch++;
+    try{p79CloudProbeController?.abort()}catch{}
+    if(!currentSession&&!document.hidden){
+      const el=$('cloudProbe');
+      if(el){el.textContent='🟠 目前離線｜手機快取仍可使用';el.style.color='#d97706'}
+      p79ScheduleCloudProbe(P79_CLOUD_RETRY_MS);
+    }
+  });
+  document.addEventListener('visibilitychange',()=>{
+    if(document.hidden){
+      p79CloudProbeEpoch++;
+      try{p79CloudProbeController?.abort()}catch{}
+    }
+    p79ScheduleCloudProbe(1000);
+  });
+  p79ScheduleCloudProbe(7000);
+}
 
 // v10.19：頁面開啟後先用不碰 Sheet 的 pingPost 輕量喚醒 GAS runtime。
 // 這個請求不取鎖、不讀資料，目的只是降低手機第一次按管理登入遇到 Apps Script 冷啟動的機率。
@@ -1859,7 +1924,7 @@ setTimeout(()=>{if(navigator.onLine!==false&&!loginBusy&&!String($('account')?.v
 // Do not gate employee login on an outdated deployment-status repository.
 restore();
 // v10.19：完整健康檢查仍讓位給登入；輕量 pingPost 已在頁面載入後先做一次 runtime 預熱。
-setTimeout(probeGasConnection,7000);
+p79StartCloudProbeWatch();
 // All bundled systems share the same published source version. Reading six
 // entire sub-system HTML pages (including the large attendance page) on login
 // used to make the home screen slow and show misleading mixed version labels.
