@@ -3,7 +3,7 @@ const asset=fs.readFileSync('assets/port79-special-overtime.js','utf8');
 const workhours=fs.readFileSync('work-hours/index.html','utf8');
 const attendance=fs.readFileSync('attendance/index.html','utf8');
 assert(workhours.startsWith('<!DOCTYPE html>'),'remove accidental output-truncation banner from app page');
-const verification=workhours.indexOf("if(remaining?.overtimeReport||remaining?.overtime)throw Error('雲端仍存在此筆加班");
+const verification=workhours.indexOf("if(remainingReports.some(report=>String(report?.id||'').trim()===reportId))\n                        throw Error('雲端仍存在此筆加班");
 const broadcast=workhours.indexOf("localStorage.setItem('p79_schedule_overtime_changed_v1'");
 assert(verification>=0&&broadcast>verification,'broadcast only after the server confirms deletion');
 const savedReportBroadcast=workhours.indexOf("localStorage.setItem('p79_schedule_overtime_changed_v1'",workhours.indexOf('async function p79SaveWorkOvertimeDraft'));

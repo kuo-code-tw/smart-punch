@@ -6832,7 +6832,7 @@ async function p79SaveScheduleOvertimeDraft(draft){
       const empId=String(document.getElementById('substitute-worker-emp')?.value || document.getElementById('substitute-cover-emp-id')?.value || '').trim().toUpperCase();
       const dayStr=String(document.getElementById('substitute-date-key')?.value || '').trim();
       if(!empId||!/^\d{4}-\d{2}-\d{2}$/.test(dayStr)){alert('請先選擇要取消的員工與日期');return;}
-      if(!confirm('確定取消此人當日加班／代班？將同步刪除雲端相關申報，保留原始打卡紀錄。'))return;
+      if(!confirm('確定刪除此人的加班申報？原始請假、代班安排及打卡紀錄會保留。'))return;
       p79OvertimeShiftEditBusy=true;
       try {
         if(!await flushSchedulePendingWrites())throw Error('尚有班表修改未儲存，無法安全刪除');
@@ -6846,7 +6846,8 @@ async function p79SaveScheduleOvertimeDraft(draft){
           };
           const before=await read();
           if(!before.overtimeLinkedDelete||!before.revision)throw Error('雲端尚未支援加班連動刪除，未修改本機資料');
-          const result=await cloudPost({action:'deleteOvertimeAssignment',empId,date:dayStr,expectedRevision:before.revision,scheduleClientId:getScheduleClientId()});
+          const expectedReportId=monthlyScheduleMeta[empId]?.[dayStr]?.overtimeReport?.id||'';
+          const result=await cloudPost({action:'deleteOvertimeAssignment',empId,date:dayStr,expectedReportId,expectedRevision:before.revision,scheduleClientId:getScheduleClientId()});
           if(result?.ok===false)throw Error(result.error||'雲端刪除失敗');
           const after=await read();
           const affected=new Set(result?.affectedEmployeeIds||[empId]);affected.add(empId);
@@ -6872,7 +6873,7 @@ async function p79SaveScheduleOvertimeDraft(draft){
         closeSubstituteAssignment();
         renderRoleScheduleView();
         renderTodaySchedulePanel();
-        alert('加班／代班已從雲端刪除，並完成讀回核對；原始打卡保留。');
+        alert('加班已從雲端刪除，並完成讀回核對。');
       } catch(error){
         alert('無法確認雲端已刪除：'+(error?.message||error)+'。請重新讀取班表核對，系統不會假裝刪除成功。');
         renderRoleScheduleView();
@@ -8015,7 +8016,7 @@ async function p79SaveScheduleOvertimeDraft(draft){
       const cover=p79LeaveCoverOnDay(empId,dayStr).find(c=>c.kind==='worker');
       if(!meta.overtimeReport&&!meta.overtime&&!meta.forEmpId&&meta.type!=='substitute'&&!cover){p79SetDailyShift(empId,dayStr,val);return;}
       const person=employees.find(e=>String(e.id)===String(empId));
-      if(!confirm('將 '+(person?.name||empId)+' '+dayStr+' 改為「'+val+'」？此操作會取消當日加班及對應代班；同一安排若有兩位代班人員，兩位當日安排都會取消。請假與打卡紀錄保留。')){renderRoleScheduleView();return;}
+      if(!confirm('將 '+(person?.name||empId)+' '+dayStr+' 改為「'+val+'」？此操作會取消選取的加班申報。原請假、代班安排與打卡紀錄保留。')){renderRoleScheduleView();return;}
       p79OvertimeShiftEditBusy=true;
       let cancelled=false;
       try{
@@ -8028,7 +8029,8 @@ async function p79SaveScheduleOvertimeDraft(draft){
           };
           const before=await read();
           if(!before.overtimeLinkedDelete||!before.revision)throw Error('雲端尚未提供取消加班功能');
-          const deleted=await cloudPost({action:'deleteOvertimeAssignment',empId,date:dayStr,expectedRevision:before.revision,scheduleClientId:getScheduleClientId()});
+          const expectedReportId=meta.overtimeReport?.id||'';
+          const deleted=await cloudPost({action:'deleteOvertimeAssignment',empId,date:dayStr,expectedReportId,expectedRevision:before.revision,scheduleClientId:getScheduleClientId()});
           cancelled=true;
           const after=await read(),affected=new Set(deleted.affectedEmployeeIds||[empId]);
           for(const id of affected){

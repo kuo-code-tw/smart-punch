@@ -13667,7 +13667,17 @@ async function loadAttendanceCoreSyncData(showMessage = false) {
                 (Number(row.overtimeMinutes)>0||Number(row.specialOvertimeMinutes)>0);
         }
         async function p79DeleteWorkOvertimeRow(index,button){
-            return p79DeleteOvertimeRecord(p79WorkOvertimeDisplayedRows[index],button);
+            const row=p79WorkOvertimeDisplayedRows[index];
+            const choices=row?.collapsedOvertimeReports;
+            if(!choices||choices.length<2)return p79DeleteOvertimeRecord(row,button);
+            if(!p79CanDeleteOvertime()||button.disabled)return;
+            const options=choices.map((report,i)=> (i+1)+'　'+(report.code||report.category||report.id)+
+                '　'+(report.overtimeStart||'')+'–'+(report.overtimeEnd||''));
+            const selection=prompt(['請輸入要刪除的原申報編號',...options].join('\n'));
+            if(selection===null)return;
+            const selected=/^[1-9]\d*$/.test(selection.trim())?choices[Number(selection)-1]:null;
+            if(!selected){alert('找不到所選申報');return;}
+            return p79DeleteOvertimeRecord({...row,overtimeReport:selected,reportVerified:true},button);
         }
         async function p79DeleteOvertimeRecord(row,button){
             if(!row||!p79CanDeleteOvertime()||button.disabled)return;
@@ -13688,7 +13698,7 @@ async function loadAttendanceCoreSyncData(showMessage = false) {
                 : p79WorkOvertimeIsUnconfirmedPlan(row)&&!hasCoverLink
                 ? '刪除 '+row.name+' '+date+' 這筆已儲存的預排？原始班表、請假及打卡紀錄保留。'
                 : hasCoverLink
-                ? '刪除 '+row.name+' '+date+' 的加班，並取消當日對應的代班安排？同筆安排若有兩位代班人員，兩位當日安排都會取消；其他日期、請假與打卡紀錄保留。'
+                ? '刪除 '+row.name+' '+date+' 這筆加班申報？原請假、代班安排、其他申報及打卡紀錄保留。'
                 : '刪除 '+row.name+' '+date+' 這筆手動／獨立加班申報？本次不應影響其他人的代班、請假或打卡紀錄。'))return;
             const token=currentPort79SsoToken(),clientId='overtime-delete-'+crypto.randomUUID();
             let progressPercent=0,cloudConfirmed=false,progressPanel=null;
@@ -13799,9 +13809,10 @@ async function loadAttendanceCoreSyncData(showMessage = false) {
                         (String(c.leaveEmpId||'').trim().toUpperCase()===String(row.empId||'').trim().toUpperCase()||
                          (c.workerIds||[]).some(id=>String(id||'').trim().toUpperCase()===String(row.empId||'').trim().toUpperCase()))))
                         throw Error('此日期有請假代班安排，請先到請假管理核對，未執行排除');
-                }else if(row.reportVerified){
-                    const currentId=String(currentMeta?.overtimeReport?.id||'').trim();
-                    if(!currentId||currentId!==String(row.overtimeReport?.id||'').trim())
+                }else{
+                    const reportId=String(row.overtimeReport?.id||'').trim();
+                    const currentReports=[currentMeta?.overtimeReport,...(currentMeta?.overtimeReports||[])];
+                    if(!reportId||!currentReports.some(report=>String(report?.id||'').trim()===reportId))
                         throw Error('這筆原申報已被其他操作修改或刪除，為避免刪到新的申報，本次未刪除；請重新讀取。');
                 }
                 progress(40,'正在執行雲端刪除','已核對申報，正在送出刪除請求。');
@@ -13813,9 +13824,15 @@ async function loadAttendanceCoreSyncData(showMessage = false) {
                 const verifiedRoster=fresh.schedules.find(r=>String(r.empId||'').trim().toUpperCase()===String(row.empId||'').trim().toUpperCase());
                 if(!verifiedRoster)throw Error('雲端讀回缺少此人正式班表，尚未確認刪除結果');
                 const remaining=verifiedRoster.schedule?.__meta?.[date];
-                if(remaining?.overtimeReport||remaining?.overtime)throw Error('雲端仍存在此筆加班，不顯示刪除成功；請查核雲端資料');
-                if(estimateOnly&&remaining?.overtimeExcluded!==true)
-                    throw Error('雲端尚未確認加班估算的排除註記，請重新讀取，未宣告排除成功');
+                if(estimateOnly){
+                    if(remaining?.overtimeReport||remaining?.overtime||remaining?.overtimeExcluded!==true)
+                        throw Error('雲端尚未確認加班估算的排除註記，請重新讀取，未宣告排除成功');
+                }else{
+                    const reportId=String(row.overtimeReport.id).trim();
+                    const remainingReports=[remaining?.overtimeReport,...(remaining?.overtimeReports||[])];
+                    if(remainingReports.some(report=>String(report?.id||'').trim()===reportId))
+                        throw Error('雲端仍存在此筆加班，不顯示刪除成功；請查核雲端資料');
+                }
                 cloudConfirmed=true;
                 progress(80,'雲端已確認刪除','正在同步班表及工時統計，原始打卡紀錄保留。');
                 await release(); // Do not hold the edit lease during display refresh or alert.
@@ -14479,7 +14496,7 @@ async function p79ExportOvertimeComparison(printMode){
                         const hours=[primary,mixedExtension].reduce((sum,report)=>sum+Number(report.declaredHours),0);
                         const conversion=[primary,mixedExtension].reduce((sum,report)=>sum+Number(report.convertedHours),0);
                         return {...ledgerRow,mixedOfficial:true,splitHasMultipleReports:true,
-                            mixedRestReport:primary,
+                            mixedRestReport:primary,collapsedOvertimeReports:official,
                             overtimeMinutes:hours*60,timeCheckRequired:!verified,
                             overtimeReport:{...primary,code:primary.mixedOvertimeAttendanceCode,
                                 declaredHours:hours,convertedHours:Math.round(conversion*100)/100}};
@@ -14493,7 +14510,10 @@ async function p79ExportOvertimeComparison(printMode){
                     const same=(report,part)=>report.category===part.row[0]&&report.code===part.row[1];
                     const ownsPunch=report=>String(report.attendanceInId)===String(session.clockIn.id)&&
                         String(report.attendanceOutId)===String(session.clockOut.id);
-                    if(!segments.length||official.some(report=>report.planned||!segments.some(part=>same(report,part))))return ledgerRow;
+                    if(!segments.length||official.some(report=>report.planned||!segments.some(part=>same(report,part)))){
+                        if(official.length>1)ledgerRow.collapsedOvertimeReports=official;
+                        return ledgerRow;
+                    }
                     return segments.map((part,index)=>{
                         const report=official.find(r=>same(r,part))||null;
                         const review=report&&(!ownsPunch(report)||part.minutes!==Number(report.declaredHours)*60);
