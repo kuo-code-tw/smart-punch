@@ -24142,6 +24142,7 @@ window.p79AttendanceRecordCounts = function(){
     version:'2026.10.06-V5.11-STABLE-CORE',
     busy:new Map(),
     lastSyncAt:new Map(),
+    readRetry:null,
     lastSourceCounts:{},
     reconcileTimer:null,
     startupDone:false,
@@ -24321,13 +24322,39 @@ window.p79AttendanceRecordCounts = function(){
     return mergedMonth.length;
   }
 
+  // Full-month reads must yield to mutations. Retry only reads, not write/outbox operations.
+  function p79MonthWriteBusy(){
+    try{return (typeof cloudDirectWriteBusy!=='undefined'&&cloudDirectWriteBusy>0)||
+      window.p79V5GetStatus?.()?.writing===true;}catch(_){return false}
+  }
+  function p79CancelMonthReadRetry(month){
+    if(V2.readRetry&&(!month||V2.readRetry.month===month)){
+      clearTimeout(V2.readRetry.timer);V2.readRetry=null;
+    }
+  }
+  function p79ScheduleMonthReadRetry(month,options={}){
+    const attempt=Number(options.readRetryAttempt||0);
+    const token=authToken();
+    if(attempt>=2||!token||month!==selectedMonth())return false;
+    if(V2.readRetry?.month===month&&V2.readRetry?.token===token)return true;
+    p79CancelMonthReadRetry();
+    const retry={month,token,timer:null};
+    V2.readRetry=retry;
+    retry.timer=setTimeout(()=>{
+      if(V2.readRetry!==retry)return;
+      V2.readRetry=null;
+      if(authToken()!==token||selectedMonth()!==month||document.visibilityState!=='visible'||navigator.onLine===false)return;
+      void syncMonth(month,{showMessage:false,boundary:options.boundary!==false,status:true,readRetryAttempt:attempt+1});
+    },attempt===0?30000:60000);
+    return true;
+  }
   async function fetchCurrentMonthSources(month){
     // V5.10.14：正常狀況先讀「原始全量 + 主表直讀」兩條。
     // getAttendanceMonthRaw 已經是物理全量來源；若 raw 失敗/為 0/比主表還少，
     // 才補讀 month/core，避免每次背景同步都同時跑四條大型 API。
     const primary={
-      raw:readApi('getAttendanceMonthRaw',{month},`原始全量考勤 ${month}`,16000),
-      direct:readApi('getAttendanceMainDirect',{month},`主考勤直接讀取 ${month}`,14000)
+      raw:readApi('getAttendanceMonthRaw',{month},`原始全量考勤 ${month}`,30000),
+      direct:readApi('getAttendanceMainDirect',{month},`主考勤直接讀取 ${month}`,30000)
     };
     const pkeys=Object.keys(primary);
     const settled=await Promise.allSettled(pkeys.map(k=>primary[k]));
@@ -24352,16 +24379,16 @@ window.p79AttendanceRecordCounts = function(){
 
     if(needFallback){
       fallbackUsed=true;
-      const fallback={
-        month:readApi('getAttendanceMonthData',{month},`月份相容資料 ${month}`,14000),
-        core:readApi('getAttendanceCoreData',{month,includeEmployees:'0'},`月份核心資料 ${month}`,14000)
-      };
-      const fkeys=Object.keys(fallback);
-      const fsettled=await Promise.allSettled(fkeys.map(k=>fallback[k]));
-      fsettled.forEach((r,i)=>{
-        if(r.status==='fulfilled')data[fkeys[i]]=r.value;
-        else{sourceErrors[fkeys[i]]=errorSummary(r.reason);console.debug(`[PORT79 V5.10.14] ${fkeys[i]}備援失敗`,r.reason);}
-      });
+      // Do not launch another pair of expensive requests together after a shared GAS timeout.
+      const fallback=[
+        ['month','getAttendanceMonthData',{month},`月份相容資料 ${month}`],
+        ['core','getAttendanceCoreData',{month,includeEmployees:'0'},`月份核心資料 ${month}`]
+      ];
+      for(const [key,action,params,label] of fallback){
+        if(p79MonthWriteBusy()){sourceErrors[key]='考勤寫入中，備援讀取延後';continue;}
+        try{data[key]=await readApi(action,params,label,30000);}
+        catch(error){sourceErrors[key]=errorSummary(error);console.debug(`[PORT79 V5.10.14] ${key}備援失敗`,error);}
+      }
       monthRows=normRows(data.month?.records).filter(r=>attendanceRecordMonthKey(r)===month);
       coreRows=normRows(data.core?.records).filter(r=>attendanceRecordMonthKey(r)===month);
     }
@@ -24424,6 +24451,11 @@ window.p79AttendanceRecordCounts = function(){
     month=validMonth(month)?month:selectedMonth();
     if(typeof navigator!=='undefined'&&navigator.onLine===false)return false;
     if(V2.busy.has(month))return V2.busy.get(month);
+    if(p79MonthWriteBusy()||V2.busy.size>0){
+      const retry=p79ScheduleMonthReadRetry(month,options);
+      try{setCloudSyncStatus(`${month} 考勤寫入或其他月份讀取中｜${retry?'背景稍後重試讀取':'本機資料保留'}`,'warning','read');}catch(_){}
+      return false;
+    }
     const task=(async()=>{
       const before=Array.isArray(records)?records.length:0;
       try{
@@ -24455,6 +24487,7 @@ window.p79AttendanceRecordCounts = function(){
           try{p79RenderOnlyVisibleAttendanceView();}catch(e){}
         }
         V2.lastSyncAt.set(month,Date.now());
+        p79CancelMonthReadRetry(month);
         const after=Array.isArray(records)?records.length:0;
         try{
           const sc=src.counts||{};
@@ -24469,8 +24502,9 @@ window.p79AttendanceRecordCounts = function(){
         return true;
       }catch(e){
         console.warn('[PORT79 Attendance V2] 同步失敗，保留目前資料',e);
-        try{setCloudSyncStatus(`🟠 ${month} 同步暫時失敗｜已保留本機資料`,'error','error');}catch(_){}
-        if(options.showMessage)try{showToast(`考勤同步暫時失敗：${e?.message||e}`,'warning');}catch(_){}
+        const retry=p79ScheduleMonthReadRetry(month,options);
+        try{setCloudSyncStatus(`🟠 ${month} 雲端讀取未完成｜已保留本機資料${retry?'｜將自動重試讀取':''}`,'warning','read');}catch(_){}
+        if(options.showMessage)try{showToast(`考勤雲端讀取未完成（非刪除或寫入結果）｜本機資料保留${retry?'，將自動重試讀取':''}：${e?.message||e}`,'warning');}catch(_){}
         return false;
       }finally{V2.busy.delete(month);}
     })();
@@ -24582,13 +24616,13 @@ window.p79AttendanceRecordCounts = function(){
     setCloudSyncStatus('從雲端讀取考勤資料','loading','read');
     const ok=await syncMonth(selectedMonth(),{showMessage:true,boundary:true});
     if(ok)try{p79RenderOnlyVisibleAttendanceView();}catch(e){}
-    try{flushCloudOutbox(true);}catch(e){}
+    if(ok)try{flushCloudOutbox(false);}catch(e){}
     return ok;
   };}catch(e){}
 
   // 提供明確診斷，不需要再猜資料在哪裡消失。
   window.p79AttendanceEngineV2=V2;
-  window.p79AttendanceForceRepair=()=>syncMonth(selectedMonth(),{showMessage:true,boundary:true,status:true});
+  window.p79AttendanceForceRepair=(options={})=>syncMonth(selectedMonth(),{showMessage:options.showMessage!==false,boundary:options.boundary!==false,status:true});
   window.p79AttendanceNameAudit=function(){
     const month=selectedMonth();
     try{repairAttendanceNamesInMemory();}catch(e){}
@@ -24729,7 +24763,7 @@ window.p79UpdateAttendanceLiveProgress=update;
 
 
 <script src="../assets/port79-punch-device-state.js?v=20261022-self-binding"></script>
-<script id="p79-attendance-v5-clean-core" src="../assets/port79-attendance-core.js?v=20261116-bounded-retry-v2&dup=20261124-final-two-v1&sync=20261125-local-first-edit-v2&identical=20261125-v1&lane=20261126-v1&retryBudget=20261126-v2&withdraw=20261126-v1&recovery=20261126-v3"></script>
+<script id="p79-attendance-v5-clean-core" src="../assets/port79-attendance-core.js?v=20261116-bounded-retry-v2&dup=20261124-final-two-v1&sync=20261125-local-first-edit-v2&identical=20261125-v1&lane=20261126-v1&retryBudget=20261126-v2&withdraw=20261126-v1&recovery=20261126-v3&readRetry=20261201-v1"></script>
 
 
 

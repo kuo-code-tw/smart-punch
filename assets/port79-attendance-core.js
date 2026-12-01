@@ -1206,7 +1206,7 @@ async function pollDelta(force=false){
           deltaResetRepairBusy=true;
           setTimeout(async()=>{
             try{
-              if(typeof window.p79AttendanceForceRepair==='function') await window.p79AttendanceForceRepair();
+              if(typeof window.p79AttendanceForceRepair==='function') await window.p79AttendanceForceRepair({showMessage:false,boundary:false});
               else if(typeof loadAttendanceCoreSyncData==='function') await loadAttendanceCoreSyncData(false);
             }catch(e){
               console.warn('[PORT79 V5.11] Delta reset 權威修復失敗',e);
