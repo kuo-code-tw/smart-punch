@@ -4,16 +4,11 @@ on:
 permissions:
   contents: read
   pages: write
+  actions: read
   id-token: write
-concurrency:
-  group: pages-static-publish
-  cancel-in-progress: true
 jobs:
-  publish:
+  verify_hotfix:
     runs-on: ubuntu-latest
-    environment:
-      name: github-pages
-      url: ${{ steps.deployment.outputs.page_url }}
     steps:
       - uses: actions/checkout@v4
         with:
@@ -27,9 +22,6 @@ jobs:
           node tests/attendance-overtime-1012-effective-status.cjs
           node tests/schedule-november-render-fallback.cjs
           node tests/vessel-completion-export-integrity.cjs
-      - uses: actions/configure-pages@v5
-      - uses: actions/upload-pages-artifact@v3
-        with:
-          path: .
-      - id: deployment
-        uses: actions/deploy-pages@v4
+  publish:
+    needs: verify_hotfix
+    uses: ./.github/workflows/pages-static.yml

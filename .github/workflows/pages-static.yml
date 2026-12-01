@@ -33,6 +33,7 @@ on:
       # Version/packaging changes must publish the same commit as Windows.
       - '.github/workflows/port79-windows-updates.yml'
   workflow_dispatch:
+  workflow_call:
 
 permissions:
   contents: read
@@ -59,6 +60,19 @@ jobs:
         uses: actions/setup-node@v4
         with:
           node-version: '22'
+      - name: Verify GitHub Pages uses the official Actions publisher
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+        run: |
+          set -euo pipefail
+          build_type="$(gh api "repos/$REPO/pages" --jq '.build_type')"
+          if [[ "$build_type" != 'workflow' ]]; then
+            echo "::error::GitHub Pages source is '$build_type'. Switch Settings > Pages > Source to GitHub Actions; the legacy branch publisher cannot produce the verified version manifest."
+            exit 1
+          fi
+          echo 'PASS: GitHub Actions is the configured Pages publisher'
       # Existing main has historical failing tests. A strict all-green gate would
       # block every site release even when a change introduces no regressions.
       # Verify the relevant vessel UI cases and compare *all* tests with the
@@ -160,4 +174,23 @@ jobs:
         if: steps.deployment.outcome == 'failure'
         id: deployment_retry
         uses: actions/deploy-pages@v4
-
+      - name: Verify live website version and source manifest
+        shell: bash
+        run: |
+          set -euo pipefail
+          site='https://kuo-code-tw.github.io/smart-punch'
+          verify_dir="$(mktemp -d)"
+          trap 'rm -rf "$verify_dir"' EXIT
+          for attempt in $(seq 1 18); do
+            nonce="$(date +%s)-$attempt"
+            if curl --fail --silent --show-error --max-time 15 -H 'Cache-Control: no-cache' "$site/port79-version.json?_=$nonce" -o "$verify_dir/version.json" && \
+               curl --fail --silent --show-error --max-time 15 -H 'Cache-Control: no-cache' "$site/port79-site-files.json?_=$nonce" -o "$verify_dir/files.json" && \
+               curl --fail --silent --show-error --max-time 15 -H 'Cache-Control: no-cache' "$site/index.html?_=$nonce" -o "$verify_dir/index.html" && \
+               node -e 'const fs=require("node:fs"),path=require("node:path"),crypto=require("node:crypto");const dir=process.argv[1],expected=require("./port79-version.json"),expectedFiles=fs.readFileSync("port79-site-files.json"),live=JSON.parse(fs.readFileSync(path.join(dir,"version.json"))),manifest=fs.readFileSync(path.join(dir,"files.json")),home=fs.readFileSync(path.join(dir,"index.html"));const listed=JSON.parse(manifest).files.find(f=>f.path==="index.html"),sha=crypto.createHash("sha1").update("blob "+home.length+"\0").update(home).digest("hex");if(live.version!==expected.version||live.commit!==expected.commit||live.kind!=="website"||!manifest.equals(expectedFiles)||!listed||listed.sha!==sha||!home.toString("utf8").includes(`<meta name="port79-build" content="${expected.version}|${expected.commit}">`))process.exit(1);console.log("PASS: official website, homepage and source manifest match "+expected.version+" "+expected.commit)' "$verify_dir"; then
+              exit 0
+            fi
+            echo "Official website not yet verified (attempt $attempt/18)"
+            sleep 10
+          done
+          echo '::error::Deployment did not expose the exact verified website version and manifests; do not report this release as successful.'
+          exit 1
