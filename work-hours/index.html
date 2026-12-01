@@ -5745,34 +5745,69 @@ const now = new Date();
             } catch (ignore) {}
         }
 
-        function mergeAttendanceRecordCollections(primaryRecords, secondaryRecords) {
-            const merged = [];
-            const indexByKey = new Map();
-            [...(Array.isArray(primaryRecords) ? primaryRecords : []), ...(Array.isArray(secondaryRecords) ? secondaryRecords : [])]
-                .forEach(record => {
-                    if (!record || typeof record !== 'object') return;
-                    if (isLocallyDeletedAttendanceRecord(record)) return;
-                    const eventKey = getAttendanceImportEventKey(record);
-                    const fallbackKey = record.id !== null && record.id !== undefined && String(record.id) !== ''
-                        ? `ID:${String(record.id)}`
-                        : `ROW:${String(record.empId || record.attNo || record.name || '')}|${String(record.timeStr || '')}|${String(record.status || '')}`;
-                    const key = eventKey || fallbackKey;
-                    if (indexByKey.has(key)) {
-                        const index = indexByKey.get(key);
-                        const current = merged[index];
-                        // 雲端與本機同一事件衝突時，人工修改版本具有最高優先權。
-                        if (isManuallyEditedAttendanceRecord(record) && !isManuallyEditedAttendanceRecord(current)) {
-                            if (!record.sourceEventKey && current.sourceEventKey) record.sourceEventKey = current.sourceEventKey;
-                            merged[index] = record;
-                        }
-                        return;
-                    }
-                    indexByKey.set(key, merged.length);
-                    merged.push(record);
-                });
-            return merged;
+  function p79WorkhoursStableAliasKeys(r){
+    const out=[];
+    if(!r||typeof r!=='object')return out;
+    const id=String(r.id??'').trim();
+    const ty=getAttendanceRecordType(r);
+    // Imported IDs can repeat across monthly archives. Scope aliases to the actual worker and event time.
+    const worker=String(r.attNo||r.empId||r.name||'').replace(/\s+/g,'').toUpperCase();
+    const eventTime=String(r.timeStr||'').trim();
+    const normalizedTime=normalizeImportedAttendanceTime(eventTime)||eventTime;
+    if(id&&worker&&normalizedTime)out.push('ID:'+id+'|WORKER:'+worker+'|TIME:'+normalizedTime+'|TYPE:'+ty);
+    const ev=String(getAttendanceImportEventKey(r)||'').trim();
+    if(ev)out.push('EV:'+stripManualPairSuffixFromEventKey(ev)+'|TYPE:'+ty);
+    const src=String(r.sourceEventKey||'').trim();
+    if(src&&worker&&normalizedTime)out.push('SRC:'+stripManualPairSuffixFromEventKey(src)+'|WORKER:'+worker+'|TIME:'+normalizedTime+'|TYPE:'+ty);
+    const emp=String(r.attNo||r.empId||r.name||'').replace(/\s+/g,'').toUpperCase();
+    const tm=normalizeImportedAttendanceTime(r.timeStr);
+    if(emp&&tm&&ty!=='OTHER')out.push(`RAW:${emp}|${tm}|${ty}`);
+    return [...new Set(out.filter(Boolean))];
+  }
+  function p79WorkhoursChooseBetter(current,candidate){
+    if(!current)return candidate;
+    if(!candidate)return current;
+    const precise=p79AttendancePreciseVersion(current,candidate);
+    if(precise)return precise;
+    const cm=isManuallyEditedAttendanceRecord(current), nm=isManuallyEditedAttendanceRecord(candidate);
+    if(cm!==nm)return nm?candidate:current;
+    if(cm&&nm){
+      const ca=Date.parse(current.manuallyEditedAt||'')||0;
+      const na=Date.parse(candidate.manuallyEditedAt||'')||0;
+      if(na!==ca)return na>ca?candidate:current;
+    }
+    // 同 ID 時偏向欄位較完整的一筆；避免空白快照蓋掉完整 Delta。
+    const score=r=>[
+      'empId','attNo','name','dept','timeStr','status','location','note','unit','jobTitle',
+      'sourceEventKey','manualPairGroupKey',
+      'manualPairClockInId','manualPairClockOutId',
+      'manualPairClockInKey','manualPairClockOutKey',
+      'manualPairClockInTimeStr','manualPairClockOutTimeStr',
+      'v5PairTargetId','v5PairLinkedAt'
+    ].reduce((n,k)=>n+(String(r?.[k]??'').trim()?1:0),0);
+    return score(candidate)>score(current)?candidate:current;
+  }
+  function p79WorkhoursLosslessMerge(groups){
+    const result=[];
+    const aliasToIndex=new Map();
+    for(const group of groups){
+      for(const raw of (Array.isArray(group)?group:[]).filter(Boolean).map(r=>normalizeAttendanceRecordIdentifiers({...r})).filter(r=>!isLocallyDeletedAttendanceRecord(r))){
+        const keys=p79WorkhoursStableAliasKeys(raw);
+        let idx=-1;
+        for(const k of keys){if(aliasToIndex.has(k)){idx=aliasToIndex.get(k);break;}}
+        if(idx<0){
+          idx=result.length;result.push(raw);
+        }else{
+          result[idx]=p79WorkhoursChooseBetter(result[idx],raw);
         }
+        p79WorkhoursStableAliasKeys(result[idx]).forEach(k=>aliasToIndex.set(k,idx));
+        keys.forEach(k=>aliasToIndex.set(k,idx));
+      }
+    }
+    return result.filter(r=>!isLocallyDeletedAttendanceRecord(r));
+  }
 
+        function mergeAttendanceRecordCollections(primaryRecords,secondaryRecords){return p79WorkhoursLosslessMerge([primaryRecords,secondaryRecords]);}
 
         // 純陣列版本：只回傳去重後陣列，不修改全域 records。
         // 注意：不要使用 deduplicateAttendanceRecords(array)。
@@ -10587,43 +10622,45 @@ async function loadAttendanceCoreSyncData(showMessage = false) {
 
         // Work-hours attendance list uses the same display-only V6 pairing as
         // attendance management; never change the source punches or accounting.
-        function p79WorkhoursDisplayPairingRows(sourceRecords) {
-            const people=Array.isArray(employees)?employees:[];
-            const byId=new Map(people.filter(e=>e.empId).map(e=>[String(e.empId).trim().toUpperCase(),e]));
-            const norm=v=>String(v??'').trim().replace(/^0+/,'')||String(v??'').trim();
-            const byAtt=new Map();
-            people.forEach(emp=>{const key=norm(emp.attNo);if(!key)return;if(!byAtt.has(key))byAtt.set(key,[]);byAtt.get(key).push(emp);});
-            const normalized = (Array.isArray(sourceRecords)?sourceRecords:[]).map((r,index)=>{
-                if(!r)return r;
-                const id=String(r.empId||'').trim().toUpperCase(),att=norm(r.attNo);
-                const byEmployeeId=byId.get(id)||null,byAttendance=byAtt.get(att)||[];
-                if(byAttendance.length>1||(byEmployeeId&&byAttendance.length===1&&byEmployeeId!==byAttendance[0]))
-                    return {...r,__p79PairIdentity:'CONFLICT:'+index};
-                const master=byEmployeeId||(byAttendance.length===1?byAttendance[0]:null);
-                return master?{...r,empId:master.empId||r.empId,attNo:master.attNo??r.attNo,name:master.name||r.name}:r;
-            });
-
-            // Raw monthly reads can contain both the corrected punch and an older
-            // copy from an archive. Keep the newest verified edit for this
-            // employee, record ID and punch direction before pairing shifts.
-            const identityKey = record => {
-                if (!record?.empId || !record.id || record.__p79PairIdentity) return '';
-                const type = (window.P79AttendanceV6?.recordType || getAttendanceRecordType)(record);
-                return type === 'OTHER' ? '' : JSON.stringify([String(record.empId).trim().toUpperCase(),String(record.id),type]);
-            };
-            const editTime = record => String(record?.manuallyEdited || '').toLowerCase() === 'true'
-                ? Date.parse(record.manuallyEditedAt || '') || 0 : 0;
-            const newestEdits = new Map();
-            for (const record of normalized) {
-                const key = identityKey(record);
-                const time = editTime(record);
-                if (key && time > (newestEdits.get(key) || 0)) newestEdits.set(key,time);
+        function p79WorkhoursDisplayPairingRows(sourceRecords, masterEmployees = employees) {
+            const people=Array.isArray(masterEmployees)?masterEmployees:[];
+            const normAtt=value=>String(value??'').trim().replace(/^0+/,'')||String(value??'').trim();
+            const normName=value=>String(value||'').trim().replace(/\s+/g,'').replace(/\((AQC|ARMG|F\/L)\)\s*$/i,'');
+            const byId=new Map(),byAtt=new Map(),byName=new Map();
+            for(const emp of people){
+                const id=String(emp?.empId||'').trim().toUpperCase();
+                if(id&&!byId.has(id))byId.set(id,emp);
+                for(const [map,key] of [[byAtt,normAtt(emp?.attNo)],[byName,normName(emp?.name)]]){
+                    if(key){if(!map.has(key))map.set(key,[]);map.get(key).push(emp);}
+                }
             }
-            return normalized.filter(record => {
-                const newest = newestEdits.get(identityKey(record));
-                return !newest || editTime(record) >= newest;
+            const idx={normAtt,normName,byId,byAtt,byName};
+            return (Array.isArray(sourceRecords) ? sourceRecords : []).map((record,index) => {
+                if (!record) return record;
+                const id = String(record.empId || '').trim().toUpperCase();
+                const attNo = idx.normAtt(record.attNo);
+                const byId = id ? idx.byId.get(id) : null;
+                const attMatches = attNo ? (idx.byAtt.get(attNo) || []) : [];
+                if (attMatches.length > 1 ||
+                    (byId && attMatches.length === 1 && attMatches[0] !== byId))
+                    return {...record,__p79PairIdentity:'CONFLICT:'+index};
+                // A pairing conflict is flagged for review instead of silently using
+                // another worker's attendance number to complete a shift.
+                let master = byId || (attMatches.length === 1 ? attMatches[0] : null);
+                if (!master && !id && !attNo) {
+                    const nameMatches = idx.byName.get(idx.normName(record.name)) || [];
+                    if (nameMatches.length === 1) master = nameMatches[0];
+                }
+                if (!master) return record;
+                return {
+                    ...record,
+                    empId: master.empId || record.empId,
+                    attNo: master.attNo ?? record.attNo,
+                    name: master.name || record.name
+                };
             });
         }
+
         function p79WorkhoursAssessAttendanceRow(row,now=Date.now()) {
             const input=!!row.clockIn,output=!!row.clockOut;
             if((row.records||[]).some(r=>r.__p79PairIdentity))return {...row,attendanceAssessment:'ABNORMAL',attendanceStatus:'員工身分待核對'};
@@ -12671,7 +12708,7 @@ async function loadAttendanceCoreSyncData(showMessage = false) {
                 if(/^\d{4}-\d{2}$/.test(month))months.add(month);
             }
             p79OvertimeCalculationCache=null;
-            for(const month of months)p79QueueConfirmedRosterRecheck(month);
+            for(const month of months){for(const affected of p79WorkRestMonths(month))p79QueueConfirmedRosterRecheck(affected);}
             p79RenderOnlyVisibleAttendanceView();
             // Re-read the source month after authoritative cloud ACK without
             // navigating away from or closing the planned-review dialog.
@@ -18638,7 +18675,7 @@ document.addEventListener('DOMContentLoaded',()=>{
 <script src="../assets/port79-schedule-punch-restore.js?v=20261129-shared-rest-audit"></script>
 <script src="../assets/port79-schedule-rest-evidence.js?v=20261129-shared-rest-audit"></script>
 
-<script src="../assets/port79-workhours-cache.js?v=20261116-attendance-preview-v1&reuse=20261117-local-first-v2&prewarm=20261125-v1&componentSync=20261127-v1&rowDelta=20261127-v1"></script>
+<script src="../assets/port79-workhours-cache.js?v=20261116-attendance-preview-v1&reuse=20261117-local-first-v2&prewarm=20261125-v1&componentSync=20261127-v1&rowDelta=20261127-v1&attendanceUnified=20261201-v2"></script>
 <script>
 // One read service for main table, monthly report and amendment/accounting views.
 window.P79WorkhoursCacheContext={
@@ -18712,7 +18749,7 @@ window.P79WorkhoursCacheContext={
   }
   Object.assign(state,{token,at:Date.now(),ready:true,pending:bundle.preview===true,cachePreview:bundle.preview===true,previewInvalidated:false,source:bundle.source,revision:roster.revision,loadedCloudRevision:lastAttendanceCloudRevision,rows:roster.schedules,covers:roster.leaveCoverAssignments||[],leaveRecords:roster.leaveRecords||[],canDelete:!bundle.preview&&roster.overtimeLinkedDelete===true,mixedRestExtensionV1:!bundle.preview&&roster.mixedRestExtensionV1===true,error:'',restEvidenceError:'',restEvidencePending:false,restEvidenceLoaded:!bundle.preview,restEvidenceRevision:lastAttendanceCloudRevision});
   p79WorkOvertimeMonths.set(month,state);
-  state.attendanceEvidence=p79BuildWorkRestAttendance(month,roster,incoming,!bundle.preview).attendanceEvidence;
+  state.attendanceEvidence=p79BuildWorkRestAttendance(month,roster,normalized.records,!bundle.preview).attendanceEvidence;
   state.appliedCacheBundle=bundle.version;
   p79OvertimeCalculationCache=null;initDropdowns();
   clearTimeout(p79WorkOvertimeRenderTimer);p79WorkOvertimeRenderTimer=setTimeout(()=>renderOvertimeStats(),50);
