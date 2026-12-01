@@ -514,6 +514,66 @@
       return true;
     });
   }
+  // All consumers resolve the same correction lineage, including intermediate
+  // edited snapshots. Never merge unrelated records just because an imported ID
+  // was reused on another date, or because two separate punches look similar.
+  function correctionVersions(snapshots){
+    const groups=new Map();
+    const editStamp=r=>{const flag=r.manuallyEdited===true||s(r.manuallyEdited).toLowerCase()==='true';return flag?(Date.parse(s(r.manuallyEditedAt))||0):0;};
+    const origin=r=>{
+      const key=s(r.sourceEventKey);if(!key||key.includes('PAIRGRP')||key.includes('TYPE:'))return '';
+      const match=key.match(/(\d{3,4}[-/]\d{1,2}[-/]\d{1,2}\s+\d{1,2}:\d{2}(?::\d{2})?)\|/);
+      return match?normalizeTime(match[1]):'';
+    };
+    snapshots.forEach(r=>{
+      if(!s(r.id)||!r.__identity||r.__type==='OTHER')return;
+      const key=JSON.stringify([r.__identity,r.__type,s(r.id)]);
+      if(!groups.has(key))groups.set(key,[]);
+      groups.get(key).push(r);
+    });
+    const superseded=new Set();
+    groups.forEach(list=>{
+      // A saved edit carries the original event key, even after a second edit.
+      // Compare versions sharing that same origin, not just the first raw time.
+      for(const newer of list){
+        if(!editStamp(newer)||!Number.isFinite(newer.__ts))continue;
+        const root=origin(newer);
+        if(root)for(const older of list){
+          if(older===newer||editStamp(older)>=editStamp(newer))continue;
+          const oldRoot=origin(older);
+          if((oldRoot&&oldRoot===root)||older.timeStr===root)superseded.add(older);
+        }
+      }
+      // Older archived snapshots occasionally omit the original-event key.
+      // Allow a narrowly scoped legacy correction only when one distinct older
+      // timestamp and one latest edited timestamp exist on the same calendar
+      // date for this employee, ID and direction. Ambiguous IDs stay visible.
+      const byDay=new Map();
+      for(const rec of list){
+        if(superseded.has(rec)||!Number.isFinite(rec.__ts))continue;
+        const day=rec.timeStr.slice(0,10);
+        if(!byDay.has(day))byDay.set(day,[]);
+        byDay.get(day).push(rec);
+      }
+      byDay.forEach(dayRows=>{
+        const latest=Math.max(0,...dayRows.map(editStamp));if(!latest)return;
+        const edited=dayRows.filter(r=>editStamp(r)===latest);
+        const latestTimes=new Set(edited.map(r=>r.timeStr));
+        if(latestTimes.size!==1)return;
+        const winner=edited[0];
+        const other=dayRows.filter(r=>r.timeStr!==winner.timeStr);
+        if(new Set(other.map(r=>r.timeStr)).size!==1||other.some(r=>editStamp(r)>=latest))return;
+        if(other.some(r=>Math.abs(r.__ts-winner.__ts)>90*60000))return;
+        // If both sides identify different original physical events, do not
+        // infer that they are versions of the same event.
+        const root=origin(winner);
+        if(other.some(r=>{const oldRoot=origin(r);return oldRoot&&root&&oldRoot!==root&&r.timeStr!==root;}))return;
+        if(root&&other.some(r=>origin(r)||r.timeStr!==root))return;
+        other.forEach(r=>superseded.add(r));
+      });
+    });
+    return snapshots.filter(r=>!superseded.has(r));
+  }
   function buildShifts(rawRecords){
     const snapshots=(Array.isArray(rawRecords)?rawRecords:[]).map(normalizedRecord);
     // Legacy imports reuse IDs across dates and even across shifts. IDs alone
@@ -527,14 +587,7 @@
       if(!preciseTimes.has(key))preciseTimes.set(key,new Set());
       preciseTimes.get(key).add(r.__ts);
     });
-    const versionsById=new Map();
-    snapshots.forEach(r=>{const key=[r.__identity,r.__type,s(r.id)].join('|');if(!versionsById.has(key))versionsById.set(key,[]);versionsById.get(key).push(r);});
-    const currentVersions=snapshots.filter(old=>!(versionsById.get([old.__identity,old.__type,s(old.id)].join('|'))||[]).some(corrected=>{
-      if(corrected===old||!isManual(corrected)||recency(corrected)<=recency(old))return false;
-      const key=s(corrected.sourceEventKey);if(!key||key.includes('PAIRGRP')||key.includes('TYPE:'))return false;
-      const match=key.match(/(\d{3,4}[-/]\d{1,2}[-/]\d{1,2}\s+\d{1,2}:\d{2}(?::\d{2})?)\|/);
-      return !!match&&normalizeTime(match[1])===old.timeStr;
-    }));
+    const currentVersions=correctionVersions(snapshots);
     const prepared=currentVersions.filter(r=>r.__type!=='OTHER'&&r.__identity).filter(r=>{
       if(Number.isFinite(r.__ts)||!/^\d{4}\/\d{2}\/\d{2}$/.test(r.timeStr))return true;
       return preciseTimes.get(precisionKey(r))?.size!==1;
@@ -661,8 +714,8 @@
     if(typeof window==='undefined') return false;
     window.p79V6BuildDailyAttendanceRows=buildShifts;
     window.buildDailyAttendanceRows=function(sourceRecords){return buildShifts(sourceRecords);};
-    window.p79AttendanceEngineVersion='V6.0.16-NEAREST-8H-SHIFT';
-    console.info('[PORT79] Attendance V6.0.16 nearest-scheduled-shift selection with unresolved-overlap audit installed');
+    window.p79AttendanceEngineVersion='V6.0.18-CORRECTION-LINEAGE';
+    console.info('[PORT79] Attendance V6.0.18 shared corrected-event lineage installed');
     return true;
   }
   return {MAX_SHIFT_MS,NEAR_DUPLICATE_SIDE_MS,normalizeTime,recordType,identity,isManual,dedupe,accountingDateForSession,shiftWorkdayNote,markOverlappingCompletedSessions,selectNearestShiftOverlaps,buildShifts,install};
