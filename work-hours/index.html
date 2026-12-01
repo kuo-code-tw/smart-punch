@@ -12708,7 +12708,10 @@ async function loadAttendanceCoreSyncData(showMessage = false) {
                 if(/^\d{4}-\d{2}$/.test(month))months.add(month);
             }
             p79OvertimeCalculationCache=null;
-            for(const month of months){for(const affected of p79WorkRestMonths(month))p79QueueConfirmedRosterRecheck(affected);}
+            const selected=document.getElementById('overtimeMonthFilter')?.value;
+            const visible=new Set([...p79WorkOvertimeMonths.keys(),...months]);
+            if(/^\d{4}-\d{2}$/.test(selected||''))visible.add(selected);
+            for(const month of visible){if(p79WorkRestMonths(month).some(m=>months.has(m)))p79QueueConfirmedRosterRecheck(month);}
             p79RenderOnlyVisibleAttendanceView();
             // Re-read the source month after authoritative cloud ACK without
             // navigating away from or closing the planned-review dialog.
@@ -13327,7 +13330,8 @@ async function loadAttendanceCoreSyncData(showMessage = false) {
                 for(const key of [...p79PendingScheduleRechecks]){
                     const previous=p79WorkOvertimeMonths.get(key);
                     if(previous?.pending){
-                        previous.promise?.finally(()=>{if(p79PendingScheduleRechecks.has(key)&&!p79ScheduleRecheckTimer)p79ScheduleRecheckTimer=setTimeout(run,100);});
+                        if(previous.promise)previous.promise.finally(()=>{if(p79PendingScheduleRechecks.has(key)&&!p79ScheduleRecheckTimer)p79ScheduleRecheckTimer=setTimeout(run,100);}).catch(()=>{});
+                        else if(!p79ScheduleRecheckTimer)p79ScheduleRecheckTimer=setTimeout(run,1000);
                         continue;
                     }
                     p79PendingScheduleRechecks.delete(key);
@@ -13340,6 +13344,18 @@ async function loadAttendanceCoreSyncData(showMessage = false) {
             return true;
         }
         window.addEventListener('storage',event=>{
+            if(event.key==='port79_attendance_sync_notice_v1'&&event.newValue){
+                try{
+                    const notice=JSON.parse(event.newValue);
+                    if(!currentPort79SsoToken()||!(Number(notice.at)>0)||Date.now()-Number(notice.at)>3600000)return;
+                    const selected=document.getElementById('overtimeMonthFilter')?.value;
+                    const months=new Set([...p79WorkOvertimeMonths.keys()]);
+                    if(/^\d{4}-\d{2}$/.test(selected||''))months.add(selected);
+                    p79OvertimeCalculationCache=null;buildOvertimeStatisticsRows.attendanceCache=null;
+                    for(const month of months)p79QueueConfirmedRosterRecheck(month);
+                }catch(_){}
+                return;
+            }
             if(!['port79_schedule_month_saved_v1','p79_schedule_overtime_changed_v1'].includes(event.key)||!event.newValue)return;
             try{
                 const notice=JSON.parse(event.newValue);
@@ -13382,8 +13398,8 @@ async function loadAttendanceCoreSyncData(showMessage = false) {
             return {employees,allowed,sessions,attendanceEvidence,pairs};
         }
         const p79WorkRestMonthReads=new Map();
-        function p79ReadWorkRestMonth(month,token){
-            const key=token+'|'+month;if(p79WorkRestMonthReads.has(key))return p79WorkRestMonthReads.get(key);
+        function p79ReadWorkRestMonth(month,token,center=month){
+            const key=token+'|'+month+'|'+center;if(p79WorkRestMonthReads.has(key))return p79WorkRestMonthReads.get(key);
             const promise=(async()=>{
                 const ctl=new AbortController(),timer=setTimeout(()=>ctl.abort(),45000);
                 try{
@@ -13391,7 +13407,20 @@ async function loadAttendanceCoreSyncData(showMessage = false) {
                     const response=await fetch(url,{cache:'no-store',signal:ctl.signal}),data=await response.json();
                     if(currentPort79SsoToken()!==token)throw Error('登入身分已變更，請重新讀取');
                     if(response.ok===false||data.ok!==true||!Array.isArray(data.records)||(data.month!=null&&String(data.month)!==month))throw Error(data.error||'原始考勤資料未讀齊或月份不符，不能判定無卡休假');
-                    return data;
+                    const readSupplement=async(action,params={})=>{
+                        const u=new URL(getActiveGasUrl());u.searchParams.set('action',action);u.searchParams.set('month',month);u.searchParams.set('token',token);u.searchParams.set('gcToken',token);u.searchParams.set('_',Date.now());Object.entries(params).forEach(([k,v])=>u.searchParams.set(k,String(v)));
+                        const c=new AbortController(),t=setTimeout(()=>c.abort(),25000);
+                        try{const res=await fetch(u,{cache:'no-store',signal:c.signal}),d=await res.json();if(currentPort79SsoToken()!==token||res.ok===false||d?.ok!==true||!Array.isArray(d.records)||(d.month!=null&&String(d.month)!==month))throw Error('考勤補讀未完成：'+month);return d.records;}finally{clearTimeout(t);}
+                    };
+                    const direct=await readSupplement('getAttendanceMainDirect').catch(()=>readSupplement('getAttendanceMonthData'));
+                    let extra=[];
+                    if(month!==center){
+                        const edge=month<center?new Date(Number(month.slice(0,4)),Number(month.slice(5,7)),0).getDate():1;
+                        const days=new Set([edge,month<center?edge-1:edge+1].map(d=>month+'-'+String(d).padStart(2,'0')));
+                        const history=await readSupplement('historyGetMonthData',{type:'attendance'}).catch(()=>readSupplement('getAttendanceMonthData'));
+                        extra=history.filter(r=>days.has(String(getAttendanceDateKey(r.timeStr||r.time||r.dateTime||'')).replaceAll('/','-')));
+                    }
+                    return {...data,records:p79WorkhoursLosslessMerge([data.records,direct,extra])};
                 }finally{clearTimeout(timer);}
             })();
             p79WorkRestMonthReads.set(key,promise);promise.then(()=>{if(p79WorkRestMonthReads.get(key)===promise)p79WorkRestMonthReads.delete(key);},()=>{if(p79WorkRestMonthReads.get(key)===promise)p79WorkRestMonthReads.delete(key);});return promise;
@@ -13406,14 +13435,14 @@ async function loadAttendanceCoreSyncData(showMessage = false) {
                 let shared=typeof window!=='undefined'&&window.P79WorkhoursCache?.enabled()?await window.P79WorkhoursCache.load(month):null;
                 if(shared&&Number(shared.meta?.revisions?.attendance||0)<Number(lastAttendanceCloudRevision||0))shared=null;
                 if(shared&&currentPort79SsoToken()===token&&p79WorkOvertimeMonths.get(month)===state)window.P79WorkhoursCacheContext.applyBundle(shared,state);
-                const batches=shared?p79WorkRestMonths(month).map(m=>shared.raw[m]):await Promise.all(p79WorkRestMonths(month).map(m=>p79ReadWorkRestMonth(m,token)));
+                const batches=shared?p79WorkRestMonths(month).map(m=>shared.raw[m]):await Promise.all(p79WorkRestMonths(month).map(m=>p79ReadWorkRestMonth(m,token,month)));
                 if(currentPort79SsoToken()!==token||p79WorkOvertimeMonths.get(month)!==state)return;
                 if(batches.some(data=>Number(data.revision||0)<Number(lastAttendanceCloudRevision||0))){
                     state.attendanceEvidence={complete:false,days:{}};
                     state.restEvidenceLoaded=false;
                     return;
                 }
-                const rows=batches.reduce((all,data)=>mergeAttendanceRecordCollections(all,data.records),[]);
+                const rows=p79WorkhoursLosslessMerge(batches.map(data=>data.records));
                 // Apply verified raw month data to the visible ledger as well as the rest audit.
                 if(!shared&&evidenceRevision===lastAttendanceCloudRevision&&!p79WorkhoursIsEditing()){
                     const loadedMonths=new Set(p79WorkRestMonths(month));
