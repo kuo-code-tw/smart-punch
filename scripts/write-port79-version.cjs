@@ -27,6 +27,16 @@ function create(destination='.'){
   if(!html.includes(placeholder))throw Error('Homepage build identity placeholder missing');
   fs.writeFileSync(home,html.replace(placeholder,marker),'utf8');
  }
+ // The shared overtime dialog must not reuse an older cached script after
+ // an official release. Stamp the same exact commit in every production host.
+ for(const folder of ['attendance','work-hours','schedule','leave']){
+  const host=path.resolve(destination,folder,'index.html');
+  if(!fs.existsSync(host))continue;
+  const before=fs.readFileSync(host,'utf8');
+  const after=before.replace(/(port79-overtime-report\.js)(\?[^"'\s<>]*)?(?=["'])/g,
+   (_,asset,query)=>asset+(query||'?v=1').replace(/&releaseCommit=[a-f0-9]{40}/g,'')+'&releaseCommit='+commit);
+  if(after!==before)fs.writeFileSync(host,after,'utf8');
+ }
  fs.writeFileSync(output,JSON.stringify(manifest,null,2)+'\n','utf8');
  process.stdout.write('Published website '+manifest.version+' '+commit+'\n');
  return manifest;

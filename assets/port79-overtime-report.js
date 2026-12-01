@@ -2180,7 +2180,7 @@
    }
    async function refreshOfficialRosterHint(){
     const epoch=++rosterHintEpoch;
-    if(directManualFiling(prefill,editingOriginal)&&(manuallySelectedType||manuallySelectedPeriod)){
+    if(!editingOriginal&&!prefill.leaveHandoffId&&!prefill.manualPlan&&(manuallySelectedType||manuallySelectedPeriod)){
      rosterHint.textContent='手動申報：以所選加班類型及出勤時段為準，正式班表僅供參考，不限制儲存。';
      return;
     }
@@ -2381,7 +2381,7 @@
    }
    roleSelect.onchange=()=>{if(calendarRange){select.value='';}manuallySelectedType=false;manuallySelectedPeriod=false;refreshPairPeople();preview();suggestBySelectedRole();void refreshOfficialRosterHint();};
    kind.onchange=()=>{manuallySelectedType=true;manuallySelectedPeriod=false;prefill.preferredType='';refresh();autoSelectPeriodForCurrentType();void refreshOfficialRosterHint();};
-   select.onchange=()=>{manuallySelectedPeriod=true;preview();if(directManualFiling(prefill,editingOriginal))void refreshOfficialRosterHint();};
+   select.onchange=()=>{manuallySelectedPeriod=true;preview();void refreshOfficialRosterHint();};
    forSelect.onchange=()=>{syncApprovedLeaveDate();preview();void refreshOfficialRosterHint();};
    leaveDateSelect.onchange=()=>{if(prefill.leaveHandoffId)return;dateInput.value=leaveDateSelect.value;refresh();void refreshOfficialRosterHint();};
    empSelect.onchange=()=>{if(calendarRange){select.value='';preview();}manuallySelectedType=false;manuallySelectedPeriod=false;lastOfficialShift='';lastRosterEmployee='';refresh();suggestBySelectedRole();leaveVerified=false;void refreshOfficialLeaveCandidates();void refreshOfficialRosterHint();};
@@ -2727,19 +2727,9 @@
      }
      if(independentFiling&&validationRequest.leaveHandoffId)
       throw Error('本人加班不能錯誤關聯原請假單。');
-     const manualNewFiling=(prefill.manualPlan===true&&!editingOriginal&&!prefill.leaveHandoffId&&!independentFiling)||
-      (directManualFiling(prefill,editingOriginal)&&!independentFiling&&selectedCategoryNow!=='代'&&
-       !(selectedCategoryNow==='延'&&forSelect.value));
-      if(!manualNewFiling&&!editingOriginal&&['休','例','國','延'].includes(selectedCategoryNow)){
-      const officialRoster=validation.cloud.schedules.find(row=>String(row.empId).trim().toUpperCase()===String(empId).trim().toUpperCase())?.schedule||{};
-      const officialMeta=officialRoster.__meta?.[date]||{};
-      const actualRosterShift=[officialRoster[date],officialMeta.reportOriginalShift,officialMeta.overtimeOriginalShift]
-       .map(value=>String(value||'').trim()).find(value=>['早','中','晚','休','例','國'].includes(value))||'';
-      if(!isElectionRule(chosen)&&!(/颱/.test(chosen[1]+ruleType(chosen))&&specialDateKind(date)==='typhoon')&&['休','例','國'].includes(selectedCategoryNow)&&['早','中','晚'].includes(actualRosterShift))
-       throw Error('正式班表此日為「'+actualRosterShift+'」班，不是休息日／例假／國定假日加班，請核對正確加班類型與時段。');
-      if(selectedCategoryNow==='延'&&!specialExtensionKind(chosen)&&['休','例','國'].includes(actualRosterShift))
-       throw Error('正式班表此日為「'+actualRosterShift+'」，與平日延時加班不符；請先核對日期、班別與正確加班類型。');
-     }
+     // Explicit dialog submissions honor the selected overtime category and period.
+     // Do not reject them based on the normal roster category. Automatic
+     // period suggestions and actual-punch/leave-link verification remain separate.
      // 已存在的平日延時加班預排，只核對同一張申報、同一員工、日期與原代班關聯；
      // 請假資料缺漏不可抹去原申報日期。新申報及真正請假代班仍須核對核准請假日。
      const originalExtensionReview=editingOriginal&&prefill.plannedReview===true&&!prefill.leaveHandoffId&&chosen?.[0]==='延'&&
