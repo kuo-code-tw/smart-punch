@@ -13670,7 +13670,7 @@ async function loadAttendanceCoreSyncData(showMessage = false) {
             return p79DeleteOvertimeRecord(p79WorkOvertimeDisplayedRows[index],button);
         }
         async function p79DeleteOvertimeRecord(row,button){
-            if(!row||!p79CanDeleteOvertime())return;
+            if(!row||!p79CanDeleteOvertime()||button.disabled)return;
             if(p79PlannedBulkBusy){showToast('正在核對申報，完成後再刪除','warning');return;}
             const estimateOnly=p79CanExcludeOvertimeEstimate(row);
             if(!row.reportVerified&&!row.coverCandidate&&!row.coverAlreadyArranged&&!estimateOnly)
@@ -13687,21 +13687,58 @@ async function loadAttendanceCoreSyncData(showMessage = false) {
                 ? '刪除 '+row.name+' '+date+' 的加班，並取消當日對應的代班安排？同筆安排若有兩位代班人員，兩位當日安排都會取消；其他日期、請假與打卡紀錄保留。'
                 : '刪除 '+row.name+' '+date+' 這筆手動／獨立加班申報？本次不應影響其他人的代班、請假或打卡紀錄。'))return;
             const token=currentPort79SsoToken(),clientId='overtime-delete-'+crypto.randomUUID();
+            // Retry a write only when the cloud explicitly guarantees that no
+            // mutation occurred. A timeout or unknown POST must never be replayed.
+            const retryLimit=6;
+            const sameSession=()=>currentPort79SsoToken()===token&&p79CanDeleteOvertime();
+            const rejectedBeforeWrite=(response,data)=>response.ok!==false&&data?.ok===false&&
+                data.retryable===true&&data.rejectedBeforeWrite===true&&!data.queued&&!data.localOnly;
+            const retryDelay=async(attempt,data,label)=>{
+                const ms=Math.min(8000,Math.max(1500,Number(data?.retryAfterMs)||1500)*(attempt+1));
+                button.textContent=label+'（自動重試 '+(attempt+1)+'/'+(retryLimit-1)+'）';
+                await new Promise(resolve=>setTimeout(resolve,ms));
+            };
             const rpc=async(action,payload={})=>{
-                const ctl=new AbortController(),timer=setTimeout(()=>ctl.abort(),45000);
-                try{const response=await fetch(getActiveGasUrl(),{method:'POST',headers:{'Content-Type':'text/plain;charset=utf-8'},body:JSON.stringify({action,token,gcToken:token,scheduleClientId:clientId,...payload}),signal:ctl.signal});const data=await response.json();if(!data.ok)throw Error(data.error||'雲端未確認');return data;}finally{clearTimeout(timer);}
+                // Identical client, original report ID and revision on every safe retry.
+                const body=JSON.stringify({action,token,gcToken:token,scheduleClientId:clientId,...payload});
+                for(let attempt=0;attempt<retryLimit;attempt++){
+                    if(action!=='scheduleReleaseEditLock'&&!sameSession())throw Error('登入身分或刪除權限已變更，停止處理');
+                    const ctl=new AbortController(),timer=setTimeout(()=>ctl.abort(),45000);
+                    let data,response;
+                    try{
+                        response=await fetch(getActiveGasUrl(),{method:'POST',headers:{'Content-Type':'text/plain;charset=utf-8'},body,signal:ctl.signal});
+                        data=await response.json();
+                        if(response.ok!==false&&data?.ok===true&&!data.queued&&!data.localOnly)return data;
+                        if(!rejectedBeforeWrite(response,data))throw Error(data?.error||'雲端未確認');
+                        if(attempt===retryLimit-1)throw Error('雲端仍忙碌，本次請求尚未寫入，已達自動重試上限');
+                    }finally{clearTimeout(timer);}
+                    await retryDelay(attempt,data,action==='scheduleReleaseEditLock'?'釋放班表鎖定':'雲端忙碌，刪除處理中');
+                }
+            };
+            const readRoster=async(label)=>{
+                for(let attempt=0;attempt<retryLimit;attempt++){
+                    if(!sameSession())throw Error('登入身分或刪除權限已變更，停止處理');
+                    const ctl=new AbortController(),timer=setTimeout(()=>ctl.abort(),15000);
+                    let data;
+                    try{
+                        const response=await fetch(getActiveGasUrl()+'?action=getScheduleDataSecure&gcToken='+encodeURIComponent(token)+'&month='+encodeURIComponent(month)+'&_='+Date.now(),{cache:'no-store',signal:ctl.signal});
+                        data=await response.json();
+                        if(response.ok!==false&&data?.ok===true&&!data.queued&&!data.localOnly&&Array.isArray(data.schedules))return data;
+                        if(!(data?.retryable===true&&!data.queued&&!data.localOnly)&&response.status!==429&&!(response.status>=500))throw Error(data?.error||label+'失敗');
+                    }catch(error){
+                        if(!(error?.name==='AbortError'||error instanceof TypeError||/Failed to fetch|NetworkError|Load failed/i.test(String(error?.message||''))))throw error;
+                    }finally{clearTimeout(timer);}
+                    if(attempt===retryLimit-1)throw Error(label+'失敗，已達自動重試上限');
+                    await retryDelay(attempt,data,label);
+                }
             };
             const originalButtonText=button.textContent;
             let acquired=false;button.disabled=true;button.textContent='刪除中…';
+            const release=async()=>{if(acquired){try{await rpc('scheduleReleaseEditLock');}catch(ignore){}acquired=false;}};
             try{
                 const lock=await rpc('scheduleAcquireEditLock');if(!lock.mine)throw Error('班表正由 '+(lock.ownerName||'其他人')+' 編輯，請稍後再試');acquired=true;
                 // 取得當下正式班表版號，避免使用過期快取造成刪除一直被拒絕。
-                const verifyCtl=new AbortController(),verifyTimer=setTimeout(()=>verifyCtl.abort(),12000);
-                let latest;
-                try{
-                    const response=await fetch(getActiveGasUrl()+'?action=getScheduleDataSecure&gcToken='+encodeURIComponent(token)+'&month='+encodeURIComponent(month)+'&_='+Date.now(),{cache:'no-store',signal:verifyCtl.signal});
-                    latest=await response.json();
-                }finally{clearTimeout(verifyTimer);}
+                const latest=await readRoster('核對最新班表');
                 if(!latest?.ok||!latest.revision||!Array.isArray(latest.schedules))throw Error('無法取得最新班表版本，未執行刪除；請稍後重試');
                 if(latest.overtimeLinkedDelete!==true)throw Error('雲端尚未開放安全刪除，未執行刪除');
                 // Never delete another user's replacement of the report displayed in this row.
@@ -13726,17 +13763,13 @@ async function loadAttendanceCoreSyncData(showMessage = false) {
                 }
                 const deleted=await rpc('deleteOvertimeAssignment',{empId:row.empId,date,expectedRevision:latest.revision,expectedReportId:estimateOnly?'':row.overtimeReport?.id||''});
                 // 刪除後立即核對雲端正式班表；不寫入永久 overtimeExcluded，避免新申報被誤擋。
-                const freshCtl=new AbortController(),freshTimer=setTimeout(()=>freshCtl.abort(),15000);
-                let fresh;
-                try{
-                    const result=await fetch(getActiveGasUrl()+'?action=getScheduleDataSecure&gcToken='+encodeURIComponent(token)+'&month='+encodeURIComponent(month)+'&_='+Date.now(),{cache:'no-store',signal:freshCtl.signal});
-                    fresh=await result.json();
-                }finally{clearTimeout(freshTimer);}
+                const fresh=await readRoster('核對刪除結果');
                 if(!fresh?.ok||!Array.isArray(fresh.schedules))throw Error('刪除指令已送出，但最新班表讀回失敗，請重新整理核對');
                 const remaining=fresh.schedules.find(r=>String(r.empId||'').trim().toUpperCase()===String(row.empId||'').trim().toUpperCase())?.schedule?.__meta?.[date];
                 if(remaining?.overtimeReport||remaining?.overtime)throw Error('雲端仍存在此筆加班，不顯示刪除成功；請查核雲端資料');
                 if(estimateOnly&&remaining?.overtimeExcluded!==true)
                     throw Error('雲端尚未確認加班估算的排除註記，請重新讀取，未宣告排除成功');
+                await release(); // Do not hold the edit lease during display refresh or alert.
                 try{localStorage.setItem('p79_schedule_overtime_changed_v1',JSON.stringify({month,empId:row.empId,date,at:Date.now()}));}catch(_){}
                 const affected=new Set((deleted.affectedEmployeeIds||[row.empId]).map(id=>String(id).trim().toUpperCase()));
                 for(const r of schedules||[]){
@@ -13753,13 +13786,14 @@ async function loadAttendanceCoreSyncData(showMessage = false) {
                 renderOvertimeStats();
                 alert(estimateOnly?'加班已從清單刪除，原始打卡保留。':'加班已刪除，並已同步雲端班表。');
             }catch(error){
+                await release();
                 const message=String(error?.message||error);
                 const oldState=p79WorkOvertimeMonths.get(month);
                 if(oldState)oldState.at=0;
                 p79LoadWorkOvertimeMonths(records);
                 alert('刪除未確認：'+message+'。系統已重新讀取最新班表；請等待畫面更新後再確認該筆是否仍存在，勿連續重複刪除。');
             }
-            finally{if(acquired)try{await rpc('scheduleReleaseEditLock');}catch(ignore){}button.disabled=false;button.textContent=originalButtonText;}
+            finally{await release();button.disabled=false;button.textContent=originalButtonText;}
         }
 
 async function p79ComparisonOutput(title,rows,printMode){
