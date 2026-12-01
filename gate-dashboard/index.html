@@ -5,8 +5,8 @@
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <meta name="theme-color" content="#eaf4ff">
 <title>碼頭進出站管理｜79碼頭</title>
-<link rel="stylesheet" href="./gate-dashboard.css?v=20261110-v1">
-<script defer src="./gate-dashboard.js?v=20261111-official-ui-v2"></script>
+<link rel="stylesheet" href="./gate-dashboard.css?v=20261201-four-directions-v1">
+<script defer src="./gate-dashboard.js?v=20261201-four-directions-v1"></script>
 <script>
 (function(){
   if(new URLSearchParams(location.search).get('embed')!=='1'||window.parent===window)return;
@@ -58,9 +58,11 @@
     <article class="metric primary"><div class="metric-icon" aria-hidden="true">🚢</div><div class="metric-body"><h3 id="headingTotal">本日總櫃量</h3><div class="metric-number"><strong id="kpiTotal">—</strong><span>櫃</span></div><small id="comparisonTotal">較前日 —</small></div></article>
     <article class="metric"><div class="metric-icon green" aria-hidden="true">➜</div><div class="metric-body"><h3>進站櫃量 <span>(Gate In)</span></h3><div class="metric-number"><strong id="kpiIn">—</strong><span>櫃</span></div><small id="comparisonIn">較前日 —</small></div></article>
     <article class="metric"><div class="metric-icon blue" aria-hidden="true">➜</div><div class="metric-body"><h3>出站櫃量 <span>(Gate Out)</span></h3><div class="metric-number"><strong id="kpiOut">—</strong><span>櫃</span></div><small id="comparisonOut">較前日 —</small></div></article>
-    <article class="metric purple-tint"><div class="metric-icon purple" aria-hidden="true">▥</div><div class="metric-body"><h3>重櫃 <span>(Loaded)</span></h3><div class="metric-number"><strong id="kpiLoaded">—</strong><span>櫃</span></div><small id="loadedRatio">占比 —</small></div></article>
-    <article class="metric"><div class="metric-icon cyan" aria-hidden="true">▥</div><div class="metric-body"><h3>空櫃 <span>(Empty)</span></h3><div class="metric-number"><strong id="kpiEmpty">—</strong><span>櫃</span></div><small id="emptyRatio">占比 —</small></div></article>
     <article class="metric"><div class="metric-icon teal" aria-hidden="true">⇄</div><div class="metric-body"><h3>進出站差異</h3><div class="metric-number"><strong class="positive" id="kpiNet">—</strong><span>櫃</span></div><small>(進站 − 出站)</small></div></article>
+    <article class="metric empty-tint"><div class="metric-icon cyan" aria-hidden="true">▥</div><div class="metric-body"><h3>交空量 <span>（空櫃進站）</span></h3><div class="metric-number"><strong id="kpiDeliverEmpty">—</strong><span>櫃</span></div><small id="ratioDeliverEmpty">占比 —</small></div></article>
+    <article class="metric empty-tint"><div class="metric-icon cyan" aria-hidden="true">▥</div><div class="metric-body"><h3>領空量 <span>（空櫃出站）</span></h3><div class="metric-number"><strong id="kpiPickupEmpty">—</strong><span>櫃</span></div><small id="ratioPickupEmpty">占比 —</small></div></article>
+    <article class="metric purple-tint"><div class="metric-icon purple" aria-hidden="true">▥</div><div class="metric-body"><h3>交重量 <span>（重櫃進站）</span></h3><div class="metric-number"><strong id="kpiDeliverLoaded">—</strong><span>櫃</span></div><small id="ratioDeliverLoaded">占比 —</small></div></article>
+    <article class="metric purple-tint"><div class="metric-icon purple" aria-hidden="true">▥</div><div class="metric-body"><h3>領重量 <span>（重櫃出站）</span></h3><div class="metric-number"><strong id="kpiPickupLoaded">—</strong><span>櫃</span></div><small id="ratioPickupLoaded">占比 —</small></div></article>
   </section>
 
   <section class="middle-grid">

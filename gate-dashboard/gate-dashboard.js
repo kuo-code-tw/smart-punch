@@ -54,13 +54,14 @@ function comparisonNode(id,data){
  var el=$(id);if(!el)return;el.textContent=data.text;el.classList.toggle('down',data.kind==='down');el.classList.toggle('neutral',data.kind==='neutral');
 }
 function setMetric(a,prev){
- ['Total','In','Out','Loaded','Empty','Net'].forEach(function(key){var map={Total:'total',In:'in',Out:'out',Loaded:'loaded',Empty:'empty',Net:'net'};show('kpi'+key,a?fmt(a[map[key]]):'—');});
+ var map={Total:'total',In:'in',Out:'out',Net:'net',DeliverEmpty:'deliverEmpty',PickupEmpty:'pickupEmpty',DeliverLoaded:'deliverLoaded',PickupLoaded:'pickupLoaded'};
+ Object.keys(map).forEach(function(key){show('kpi'+key,a?fmt(a[map[key]]):'—');});
+ ['DeliverEmpty','PickupEmpty','DeliverLoaded','PickupLoaded'].forEach(function(key){show('ratio'+key,a?'占比 '+pct(a[map[key]],a.total):'占比 —');});
  var lbl=mode==='day'?'較前日':mode==='month'?'較前月':'較前年';
  comparisonNode('comparisonTotal',comparison(a&&a.total,prev&&prev.total,lbl));
  comparisonNode('comparisonIn',comparison(a&&a.in,prev&&prev.in,lbl));
  comparisonNode('comparisonOut',comparison(a&&a.out,prev&&prev.out,lbl));
- show('loadedRatio',a?'占比 '+pct(a.loaded,a.total):'占比 —');
- show('emptyRatio',a?'占比 '+pct(a.empty,a.total):'占比 —');
+
  var net=$('kpiNet');if(net){net.classList.toggle('down',!!a&&a.net<0);net.classList.toggle('positive',!!a&&a.net>=0);}
 }
 function setMainTable(a){
