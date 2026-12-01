@@ -1,4 +1,5 @@
 <!DOCTYPE html>
+<!-- PORT79 2026.12.01 CROSS-MONTH-BOUNDARY: explicit center, two-day boundary, fallback sources, bounded automatic retries. -->
 <html data-p79-design="vessel" lang="zh-TW" class="light">
 <head>
 <script src="../assets/port79-attendance-review-navigation.js?v=20261030-v5"></script><script src="../assets/port79-rest-attendance.js?v=20261021-no-punch-roster&rev=20261022-workflow"></script><script src="../assets/port79-overtime-report.js?v=20261109-confirmed-auto-close-v1&electionPunch=20261129-v142&ruleAudit=v164&mixedDisplay=v172&manualDateRange=20261130-v2&manualPreplanShift=20261130-v1&manualFormalDate=20261130-v1&sharedSpecialState=20261130-v2"></script>
@@ -24416,23 +24417,31 @@ window.p79AttendanceRecordCounts = function(){
     };
   }
 
-  async function fetchBoundaryMonth(month){
+  async function fetchBoundaryMonth(month, center){
     // A successful empty raw reply does not prove archived boundary events are absent.
     const replies=await Promise.allSettled([
       readApi('getAttendanceMonthRaw',{month},`跨月原始邊界 ${month}`,12000),
       readApi('historyGetMonthData',{type:'attendance',month},`跨月歷史邊界 ${month}`,12000)
     ]);
-    const center=selectedMonth();
     const edge=month<center
       ? new Date(Number(month.slice(0,4)),Number(month.slice(5,7)),0).getDate()
       : 1;
-    const day=month+'-'+String(edge).padStart(2,'0');
+    const days=new Set([edge,month<center?edge-1:edge+1].map(d=>month+'-'+String(d).padStart(2,'0')));
+    const atEdge=r=>days.has(String(getAttendanceDateKey(r.timeStr||r.time||r.dateTime||'')||'').slice(0,10).replaceAll('/','-'));
     const groups=replies.map(r=>r.status==='fulfilled'?normRows(r.value.records):[]);
-    if(replies.every(r=>r.status==='rejected') || (replies[1].status==='rejected'&&!groups[0].length))throw new Error('跨月邊界尚未讀取完成，請重新從雲端拉取');
-    const primary=groups[0].filter(r=>String(r.timeStr||'').slice(0,10).replaceAll('/','-')===day);
+    if(replies.some(r=>r.status==='rejected')||!groups.some(rows=>rows.some(atEdge))){
+      // Archived data or a partial raw reply must not silently hide the matching event.
+      const fallback=await Promise.allSettled([
+        readApi('getAttendanceMonthData',{month},`跨月相容邊界 ${month}`,30000),
+        readApi('getAttendanceMainDirect',{month},`跨月主表邊界 ${month}`,30000)
+      ]);
+      fallback.forEach(r=>{if(r.status==='fulfilled')groups.push(normRows(r.value.records));});
+      if(fallback.every(r=>r.status==='rejected')&&replies.some(r=>r.status==='rejected'))throw new Error('跨月邊界尚未完整讀取');
+    }
+    const primary=groups[0].filter(atEdge);
     const seen=new Set(primary.flatMap(stableAliasKeys));
-    const extra=groups[1].filter(r=>{
-      if(String(r.timeStr||'').slice(0,10).replaceAll('/','-')!==day)return false;
+    const extra=groups.slice(1).flat().filter(r=>{
+      if(!atEdge(r))return false;
       const keys=stableAliasKeys(r);
       if(keys.some(k=>seen.has(k))){
         const index=primary.findIndex(p=>stableAliasKeys(p).some(k=>keys.includes(k)));
@@ -24475,7 +24484,7 @@ window.p79AttendanceRecordCounts = function(){
         if(options.boundary!==false){
           const prev=shiftAttendanceMonthKey(month,-1),next=shiftAttendanceMonthKey(month,1);
           const months=[prev,...(next<=monthNow()?[next]:[])];
-          const boundary=await Promise.allSettled(months.map(key=>fetchBoundaryMonth(key)));
+          const boundary=await Promise.allSettled(months.map(key=>fetchBoundaryMonth(key,month)));
           boundary.forEach((result,index)=>{
             if(result.status==='fulfilled'){
               if(result.value.length)applyMonth(months[index],result.value,{boundary:result.value.length},null);
@@ -24487,7 +24496,7 @@ window.p79AttendanceRecordCounts = function(){
           try{p79RenderOnlyVisibleAttendanceView();}catch(e){}
         }
         V2.lastSyncAt.set(month,Date.now());
-        p79CancelMonthReadRetry(month);
+        if(boundaryFailures.length){p79ScheduleMonthReadRetry(month,options);}else{p79CancelMonthReadRetry(month);}
         const after=Array.isArray(records)?records.length:0;
         try{
           const sc=src.counts||{};
