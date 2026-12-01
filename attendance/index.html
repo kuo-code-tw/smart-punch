@@ -24405,7 +24405,16 @@ window.p79AttendanceRecordCounts = function(){
       const details=Object.entries(sourceErrors).map(([key,value])=>`${labels[key]||key}：${value}`).join('；');
       throw new Error('正式考勤雲端來源全部讀取失敗，已保留本機資料'+(details?'｜'+details:''));
     }
-    const rows=losslessMerge([rawRows,directRows,monthRows,coreRows]);
+    // Match workhours' physical month boundary policy, regardless of the
+    // selected month. Supplement both edges with the archived attendance.
+    let historyRows=[];
+    try{
+      const h=await readApi('historyGetMonthData',{type:'attendance',month},`當月歷史考勤邊界 ${month}`,25000);
+      const last=new Date(Number(month.slice(0,4)),Number(month.slice(5,7)),0).getDate();
+      const days=new Set([1,2,last-1,last].map(d=>month+'-'+String(d).padStart(2,'0')));
+      historyRows=normRows(h.records).filter(r=>days.has(String(getAttendanceDateKey(r.timeStr||r.time||r.dateTime||'')).replaceAll('/','-')));
+    }catch(error){console.warn('[PORT79] 當月歷史邊界補讀未完成，保留其他正式來源',error);}
+    const rows=losslessMerge([rawRows,directRows,monthRows,coreRows,historyRows]);
     return {
       rows,
       counts:{
@@ -25950,7 +25959,7 @@ panel.addEventListener('click',e=>{if(e.target===panel)panel.classList.remove('o
 setInterval(draw,4000);draw();
 })();
 </script>
-<script src="./v6-engine.js?v=20261101-ship-workday-tooltip&overlap=20261102"></script>
+<script src="./v6-engine.js?v=20261101-ship-workday-tooltip&overlap=20261102&correctionLineage=20261201-v3"></script>
 <script src="../assets/port79-rest-allocation.js?v=20261029-attendance-export-parity&electionQuota=20261129-v141"></script>
 <script src="../assets/port79-schedule-punch-restore.js?v=20261029-attendance-export-parity"></script>
 <script id="p79-v14-cloud-ack-reconciliation">
