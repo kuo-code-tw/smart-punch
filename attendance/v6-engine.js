@@ -532,6 +532,29 @@
       groups.get(key).push(r);
     });
     const superseded=new Set();
+    // An explicit original event key also identifies copies reimported under
+    // a different record ID. Scope by normalized employee and punch direction.
+    const originIndex=new Map(),timeIndex=new Map();
+    const put=(map,k,r)=>{if(!map.has(k))map.set(k,[]);map.get(k).push(r);};
+    const eventIdentity=(r,t)=>JSON.stringify([r.__identity,r.__type,t]);
+    for(const r of snapshots){
+      if(!r.__identity||r.__type==='OTHER'||r.__identity.startsWith('REVIEW:'))continue;
+      if(r.timeStr)put(timeIndex,eventIdentity(r,r.timeStr),r);
+      const root=origin(r);if(root)put(originIndex,eventIdentity(r,root),r);
+    }
+    for(const newer of snapshots){
+      const root=origin(newer);
+      if(!root||!editStamp(newer)||!Number.isFinite(newer.__ts)||!newer.__identity||newer.__identity.startsWith('REVIEW:'))continue;
+      const k=eventIdentity(newer,root);
+      const candidates=new Set([...(timeIndex.get(k)||[]),...(originIndex.get(k)||[])]);
+      for(const older of candidates){
+        if(older===newer||editStamp(older)>=editStamp(newer))continue;
+        // Never treat a different explicitly identified original event as the
+        // same punch just because its corrected time happens to equal the root.
+        if(origin(older)&&origin(older)!==root)continue;
+        superseded.add(older);
+      }
+    }
     groups.forEach(list=>{
       // A saved edit carries the original event key, even after a second edit.
       // Compare versions sharing that same origin, not just the first raw time.
