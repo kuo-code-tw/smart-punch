@@ -2,7 +2,7 @@ const fs=require('fs'),vm=require('vm'),assert=require('assert/strict');
 const source=fs.readFileSync('assets/port79-attendance-core.js','utf8');
 function fn(name){const start=source.indexOf('function '+name+'(');let end=source.indexOf('\n}',start)+2;return source.slice(start,end);}
 let queue=[],saved=0;const c={Date,String,Number,readQueue:()=>queue,saveQueue:q=>{queue=q;saved++}};vm.createContext(c);
-for(const name of ['p79TransientAttendanceError','p79PauseAttendanceWrite','p79ResumeTransientAttendanceEdits'])vm.runInContext(fn(name),c);
+for(const name of ['p79ExplicitPrewriteBusy','p79TransientAttendanceError','p79PauseAttendanceWrite','p79ResumeTransientAttendanceEdits'])vm.runInContext(fn(name),c);
 const payload={action:'updateRecord',originalTimeStr:'2026/11/15 16:00',record:{id:'1',timeStr:'2026/11/15 17:00'}};
 for(const message of ['雲端目前正在處理其他資料，請稍後自動重試','Failed to fetch','NetworkError']){
  assert.equal(c.p79PauseAttendanceWrite(payload,Error(message),3),false);assert.equal(c.p79PauseAttendanceWrite(payload,Error(message),50),false);

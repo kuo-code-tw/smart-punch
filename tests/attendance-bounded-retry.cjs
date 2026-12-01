@@ -2,7 +2,7 @@ const fs=require('fs'),vm=require('vm'),assert=require('assert/strict');
 const source=fs.readFileSync('assets/port79-attendance-core.js','utf8');
 function fn(name){const start=source.indexOf('function '+name+'(');return source.slice(start,source.indexOf('\n}',start)+2)}
 let queue=[],writes=0;const c={Date,String,Number,Math,readQueue:()=>queue,saveQueue:q=>{queue=q;writes++}};vm.createContext(c);
-for(const name of ['p79TransientAttendanceError','p79AttendanceRetryDelay','p79ShortenTransientEditRetryWait'])vm.runInContext(fn(name),c);
+for(const name of ['p79ExplicitPrewriteBusy','p79TransientAttendanceError','p79AttendanceRetryDelay','p79ShortenTransientEditRetryWait'])vm.runInContext(fn(name),c);
 const p={action:'updateRecord',record:{id:'1'}},busy=Error('雲端目前正在處理其他資料，請稍後自動重試');
 assert.deepEqual([1,2,3,4,6,50].map(n=>c.p79AttendanceRetryDelay(p,n,busy)),[15000,30000,60000,60000,60000,60000]);
 assert.equal(c.p79AttendanceRetryDelay(p,6,Error('Failed to fetch')),60000);assert.equal(c.p79AttendanceRetryDelay(p,3,{message:busy.message,retryable:false}),1200000);

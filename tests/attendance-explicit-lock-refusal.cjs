@@ -1,0 +1,23 @@
+'use strict';
+const assert=require('node:assert/strict'),fs=require('node:fs');
+const source=fs.readFileSync('assets/port79-attendance-core.js','utf8');
+function fn(name){const a=source.indexOf('function '+name+'('),b=source.indexOf('\n}',a);assert(a>=0&&b>a);return source.slice(a,b+2)}
+const context=new Function(fn('p79ExplicitPrewriteBusy')+'\n'+fn('p79TransientAttendanceError')+'\n'+fn('p79AttendanceRetryDelay')+'\n'+fn('p79TrackAttendanceCloudFailure')+'\n'+fn('p79PauseAttendanceWrite')+'\n'+fn('p79PunchUploadPriority')+'\n'+fn('p79OrderedReadyQueue')+'\nreturn {p79ExplicitPrewriteBusy,p79AttendanceRetryDelay,p79TrackAttendanceCloudFailure,p79PauseAttendanceWrite,p79OrderedReadyQueue};')();
+const msg='雲端目前正在處理其他資料，請稍後自動重試';
+const busy=Object.assign(Error(msg),{retryable:true,serverData:{ok:false,retryable:true,rejectedBeforeWrite:true,retryAfterMs:1500,error:msg}});
+const ambiguous=Error(msg),del={action:'deleteRecord',id:'test'},edit={action:'updateRecord',record:{id:'other'}};
+assert(context.p79ExplicitPrewriteBusy(busy));assert(!context.p79ExplicitPrewriteBusy(ambiguous));
+assert(!context.p79ExplicitPrewriteBusy({...busy,serverData:{...busy.serverData,rejectedBeforeWrite:false}}));
+assert.deepEqual([1,2,3,7].map(n=>context.p79AttendanceRetryDelay(del,n,busy)),[15000,30000,60000,60000]);
+assert.equal(context.p79AttendanceRetryDelay(del,2,ambiguous),600000);
+assert.equal(context.p79AttendanceRetryDelay(del,1,{...busy,serverData:{...busy.serverData,retryAfterMs:90000}}),90000);
+const item={payload:edit,attempts:7,cloudFailureStreak:5,retryHold:true,retryRecoveryAt:999};
+assert.equal(context.p79TrackAttendanceCloudFailure(item,busy),false);assert.equal(item.cloudFailureStreak,0);assert.equal(item.retryHold,false);
+assert(context.p79TrackAttendanceCloudFailure({...item,cloudFailureStreak:5},ambiguous));
+assert(context.p79PauseAttendanceWrite(edit,Error('TIME_CONFLICT'),1));
+const queue=[{key:'del',payload:del,prewriteBusyUntil:2000,nextRetryAt:2000},{key:'edit',payload:edit,nextRetryAt:0}];
+assert.deepEqual(context.p79OrderedReadyQueue(queue,true,1000),[]);
+assert.deepEqual(context.p79OrderedReadyQueue(queue,false,2001).map(x=>x.key),['edit','del']);
+assert(source.includes('const previous=q.find(x=>matches(x)&&samePayload(x.payload,payload))'));
+assert(source.includes('return drain(force);\n}\nasync function p79LegacyParallelDrain'));
+console.log('PASS explicit pre-write refusal, bounded shared cooldown, ambiguous delete protection, conflict preservation, single write lane');

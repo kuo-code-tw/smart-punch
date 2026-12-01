@@ -21,7 +21,15 @@ if(!window.p79LegacyFlushCloudOutbox&&typeof window.flushCloudOutbox==='function
   window.p79LegacyFlushCloudOutbox=window.flushCloudOutbox;
 }
 // 刪除失敗不應每 15 秒重新佔用 GAS；保留資料並採漸進退避（5分鐘至1小時）。
+function p79ExplicitPrewriteBusy(error){
+  const data=error?.serverData;
+  return error?.retryable!==false&&data?.ok===false&&data.retryable===true&&data.rejectedBeforeWrite===true&&
+    /^雲端目前正在處理其他資料，請稍後自動重試$/.test(String(data.error||''));
+}
 function p79AttendanceRetryDelay(payload, attempts, error=null) {
+  if(p79ExplicitPrewriteBusy(error)&&['updateRecord','editRecord','deleteRecord'].includes(String(payload?.action||''))){
+    return Math.max(Number(error.serverData.retryAfterMs)||0,Math.min(60000,15000*Math.pow(2,Math.min(Math.max(0,attempts-1),2))));
+  }
   if(String(payload?.action||'')==='deleteRecord'){
     return Math.min(3600000, Math.max(300000, 300000*Math.pow(2,Math.min(Math.max(0,attempts-1),4))));
   }
@@ -136,7 +144,7 @@ function enqueue(payload){
   const isEdit=p=>['updateRecord','editRecord'].includes(String(p?.action||''));
   const sameEdit=x=>isEdit(x?.payload)&&isEdit(payload)&&opKey(x.payload)===key;
   const matches=x=>x.key===key||sameEdit(x);
-  const previous=q.find(x=>matches(x)&&x.paused&&samePayload(x.payload,payload));
+  const previous=q.find(x=>matches(x)&&samePayload(x.payload,payload));
   const next=q.filter(x=>!matches(x));
   next.push(previous||item);
   saveQueue(next);
@@ -836,6 +844,9 @@ function p79TransientAttendanceError(error){
 }
 function p79TrackAttendanceCloudFailure(item,error){
  if(error?.browserLaneDeferred===true)return false;
+ if(p79ExplicitPrewriteBusy(error)){
+  item.cloudFailureStreak=0;item.retryHold=false;delete item.retryRecoveryAt;return false;
+ }
  if(!['updateRecord','editRecord'].includes(String(item?.payload?.action||'')))return false;
  const prior=Number.isFinite(item.cloudFailureStreak)?item.cloudFailureStreak:
   (/考勤同步通道忙碌/.test(String(item.lastError||''))?0:Math.min(5,Math.max(0,Number(item.attempts||0)-1)));
@@ -846,6 +857,7 @@ function p79TrackAttendanceCloudFailure(item,error){
  return item.retryHold;
 }
 function p79PauseAttendanceWrite(payload,error,attempts){
+  if(p79ExplicitPrewriteBusy(error))return false;
   const edit=['updateRecord','editRecord'].includes(String(payload?.action||''));
   const conflict=/原時間不符|原始時間不符|已由其他分頁修改|已被其他.*修改|TIME_CONFLICT|STALE_RECORD/i.test(String(error?.message||error||''));
   return edit && (conflict || error?.retryable===false || (attempts>=3&&!p79TransientAttendanceError(error)));
@@ -859,6 +871,8 @@ function p79PunchUploadPriority(item){
   return 3;
 }
 function p79OrderedReadyQueue(q,force,now,attempted=null){
+  const sharedBusyUntil=q.reduce((until,x)=>Math.max(until,Number(x?.prewriteBusyUntil||0)),0);
+  if(sharedBusyUntil>now)return [];
   return q.filter(x=>!x.paused&&(!attempted||!attempted.has(x.key+'|'+JSON.stringify(x.payload)))&&(force||Number(x.nextRetryAt||0)<=now))
     .map((item,index)=>({item,index}))
     .sort((a,b)=>p79PunchUploadPriority(a.item)-p79PunchUploadPriority(b.item)||a.index-b.index)
@@ -960,6 +974,7 @@ async function drain(force=false){
         cur.state='pending';
         const retryHold=p79TrackAttendanceCloudFailure(cur,err);        cur.lastError=String(err?.message||err||'失敗');
         cur.lastFailureRetryable=err?.retryable!==false;
+        cur.prewriteBusyUntil=p79ExplicitPrewriteBusy(err)?Date.now()+p79AttendanceRetryDelay(cur.payload,cur.attempts,err):0;
         cur.paused=err?.browserLaneDeferred!==true&&(retryHold||p79PauseAttendanceWrite(cur.payload,err,attempts));
         cur.nextRetryAt=cur.paused?Number.MAX_SAFE_INTEGER:Date.now()+(err?.browserLaneDeferred===true?5000+Math.floor(Math.random()*5000):p79AttendanceRetryDelay(cur.payload,attempts,err));
         saveQueue(q.map(x=>x.key===cur.key?cur:x));
@@ -983,7 +998,10 @@ async function drain(force=false){
 // V6.0.12：管理員手動按「快速同步」時使用。
 // 同一 record id 絕不並行；不同 record id 最多 4 筆同時送。
 async function drainFast(force=true, concurrency=4){
-  if(typeof navigator!=='undefined'&&navigator.locks&&typeof navigator.locks.request==='function')return drain(force);
+  // All writers share a server lock, even when Web Locks are unavailable.
+  return drain(force);
+}
+async function p79LegacyParallelDrain(force=true, concurrency=4){
   if(writing)return false;
   if(navigator.onLine===false){updateUi();return false}
 
@@ -1045,6 +1063,7 @@ async function drainFast(force=true, concurrency=4){
       cur.state='pending';
       const retryHold=p79TrackAttendanceCloudFailure(cur,err);      cur.lastError=String(err?.message||err||'失敗');
         cur.lastFailureRetryable=err?.retryable!==false;
+        cur.prewriteBusyUntil=p79ExplicitPrewriteBusy(err)?Date.now()+p79AttendanceRetryDelay(cur.payload,cur.attempts,err):0;
       cur.paused=err?.browserLaneDeferred!==true&&(retryHold||p79PauseAttendanceWrite(cur.payload,err,attempts));
         cur.nextRetryAt=cur.paused?Number.MAX_SAFE_INTEGER:Date.now()+(err?.browserLaneDeferred===true?5000+Math.floor(Math.random()*5000):p79AttendanceRetryDelay(cur.payload,attempts,err));
       saveQueue(current.map(x=>x.key===cur.key?cur:x));
@@ -1434,6 +1453,7 @@ async function submitAttendanceWrite(payload,successMsg,onSuccess,onError){
   }
   // 沒有其他 writer 時直接送 GAS。
   if(!writing && navigator.onLine !== false&&
+      !readQueue().some(x=>Number(x.prewriteBusyUntil||0)>Date.now()||(!x.paused&&x.key===opKey(payload)&&samePayload(x.payload,payload)&&Number(x.nextRetryAt||0)>Date.now()))&&
       !p79OrderedReadyQueue(readQueue(),false,Date.now()).some(x=>p79PunchUploadPriority(x)<p79PunchUploadPriority({payload}))){
     enqueue(payload);
     writing=true;
@@ -1521,6 +1541,7 @@ async function submitAttendanceWrite(payload,successMsg,onSuccess,onError){
         current.attempts=Number(current.attempts||0)+(err?.browserLaneDeferred===true?0:1);
         const retryHold=p79TrackAttendanceCloudFailure(current,err);
         current.lastError=reason;current.lastFailureRetryable=err?.retryable!==false;current.state='pending';
+        current.prewriteBusyUntil=p79ExplicitPrewriteBusy(err)?Date.now()+p79AttendanceRetryDelay(current.payload,current.attempts,err):0;
         current.paused=err?.browserLaneDeferred!==true&&(retryHold||p79PauseAttendanceWrite(payload,err,current.attempts));
         current.nextRetryAt=current.paused?Number.MAX_SAFE_INTEGER:Date.now()+(err?.browserLaneDeferred===true?5000+Math.floor(Math.random()*5000):p79AttendanceRetryDelay(payload,current.attempts,err));
         saveQueue(readQueue().map(x=>x.key===current.key&&samePayload(x.payload,payload)?current:x));

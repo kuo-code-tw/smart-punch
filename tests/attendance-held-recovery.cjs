@@ -5,7 +5,7 @@ function fn(name){const a=core.indexOf('function '+name+'('),b=core.indexOf('\n}
 let queue=[],writes=0;
 const c={Date,Number,Math,String,readQueue:()=>queue,saveQueue:q=>{queue=q;writes++;}};
 vm.createContext(c);
-for(const n of ['p79TransientAttendanceError','p79TrackAttendanceCloudFailure','p79RearmHeldAttendanceEdit'])vm.runInContext(fn(n),c);
+for(const n of ['p79ExplicitPrewriteBusy','p79TransientAttendanceError','p79TrackAttendanceCloudFailure','p79RearmHeldAttendanceEdit'])vm.runInContext(fn(n),c);
 const now=Date.now(),payload={action:'updateRecord',originalTimeStr:'2026/11/24 15:30',record:{id:'test',timeStr:'2026/11/24 15:33'}};
 const item={key:'old',paused:true,retryHold:true,attempts:61,lastError:'雲端目前正在處理其他資料，請稍後自動重試',payload};
 queue=[item,{...item,key:'collision',lastError:'TIME_CONFLICT'},{...item,key:'notdeployed',lastError:'相同考勤重複修復尚未部署至雲端',lastFailureRetryable:false}];
