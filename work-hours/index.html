@@ -13313,6 +13313,7 @@ async function loadAttendanceCoreSyncData(showMessage = false) {
         }
 
         const p79WorkOvertimeMonths=new Map();
+        const p79VerifiedPunchMonthVersions=new Map();
         // Re-read the official schedule when the schedule system CONFIRMS a save.
         // Attendance cloud revision does not change on a roster-only edit.
         // Never reuse a cached former shift after this notice.
@@ -13414,9 +13415,9 @@ async function loadAttendanceCoreSyncData(showMessage = false) {
                     };
                     const direct=await readSupplement('getAttendanceMainDirect').catch(()=>readSupplement('getAttendanceMonthData'));
                     let extra=[];
-                    if(month!==center){
-                        const edge=month<center?new Date(Number(month.slice(0,4)),Number(month.slice(5,7)),0).getDate():1;
-                        const days=new Set([edge,month<center?edge-1:edge+1].map(d=>month+'-'+String(d).padStart(2,'0')));
+                    {
+                        const last=new Date(Number(month.slice(0,4)),Number(month.slice(5,7)),0).getDate();
+                        const days=new Set([1,2,last-1,last].map(d=>month+'-'+String(d).padStart(2,'0')));
                         const history=await readSupplement('historyGetMonthData',{type:'attendance'}).catch(()=>readSupplement('getAttendanceMonthData'));
                         extra=history.filter(r=>days.has(String(getAttendanceDateKey(r.timeStr||r.time||r.dateTime||'')).replaceAll('/','-')));
                     }
@@ -18700,11 +18701,11 @@ document.addEventListener('DOMContentLoaded',()=>{
   void p79OpenLeaveOvertimeHandoff();
 });
 </script>
-<script src="../attendance/v6-engine.js?v=20261101-ship-workday-tooltip&overlap=20261102&punchTime=20261126-v1"></script>
+<script src="../attendance/v6-engine.js?v=20261101-ship-workday-tooltip&overlap=20261102&punchTime=20261126-v1&correctionLineage=20261201-v3"></script>
 <script src="../assets/port79-schedule-punch-restore.js?v=20261129-shared-rest-audit"></script>
 <script src="../assets/port79-schedule-rest-evidence.js?v=20261129-shared-rest-audit"></script>
 
-<script src="../assets/port79-workhours-cache.js?v=20261116-attendance-preview-v1&reuse=20261117-local-first-v2&prewarm=20261125-v1&componentSync=20261127-v1&rowDelta=20261127-v1&attendanceUnified=20261201-v2"></script>
+<script src="../assets/port79-workhours-cache.js?v=20261116-attendance-preview-v1&reuse=20261117-local-first-v2&prewarm=20261125-v1&componentSync=20261127-v1&rowDelta=20261127-v1&attendanceUnified=20261201-v3"></script>
 <script>
 // One read service for main table, monthly report and amendment/accounting views.
 window.P79WorkhoursCacheContext={
@@ -18756,7 +18757,7 @@ window.P79WorkhoursCacheContext={
   // A duplicate memory preview must not demote an already confirmed same-
    // version month to loading when a background metadata check begins.
    if(bundle.preview&&state.ready&&!state.pending&&!state.error&&!state.cachePreview&&state.appliedCacheBundle===bundle.version)return;
-   if(state.ready&&!state.error&&state.appliedCacheBundle===bundle.version&&state.cachePreview===(bundle.preview===true)&&state.at>0&&(bundle.preview||!state.pending))return;
+   if(bundle.version&&state.ready&&!state.error&&state.appliedCacheBundle===bundle.version&&state.cachePreview===(bundle.preview===true)&&state.at>0&&(bundle.preview||!state.pending))return;
   const attendanceRevision = Number(bundle.meta?.revisions?.attendance || 0);
   if (attendanceRevision && attendanceRevision < Number(lastAttendanceCloudRevision || 0)) {
    // Retain the newer cloud punches while the older month request is retried.
@@ -18765,11 +18766,24 @@ window.P79WorkhoursCacheContext={
   }
   const roster=bundle.roster;
   if(Array.isArray(roster.employees))employees=mergeCloudEmployees(roster.employees.map(normalizeEmployeeIdentifiers));
-  const raw=Object.values(bundle.raw||{}),loadedMonths=new Set(raw.map(x=>x.month));
-  const incoming=raw.reduce((all,b)=>mergeAttendanceRecordCollections(all,b.records),[]).map(normalizeAttendanceRecordIdentifiers).filter(r=>!isLocallyDeletedAttendanceRecord(r));
+  const raw=Object.values(bundle.raw||{});
+  // A preview from another selected month must not introduce older copies
+  // into a physical month whose formal records were already confirmed.
+  const accepted=raw.filter(b=>{
+   const prior=p79VerifiedPunchMonthVersions.get(b.month);
+   if(!prior||prior.token!==token)return true;
+   if(bundle.preview)return false;
+   const revision=Number(b.revision||0),seq=Number(b.deltaSeq||0);
+   return !(revision&&prior.revision&&revision<prior.revision)&&!(revision===prior.revision&&seq&&prior.seq&&seq<prior.seq);
+  });
+  const loadedMonths=new Set(accepted.map(x=>x.month));
+  const incoming=p79WorkhoursLosslessMerge(accepted.map(b=>b.records)).filter(r=>loadedMonths.has(attendanceRecordMonthKey(r)));
   const normalized=applyPendingOperationsToCloudData({records:incoming,employees});
   const kept=(Array.isArray(records)?records:[]).filter(r=>!loadedMonths.has(attendanceRecordMonthKey(r)));
-  records=bundle.preview?mergeAttendanceRecordCollections(normalized.records,records):mergeAttendanceRecordCollections(kept,normalized.records);
+  if(accepted.length){
+   records=bundle.preview?mergeAttendanceRecordCollections(normalized.records,records):mergeAttendanceRecordCollections(kept,normalized.records);
+   if(!bundle.preview)for(const b of accepted)p79VerifiedPunchMonthVersions.set(b.month,{token,revision:Number(b.revision||0),seq:Number(b.deltaSeq||0)});
+  }
   if(bundle.config?.config)Object.assign(sysConfig,bundle.config.config);
   if(!bundle.preview){
    lastAttendanceCloudRevision=String(bundle.meta.revisions.attendance||'');lastCloudLoadSuccessAt=Date.now();
@@ -18778,7 +18792,9 @@ window.P79WorkhoursCacheContext={
   }
   Object.assign(state,{token,at:Date.now(),ready:true,pending:bundle.preview===true,cachePreview:bundle.preview===true,previewInvalidated:false,source:bundle.source,revision:roster.revision,loadedCloudRevision:lastAttendanceCloudRevision,rows:roster.schedules,covers:roster.leaveCoverAssignments||[],leaveRecords:roster.leaveRecords||[],canDelete:!bundle.preview&&roster.overtimeLinkedDelete===true,mixedRestExtensionV1:!bundle.preview&&roster.mixedRestExtensionV1===true,error:'',restEvidenceError:'',restEvidencePending:false,restEvidenceLoaded:!bundle.preview,restEvidenceRevision:lastAttendanceCloudRevision});
   p79WorkOvertimeMonths.set(month,state);
-  state.attendanceEvidence=p79BuildWorkRestAttendance(month,roster,normalized.records,!bundle.preview).attendanceEvidence;
+  const evidenceMonths=new Set(p79WorkRestMonths(month));
+  const evidenceRows=(Array.isArray(records)?records:[]).filter(r=>evidenceMonths.has(attendanceRecordMonthKey(r)));
+  state.attendanceEvidence=p79BuildWorkRestAttendance(month,roster,evidenceRows,!bundle.preview).attendanceEvidence;
   state.appliedCacheBundle=bundle.version;
   p79OvertimeCalculationCache=null;initDropdowns();
   clearTimeout(p79WorkOvertimeRenderTimer);p79WorkOvertimeRenderTimer=setTimeout(()=>renderOvertimeStats(),50);
