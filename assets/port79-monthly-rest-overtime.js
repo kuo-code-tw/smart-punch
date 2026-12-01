@@ -1632,16 +1632,20 @@ function showPreplanProgress(parent,total,mode='plan'){
  @media(prefers-reduced-motion:reduce){#p79MonthlyRestPreplanProgress .p79-pp-spinner{animation:none}#p79MonthlyRestPreplanProgress .p79-pp-fill{transition:none}}
  </style><div class="p79-pp-head"><span class="p79-pp-icon" data-icon aria-hidden="true">↻</span><h2 id="mrPreplanProgressTitle">正在儲存預排</h2></div><div class="p79-pp-summary"><span data-count></span><span data-percent></span></div><div class="p79-pp-track" role="progressbar" aria-label="雲端已確認筆數" aria-valuemin="0" aria-valuenow="0"><div class="p79-pp-fill"></div></div><div class="p79-pp-activity"><span class="p79-pp-spinner" aria-hidden="true"></span><span>正在處理，請勿關閉視窗</span></div><p id="mrPreplanProgressStatus" role="status" aria-live="polite"></p><p data-detail></p><div style="display:flex;justify-content:flex-end;flex-wrap:wrap;gap:8px;margin-top:16px"><button type="button" data-dismiss disabled>確定</button><button type="button" data-continue hidden disabled>繼續處理</button></div>`;
  const title=dialog.querySelector('h2'),count=dialog.querySelector('[data-count]'),percent=dialog.querySelector('[data-percent]'),bar=dialog.querySelector('[role=progressbar]'),fill=dialog.querySelector('.p79-pp-fill'),icon=dialog.querySelector('[data-icon]'),status=dialog.querySelector('[role=status]'),detail=dialog.querySelector('[data-detail]'),button=dialog.querySelector('[data-dismiss]'),continueButton=dialog.querySelector('[data-continue]');
- let finished=false;bar.setAttribute('aria-valuemax',String(total));
- const update=(message,confirmed=0)=>{
-  const pct=total>0?Math.round(Math.max(0,Math.min(total,confirmed))/total*100):0;
-  count.textContent='雲端已確認 '+confirmed+'／'+total+' 筆';percent.textContent=pct+'%';bar.setAttribute('aria-valuenow',String(confirmed));bar.setAttribute('aria-valuetext',count.textContent+'（'+pct+'%）');fill.style.width=pct+'%';status.textContent=message;
+ let finished=false,lastProcessed=0,usesProcessed=false;bar.setAttribute('aria-valuemax',String(total));
+ const update=(message,confirmed=0,processed=null,issues=null)=>{
+  const separate=processed!==null;
+  if(separate){usesProcessed=true;lastProcessed=Math.max(lastProcessed,Math.min(total,processed));}
+  const value=separate?lastProcessed:confirmed;
+  const pct=total>0?Math.round(Math.max(0,Math.min(total,value))/total*100):0;
+  count.textContent=separate?'已處理 '+value+'／'+total+' 筆':'雲端已確認 '+confirmed+'／'+total+' 筆';percent.textContent=pct+'%';bar.setAttribute('aria-label',separate?'處理進度':'雲端已確認筆數');bar.setAttribute('aria-valuenow',String(value));bar.setAttribute('aria-valuetext',count.textContent+'（'+pct+'%）');fill.style.width=pct+'%';status.textContent=message+(separate?'\n雲端確認 '+confirmed+' 筆｜已處理未確認 '+Math.max(0,value-confirmed)+' 筆｜尚待處理 '+Math.max(0,total-value)+' 筆':'');
+  if(issues!==null)detail.textContent=issues;
  };
  const finish=(confirmed,failure,notes='',onContinue=null)=>{
   finished=true;const remaining=total-confirmed,success=remaining===0&&!failure&&!notes;
   dialog.dataset.state=success?'success':confirmed?'warning':'error';icon.textContent=success?'✓':confirmed?'!':'×';
   title.textContent=success?(filing?'正式申報完成':'預排儲存完成'):confirmed?noun+'處理結果':noun+'尚未確認完成';
-  update('本次雲端已確認 '+confirmed+' 筆'+noun+'。'+(remaining?'另有 '+remaining+' 筆尚未確認，請核對後再試。':'')+(filing?' 正式申報不等於主管核准或薪資結算。':' 預排不等於正式加班申報。'),confirmed);
+  update('本次雲端已確認 '+confirmed+' 筆'+noun+'。'+(remaining?'另有 '+remaining+' 筆尚未確認，請核對後再試。':'')+(filing?' 正式申報不等於主管核准或薪資結算。':' 預排不等於正式加班申報。'),confirmed,usesProcessed?lastProcessed:null);
   detail.textContent=[failure,notes].filter(Boolean).join('\n');button.disabled=false;
   const canContinue=remaining>0&&typeof onContinue==='function';
   continueButton.hidden=!canContinue;continueButton.disabled=!canContinue;
