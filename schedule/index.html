@@ -2929,8 +2929,11 @@ document.documentElement.dataset.p79SchedulePage=new URLSearchParams(location.se
       }))];
     }
     function p79ScheduleCurrentCustomRoles(){
-      return typeof p79ScheduleCloudRows==='undefined'||typeof currentScheduleMonthKey!=='function'?[]:
-        p79ScheduleCustomRoles(p79ScheduleCloudRows,currentScheduleMonthKey());
+      if(typeof p79ScheduleCloudRows==='undefined'||typeof currentScheduleMonthKey!=='function')return [];
+      const month=currentScheduleMonthKey();
+      const inherited=typeof p79ScheduleInheritedCatalog==='undefined'?null:p79ScheduleInheritedCatalog;
+      return !p79ScheduleCloudRows.length&&inherited?.month===month&&inherited.token===currentPort79SsoToken()?inherited.roles:
+        p79ScheduleCustomRoles(p79ScheduleCloudRows,month);
     }
     function p79ScheduleAttachCustomRoles(rows,month,roles){
       // Preserve all rows, days, leave/overtime metadata and personnel fields.
@@ -4671,6 +4674,36 @@ function p79EmployeeDateEligible(emp,date) {
     }
 
     let p79ScheduleCloudRows=[];
+    let p79ScheduleInheritedCatalog=null;
+    async function p79ReadNewMonthPersonnel(month,token){
+      // Only use a verified earlier cloud snapshot. Never write to the source month.
+      for(let distance=1;distance<=4;distance++){
+        const previous=p79ScheduleGroupPreviousMonth(month,distance);
+        if(!previous)break;
+        const result=await p79ScheduleReadGuardMonth(previous);
+        if(token!==currentPort79SsoToken())throw Error('登入身分已變更');
+        if(!result.rows.length)continue;
+        return {month:previous,rows:result.rows};
+      }
+      return null;
+    }
+    function p79ApplyNewMonthPersonnel(month,token,source){
+      if(!source||source.month>=month||p79ScheduleCloudRows.length||month!==currentScheduleMonthKey()||token!==currentPort79SsoToken())return;
+      const allowed=new Set(employees.map(e=>String(e.id).trim().toUpperCase()));
+      const overrides={},roleOptions={};
+      for(const row of source.rows){
+        if(String(row.month||source.month)!==source.month)continue;
+        const id=String(row.empId||'').trim().toUpperCase(),p=row.schedule?.__personnel||{};
+        const role=String(p.role||row.role||'');
+        if(role&&Array.isArray(p.groupOptions)&&!['__proto__','constructor','prototype'].includes(role))roleOptions[role]=p.groupOptions.slice();
+        if(!allowed.has(id)||['__proto__','constructor','prototype'].includes(id.toLowerCase()))continue;
+        overrides[id]={role,group:String(p.group||row.group||'不分組'),groupExplicit:p.groupExplicit===true,lockType:String(p.lockType||'ROTATION'),order:p.order};
+      }
+      schedulePersonnelOverrides[month]=overrides;
+      scheduleRoleGroupOptions[month]=roleOptions;
+      p79ScheduleInheritedCatalog={month,token,roles:p79ScheduleCustomRoles(source.rows,source.month),groups:p79SharedScheduleGroups(source.rows,source.month)};
+      applySchedulePersonnelOverrides(month);
+    }
     function p79PreserveLinkedScheduleDays(rows,cloudRows,month,isProtected){
       const originals=new Map((cloudRows||[]).filter(row=>String(row.month||'')===month)
         .map(row=>[String(row.empId||'').trim().toUpperCase(),row.schedule||{}]));
@@ -4713,6 +4746,7 @@ function p79EmployeeDateEligible(emp,date) {
     }
 
     function p79ApplySchedulePayload(data,requestMonth){
+        p79ScheduleInheritedCatalog=null;
         p79ScheduleCloudRows=JSON.parse(JSON.stringify(data.schedules||[])).map(row=>({...row,month:row.month||requestMonth}));
         const cloudEmployees = (data.employees || [])
           .filter(emp => String(emp.empId || '').toUpperCase() !== 'ADMIN' && (emp.empId || emp.name))
@@ -4937,7 +4971,13 @@ function p79EmployeeDateEligible(emp,date) {
         }
         const missingRoles=typeof p79ScheduleRolesWithoutGroups==='function'
           ?p79ScheduleRolesWithoutGroups(requestMonth):[];
-        if(missingRoles.length){
+        if(!data.schedules.length&&requestMonth>=scheduleTaipeiTodayKey().slice(0,7)){
+          p79ScheduleGroupHistoryUnverifiedMonth=requestMonth;
+          const source=await p79ReadNewMonthPersonnel(requestMonth,token);
+          if(requestMonth!==currentScheduleMonthKey()||requestEpoch!==p79SchedulePreviewEpoch||token!==currentPort79SsoToken()||requestMutationVersion!==p79ScheduleLocalMutationVersion||port79ScheduleDirty||scheduleSaveTimer||personnelSaveTimer||port79ScheduleWriteInFlight)return false;
+          p79ApplyNewMonthPersonnel(requestMonth,token,source);
+          p79ScheduleGroupHistoryUnverifiedMonth='';
+        }else if(missingRoles.length){
           // No save while history is unverified: an ungrouped snapshot could
           // otherwise permanently overwrite the previous group's assignments.
           p79ScheduleGroupHistoryUnverifiedMonth=requestMonth;
@@ -5264,7 +5304,8 @@ function p79EmployeeDateEligible(emp,date) {
     }
 
     async function saveScheduleMonthToCloud(showAlert = true, saveIntent = 'background') {
-      if(!requireScheduleEditLock(showAlert))return false;
+      lastScheduleCloudError='';
+      if(!requireScheduleEditLock(showAlert)){lastScheduleCloudError='尚未取得正式排班編輯權，或雲端資料尚未確認';return false;}
       const yearMonth = document.getElementById('month-picker').value;
       // Freeze October's bulk write path until original saved shifts have
       // been reconciled with authenticated cloud backup and attendance.
@@ -5279,7 +5320,8 @@ function p79EmployeeDateEligible(emp,date) {
         return false;
       }
       if(p79ScheduleGroupHistoryUnverifiedMonth===yearMonth){
-        if(showAlert)alert('尚未確認上月分組資料，為避免把原組別覆蓋成不分組，請先重新讀取雲端班表。');
+        lastScheduleCloudError='尚未確認上月分組資料，為避免把原組別覆蓋成不分組，請先重新讀取雲端班表。';
+        if(showAlert)alert(lastScheduleCloudError);
         return false;
       }
       if(scheduleEditLockState.mine)await p79ApplyNoPunchRestFromOfficial(yearMonth);
@@ -5287,6 +5329,7 @@ function p79EmployeeDateEligible(emp,date) {
       const snapshotVersion=p79ScheduleLocalMutationVersion;
       const customRoles=typeof p79ScheduleCurrentCustomRoles==='function'?p79ScheduleCurrentCustomRoles():[];
       const sharedGroups=typeof p79CurrentSharedScheduleGroups==='function'?p79CurrentSharedScheduleGroups(yearMonth):[];
+      const originalRows=new Map(p79ScheduleCloudRows.map(row=>[String(row.empId||'').trim().toUpperCase(),row]));
       let schedules = employees.map(emp => {
         const monthData = {};
         const allEmp = monthlyScheduleData[emp.id] || {};
@@ -5302,16 +5345,16 @@ function p79EmployeeDateEligible(emp,date) {
         });
         if (Object.keys(monthMeta).length) monthData.__meta = monthMeta;
         monthData.__personnel = {
+          ...(originalRows.get(String(emp.id).trim().toUpperCase())?.schedule?.__personnel||{}),
           role: emp.role || 'AQC',
           group: emp.group || '不分組',
           groupExplicit:schedulePersonnelOverrides[yearMonth]?.[emp.id]?.groupExplicit===true,
           groupOptions:scheduleRoleGroupList(emp.role,yearMonth).filter(g=>g!=='不分組'&&!sharedGroups.includes(g)),
-          ...(sharedGroups.length?{scheduleSharedGroups:sharedGroups}:{}),
-          ...(customRoles.length?{scheduleCustomRoles:customRoles}:{}),
+          scheduleSharedGroups:sharedGroups,
+          scheduleCustomRoles:customRoles,
           lockType: emp.lockType || 'ROTATION',
           order: scheduleOrderNumber(emp.order)
         };
-        savePersonnelOverrideForCurrentMonth(emp);
         return { empId: emp.id, name: emp.name, role: emp.role, group: emp.group, month: yearMonth, schedule: monthData };
       });
       try {
@@ -5321,6 +5364,8 @@ function p79EmployeeDateEligible(emp,date) {
           (id,date,name)=>!!approvedLeaveForEmployee(id,date,name)||p79LeaveCoverOnDay(id,date).length>0);
         schedules.filter(row=>editedIds.has(String(row.empId).trim().toUpperCase())).forEach(row=>Object.entries(row.schedule.__meta||{}).forEach(([date,meta])=>{
           if(!meta?.overtimeType)return;
+          const prior=originalRows.get(String(row.empId||'').trim().toUpperCase())?.schedule;
+          if(prior&&String(prior[date]??'')===String(row.schedule[date]??'')&&JSON.stringify(p79ScheduleStableObject(prior.__meta?.[date]))===JSON.stringify(p79ScheduleStableObject(meta)))return;
           try {
             p79BuildScheduleOvertimeMeta(meta,meta.type==='substitute'?'substitute':meta.overtimeType,
               String(row.schedule[date]||''),String(row.schedule[date]||''),
@@ -5385,6 +5430,7 @@ function p79EmployeeDateEligible(emp,date) {
         // Keep the FULL confirmed server snapshot, including server-retained
         // hidden staff, as the baseline for the next save.
         p79ScheduleCloudRows=JSON.parse(JSON.stringify(savedCloudRead.rows));
+        p79ScheduleGroupHistoryCache.clear();
         const confirmedDigest=String(savedCloudRead.digest||result?.scheduleBaseDigest||'');
         p79ScheduleBaseDigest=/^[0-9a-f]{64}$/.test(confirmedDigest)?confirmedDigest:'';
         saveAllDataToLocalStorage();
@@ -5409,17 +5455,18 @@ function p79EmployeeDateEligible(emp,date) {
       }
     }
 
-    async function saveScheduleEmployeesToCloud(showAlert = true) {
+    async function saveScheduleEmployeesToCloud(showAlert = true, saveIntent = 'background') {
       try {
-        employees.forEach(savePersonnelOverrideForCurrentMonth);
-        const scheduleOk = await saveScheduleMonthToCloud(false);
+        // Month rows already contain the role, group, lock, order and catalogs.
+        if(!requireScheduleEditLock(false))throw Error('排班編輯權已失效，保留尚未儲存的變更');
+        const scheduleOk = await saveScheduleMonthToCloud(false,saveIntent);
         if (!scheduleOk) throw new Error(lastScheduleCloudError || '排班資料儲存失敗');
-        await cloudPost({ action: 'saveScheduleGroups', groups: availableGroups });
         saveAllDataToLocalStorage();
         if (showAlert) alert('☁️ 支援單位、組別與固定班別鎖定已儲存到目前月份排班資料！');
         return true;
       } catch (err) {
-        if (showAlert) alert('❌ 人員排班設定雲端儲存失敗：\n' + (err?.message || err));
+        lastScheduleCloudError=String(err?.message||err||'未知錯誤');
+        if (showAlert) alert('❌ 人員排班設定雲端儲存失敗：\n' + lastScheduleCloudError);
         return false;
       }
     }
@@ -5542,7 +5589,9 @@ function p79EmployeeDateEligible(emp,date) {
       return typeof name==='string'&&name===name.trim()&&name.length>0&&name.length<=30&&/^[\p{L}\p{N} _/-]+$/u.test(name)&&!['ALL','EMP_MGMT','__PROTO__','CONSTRUCTOR','PROTOTYPE','不分組','不輪班','全部','全部人員'].includes(name.toUpperCase());
     }
     function p79CurrentSharedScheduleGroups(month=currentScheduleMonthKey()){
-      return p79SharedScheduleGroups(p79ScheduleCloudRows,month);
+      const inherited=typeof p79ScheduleInheritedCatalog==='undefined'?null:p79ScheduleInheritedCatalog;
+      return !p79ScheduleCloudRows.length&&inherited?.month===month&&inherited.token===currentPort79SsoToken()?inherited.groups:
+        p79SharedScheduleGroups(p79ScheduleCloudRows,month);
     }
     function p79AttachSharedScheduleGroups(rows,month,groups){
       const next=JSON.parse(JSON.stringify(rows));
@@ -7775,11 +7824,38 @@ async function p79SaveScheduleOvertimeDraft(draft){
     }
 
     async function saveAllPersonnelChanges() {
-      if (!requireScheduleEditLock()) return;
-      const ok = await saveScheduleEmployeesToCloud(false);
-      buildRoleTabsAndRender();
-      if (ok) alert("☁️ 人員調任支援、組別與固定班別鎖定已儲存到目前月份排班資料！");
-      else alert("❌ 雲端儲存失敗，請稍後再試；若持續失敗請確認 Apps Script 已部署最新版。");
+      if(p79ManualScheduleSaveBusy||!requireScheduleEditLock())return false;
+      const month=currentScheduleMonthKey(),token=currentPort79SsoToken();
+      p79ManualScheduleSaveBusy=true;
+      p79SetScheduleSaving(true);
+      const cancelTimers=()=>{
+        if(scheduleSaveTimer){clearTimeout(scheduleSaveTimer);scheduleSaveTimer=null}
+        if(personnelSaveTimer){clearTimeout(personnelSaveTimer);personnelSaveTimer=null}
+      };
+      try{
+        cancelTimers();flushScheduleLocalPersist();
+        const prior=port79ScheduleWriteInFlight;
+        if(prior){
+          const previousOk=await prior.catch(()=>false);
+          if(!previousOk)throw Error(lastScheduleCloudError||'前一次儲存尚未確認，請先核對雲端結果');
+        }
+        if(month!==currentScheduleMonthKey()||token!==currentPort79SsoToken()||!requireScheduleEditLock(false))throw Error('月份、登入或編輯權已變更');
+        cancelTimers();flushScheduleLocalPersist();
+        if(!port79ScheduleDirty&&p79ScheduleCloudRows.length){
+          alert('✅ 目前名冊已完成雲端同步，無須重複儲存。');return true;
+        }
+        const ok=await runScheduleCloudWrite(()=>saveScheduleEmployeesToCloud(false,'manual'));
+        if(!ok)throw Error(lastScheduleCloudError||'雲端未確認儲存');
+        if(port79ScheduleDirty){alert('前一筆已儲存，較新的修改仍待同步，請保留畫面。');return false;}
+        alert('✅ 人員調任支援、組別與固定班別鎖定已儲存並完成雲端核對。');
+        return true;
+      }catch(error){
+        alert('❌ 名冊儲存尚未完成：\n'+String(error?.message||error)+'\n請保留目前修改，不要重新整理或重複送出。');
+        return false;
+      }finally{
+        p79ManualScheduleSaveBusy=false;p79SetScheduleSaving(false);
+        buildRoleTabsAndRender();applyScheduleAccessUi();
+      }
     }
 
     // HR employee editor owns these choices: each account is independently controlled.
