@@ -323,8 +323,19 @@ async function saveDaily(){
    }
    if(!plan.covered){
     notice.textContent='請假已儲存，正在同步 '+span+' 的 '+group.days+' 天代班明細…';
-    const result=await postCloud({action:'saveLeaveCoverAssignment',leaveId:plan.leaveId,
-     mode:assignment.mode,workerIds:assignment.workerIds,dailyAssignments:group.dailyAssignments});
+    const payload={action:'saveLeaveCoverAssignment',leaveId:plan.leaveId,
+     mode:assignment.mode,workerIds:assignment.workerIds,dailyAssignments:group.dailyAssignments};
+    let result;
+    if(fresh.dailyCoverQueueSupported){
+     const current=await p79ReadCurrentLeaveCoverState();
+     const previous=fresh.leaveCoverAssignments.filter(entry=>String(entry.leaveId)===String(plan.leaveId));
+     const latest=current.leaveCoverAssignments.filter(entry=>String(entry.leaveId)===String(plan.leaveId));
+     if(JSON.stringify(previous)!==JSON.stringify(latest))
+      throw Error(span+' 的代班明細已變更，請重新核對');
+     result=await postLeaveCover(payload,current.coverVersion);
+    }else{
+     result=await postCloud(payload);
+    }
     if(!result?.ok||result.dailyAssignmentsSaved!==true)
      throw Error(span+' 每日代班未獲雲端完整確認；請核對後再試，不會重複新增請假');
     for(const daily of group.dailyAssignments)

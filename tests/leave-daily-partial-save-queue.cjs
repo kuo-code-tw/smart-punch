@@ -6,12 +6,19 @@ const dates=['2026-11-28','2026-11-29'],nodes=new Map(),el=id=>{if(!nodes.has(id
 const people=[{empId:'LEAVER',name:'甲',dept:'A'},{empId:'WORKER',name:'乙',dept:'A'},{empId:'LEAVER2',name:'丙',dept:'A'}];
 const storage=new Map(),fresh={ok:true,leaveRecords:[],leaveCoverAssignments:[]};let fail=true,posts=0,reads=0,redirects=0;
 const c={document:{getElementById:el,addEventListener(){}},console,Map,Set,Date,JSON,
- adminSession:{adminRole:'superadmin'},leaveAccess:'manage',adminCreateLeaveBusy:false,
+ normalizeLeaveFilterDate:value=>value,adminSession:{adminRole:'superadmin'},leaveAccess:'manage',adminCreateLeaveBusy:false,
  openAdminCreateLeave:async()=>{},saveAdminCreateLeave:()=>{},p79DailyCreateDates:()=>dates,leaveCreatePeople:()=>people,esc:s=>s,
  sessionStorage:{getItem:k=>storage.get(k)||null,setItem:(k,v)=>storage.set(k,v),removeItem:k=>storage.delete(k)},
  p79UpdateLeaveHandoffBanner:()=>{},p79LaunchLeaveOvertimeAfterSave:()=>{redirects++;},p79ReadCurrentLeaveCoverState:async()=>{reads++;return fresh;},
  p79PlanLeaveCoverRequest:(records,covers,r)=>({leaveId:r.id,existing:records.some(x=>x.id===r.id),covered:covers.some(x=>x.leaveId===r.id)}),
- postCloud:async request=>{posts++;if(request.action==='saveLeaveCoverAssignment'&&request.leaveId==='L2'&&fail)throw Error('second day offline');return {ok:true};},
+ postCloud:async request=>{
+  posts++;
+  if(request.action==='saveLeaveCoverAssignment'){
+   if(request.leaveId==='L2'&&fail)throw Error('second day offline');
+   return {ok:true,dailyAssignmentsSaved:true};
+  }
+  return {ok:true};
+ },
  setStatus(){},loadCloud:async()=>true,alert(){throw Error('permission denied');}};
 c.window=c;vm.createContext(c);
 const start=page.indexOf('const P79_HANDOFF_KEY='),end=page.indexOf('function p79LeaveHandoffEntryState',start);

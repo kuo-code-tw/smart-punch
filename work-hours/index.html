@@ -4764,6 +4764,38 @@ body.p79-work-hours-page #attendanceStatsCompactTable{
             }).finally(()=>{ cloudDirectWriteBusy=Math.max(0,cloudDirectWriteBusy-1); if (readCloudOutbox().length) scheduleCloudOutboxRetry(1200); });
         }
 
+        async function postAttendanceModalCreate(payload, successMsg, onSuccess) {
+            try {
+                const result = await window.P79BackgroundUploads?.attendanceCreate(
+                    payload, 'workhours', currentPort79SsoToken());
+                if (!result) return postToCloud(payload, successMsg, onSuccess);
+                if (result.ok !== true) throw Error(result.error || '補卡儲存待核對');
+                showToast(successMsg, 'success');
+                onSuccess?.(result);
+                void checkAttendanceCloudRevision();
+            } catch (error) {
+                showToast(error.message || '無法確認補卡儲存', 'warning');
+            }
+        }
+
+        async function postAttendanceModalEdit(payload, successMsg, onSuccess, onError) {
+            const token = currentPort79SsoToken();
+            try {
+                const result = await window.P79BackgroundUploads?.attendanceEdit(payload, 'workhours', token);
+                if (!result) return postToCloud(payload, successMsg, onSuccess, onError);
+                if (result.ok !== true) throw Error(result.error || '考勤儲存待核對');
+                if (Number(result.deltaSeq) > 0) {
+                    attendanceDeltaLastSeq = Math.max(attendanceDeltaLastSeq, Number(result.deltaSeq));
+                }
+                showToast(successMsg, 'success');
+                onSuccess?.(result);
+                void checkAttendanceCloudRevision();
+            } catch (error) {
+                showToast(error.message || '無法確認考勤儲存', 'warning');
+                onError?.(error.message);
+            }
+        }
+
         function postToCloud(payload, successMsg, onSuccess, onError) {
             if (!sysConfig || !sysConfig.gasUrl) {
                 if (successMsg) showToast(successMsg + " (未設定雲端 URL，僅存於本地)", "warning");
@@ -12847,7 +12879,7 @@ async function loadAttendanceCoreSyncData(showMessage = false) {
                     'warning'
                 );
 
-                postToCloud({
+                postAttendanceModalEdit({
                     action: 'updateRecord',
                     record: r,
                     originalTimeStr,
@@ -13211,7 +13243,7 @@ async function loadAttendanceCoreSyncData(showMessage = false) {
             saveRecords();
             archiveAttendanceRecords(pairedTarget ? [newRecord, pairedTarget] : [newRecord]);
 
-            postToCloud(
+            postAttendanceModalCreate(
                 { action: cloudAction, record: newRecord },
                 '已成功儲存補打卡紀錄！',
                 () => {renderAdminRecordsTable();p79RefreshLinkedOvertimeAfterAttendanceCloudSave(newRecord.timeStr);}
@@ -13751,6 +13783,14 @@ async function loadAttendanceCoreSyncData(showMessage = false) {
                 await new Promise(resolve=>setTimeout(resolve,ms));
             };
             const rpc=async(action,payload={})=>{
+                if(action==='deleteOvertimeAssignment'&&payload.expectedReportId&&typeof window!=='undefined'){
+                    if(!sameSession())throw Error('登入身分或刪除權限已變更，停止處理');
+                    const receipt=await window.P79BackgroundUploads?.overtimeDelete({...payload,scheduleClientId:clientId},token);
+                    if(receipt){
+                        if(receipt.ok!==true)throw Error(receipt.error||'加班刪除待核對');
+                        return receipt;
+                    }
+                }
                 // Identical client, original report ID and revision on every safe retry.
                 const body=JSON.stringify({action,token,gcToken:token,scheduleClientId:clientId,...payload});
                 for(let attempt=0;attempt<retryLimit;attempt++){
@@ -15421,9 +15461,10 @@ function p79OvertimePeriodLabel(report){
             try{
                 active();
                 if(operation)operation.writeStarted=true;
-                response=await fetch(url,{method:'POST',headers:{'Content-Type':'text/plain;charset=utf-8'},
+                const queued=!operation&&await window.P79BackgroundUploads?.overtimeReport(body,token);
+                response=queued?{ok:true}:await fetch(url,{method:'POST',headers:{'Content-Type':'text/plain;charset=utf-8'},
                     body:JSON.stringify(body),signal:controller.signal});
-                result=await response.json();
+                result=queued||await response.json();
             }catch(error){
                 active();
                 progress?.('讀回兩段正式申報');
@@ -18678,7 +18719,9 @@ async function p79SaveWorkOvertimeDraft(draft,batch=null,lockRetry=0){
   operation?.controller.signal.addEventListener('abort',abortDirect,{once:true});
   let response,result;
   try{
-   response=await fetch(url,{method:'POST',headers:{'Content-Type':'text/plain;charset=utf-8'},body:JSON.stringify(body),signal:ctl.signal});result=await response.json();
+   const queued=!operation&&!draft.batchReview&&await window.P79BackgroundUploads?.overtimeReport(body,token);
+   response=queued?{ok:true}:await fetch(url,{method:'POST',headers:{'Content-Type':'text/plain;charset=utf-8'},body:JSON.stringify(body),signal:ctl.signal});
+   result=queued||await response.json();
   }catch(error){
    // A lost POST response is not permission to send the write again.
    // For batch review, recover only an exact already-committed report.
@@ -19447,6 +19490,11 @@ window.addEventListener('focus',p79RefreshVisibleOvertimeEvidence);
 <!-- PORT79 approved overtime workspace: visual-only tabs; original records and handlers retained. -->
 <link rel="stylesheet" href="../assets/port79-overtime-approved-dashboard.css?v=20261125-color-toolbar-v5&icons=20261126-v1&compactMetrics=20261127-v1">
 <script defer src="../assets/port79-overtime-approved-dashboard.js?v=20261125-no-redundant-heading-v4&icons=20261126-v1&toolbar=20261127-v1"></script>
+<script src="../assets/port79-background-upload.js?v=1"></script>
+<script src="../assets/port79-background-upload-page.js?v=1"></script>
+<script>
+window.P79BackgroundUploads = window.P79StartBackgroundUploadPage({url: getActiveGasUrl, token: currentPort79SsoToken});
+</script>
 </body>
 </html>
 

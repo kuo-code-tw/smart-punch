@@ -4684,6 +4684,39 @@ html.dark body[data-p79-system="attendance"] #adminRecordsTableBody tr td[data-p
             if (typeof onError === 'function') onError('V5 考勤寫入核心尚未就緒');
         }
 
+        async function postAttendanceModalCreate(payload, successMsg, onSuccess) {
+            try {
+                const result = await window.P79BackgroundUploads?.attendanceCreate(
+                    payload, 'attendance', currentPort79SsoToken());
+                if (!result) return postToCloud(payload, successMsg, onSuccess);
+                if (result.ok !== true) throw Error(result.error || '補卡儲存待核對');
+                showToast(successMsg, 'success');
+                onSuccess?.(result);
+                void checkAttendanceCloudRevision();
+            } catch (error) {
+                showToast(error.message || '無法確認補卡儲存', 'warning');
+            }
+        }
+
+        async function postAttendanceModalEdit(payload, successMsg, onSuccess, onError) {
+            const token = currentPort79SsoToken();
+            try {
+                const result = await window.P79BackgroundUploads?.attendanceEdit(payload, 'attendance', token);
+                if (!result) return postToCloud(payload, successMsg, onSuccess, onError);
+                if (result.ok !== true) throw Error(result.error || '考勤儲存待核對');
+                if (Number(result.deltaSeq) > 0) {
+                    attendanceDeltaLastSeq = Math.max(attendanceDeltaLastSeq, Number(result.deltaSeq));
+                }
+                markRecentAttendanceMutationCloudConfirmed(payload.record.id);
+                showToast(successMsg, 'success');
+                onSuccess?.(result);
+                void checkAttendanceCloudRevision();
+            } catch (error) {
+                showToast(error.message || '無法確認考勤儲存', 'warning');
+                onError?.(error.message);
+            }
+        }
+
         function postToCloud(payload, successMsg, onSuccess, onError) {
             if (!sysConfig || !sysConfig.gasUrl) {
                 if (successMsg) showToast(successMsg + " (未設定雲端 URL，僅存於本地)", "warning");
@@ -15118,7 +15151,19 @@ function getManualPairRecordAnchor(record) {
                 });
                 // 同步移除本機保護備份中的舊重複紀錄，避免重新拉取時舊時間再次出現。
                 if (deleteIdMap.size) removeAttendanceRecordsFromArchive([...deleteIdMap.values()]);
-                [...deleteIdMap.values()].forEach(id => postToCloud({ action: 'deleteRecord', id }));
+                for (const record of removeRecords) {
+                    const id = String(record.id ?? '');
+                    if (!deleteIdMap.has(id)) continue;
+                    const originalId = deleteIdMap.get(id);
+                    deleteIdMap.delete(id);
+                    Promise.resolve(window.P79BackgroundUploads?.attendanceDelete(record, 'attendance', currentPort79SsoToken()))
+                        .then(receipt => {
+                            if (!receipt) return postToCloud({action:'deleteRecord', id:originalId});
+                            if (!receipt.ok) throw Error(receipt.error || '批次刪除考勤需要核對');
+                            void checkAttendanceCloudRevision();
+                        })
+                        .catch(error => showToast(error.message || '無法確認考勤刪除', 'warning'));
+                }
             }
 
             if (notify) {
@@ -17628,7 +17673,7 @@ function getManualPairRecordAnchor(record) {
 
                 showToast('考勤修改已暫存，背景同步中，尚未取得雲端確認', 'warning');
 
-                postToCloud({
+                postAttendanceModalEdit({
                     action: 'updateRecord',
                     record: r,
                     originalTimeStr,
@@ -18443,20 +18488,26 @@ function getManualPairRecordAnchor(record) {
 
                 // 雲端立即排入 Promise，不再額外等待 20ms。
                 Promise.resolve().then(() => {
-                    postToCloud(
+                    postAttendanceModalCreate(
                         {
                             action: 'addRecord',
                             record: newRecord,
                             // V3.9：舊人工版本 ID 跟新補卡同一次送後端，後端在同一把考勤鎖內原子取代。
                             replaceIds: existingSiblings
                                 .map(item => item?.id)
-                                .filter(id => id !== null && id !== undefined && String(id).trim() !== '')
+                                .filter(id => id !== null && id !== undefined && String(id).trim() !== ''),
+                            replaceExpected: existingSiblings.filter(item => String(item?.id ?? '').trim())
+                                .map(item => ({
+                                    id: String(item.id),
+                                    timeStr: String(item.timeStr || ''),
+                                    manuallyEditedAt: String(item.manuallyEditedAt || '')
+                                }))
                         },
                         '已成功儲存補打卡紀錄！',
-                        () => {
+                        (result) => {
                             // V5.11.10：新補卡成功後，把原始 target 的 reciprocal pair metadata
                             // 也同步回雲端。否則重新整理只會讀到新補卡，原上班仍可能沒有反向 pair。
-                            if (pairedTarget?.id != null && String(pairedTarget.id).trim()) {
+                            if (!result?.reciprocalUpdated && pairedTarget?.id != null && String(pairedTarget.id).trim()) {
                                 try {
                                     postToCloud(
                                         { action: 'updateRecord', record: pairedTarget },
@@ -26057,6 +26108,11 @@ setInterval(()=>{if(!document.hidden)reconcile()},60000);
 <script>window.Port79OrgContext.configure({system:'attendance',container:()=>document.getElementById('viewAdmin'),people:()=>employees,render:()=>{if(typeof p79RenderOnlyVisibleAttendanceView==='function')p79RenderOnlyVisibleAttendanceView();}});</script>
 <script src="../assets/port79-attendance-audit-handoff.js?v=20261121-inline-channel-v3"></script>
 <script src="../assets/port79-attendance-inline-guest.js?v=20261123-webview2-ready-retry-v1"></script>
+<script src="../assets/port79-background-upload.js?v=1"></script>
+<script src="../assets/port79-background-upload-page.js?v=1"></script>
+<script>
+window.P79BackgroundUploads = window.P79StartBackgroundUploadPage({url: getActiveGasUrl, token: currentPort79SsoToken});
+</script>
 </body>
 </html>
 

@@ -595,6 +595,19 @@ async function loadCloud(show=false,requireFresh=false,identityReady=null,entryR
  }
  if(canApply())setStatus('雲端連線失敗：'+(last?.message||last),'error');return false;
 }
+async function postLeaveCover(payload, expectedVersion){
+ const uploads=window.P79BackgroundUploads,token=leaveRequestToken();
+ if(expectedVersion&&uploads){
+  const id=crypto.randomUUID();
+  const queued=await uploads.enqueue({id,system:'leave',target:String(payload.leaveId),expectedVersion,payload},token);
+  if(queued){
+   const result=await uploads.waitFor(id,token);
+   if(result.ok!==true)throw Error(result.error||'代班安排待核對');
+   return result;
+  }
+ }
+ return postCloud(payload);
+}
 async function postCloud(payload){
  // A write must never reuse or apply a read started before that write.
  p79LeaveReads.clear();p79LeaveLoadGeneration++;
@@ -714,7 +727,18 @@ function updateDays(){const s=$('leaveStart').value,e=$('leaveEnd').value;if(!s|
 async function submitLeave(){
  if(!currentEmployee)return;const s=$('leaveStart').value,e=$('leaveEnd').value;if(!s||!e){setStatus('請選擇開始與結束日期','warn');return}updateDays();const days=Number($('leaveDays').value);if(!days){setStatus('結束日期不可早於開始日期','error');return}
  const btn=$('submitLeaveBtn');if(btn.disabled)return;btn.disabled=true;btn.textContent='上傳中...';
- try{const rec={id:String(Date.now()),attNo:currentEmployee.attNo||'',empId:currentEmployee.empId||'',name:currentEmployee.name||'',dept:currentEmployee.dept||'',leaveType:/^(年假|特休|特別休假)$/.test($('leaveType').value)?'特休假':$('leaveType').value,startDate:s,endDate:e,days,reason:$('leaveReason').value.trim(),status:'待審核',source:'leave-system'};await postCloud({action:'addLeave',leave:rec});setStatus('✅ 請假申請已送出','');$('leaveReason').value='';void loadCloud()}
+ try{const rec={id:crypto.randomUUID(),attNo:currentEmployee.attNo||'',empId:currentEmployee.empId||'',name:currentEmployee.name||'',dept:currentEmployee.dept||'',leaveType:/^(年假|特休|特別休假)$/.test($('leaveType').value)?'特休假':$('leaveType').value,startDate:s,endDate:e,days,reason:$('leaveReason').value.trim(),status:'待審核',source:'leave-system'};const queued=await window.P79BackgroundUploads?.enqueue({
+   id:rec.id,system:'leave',target:rec.id,expectedVersion:'absent',
+   payload:{action:'addLeaveRecord',leave:rec}
+  },leaveRequestToken());
+  if(queued){
+   setStatus('請假申請已排入背景上傳','warn');
+  }else{
+   await postCloud({action:'addLeave',leave:rec});
+   setStatus('✅ 請假申請已送出','');
+   void loadCloud();
+  }
+  $('leaveReason').value='';}
  catch(e){setStatus('送出失敗：'+(e?.message||e),'error')}
  finally{btn.disabled=false;btn.textContent='📤 送出請假申請'}
 }
@@ -1297,7 +1321,7 @@ async function p79SaveLeaveCover(){
   const requestedLeave=fresh.leaveRecords.find(l=>String(l.id)===String(requestedId));
   if(!requestedLeave||String(requestedLeave.status)!=='已核准')throw new Error('請假單不存在或尚未核准，請重新整理');
   const plan=p79PlanLeaveCoverRequest(fresh.leaveRecords,fresh.leaveCoverAssignments,{id:requestedId,empId:requestedLeave.empId,leaveType:requestedLeave.leaveType,startDate:normalizeLeaveFilterDate(requestedLeave.startTime||requestedLeave.startDate),endDate:normalizeLeaveFilterDate(requestedLeave.endTime||requestedLeave.endDate||requestedLeave.startTime||requestedLeave.startDate),mode,workerIds:daily?daily[0].workerIds:mode==='two'?[first,second]:[first],...(daily?{dailyAssignments:daily}:{})});
-  if(!plan.covered){const saved=await postCloud({action:'saveLeaveCoverAssignment',leaveId:plan.leaveId,mode,workerIds:daily?daily[0].workerIds:mode==='two'?[first,second]:[first],...(daily?{dailyAssignments:daily}:{})});if(daily&&saved.dailyAssignmentsSaved!==true)throw Error('雲端未確認逐日代班安排，請核對後重試');coverSaved=true;}
+  if(!plan.covered){const saved=await postLeaveCover({action:'saveLeaveCoverAssignment',leaveId:plan.leaveId,mode,workerIds:daily?daily[0].workerIds:mode==='two'?[first,second]:[first],...(daily?{dailyAssignments:daily}:{})},daily&&!fresh.dailyCoverQueueSupported?null:fresh.coverVersion);if(daily&&saved.dailyAssignmentsSaved!==true)throw Error('雲端未確認逐日代班安排，請核對後重試');coverSaved=true;}
   p79CloseLeaveCover();
   if(plan.covered){
    p79DiscardLeaveHandoff(plan.leaveId);
@@ -2160,7 +2184,15 @@ async function saveAdminCreateLeave(){
   if(!plan.existing)await postCloud({action:'addLeaveRecord',leave:{id:adminCreateLeaveId,empId:employee.empId,attNo:employee.attNo||'',name:employee.name||'',dept:employee.dept||'',leaveType:$('adminCreateLeaveType').value,startDate:$('adminCreateLeaveStart').value,endDate:$('adminCreateLeaveEnd').value,days,reason:$('adminCreateLeaveReason').value.trim(),status:'已核准',source:'manual-admin'}});
   leaveSaved=true;
   $('adminCreateLeaveMessage').textContent='請假已儲存，正在安排代班…';
-  if(!plan.covered){const saved=await postCloud({action:'saveLeaveCoverAssignment',leaveId:adminCreateLeaveId,mode:second?'two':'one',workerIds:second?[worker.empId,second.empId]:[worker.empId],...(dailyAssignments?{dailyAssignments}:{})});if(dailyAssignments&&saved.dailyAssignmentsSaved!==true)throw Error('雲端尚未支援逐日代班，請更新 GAS 後重試');p79LeaveHandoffContext=saved.handoffContext?{...saved.handoffContext,leaveId:adminCreateLeaveId,at:Date.now()}:null;coverSaved=true;}
+  if(!plan.covered){
+   let coverVersion=dailyAssignments&&!fresh.dailyCoverQueueSupported?null:fresh.coverVersion;
+   if(coverVersion&&!plan.existing){
+    const confirmed=await p79ReadCurrentLeaveCoverState();
+    if(confirmed.leaveCoverAssignments.some(entry=>String(entry.leaveId)===String(adminCreateLeaveId)))
+     throw Error('這筆請假已有代班安排，請重新核對');
+    coverVersion=confirmed.coverVersion;
+   }
+   const saved=await postLeaveCover({action:'saveLeaveCoverAssignment',leaveId:adminCreateLeaveId,mode:second?'two':'one',workerIds:second?[worker.empId,second.empId]:[worker.empId],...(dailyAssignments?{dailyAssignments}:{})},coverVersion);if(dailyAssignments&&saved.dailyAssignmentsSaved!==true)throw Error('雲端尚未支援逐日代班，請更新 GAS 後重試');p79LeaveHandoffContext=saved.handoffContext?{...saved.handoffContext,leaveId:adminCreateLeaveId,at:Date.now()}:null;coverSaved=true;}
   $('adminCreateLeaveDialog').close();
   if(plan.covered){
    p79DiscardLeaveHandoff(adminCreateLeaveId);
@@ -2270,9 +2302,10 @@ async function p79SaveWorkOvertimeDraft(draft){
   attendanceInId:pairs[0]?.row.clockIn.id||'',attendanceOutId:pairs[0]?.row.clockOut.id||''};
  const ctl=new AbortController(),timer=setTimeout(()=>ctl.abort(),45000);
  try{
-  const response=await fetch(url,{method:'POST',headers:{'Content-Type':'text/plain;charset=utf-8'},
+  const queued=await window.P79BackgroundUploads?.overtimeReport(body,token);
+  const response=queued?{ok:true}:await fetch(url,{method:'POST',headers:{'Content-Type':'text/plain;charset=utf-8'},
    body:JSON.stringify(body),signal:ctl.signal});
-  const result=await response.json();
+  const result=queued||await response.json();
   if(!response.ok||result.ok!==true||result.directOvertimeSaved!==true||result.id!==draft.id){
    const issue=Error(result?.error||'加班寫入尚未確認');
    // GAS must explicitly confirm a rejected request was never written.
@@ -2824,6 +2857,18 @@ body[data-p79-system="leave"] #adminMode .leave-admin-table .p79-leave-status-in
  flex-wrap:wrap!important;justify-content:center!important;gap:4px!important
 }
 </style>
+<script src="../assets/port79-background-upload.js?v=1"></script>
+<script src="../assets/port79-background-upload-page.js?v=1"></script>
+<script>
+window.P79BackgroundUploads = window.P79StartBackgroundUploadPage({url: () => GAS_URL, token: leaveRequestToken});
+window.addEventListener('port79-background-upload-committed', event => {
+  if(!['addLeaveRecord','saveLeaveCoverAssignment'].includes(event.detail.action)) return;
+  p79LeaveReads.clear();
+  p79LeaveLoadGeneration++;
+  setStatus(event.detail.action==='addLeaveRecord'?'✅ 請假申請已收到正式回執':'✅ 代班安排已收到正式回執','success');
+  void loadCloud(false,true).catch(error => console.warn('請假回執後重新讀取失敗',error));
+});
+</script>
 </body>
 </html>
 

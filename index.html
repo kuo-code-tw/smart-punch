@@ -2460,5 +2460,10 @@ html.p79-admin-phone-two-panels body.p79-workspace #p79WorkspaceTopbar .p79-tool
 <script defer src="./assets/port79-home-compact-controls.js?v=20261123-db-download-v2&manualBg=20261126-v1"></script>
 <script defer src="./assets/port79-windows-download.js?v=20261123-superadmin-cloud-v2&visible=20261123"></script>
 <script defer src="./assets/port79-home-database-download.js?v=20261123-db-folder-v1&manager=20261123&manualBg=20261126-v1"></script>
+<script src="assets/port79-background-upload.js?v=1"></script>
+<script src="assets/port79-background-upload-page.js?v=1"></script>
+<script>
+window.P79BackgroundUploads = window.P79StartBackgroundUploadPage({url: () => GAS_URL, token: getToken});
+</script>
 </body>
 </html>

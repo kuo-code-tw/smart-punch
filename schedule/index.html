@@ -4243,7 +4243,9 @@ document.documentElement.dataset.p79SchedulePage=new URLSearchParams(location.se
       });
 
       window.addEventListener('pagehide', (event) => {
-        if(!event.persisted) releaseScheduleEditLockOnExit();
+        if(!event.persisted && !window.P79BackgroundUploads?.hasPendingSchedule(getScheduleClientId())){
+          releaseScheduleEditLockOnExit();
+        }
       });
     }, {once:true});
 
@@ -4383,6 +4385,13 @@ document.documentElement.dataset.p79SchedulePage=new URLSearchParams(location.se
       const token = currentPort79SsoToken();
       if (token) { payload.gcToken = token; payload.token = token; }
 
+      if(action==='deleteOvertimeAssignment' && payload.expectedReportId){
+        const receipt=await window.P79BackgroundUploads?.overtimeDelete(payload,token);
+        if(receipt){
+          if(receipt.ok!==true)throw Error(receipt.error||'加班刪除待核對');
+          return receipt;
+        }
+      }
       const send = async () => {
         // 寫入不是「編輯鎖心跳」：超時必須當成結果未確認，不能無條件重送完整月份。
         const isScheduleSave= ['syncSchedules','saveSchedules','saveScheduleMonth'].includes(action);
@@ -5340,7 +5349,7 @@ function p79EmployeeDateEligible(emp,date) {
           throw Error(String(data?.error||'雲端返回不完整月份資料'));
         const rows=data.schedules.map(r=>({...r,month:r.month||month}));
         p79ScheduleRowsSignature(rows,month);
-        return {rows,digest:String(data.scheduleBaseDigest||'')};
+        return {rows,digest:String(data.scheduleBaseDigest||''),revision:String(data.revision||'')};
       }finally{clearTimeout(timeout);}
     }
     async function p79ScheduleVerifyBeforeWrite(month,version){
@@ -5360,6 +5369,7 @@ function p79EmployeeDateEligible(emp,date) {
          p79ScheduleLocalMutationVersion!==version||
          !scheduleEditLockState.mine)
         throw Error('核對雲端期間月份或班表又有變更；請再儲存目前最新內容');
+      return current;
     }
     async function p79ScheduleVerifyAfterWrite(month,schedules){
       // A POST receipt alone is not a proof that the next reader sees the
@@ -5465,7 +5475,7 @@ function p79EmployeeDateEligible(emp,date) {
             throw Error('已取消大量排班覆蓋，原有雲端資料未被改動');
         }
         // Compare against the official cloud snapshot BEFORE overwriting.
-        await p79ScheduleVerifyBeforeWrite(yearMonth,snapshotVersion);
+        const official=await p79ScheduleVerifyBeforeWrite(yearMonth,snapshotVersion);
         const snapshot={
           action:'syncSchedules',month:yearMonth,schedules,
           expectedEmployeeCount:schedules.length,
@@ -5476,7 +5486,17 @@ function p79EmployeeDateEligible(emp,date) {
         // supported without a hard cutover of production scheduling.
         if(p79ScheduleBaseDigest)snapshot.expectedScheduleDigest=p79ScheduleBaseDigest;
         let result;
-        for(let attempt=0;attempt<3;attempt++){
+        const uploads=window.P79BackgroundUploads;
+        const token=currentPort79SsoToken();
+        const queued=official.revision&&await uploads?.enqueue({
+          id:snapshot.saveRequestId,system:'schedule',target:yearMonth,expectedVersion:official.revision,
+          payload:{...snapshot,scheduleClientId:getScheduleClientId()}
+        },token);
+        if(queued){
+          result=await uploads.waitFor(snapshot.saveRequestId,token);
+          if(result?.ok!==true)throw Error(result?.error||'班表儲存待核對');
+        }
+        if(!queued)for(let attempt=0;attempt<3;attempt++){
           try{
             result=await cloudPost(snapshot);
             break;
@@ -6674,7 +6694,9 @@ async function p79SaveScheduleOvertimeDraft(draft){
  const body={scheduleClientId:getScheduleClientId(),action:'saveOvertimeReportDirect',token,gcToken:token,id:draft.id,empId:draft.empId,date:draft.date,category:draft.rule.category,code:draft.rule.code,typeName:draft.rule.typeName,forEmpId:draft.forEmpId||'',leaveHandoffId:draft.leaveHandoffId||'',note:draft.note||'',expectedRevision:cloud.revision,replaceReportId:orphanId||appendSpecial?'':previous?.id||'',orphanPlannedReportId:orphanId,planned,attendanceInId:pairs[0]?.row.clockIn.id||'',attendanceOutId:pairs[0]?.row.clockOut.id||''};
  const ctl=new AbortController(),timer=setTimeout(()=>ctl.abort(),45000);
  try{
-  const response=await fetch(url,{method:'POST',headers:{'Content-Type':'text/plain;charset=utf-8'},body:JSON.stringify(body),signal:ctl.signal});const result=await response.json();
+  const queued=await window.P79BackgroundUploads?.overtimeReport(body,token);
+  const response=queued?{ok:true}:await fetch(url,{method:'POST',headers:{'Content-Type':'text/plain;charset=utf-8'},body:JSON.stringify(body),signal:ctl.signal});
+  const result=queued||await response.json();
   if(!response.ok||result.ok!==true||result.directOvertimeSaved!==true||result.id!==draft.id)throw Error(result.error||'加班寫入尚未確認');
   P79Overtime.verifySavedReport(draft,result);
   // The write is confirmed; a slow display refresh must not become a failed save.
@@ -6855,7 +6877,11 @@ async function p79SaveScheduleOvertimeDraft(draft){
             const row=after.schedules.find(r=>String(r.empId).trim().toUpperCase()===String(id).trim().toUpperCase());
             if(!row)throw Error('雲端刪除後找不到相關員工班表');
             const meta=row.schedule?.__meta?.[dayStr]||{};
-            if(meta.overtimeReport||meta.overtime||meta.forEmpId||meta.restQuotaOvertime)throw Error('雲端仍存在加班／代班申報，刪除未通過核對');
+            const remaining=[meta.overtimeReport,...(meta.overtimeReports||[])];
+            if(expectedReportId ? remaining.some(report=>report?.id===expectedReportId) :
+              (meta.overtimeReport||meta.overtime||meta.forEmpId||meta.restQuotaOvertime)){
+              throw Error('雲端仍存在欲刪除的加班／代班申報，請重新核對');
+            }
           }
           for(const id of affected){
             const row=after.schedules.find(r=>String(r.empId).trim().toUpperCase()===String(id).trim().toUpperCase());
@@ -7135,9 +7161,18 @@ async function p79SaveScheduleOvertimeDraft(draft){
       },
       write:async({rows,expectedRevision})=>{
         if(!canManageSchedule())throw Error('沒有排班管理權限');
-        const result=await cloudPost({action:'saveScheduleSpecialDays',rows,expectedRevision});
+        const payload={action:'saveScheduleSpecialDays',rows,expectedRevision};
+        const uploads=window.P79BackgroundUploads;
+        const id=crypto.randomUUID(),token=currentPort79SsoToken();
+        const queued=await uploads?.enqueue({id,system:'schedule',target:'special-days',
+          expectedVersion:expectedRevision,payload},token);
+        const result=queued?await uploads.waitFor(id,token):await cloudPost(payload);
         if(result?.ok!==true&&!result?.conflict)throw Error(result?.error||'雲端儲存失敗');
-        return result;
+        if(!queued||!result.ok)return result;
+        const url=GAS_URL+'?action=getScheduleSpecialDays&gcToken='+encodeURIComponent(token)+'&_='+Date.now();
+        const current=await readScheduleSsoJson(await scheduleLockFetch(url,{cache:'no-store',redirect:'follow'},18000));
+        if(current?.ok!==true)throw Error('已取得儲存回執，特殊日期目前讀取失敗');
+        return current;
       },
       onChange:()=>{
         if(!document.getElementById('month-picker'))return;
@@ -10901,6 +10936,11 @@ document.addEventListener('DOMContentLoaded',()=>{
  const banner=document.getElementById('scheduleActiveEditorBanner');
  if(host){if(lock)host.appendChild(lock);if(banner)host.appendChild(banner);}
 });
+</script>
+<script src="../assets/port79-background-upload.js?v=1"></script>
+<script src="../assets/port79-background-upload-page.js?v=1"></script>
+<script>
+window.P79BackgroundUploads = window.P79StartBackgroundUploadPage({url: () => GAS_URL, token: currentPort79SsoToken});
 </script>
 </body>
 </html>
