@@ -111,9 +111,12 @@ function chart(){
 }
 function dailyTable(){
  var body=$('dailyRows');if(!body)return;body.replaceChildren();
- for(var i=0;i<5;i++){
-  var date=dateAdd(anchor,-i),v=sum(period('day',date)),p=sum(period('day',dateAdd(date,-1))),tr=doc.createElement('tr');
-  var values=[date,v?fmt(v.in):'—',v?fmt(v.out):'—',v?fmt(v.total):'—',comparison(v&&v.total,p&&p.total,'').text.trim()];
+ var ranges=mode==='year'?Array.from({length:12},function(_,i){return anchor.slice(0,4)+'-'+String(i+1).padStart(2,'0')+'-01';}):mode==='month'?Array.from({length:Number(period('month',anchor).end.slice(8))},function(_,i){return anchor.slice(0,7)+'-'+String(i+1).padStart(2,'0');}):Array.from({length:5},function(_,i){return dateAdd(anchor,-i);});
+ var kind=mode==='year'?'month':'day';
+ show('detailPeriodHeading',mode==='year'?'月份':'日期');show('detailCompareHeading',mode==='year'?'較前月':'較前日');show('detailTitle',mode==='year'?'各月份統計明細':mode==='month'?'本月每日統計明細':'日統計明細');
+ for(var i=0;i<ranges.length;i++){
+  var date=ranges[i],v=sum(period(kind,date)),p=sum(period(kind,kind==='month'?monthAdd(date,-1):dateAdd(date,-1))),tr=doc.createElement('tr');
+  var values=[kind==='month'?date.slice(0,7):date,v?fmt(v.in):'—',v?fmt(v.out):'—',v?fmt(v.total):'—',comparison(v&&v.total,p&&p.total,'').text.trim()];
   values.forEach(function(item,col){var td=doc.createElement('td');td.textContent=item;if(col===4){var result=comparison(v&&v.total,p&&p.total,'');td.className=result.kind==='down'?'down':'number-positive';}tr.appendChild(td);});
   body.appendChild(tr);
  }
@@ -134,7 +137,8 @@ function sourceStatus(){
  var label=mode==='day'?anchor:mode==='month'?anchor.slice(0,7):anchor.slice(0,4);
  if(!records)return '正式資料尚未完整讀取，請重新整理';
  if(records.length===0)return label+' 尚無正式進出站紀錄'+(latest?'；目前最新紀錄為 '+latest:'')+'。尚未匯入不代表 0 櫃。';
- return '已核對 '+label+' 共 '+records.length+' 個有紀錄的作業日'+(latest?'；目前最新紀錄為 '+latest:'')+'。';
+ var coverage=mode==='year'?'；有紀錄月份：'+Array.from(new Set(records.map(function(r){return r.date.slice(5,7);}))).join('、')+'（其他月份尚無回傳紀錄，不代表零櫃）':'';
+ return '已核對 '+label+' 共 '+records.length+' 個有紀錄的作業日'+coverage+(latest?'；目前最新紀錄為 '+latest:'')+'。';
 }
 function render(){
  setPeriod();
@@ -182,7 +186,7 @@ async function load(force){
   render();textStatus(sourceStatus()+' 資料來源：正式 Gate 每日紀錄。',getRows(period(mode,anchor))?.length?'success':'info');
  }catch(error){if(id!==version)return;render();textStatus('正式資料讀取失敗：'+String(error&&error.message||error).slice(0,160),'error');}
 }
-function choose(which){if(['day','month','year'].indexOf(which)<0)return;firstConfirmedLoad=false;mode=which;void load(false);}
+function choose(which){if(['day','month','year'].indexOf(which)<0)return;firstConfirmedLoad=false;mode=which;void load(which==='year');}
 function handleDate(v){if(!validDate(v))return;firstConfirmedLoad=false;anchor=v;void load(false);}
 function exportFile(){
  var current=auth(),p=period(mode,anchor),rows=getRows(p),a=sum(p);
@@ -195,6 +199,7 @@ function exportFile(){
  var book=g.XLSX.utils.book_new();
  function addSheet(name,data){var sheet=g.XLSX.utils.aoa_to_sheet(data);sheet['!cols']=[{wch:20}].concat(headers.slice(1).map(function(){return {wch:15};}));g.XLSX.utils.book_append_sheet(book,sheet,name);}
  addSheet('期間統計',[headers,line(label,a)]);
+ if(mode==='year'){var months=Array.from({length:12},function(_,i){var m=label+'-'+String(i+1).padStart(2,'0'),v=sum(period('month',m+'-01'));return v?line(m,v).concat('有正式紀錄'): [m].concat(Array(9).fill(null),'尚無正式紀錄');});addSheet('各月份統計',[headers.concat('資料狀態')].concat(months,[line('合計',a).concat('已讀取紀錄合計')]));}
  addSheet('每日明細',[headers].concat(rows.map(function(r){return line(r.date,r);}),[line('合計',a)]));
  try{g.XLSX.writeFile(book,'79碼頭進出站統計_'+label+'.xlsx');}catch(error){g.alert('匯出失敗：'+String(error.message||error));}
 }
