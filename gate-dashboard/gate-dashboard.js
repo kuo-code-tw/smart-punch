@@ -184,7 +184,22 @@ async function load(force){
 }
 function choose(which){if(['day','month','year'].indexOf(which)<0)return;firstConfirmedLoad=false;mode=which;void load(false);}
 function handleDate(v){if(!validDate(v))return;firstConfirmedLoad=false;anchor=v;void load(false);}
+function exportFile(){
+ var current=auth(),p=period(mode,anchor),rows=getRows(p),a=sum(p);
+ if(!current.allowed||!current.token||current.stamp!==stamp){g.alert('請重新登入後再匯出檔案。');return;}
+ if(!rows||!a){g.alert('所選期間尚無正式資料，請先重新整理或選擇其他日期。');return;}
+ if(!g.XLSX){g.alert('Excel 匯出元件尚未載入，請重新整理後再試。');return;}
+ var headers=['日期／期間','交空量','領空量','交重量','領重量','進站櫃量','出站櫃量','總櫃量','進出站差異','車輛進站數'];
+ function line(label,v){var i=v.deliverEmpty+v.deliverLoaded,o=v.pickupEmpty+v.pickupLoaded;return [label,v.deliverEmpty,v.pickupEmpty,v.deliverLoaded,v.pickupLoaded,i,o,i+o,i-o,v.truckEntries];}
+ var label=mode==='day'?anchor:mode==='month'?anchor.slice(0,7):anchor.slice(0,4);
+ var book=g.XLSX.utils.book_new();
+ function addSheet(name,data){var sheet=g.XLSX.utils.aoa_to_sheet(data);sheet['!cols']=[{wch:20}].concat(headers.slice(1).map(function(){return {wch:15};}));g.XLSX.utils.book_append_sheet(book,sheet,name);}
+ addSheet('期間統計',[headers,line(label,a)]);
+ addSheet('每日明細',[headers].concat(rows.map(function(r){return line(r.date,r);}),[line('合計',a)]));
+ try{g.XLSX.writeFile(book,'79碼頭進出站統計_'+label+'.xlsx');}catch(error){g.alert('匯出失敗：'+String(error.message||error));}
+}
 function attach(){
+ $('exportFile')?.addEventListener('click',exportFile);
  ['Day','Month','Year'].forEach(function(x){$('mode'+x)?.addEventListener('click',function(){choose(x.toLowerCase());});});
  ['periodDate','topDate'].forEach(function(x){$(x)?.addEventListener('change',function(){handleDate(this.value);});});
  $('previous')?.addEventListener('click',function(){firstConfirmedLoad=false;anchor=moveAnchor(mode,-1);void load(false);});
