@@ -17,37 +17,11 @@ on:
       - 'assets/port79-attendance-inline-guest.js'
       - 'attendance/index.html'
       - 'tests/home-audit-webview2-readiness.cjs'
-  push:
-    branches: [main]
-    paths:
-      # Rebuild the bundled website immediately when production source changes,
-      # rather than leaving the homepage download one release behind while
-      # waiting for the entire GitHub Pages regression gate to finish.
-      - 'index.html'
-      - 'assets/**'
-      - 'attendance/**'
-      - 'schedule/**'
-      - 'work-hours/**'
-      - 'leave/**'
-      - 'aqc-efficiency/**'
-      - 'hr/**'
-      - 'history-data/**'
-      - 'settings/**'
-      - 'yard-dashboard/**'
-      - 'gate-dashboard/**'
-      - 'gate-import/**'
-      - '.github/workflows/port79-windows-updates.yml'
-      - 'desktop-lite/**'
-      - 'tests/windows-cache-incremental-resume.cjs'
-      - 'tests/windows-stale-ui-after-new-zip.cjs'
-      - 'assets/port79-data-cache.js'
-      - 'tests/native-cloud-download-dispatch.cjs'
-      - 'tests/native-cloud-batch-stall.cjs'
-      - 'tests/native-cloud-background-navigation.cjs'
-      - 'assets/port79-cache-worker.html'
-      - 'assets/port79-home-compact-controls.js'
+  # Official Windows releases follow a successful, live-verified Pages build.
+  # Do not race the web deployment with an independent production push build.
   workflow_run:
-    workflows: ['Publish static site to GitHub Pages']
+    workflows: ['Publish static site to GitHub Pages', 'Publish October roster and overtime hotfix']
+    branches: [main]
     types: [completed]
   workflow_dispatch:
 
@@ -62,7 +36,8 @@ concurrency:
 jobs:
   build:
     if: >-
-      github.event_name != 'workflow_run' ||
+      github.event_name == 'pull_request' ||
+      (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main') ||
       (github.event.workflow_run.conclusion == 'success' &&
        github.event.workflow_run.head_branch == 'main' &&
        github.event.workflow_run.event != 'pull_request')
@@ -178,7 +153,7 @@ jobs:
           if-no-files-found: error
 
   release:
-    if: github.event_name != 'pull_request'
+    if: github.event_name == 'workflow_run' || (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main')
     needs: build
     runs-on: ubuntu-latest
     permissions:
@@ -194,7 +169,6 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           REPO: ${{ github.repository }}
           SITE_SHA: ${{ github.event_name == 'workflow_run' && github.event.workflow_run.head_sha || github.sha }}
-          PUBLISH_EVENT: ${{ github.event_name }}
         run: |
           set -euo pipefail
           # Pages deployment can finish after a newer native-shell change.
@@ -213,27 +187,23 @@ jobs:
           # different V dates for the same commit around midnight.
           manifest="$(unzip -p dist/Port79-Windows-Lite.zip '*/site/smart-punch/port79-version.json')"
           source_day="$(printf '%s' "$manifest" | python3 -c "import json,sys,re;m=json.load(sys.stdin);v=m['version'];c=m['commit'];assert re.fullmatch(r'V[0-9]{6}\.[0-9]{5}',v);assert c=='$SITE_SHA';print('20'+v[1:7])")"
-          # Building Windows on push is fine; publishing it before the website
-          # would advertise a different official version on the homepage.
-          # Require the public site's actual manifest to match the verified ZIP.
-          # The successful Pages workflow_run will retry if the push build wins the race.
-          attempts=1
-          if [[ "$PUBLISH_EVENT" != 'push' ]]; then attempts=6; fi
+          # A verified Pages run is the production trigger. Manual recovery also
+          # has to match the actual live homepage and both published manifests.
+          attempts=12
           matched=false
           for attempt in $(seq 1 "$attempts"); do
-            if curl -fsSL --max-time 10 -H 'Cache-Control: no-cache' \
-              "https://kuo-code-tw.github.io/smart-punch/port79-version.json?build=$SITE_SHA&attempt=$attempt" \
-              | python3 -c 'import json,sys; web=json.load(sys.stdin); bundle=json.loads(sys.argv[1]); assert web["commit"]==bundle["commit"] and web["version"]==bundle["version"]' "$manifest"; then
+            base='https://kuo-code-tw.github.io/smart-punch'
+            query="build=$SITE_SHA&attempt=$attempt&nonce=$(date +%s)"
+            if curl -fsSL --max-time 15 -H 'Cache-Control: no-cache' "$base/port79-version.json?$query" -o dist/live-version.json &&
+               curl -fsSL --max-time 15 -H 'Cache-Control: no-cache' "$base/port79-site-files.json?$query" -o dist/live-site-files.json &&
+               curl -fsSL --max-time 15 -H 'Cache-Control: no-cache' "$base/index.html?$query" -o dist/live-home.html &&
+               python3 -c 'import json,sys,hashlib,pathlib; web=json.load(open("dist/live-version.json")); bundle=json.loads(sys.argv[1]); files=json.load(open("dist/live-site-files.json")); home=pathlib.Path("dist/live-home.html").read_bytes(); assert web["commit"]==bundle["commit"]==files["commit"] and web["version"]==bundle["version"] and web["kind"]=="website"; assert ("<meta name="+chr(34)+"port79-build"+chr(34)+" content="+chr(34)+web["version"]+"|"+web["commit"]+chr(34)+">").encode() in home; assert next(f["sha"] for f in files["files"] if f["path"]=="index.html")==hashlib.sha1(("blob "+str(len(home))+"\x00").encode()+home).hexdigest()' "$manifest"; then
               matched=true
               break
             fi
             if [[ "$attempt" -lt "$attempts" ]]; then sleep 5; fi
           done
           if [[ "$matched" != 'true' ]]; then
-            if [[ "$PUBLISH_EVENT" == 'push' ]]; then
-              echo "Windows package verified; publication deferred until the matching Pages deployment completes"
-              exit 0
-            fi
             echo "::error::Public web version and verified Windows bundle do not match; release not published"
             exit 1
           fi

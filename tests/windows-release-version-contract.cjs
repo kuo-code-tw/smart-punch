@@ -31,4 +31,11 @@ assert(download.includes('Release asset not verified'),'Website checks asset nam
 assert(!download.includes('releases/download/port79-windows-lite-20261120'),
  'Website never hands out old fixed release URLs');
 assert(homepage.includes('port79-windows-download.js?v=20261123-superadmin-cloud-v2'),'Old browser cached script must be bypassed');
+const pages=fs.readFileSync('.github/workflows/pages-static.yml','utf8');
+assert(!/^  push:/m.test(workflow),'Windows production release must follow verified Pages, not race a separate push build');
+assert(workflow.includes("workflows: ['Publish static site to GitHub Pages', 'Publish October roster and overtime hotfix']"),'Normal and hotfix Pages releases must trigger Windows');
+assert(workflow.includes("github.event.workflow_run.conclusion == 'success'"),'Failed website deployment cannot trigger Windows publication');
+assert(workflow.includes('dist/live-version.json')&&workflow.includes('dist/live-site-files.json')&&workflow.includes('dist/live-home.html'),'Windows must verify actual online version, source manifest and homepage');
+assert(pages.includes('Verify live website version and source manifest'),'Pages success must prove the deployed version');
+assert(pages.includes("::warning::GitHub Pages source"),'Legacy publishing diagnostics must not prevent the explicit verified Pages deployment');
 console.log('PASS version contract: immutable latest release, unique ZIP name, embedded source SHA, validated browser and EXE updater URLs');
