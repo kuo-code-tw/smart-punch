@@ -69,6 +69,7 @@ c.rankedPersonnelEfficiencyPersons=ps=>ps.map(p=>({...p,effRank:1}));
 c.vesselLabelForRecord=r=>r.workingNo;
 c.normalizeAqcNo=s=>s||'';
 c.compareWorkingReportChronology=(a,b)=>a.workDate.localeCompare(b.workDate);
+vm.runInContext(fn('personnelRecordRemark'),c);
 vm.runInContext(fn('buildPersonnelStatisticsExcelData'),c);
 el('personStatPerson').value='EMP:A';
 el('weeklyStart').value='2026-11-06';el('weeklyEnd').value='2026-11-06';
