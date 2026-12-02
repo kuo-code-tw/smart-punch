@@ -15,7 +15,7 @@ function setup(options={}){
   if(!init.body)return {ok:true,json:async()=>({ok:true,allSystemsBackupVersion:options.old?undefined:1,backupReceiptLookupVersion:options.recover||options.lookup||options.completionBusy||options.serverErrorType?1:undefined,groups:window.Port79AllBackup.types,excelBackupVersion:options.excel&&!options.noExcelService?1:undefined})};
   if(init.body&&options.busy&&['efficiency','vessel','sailing','routes'].includes(payload.type)){const n=(attempts.get(payload.type)||0)+1;attempts.set(payload.type,n);if(n<=(options.permanentBusy?100:2))return {ok:true,json:async()=>({ok:false,error:'其他資料正在儲存，請重試此分類'})};}
   if(payload.type===fail)return {ok:true,json:async()=>({ok:false,error:'測試分類未完成'})};
-  return {ok:true,json:async()=>({ok:true,verified:!options.unverified,sourceUnchanged:true,type:payload.type,requestId:payload.requestId,backupId:'fixture-file',backupUrl:options.badLink?'https://untrusted.invalid/leak':'https://docs.google.com/spreadsheets/d/fixture-file/edit',rows:2})};
+  return {ok:true,json:async()=>({ok:true,verified:!options.unverified,unchanged:!!options.unchanged,sourceUnchanged:true,type:payload.type,requestId:payload.requestId,backupId:'fixture-file',backupUrl:options.badLink?'https://untrusted.invalid/leak':'https://docs.google.com/spreadsheets/d/fixture-file/edit',rows:2})};
  }};if(options.excel)window.Port79BackupExcel={prepare:async()=>{if(options.prepareFailure)throw Error('元件未載入');return {fixture:true};},run:async batch=>{excelRuns++;a(batch.items.every(i=>i.result?.verified));if(options.excelFailure)throw Error('電腦端Excel大小無效');batch.excelComplete=true;}};const context={window,URL,AbortController,TextEncoder,console};vm.runInNewContext(code,context);return {window,store,local,nodes,requests,fail:v=>fail=v,hold:v=>hold=v,serverError:v=>serverErrorType=v,receiptState:v=>receiptState=v,excelRuns:()=>excelRuns};
 }
 (async()=>{
@@ -35,7 +35,8 @@ function setup(options={}){
  a.equal(t.nodes.get('p79AllBackupProgress').max,11,'homepage progress tracks only the visible 11 cards');
  a.equal(t.nodes.get('p79BackupDialogPercent').textContent,'100%');
  a.equal(t.nodes.get('p79BackupDialogCategories').children.length,13);
- a(t.nodes.get('p79BackupDialogCategories').children.every(row=>row.children[0].children[1].textContent==='100%'&&row.children[1].textContent==='已核對'));
+ a(t.nodes.get('p79BackupDialogCategories').children.every(row=>row.children[0].children[1].textContent==='100%'&&row.children[1].textContent==='備份完成，已核對'));
+ t=setup({unchanged:true});await t.window.Port79AllBackup.start();a(t.nodes.get('p79BackupDialogCategories').children.every(row=>row.children[1].textContent==='無異動，已核對既有備份'));
  t=setup({excel:true,prepareFailure:true});await t.window.Port79AllBackup.start();a.match(t.nodes.get('p79BackupDialogStatus').textContent,/準備 Excel 備份元件未完成：元件未載入/);a.equal(t.requests.length,0);
  t=setup({fail:'leave'});await t.window.Port79AllBackup.start();a.match(t.nodes.get('p79AllBackupStatus').textContent,/10\/11.*其他備份 2\/2/);const id=t.requests.find(x=>x.type==='leave').requestId;t.fail('');await t.window.Port79AllBackup.start();a.equal(t.requests.filter(x=>x.type==='leave').length,2);a.equal(t.requests.at(-1).requestId,id);a.equal(t.requests.filter(x=>x.type==='attendance').length,1);a.match(t.nodes.get('p79AllBackupStatus').textContent,/全部備份完成 · 11\/11.*其他備份 2\/2/);
  t=setup({fail:'audit'});await t.window.Port79AllBackup.start();
