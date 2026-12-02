@@ -30,7 +30,7 @@ function restore(c){
  batch={actor:c.actor,endpoint:c.endpoint,fingerprint:saved.fingerprint,items:saved.items.map(i=>({...i,result:null,resume:!!i.attempted})),restored:true};
 }
 function clearCheckpoint(c){g.localStorage.setItem(checkpointKey(c),'');}
-function message(text){const n=$('p79AllBackupStatus');if(n)n.textContent=text;}
+function message(text){for(const id of ['p79AllBackupStatus','p79BackupDialogStatus']){const node=$(id);if(node)node.textContent=text;}}
 function link(value){const u=new URL(value);if(u.protocol!=='https:'||!['docs.google.com','drive.google.com'].includes(u.hostname)||!/^\/(spreadsheets\/d|file\/d)\/[A-Za-z0-9_-]+(?:\/|$)/.test(u.pathname))throw Error('備份回傳的檔案連結無法核對');return u.href;}
 async function request(c,payload,get){
  if(!same(c))throw Error('登入身分已變更，已停止備份');controller=new AbortController();const abort=controller,timer=g.setTimeout(()=>abort.abort(),get?30000:180000);
@@ -159,6 +159,21 @@ function render(){
    for(const item of failedItems){const li=d.createElement('li');li.textContent=item.label+'：'+item.error;list.append(li);}
   }
  }
+ const done=batch.items.filter(item=>item.result).length;
+ const percent=Math.floor(100*done/batch.items.length);
+ const dialogProgress=$('p79BackupDialogProgress'),dialogPercent=$('p79BackupDialogPercent');
+ if(dialogProgress)dialogProgress.value=percent;
+ if(dialogPercent)dialogPercent.textContent=percent+'%';
+ const categoryList=$('p79BackupDialogCategories');
+ if(categoryList){
+  categoryList.replaceChildren(...batch.items.map(item=>{
+   const row=d.createElement('li');
+   const phase=item.result?'100% 已核對':item.error?'未完成':item.running?'核對中':'0% 待處理';
+   row.textContent=item.label+' · '+phase;
+   if(item.error){row.title=item.error;row.setAttribute('aria-label',row.textContent+'：'+item.error);}
+   return row;
+  }));
+ }
  const progress=$('p79AllBackupProgress');
  if(progress){progress.max=visibleItems.length;progress.value=visibleDone;progress.hidden=false;}
  const otherLabel=otherItems.length
@@ -249,12 +264,12 @@ function refresh(){
  if(!isManager&&$('p79HistoryArchiveDialog')?.open)$('p79HistoryArchiveDialog').close();
  if(button){button.disabled=!canRun||busy;button.title=canRun?'執行前會先核對雲端是否支援全部分類':'僅最高管理員可以執行全系統備份';}
  if(isManager&&!canRun)message('這裡是全系統歷史備份入口；僅最高管理員可以操作。請以最高管理員身分登入後執行。');
- if(!canRun){if(controller)controller.abort();batch=null;const list=$('p79AllBackupResults');if(list)list.replaceChildren();message('');const excel=$('p79BackupExcelStatus');if(excel)excel.textContent='';const feedback=$('p79AllBackupFeedback');if(feedback)feedback.hidden=true;}
+ if(!canRun){const p=$('p79BackupDialogProgress'),n=$('p79BackupDialogPercent'),l=$('p79BackupDialogCategories');if(p)p.value=0;if(n)n.textContent='0%';if(l)l.replaceChildren();if(controller)controller.abort();batch=null;const list=$('p79AllBackupResults');if(list)list.replaceChildren();message('');const excel=$('p79BackupExcelStatus');if(excel)excel.textContent='';const feedback=$('p79AllBackupFeedback');if(feedback)feedback.hidden=true;}
 }
 function init(){
  const dialog=$('p79HistoryArchiveDialog');
  $('p79AllBackupButton')?.addEventListener('click',()=>{if(allowed(session())&&dialog&&!dialog.open)dialog.showModal();});
- $('p79AllBackupRunButton')?.addEventListener('click',()=>{if(dialog?.open)dialog.close();void start();});
+ $('p79AllBackupRunButton')?.addEventListener('click',()=>{void start();});
  show();
 }
 g.Port79AllBackup={start,refresh,show,isBusy:()=>busy,rememberYardImport,types:TYPES.map(([type,label])=>({type,label})),yardSnapshot,getLocalOriginals:async()=>allowed(session())?(await records()).filter(r=>r.actor===session()?.empId):[]};
