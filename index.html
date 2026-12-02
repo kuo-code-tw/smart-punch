@@ -29,7 +29,7 @@
 <script defer src="assets/port79-home-drop-import.js?v=20261120-webview2-explicit-iframe-v1"></script>
 <script defer src="https://cdnjs.cloudflare.com/ajax/libs/jszip/3.10.1/jszip.min.js"></script>
 <script defer src="assets/port79-backup-excel.js?v=20261115-diagnostic-v124"></script>
-<script defer src="assets/port79-all-backup.js?v=20261116-receipt-recovery-v123&trim=20261202-backup-progress"></script>
+<script defer src="assets/port79-all-backup.js?v=20261116-receipt-recovery-v123&trim=20261202-backup-cards"></script>
 <script defer src="assets/port79-all-backup-shared-status.js?v=20261115-dual-excel-status-v120"></script>
 <script src="./assets/port79-vessel-name-directory.js?v=20261110-all-vessels-v1"></script>
 <style>
@@ -384,7 +384,14 @@ html[data-theme="dark"] .p79-yard-count-line>span{color:#18314e}
 #p79HistoryArchiveDialog progress{display:block;width:100%;height:10px;margin:8px 0;accent-color:#16805d}
 #p79HistoryArchiveDialog p{margin:6px 0;font-size:13px;line-height:1.5;overflow-wrap:anywhere}
 #p79BackupDialogCategories{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:7px;padding:0;margin:12px 0 0;list-style:none}
-#p79BackupDialogCategories li{border:1px solid var(--border,#d9e6ef);border-radius:8px;padding:7px 9px;font-size:12px;overflow-wrap:anywhere}
+#p79BackupDialogCategories li{border:1px solid var(--border,#d9e6ef);border-radius:11px;padding:9px 11px;font-size:13px;overflow-wrap:anywhere}
+#p79BackupDialogCategories li>div{display:flex;gap:8px;align-items:baseline;justify-content:space-between}
+#p79BackupDialogCategories li span{font-size:12px;font-weight:700;font-variant-numeric:tabular-nums}
+#p79BackupDialogCategories li small{display:block;margin-top:3px;color:inherit;opacity:.8}
+#p79BackupDialogCategories li[data-backup-state="done"]{background:#e9f8ef;color:#166447;border-color:#a8d7bc}
+#p79BackupDialogCategories li[data-backup-state="running"]{background:#eaf4ff;color:#1d5791;border-color:#a4c9eb}
+#p79BackupDialogCategories li[data-backup-state="error"]{background:#fff0ed;color:#a12c20;border-color:#e8a9a0}
+#p79BackupDialogCategories li[data-backup-state="pending"]{background:#f4f7fa;color:#394d63;border-color:#dce5ee}
 #p79HistoryArchiveEntries{padding-inline-start:20px;margin:8px 0 0;font-size:13px}
 </style>
 </head>
