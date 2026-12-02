@@ -168,7 +168,7 @@ function render(){
   ' · '+visibleDone+'/'+visibleItems.length+otherLabel+
   (failed?' · 可重試':''));
 
- const btn=$('p79AllBackupButton');
+ const btn=$('p79AllBackupRunButton');
  if(btn){btn.disabled=busy;btn.textContent=busy?'正在備份…':batch.items.every(i=>i.result)&&g.Port79BackupExcel&&!batch.excelComplete?'繼續完成Excel備份':batch.restored?'接續備份':failed?'重試未完成項目':'備份資料庫';}
 }
 // Sidebar navigation is a view action, not a request to create backup files.
@@ -207,7 +207,7 @@ function show(){
  return true;
 }
 async function start(onlyId=null){
- if(busy||!allowed(session()))return;const feedback=$('p79AllBackupFeedback');if(feedback)feedback.hidden=false;let c;try{c={actor:session().empId,token:token(),endpoint:endpoint()};}catch(e){message(e.message);return;}busy=true;const btn=$('p79AllBackupButton');if(btn)btn.disabled=true;message('正在核對備份服務與各分類資料來源…');
+ if(busy||!allowed(session()))return;const feedback=$('p79AllBackupFeedback');if(feedback)feedback.hidden=false;let c;try{c={actor:session().empId,token:token(),endpoint:endpoint()};}catch(e){message(e.message);return;}busy=true;const btn=$('p79AllBackupRunButton');if(btn)btn.disabled=true;message('正在核對備份服務與各分類資料來源…');
  try{
   restore(c);
   const destination=(!onlyId&&!batch?.excelDestination&&g.Port79BackupExcel)?await g.Port79BackupExcel.prepare():batch?.excelDestination;
@@ -242,13 +242,21 @@ function refresh(){
  g.Port79BackupExcel?.refreshDownload?.();
  const s=session(),role=String(s?.adminRole||s?.role||'').toLowerCase();
  const isManager=allowed(s);
- const canRun=allowed(s),panel=$('p79AllBackupPanel'),button=$('p79AllBackupButton');
+ const canRun=allowed(s),panel=$('p79AllBackupPanel'),button=$('p79AllBackupRunButton');
  if(panel)panel.hidden=!isManager;
+ const entry=$('p79AllBackupButton');
+ if(entry)entry.disabled=!isManager;
+ if(!isManager&&$('p79HistoryArchiveDialog')?.open)$('p79HistoryArchiveDialog').close();
  if(button){button.disabled=!canRun||busy;button.title=canRun?'執行前會先核對雲端是否支援全部分類':'僅最高管理員可以執行全系統備份';}
  if(isManager&&!canRun)message('這裡是全系統歷史備份入口；僅最高管理員可以操作。請以最高管理員身分登入後執行。');
  if(!canRun){if(controller)controller.abort();batch=null;const list=$('p79AllBackupResults');if(list)list.replaceChildren();message('');const excel=$('p79BackupExcelStatus');if(excel)excel.textContent='';const feedback=$('p79AllBackupFeedback');if(feedback)feedback.hidden=true;}
 }
-function init(){const b=$('p79AllBackupButton');if(b)b.addEventListener('click',()=>start());show();}
+function init(){
+ const dialog=$('p79HistoryArchiveDialog');
+ $('p79AllBackupButton')?.addEventListener('click',()=>{if(allowed(session())&&dialog&&!dialog.open)dialog.showModal();});
+ $('p79AllBackupRunButton')?.addEventListener('click',()=>{if(dialog?.open)dialog.close();void start();});
+ show();
+}
 g.Port79AllBackup={start,refresh,show,isBusy:()=>busy,rememberYardImport,types:TYPES.map(([type,label])=>({type,label})),yardSnapshot,getLocalOriginals:async()=>allowed(session())?(await records()).filter(r=>r.actor===session()?.empId):[]};
 if(d.readyState==='loading')d.addEventListener('DOMContentLoaded',init,{once:true});else init();
 })(window);
