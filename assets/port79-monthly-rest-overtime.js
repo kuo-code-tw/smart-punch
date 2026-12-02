@@ -200,7 +200,11 @@ function balance(emp,roster,month,snapshot=null,employmentStart=null){
  const quota=g.p79RestQuota(month),start=employmentStart??g.p79MonthlyRestContext.employmentStart(emp),end=Object.keys(roster).filter(d=>/^[0-9]{4}-[0-9]{2}-[0-9]{2}$/.test(d)&&['離','離職'].includes(roster[d])).sort()[0]||'',dates=Array.from({length:quota.days},(_,i)=>month+'-'+String(i+1).padStart(2,'0')).filter(d=>(!start||d>=start)&&(!end||d<end));
  const counts={'例':0,'休':0,'國':0},off={...counts},reported={...counts},reserved={...counts},conflicts=[];
  quota.slots.filter(s=>(!start||s.sourceDate>=start)&&(!end||s.sourceDate<end)).forEach(s=>counts[s.category]++);
- if(dates.some(d=>!roster[d]))throw Error(emp.name+' 本月班表未排完整，請先補齊');
+ const employeeKey=id(emp.empId||emp.id);
+ const approvedLeaveDates=dates.filter(d=>(snapshot?.leaveDates||[]).some(k=>String(k).toUpperCase()===employeeKey+'|'+d)||
+   (snapshot?.approvedLeaves||[]).some(l=>id(l.empId)===employeeKey&&d>=l.start&&d<=l.end));
+ const approvedLeaveSet=new Set(approvedLeaveDates);
+ if(dates.some(d=>!String(roster[d]||'').trim()&&!approvedLeaveSet.has(d)))throw Error(emp.name+' 本月班表未排完整，請先補齊');
  // Typhoon is an independent schedule status, never a quota rest day or a
  // suggested 例／休／國 overtime day. Keep raw roster and saved reports intact.
  const declaredTyphoon=typeof g.p79TyphoonDates==='function'?g.p79TyphoonDates():(()=>{
@@ -246,7 +250,7 @@ function balance(emp,roster,month,snapshot=null,employmentStart=null){
  const excluded=dates.filter(d=>{
    if(workedRestEvidence.has(d))return true;
    if(partialNightSet.has(d))return false;
-   if(nonQuotaDates.has(d)||g.P79RestAttendance?.isLeaveDay(snapshot,emp.empId,d,roster)||(snapshot?.leaveDates||[]).includes(id(emp.empId)+'|'+d))return true;
+   if(nonQuotaDates.has(d)||approvedLeaveSet.has(d)||g.P79RestAttendance?.isLeaveDay(snapshot,emp.empId,d,roster))return true;
    // 代別人的班不等於自己請假；有正式本人休加不可從額度中剔除。
    return (snapshot?.leaveCoverAssignments||[]).some(a=>d>=a.startDate&&d<=a.endDate&&
       (id(a.leaveEmpId)===id(emp.empId)||
@@ -255,7 +259,7 @@ function balance(emp,roster,month,snapshot=null,employmentStart=null){
  // Only scheduled rest belongs in the holiday ledger; absence is not rest.
  const observedOffDates=partialNightDates;
  const allocated=g.p79AllocateRestMonth(roster,roster.__meta||{},month,excluded,start,end,
-   [...nonQuotaDates],[...nonQuotaDates],observedOffDates,[...new Set([...exemptReportDates,...leaveBlockedReports,...electionProtected])],weeklyCycleAnchor(emp)).meta;
+   [...nonQuotaDates],[...nonQuotaDates],observedOffDates,[...new Set([...exemptReportDates,...leaveBlockedReports,...electionProtected])],weeklyCycleAnchor(emp),approvedLeaveDates).meta;
  const ledger=[],extraRestDates=[];
  for(const d of dates){const m=roster.__meta?.[d]||{},r=m.overtimeReport,allocation=allocated[d];
   const actual=g.P79RestAttendance?.state(snapshot,emp.empId,d)||'unknown';
@@ -299,7 +303,7 @@ function balance(emp,roster,month,snapshot=null,employmentStart=null){
   const confirmedNoWork=confirmedReport(m,r)&&g.P79RestAttendance?.verifiedNoWork?.(snapshot,emp.empId,d)===true;
   const hasUnverifiedReport=cats.includes(r?.category)&&!verified&&r&&!storedReport(r);
   const scheduledRest=cats.includes(allocation?.restCategory)&&!allocation.restQuotaOvertime&&(!['早','中','晚'].includes(String(roster[d]||'').trim())||partialNightSet.has(d));
-  const leave=g.P79RestAttendance?.isLeaveDay(snapshot,emp.empId,d,roster)||false;
+  const leave=approvedLeaveSet.has(d)||g.P79RestAttendance?.isLeaveDay(snapshot,emp.empId,d,roster)||false;
   if(leave){
    ledger.push({date:d,kind:'leave',category:'',actual});
    if(verified){
