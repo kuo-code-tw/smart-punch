@@ -199,12 +199,24 @@ function init(){
    document.getElementById('p79LeaveVisualQuotaNote').textContent=!titlePolicy?.ready?.()?(titlePolicy?.status?.()==='error'?'無法讀取人資隱藏職稱設定（雲端或權限），暫停職稱選擇。請重新整理或確認人資查看權限。':'正在核對人資隱藏職稱設定，暫不顯示職稱及人員。'):!selectedUnit()?'請先在請假額度選擇單位。':!jobSelect.value?'請先選擇職稱。':!e?'請選擇姓名。':info?.effectiveRemaining==null?'此人員尚無可核實的年假餘額。':'原有年假基準月份：'+String(e.leaveBalance?.asOf||'未註明');
  }
  function updateStats(rs,m,unverified=false){
+   // Match the records table's month, department and job scope. Status cards
+   // remain separate counts, independent of the status dropdown.
+   const selectedMonth=document.getElementById('filterMonth')?.value??m;
+   const dept=document.getElementById('filterDept')?.value||'';
+   const job=document.getElementById('filterJob')?.value||'';
+   const scopeLabel=selectedMonth?(selectedMonth===localMonth()?'本月':'所選月份'):'全部月份';
+   for(const [key,label] of [['month',scopeLabel+'請假'],['days',scopeLabel+'請假天數']]){
+     const node=stats.querySelector('.p79-leave-visual-stat-'+key+' .p79-leave-visual-stat-title');
+     if(node)node.textContent=label;
+   }
    if(unverified){
      stats.querySelectorAll('[data-leave-visual-stat]').forEach(node=>{node.textContent='—';});
      return;
    }
-   const matching=rs.filter(x=>overlaps(x,m));
-   const count=s=>rs.filter(x=>String(x.status||'待審核').trim()===s).length;
+   const matching=rs.filter(x=>(typeof p79LeaveMatchesMonth==='function'?p79LeaveMatchesMonth(x,selectedMonth):!selectedMonth||overlaps(x,selectedMonth))&&
+     (!dept||typeof p79LeaveRecordUnit==='function'&&p79LeaveRecordUnit(x)===dept)&&
+     (!job||typeof p79LeaveJobForRecord==='function'&&p79LeaveJobForRecord(x)===job));
+   const count=s=>matching.filter(x=>String(x.status||'待審核').trim()===s).length;
    const values={pending:count('待審核'),approved:count('已核准'),rejected:count('已駁回'),month:matching.length,
      days:Math.round(matching.reduce((sum,x)=>{const n=Number(x.days??x.hours??0);return sum+(Number.isFinite(n)&&n>0?n:0);},0)*10)/10};
    for(const [key,v] of Object.entries(values)){const node=stats.querySelector('[data-leave-visual-stat="'+key+'"]');if(node)node.textContent=String(v);}

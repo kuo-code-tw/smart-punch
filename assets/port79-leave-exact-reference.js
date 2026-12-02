@@ -43,51 +43,20 @@ function init(){
  const subtitle=heading.querySelector('.p79-leave-visual-heading-title small');
  if(subtitle)subtitle.textContent='';
 
- // The real admin/employee/balance tabs are re-used. The new "紀錄查詢"
- // merely switches to the same original records table with no writes.
+ // The same original records table supports application review and queries.
+ // Keep one management entry; existing permission and switchMode handlers
+ // remain authoritative. The annual balance and employee tabs stay separate.
  const employeeTab=document.getElementById('tabEmployee');
  const adminTab=document.getElementById('tabAdmin');
  const balanceTab=document.getElementById('tabLeaveBalances');
- let queryView=false;
- const recordsTab=make('button','tab hidden','請假紀錄查詢');
- recordsTab.id='p79PixelHistoryTab';recordsTab.type='button';
- if(adminTab)tabs.insertBefore(recordsTab,adminTab.nextSibling);
+ document.documentElement.classList.remove('p79-pixel-history-view');
  if(balanceTab&&adminTab){
-  tabs.insertBefore(balanceTab,recordsTab.nextSibling);
-  tabs.insertBefore(employeeTab,balanceTab.nextSibling);
+  tabs.insertBefore(balanceTab,adminTab.nextSibling);
+  if(employeeTab)tabs.insertBefore(employeeTab,balanceTab.nextSibling);
  }
- if(adminTab)adminTab.textContent='請假申請與審核';
+ if(adminTab)adminTab.textContent='請假管理';
  if(balanceTab)balanceTab.textContent='員工年假剩餘天數';
  if(employeeTab)employeeTab.textContent='員工請假';
- recordsTab.addEventListener('click',()=>{
-  if(adminTab?.classList.contains('hidden'))return;
-  // The existing annual tab is controlled by its own CSS state. Clear it
-  // before opening the read-only history view, otherwise the records card
-  // stays hidden even though the admin page is active.
-  document.documentElement.classList.remove('p79-leave-balance-only');
-  if(typeof switchMode==='function')switchMode('admin');
-  queryView=true;
-  document.documentElement.classList.add('p79-pixel-history-view');
-  adminTab?.classList.remove('active');
-  balanceTab?.classList.remove('active');
-  recordsTab.classList.add('active');
- });
- const closeHistory=()=>{
-  queryView=false;document.documentElement.classList.remove('p79-pixel-history-view');
-  recordsTab.classList.remove('active');
- };
- adminTab?.addEventListener('click',closeHistory);
- employeeTab?.addEventListener('click',closeHistory);
- balanceTab?.addEventListener('click',closeHistory);
- const permissionObserver=new MutationObserver(()=>{
-  const allowed=!adminTab?.classList.contains('hidden');
-  recordsTab.classList.toggle('hidden',!allowed);
-  if(!allowed)closeHistory();
- });
- if(adminTab){
-  permissionObserver.observe(adminTab,{attributes:true,attributeFilter:['class']});
-  recordsTab.classList.toggle('hidden',adminTab.classList.contains('hidden'));
- }
 
  // Remove only the duplicate presentation row (company/unit/group/bell/user).
  // The original top toolbar and account remain intact. The real department,
@@ -141,7 +110,9 @@ function init(){
  const selectedStatus=()=>document.getElementById('filterStatus')?.value||'';
  function updateTable(){
   if(!active())return;
-  const all=[...body.querySelectorAll(':scope > tr')];
+  // The official empty/unverified message is a single colspan cell, not a record.
+  // Leave it visible regardless of local keyword search and never paginate it.
+  const all=[...body.querySelectorAll(':scope > tr')].filter(tr=>tr.cells.length>1);
   const keyword=search.value.trim().toLocaleLowerCase('zh-TW');
   // Display-only search. All department/job/status filtering remains
   // delegated to the original official leave table controller.

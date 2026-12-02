@@ -58,9 +58,25 @@ assert(js.includes("const employeeTab=document.getElementById('tabEmployee')"),
  'original employee application tab preserved');
 assert(js.includes("balanceTab.textContent='員工年假剩餘天數'"),
  'requested third annual balance tab retained');
-assert(js.includes("const closeHistory=()=>"),'history tab can return to original approval view');
-assert(js.includes("document.documentElement.classList.remove('p79-leave-balance-only');"),
- 'history tab exits annual-balance-only mode, retaining the original records table');
+assert(!js.includes('p79PixelHistoryTab'),'duplicate history tab must not be created');
+assert(js.includes("adminTab.textContent='請假管理'"),'single management tab retains approval and record query');
+assert.match(html,/id="tabAdmin"[^>]*onclick="switchMode\('admin'\)"/);
+assert(js.includes("document.documentElement.classList.remove('p79-pixel-history-view');"),'obsolete history-only state cleared');
+assert(js.includes(".filter(tr=>tr.cells.length>1)"),'empty table placeholder is not a record');
+const visual=fs.readFileSync('assets/port79-leave-reference-visual.js','utf8');
+const statsSource=visual.slice(visual.indexOf(' function updateStats('),visual.indexOf(' function updateCalendar('));
+const filters={filterMonth:{value:'2026-12'},filterDept:{value:''},filterJob:{value:''}};
+const statNodes=new Map();
+const stats={querySelector:k=>{if(!statNodes.has(k))statNodes.set(k,{});return statNodes.get(k);},querySelectorAll:()=>Array.from(statNodes.values())};
+const ctx={document:{getElementById:k=>filters[k]},stats,localMonth:()=> '2026-12',p79LeaveMatchesMonth:(r,m)=>!m||r.month===m,p79LeaveRecordUnit:r=>r.unit,p79LeaveJobForRecord:r=>r.job};
+const updateStats=vm.runInNewContext(statsSource+';updateStats',ctx);
+const records=[{month:'2026-11',status:'已駁回',unit:'A',job:'X',days:1},{month:'2026-12',status:'已核准',unit:'A',job:'X',days:2}];
+const stat=k=>statNodes.get('[data-leave-visual-stat="'+k+'"]').textContent;
+updateStats(records,'2026-12');assert.equal(stat('rejected'),'0');assert.equal(stat('approved'),'1');
+filters.filterMonth.value='';updateStats(records,'2026-12');assert.equal(stat('rejected'),'1');
+filters.filterDept.value='B';updateStats(records,'2026-12');assert.equal(stat('rejected'),'0');
+filters.filterDept.value='A';filters.filterJob.value='Y';updateStats(records,'2026-12');assert.equal(stat('approved'),'0');
+updateStats(records,'2026-12',true);assert.equal(stat('rejected'),'—');
 assert(js.includes('tr.hidden=!keep.has(tr)'), 'pagination only toggles row visibility');
 assert(js.includes("document.getElementById('p79LeaveVisualJob')"),'quota uses selected job in a separate dropdown');
 assert(js.includes('p79LeaveUnitOfPerson(e)===unit'),'quota cannot show balances from another unit');
