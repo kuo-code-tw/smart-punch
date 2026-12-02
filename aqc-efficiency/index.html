@@ -5031,12 +5031,31 @@ function currentOperationScheduleStore(){
 function operationGroupForRecord(r){
   const store=currentOperationScheduleStore(),month=String(r?.workDate||'').slice(0,7);
   if(!store)return '排班組別元件未載入';
-  const found=store.lookup(month,{empId:r?.empId,name:r?.name});
+  const reportId=String(r?.empId||r?.employeeId||'').trim();
+  const found=store.lookup(month,{empId:reportId,name:displayPersonName(r?.name)});
+  // A current, independently verified HR leader title defines the leader category
+  // even when the monthly schedule has no group. Never override an explicit
+  // A-D assignment, an identity conflict, or a historical month.
+  const verifiedLeader=()=>{
+    if(typeof p79AqcRosterStatusKnown!=='function'||!p79AqcRosterStatusKnown()||
+       typeof isoTodayLocal!=='function'||month!==isoTodayLocal().slice(0,7))return false;
+    const norm=v=>normalizePersonName(displayPersonName(v||''));
+    const name=norm(r?.name),id=reportId.toUpperCase();
+    if(!name)return false;
+    const employees=systemEmployees.filter(e=>norm(e.name||e.employeeName||e['姓名'])===name);
+    if(employees.length!==1)return false;
+    const e=employees[0];
+    const ids=[e.empId,e.employeeId,e.id,e['工號'],e.attNo,e.attendanceNo,e.attendanceId,e['考勤號碼']].map(v=>String(v||'').trim().toUpperCase()).filter(Boolean);
+    if(id&&!id.startsWith('NAME:')&&(!ids.includes(id)||systemEmployees.filter(x=>[x.empId,x.employeeId,x.id,x['工號'],x.attNo,x.attendanceNo,x.attendanceId,x['考勤號碼']].some(v=>String(v||'').trim().toUpperCase()===id)).length!==1))return false;
+    return isAqcEmployee(e)&&personnelGroupCode(currentOfficialJobTitle(e))==='組長';
+  };
   if(found.status==='ok'){
+    if((!found.group||found.group==='不分組'||found.group==='不輪班')&&verifiedLeader())return '組長';
     if(found.group==='不分組'&&operationScheduleReads.get(month)?.historyLoading)return '讀取歷史排班組別中…';
     return found.group;
   }
   if(found.status==='conflict'||found.status==='ambiguous'||found.status==='not-aqc')return found.group;
+  if((found.status==='missing'||found.status==='unavailable')&&verifiedLeader())return '組長';
   // WORKING REPORT may use an older identifier. Only a freshly verified HR identity
   // can reconcile it with a unique official schedule name; never guess from history.
   if(found.status==='missing'&&p79AqcHeadcountVerified===true){
@@ -7836,7 +7855,7 @@ function p79VerifiedAqcReportView(sourceRows){
   const employeeId=e=>String(e?.empId||e?.employeeId||e?.id||e?.['工號']||e?.attNo||e?.attendanceNo||e?.attendanceId||e?.['考勤號碼']||'').trim().toUpperCase();
   const employeeName=e=>String(e?.name||e?.employeeName||e?.['姓名']||'').trim();
   const normName=e=>normalizePersonName(displayPersonName(employeeName(e)));
-  const allNames=new Map(),activeIds=new Map(),activeNames=new Map(),statusById=new Map();
+  const allNames=new Map(),activeIds=new Map(),activeNames=new Map(),statusById=new Map(),officialAliases=new Map();
   for(const e of official){
     const id=employeeId(e),name=normName(e),identity=id||('NAME:'+name);
     if(!name)continue;
@@ -7845,6 +7864,11 @@ function p79VerifiedAqcReportView(sourceRows){
     if(id){
       if(!statusById.has(id))statusById.set(id,new Set());
       statusById.get(id).add(isAqcEmployee(e)?'aqc':'not-aqc');
+    }
+    // All employees, including departed ones, participate in alias ambiguity checks.
+    for(const alias of [id,e?.attNo,e?.attendanceNo,e?.attendanceId,e?.['考勤號碼']].map(v=>String(v||'').trim().toUpperCase()).filter(Boolean)){
+      if(!officialAliases.has(alias))officialAliases.set(alias,new Set());
+      officialAliases.get(alias).add(identity);
     }
     if(!isAqcEmployee(e))continue;
     const entry={id:identity,name:employeeName(e)};
@@ -7858,8 +7882,10 @@ function p79VerifiedAqcReportView(sourceRows){
     const name=normalizePersonName(displayPersonName(r?.name||''));
     const rawId=String(r?.empId||r?.employeeId||'').trim().toUpperCase();
     const hasRealId=!!rawId&&!rawId.startsWith('NAME:');
-    let e=hasRealId?activeIds.get(rawId):null;
-    if(hasRealId&&statusById.get(rawId)?.size>1)e=null;
+    const aliasIds=hasRealId?officialAliases.get(rawId):null;
+    const canonicalId=aliasIds?.size===1?[...aliasIds][0]:'';
+    let e=hasRealId&&canonicalId?activeIds.get(canonicalId):null;
+    if(hasRealId&&(!e||statusById.get(canonicalId)?.size>1||normalizePersonName(displayPersonName(e.name))!==name))e=null;
     if(!hasRealId&&name&&allNames.get(name)?.size===1&&activeNames.get(name)?.size===1){
       e=[...activeNames.get(name).values()][0];
       if(statusById.get(e.id)?.size>1)e=null;
@@ -17099,7 +17125,7 @@ C.mountRange({startId:'shipEditFirstDate',endId:'shipEditLastDate',label:'作業
 
 });
 </script>
-<script src="../assets/port79-aqc-schedule-groups.js?v=20261117-schedule-history-v4&leader=20261202-v1"></script>
+<script src="../assets/port79-aqc-schedule-groups.js?v=20261117-schedule-history-v4&leader=20261202-v2"></script>
 <script src="../assets/port79-vessel-monthly-report.js?v=20261102-operation-count-hide-zeros-v1"></script>
 <script src="../assets/port79-seven-top.js?v=20261109-working-sheet-service&org=20261112-unit-source-v2&menu=20261113-terminal-system-v1&auth=20261115-recovery-v2&sidebar=20261130-settings-role-v1"></script>
 
@@ -17301,7 +17327,7 @@ window.addEventListener('load',function(){
 #p79GateImportDialogStatus[data-kind="success"]{color:#047857}
 .p79-gate-dialog-actions{display:flex;justify-content:flex-end}
 </style>
-<script src="./personnel-reference-dashboard.js?v=20261117-schedule-roster-v3&dates=20261118-full-month-v2&leader=20261202-v1"></script>
+<script src="./personnel-reference-dashboard.js?v=20261117-schedule-roster-v3&dates=20261118-full-month-v2&leader=20261202-v2"></script>
 <script src="../assets/port79-gate-dialog.js?v=20261110-parent-dialog-v6"></script>
 <link rel="stylesheet" href="./driver-workstation-dashboard.css?v=20261117-trend-v3">
 <script src="../assets/port79-working-clock.js?v=20261125-v1"></script>
