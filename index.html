@@ -29,7 +29,7 @@
 <script defer src="assets/port79-home-drop-import.js?v=20261120-webview2-explicit-iframe-v1"></script>
 <script defer src="https://cdnjs.cloudflare.com/ajax/libs/jszip/3.10.1/jszip.min.js"></script>
 <script defer src="assets/port79-backup-excel.js?v=20261115-diagnostic-v124"></script>
-<script defer src="assets/port79-all-backup.js?v=20261116-receipt-recovery-v123&trim=20261202-backup-dialog"></script>
+<script defer src="assets/port79-all-backup.js?v=20261116-receipt-recovery-v123&trim=20261202-backup-progress"></script>
 <script defer src="assets/port79-all-backup-shared-status.js?v=20261115-dual-excel-status-v120"></script>
 <script src="./assets/port79-vessel-name-directory.js?v=20261110-all-vessels-v1"></script>
 <style>
@@ -374,6 +374,19 @@ html[data-theme="dark"] .p79-yard-count-line>span{color:#18314e}
 <link rel="stylesheet" href="./assets/port79-modern-home.css?v=20261029-admin-v1">
 <link rel="stylesheet" href="./assets/port79-monthly-dashboard.css?v=20261110-clean-four-v3&auditEditor=20261121-fast-audit-version-v4&audit-ui=20261121-inplace-v1&inlineReady=20261123-webview2-v1">
 <script defer src="./assets/port79-hover-notes.js?v=20261125-hover-v1"></script>
+<style>
+#p79HistoryArchiveDialog{width:min(620px,calc(100% - 32px));max-height:85vh;padding:24px;border:1px solid var(--border,#d9e6ef);border-radius:20px;background:var(--card,#fff);color:var(--text,#173050);box-shadow:0 18px 65px #12345640}
+#p79HistoryArchiveDialog::backdrop{background:#0c284a66;backdrop-filter:blur(3px)}
+#p79HistoryArchiveDialog .p79-import-modal-head{display:flex;align-items:center;justify-content:space-between;gap:12px;margin-bottom:18px}
+#p79HistoryArchiveDialog h2{margin:0;font-size:22px}
+.p79-backup-dialog-actions,.p79-backup-progress-heading{display:flex;flex-wrap:wrap;gap:10px;align-items:center;justify-content:space-between}
+.p79-backup-dialog-section{margin-top:12px;padding:15px;border-radius:13px;border:1px solid var(--border,#d9e6ef)}
+#p79HistoryArchiveDialog progress{display:block;width:100%;height:10px;margin:8px 0;accent-color:#16805d}
+#p79HistoryArchiveDialog p{margin:6px 0;font-size:13px;line-height:1.5;overflow-wrap:anywhere}
+#p79BackupDialogCategories{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:7px;padding:0;margin:12px 0 0;list-style:none}
+#p79BackupDialogCategories li{border:1px solid var(--border,#d9e6ef);border-radius:8px;padding:7px 9px;font-size:12px;overflow-wrap:anywhere}
+#p79HistoryArchiveEntries{padding-inline-start:20px;margin:8px 0 0;font-size:13px}
+</style>
 </head>
 <body>
 <!-- v2026.09.27.7.8：五大系統入口 SSO 快速交接版；入口驗證一次後完整傳送 Token／角色／工號／姓名／GAS URL。 -->
@@ -474,10 +487,22 @@ html[data-theme="dark"] .p79-yard-count-line>span{color:#18314e}
             <h2 id="p79HistoryArchiveTitle">備份資料庫</h2>
             <form method="dialog"><button type="submit">關閉</button></form>
           </div>
-          <button type="button" id="p79AllBackupRunButton">執行備份</button>
-          <button type="button" id="cardHistoryArchive" hidden onclick="p79PreviewHistoryArchive()">歷史資料歸檔預檢</button>
-          <p id="p79HistoryArchiveStatus" role="status"></p>
-          <ul id="p79HistoryArchiveEntries"></ul>
+          <div class="p79-backup-dialog-actions">
+            <button type="button" id="p79AllBackupRunButton">執行備份</button>
+            <button type="button" id="cardHistoryArchive" hidden onclick="p79PreviewHistoryArchive()">歷史資料歸檔預檢</button>
+          </div>
+          <section class="p79-backup-dialog-section" aria-label="備份進度">
+            <div class="p79-backup-progress-heading"><strong>雲端備份</strong><output id="p79BackupDialogPercent">0%</output></div>
+            <progress id="p79BackupDialogProgress" value="0" max="100" aria-label="雲端備份進度"></progress>
+            <p id="p79BackupDialogStatus" role="status">尚未開始備份</p>
+            <ul id="p79BackupDialogCategories"></ul>
+          </section>
+          <section class="p79-backup-dialog-section" aria-label="歸檔預檢進度">
+            <div class="p79-backup-progress-heading"><strong>歸檔預檢</strong><output id="p79ArchiveDialogPercent">0%</output></div>
+            <progress id="p79ArchiveDialogProgress" value="0" max="100" aria-label="歸檔預檢進度"></progress>
+            <p id="p79HistoryArchiveStatus" role="status">尚未開始預檢</p>
+            <ul id="p79HistoryArchiveEntries"></ul>
+          </section>
         </dialog>
         <div id="p79AllBackupFeedback" hidden>
           <div id="p79AllBackupStatus" role="status" aria-live="polite"></div>
@@ -1606,7 +1631,11 @@ async function p79PreviewHistoryArchive(){
   if(button.disabled||button.hidden||!token)return;
   button.disabled=true;
   entries.replaceChildren();
-  status.textContent='正在核對舊月份出勤分頁…';
+  const progress=$('p79ArchiveDialogProgress');
+  const percent=$('p79ArchiveDialogPercent');
+  progress?.removeAttribute('value');
+  if(percent)percent.textContent='核對中';
+  status.textContent='正在讀取主庫、年度庫與刪除保護索引…';
   if(!dialog.open)dialog.showModal();
   try {
     const body=new URLSearchParams({action:'historyArchivePreview',token});
@@ -1622,10 +1651,16 @@ async function p79PreviewHistoryArchive(){
       item.textContent=`${entry.source}（${entry.month}，${entry.rows} 筆）→ ${entry.destination}。${comparison}。刪除保護 ${entry.blocked} 筆、缺少 ID ${entry.unidentified} 筆。`;
       entries.append(item);
     }
+    if(progress)progress.value=100;
+    if(percent)percent.textContent='100%';
     status.textContent=report.entries.length?'預檢完成，資料待核對。':'沒有找到待核對的舊月份出勤分頁。';
   }catch(error){
+    if(progress)progress.value=0;
+    if(percent)percent.textContent='未完成';
     status.textContent=String(error.message||error);
   }finally{
+    if(progress&&!progress.hasAttribute('value'))progress.value=0;
+    if(percent&&percent.textContent==='核對中')percent.textContent='0%';
     button.disabled=false;
   }
 }
@@ -2254,10 +2289,10 @@ if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',
 <script src="./assets/port79-approved-leave-summary.js?v=20261101-unit-leave-v1"></script>
 <script src="./assets/port79-home-audit-inline-editor.js?v=20261123-webview2-ready-v1"></script>
 <script src="./assets/port79-home-early-punch-alert.js?v=20261121-punch-visible-v6"></script>
-<script src="./assets/port79-monthly-dashboard.js?v=20261121-punch-visible-v6&prior=20261111-overtime-live-and-json-v1&ot=20261112-converted-home-v2&ot=20261112-switch-leave-donut-v1&compact=20261113-single-line-v1&precision=20261113-converted-two-decimals-v1&trim=20261202-backup-dialog&vesselRestore=20261202-v1"></script>
+<script src="./assets/port79-monthly-dashboard.js?v=20261121-punch-visible-v6&prior=20261111-overtime-live-and-json-v1&ot=20261112-converted-home-v2&ot=20261112-switch-leave-donut-v1&compact=20261113-single-line-v1&precision=20261113-converted-two-decimals-v1&trim=20261202-backup-progress&vesselRestore=20261202-v1"></script>
 <link rel="stylesheet" href="./assets/port79-reference-dashboard.css?v=20261109-home-overtime-name-center-v1&donut=20261112-v1&ot=20261112-switch-leave-donut-v1&compact=20261113-single-line-v1&layout=20261113-equal-attendance-kpi-v4">
 <link rel="stylesheet" href="./assets/port79-gate-home.css?v=20261107-gate-equal-height-v2-six-metrics-visible-v3">
-<script src="./assets/port79-reference-dashboard.js?v=20261111-overtime-no-false-empty-v1&donut=20261112-v1&ot=20261112-converted-home-v2&ot=20261112-switch-leave-donut-v1&precision=20261113-converted-two-decimals-v1&trim=20261202-backup-dialog&vesselRestore=20261202-v1"></script>
+<script src="./assets/port79-reference-dashboard.js?v=20261111-overtime-no-false-empty-v1&donut=20261112-v1&ot=20261112-converted-home-v2&ot=20261112-switch-leave-donut-v1&precision=20261113-converted-two-decimals-v1&trim=20261202-backup-progress&vesselRestore=20261202-v1"></script>
 <script src="./assets/port79-google-sheet-schedule.js?v=20261110-all-vessels-v1"></script>
 <script src="./assets/port79-efficiency-week-month-pager.js?v=20261108-source-freshness-v1"></script>
 <script src="./assets/port79-gate-home.js?v=20261115-import-refresh-v1"></script>
