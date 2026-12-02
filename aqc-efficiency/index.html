@@ -5032,7 +5032,7 @@ function operationGroupForRecord(r){
   const store=currentOperationScheduleStore(),month=String(r?.workDate||'').slice(0,7);
   if(!store)return '排班組別元件未載入';
   const reportId=String(r?.empId||r?.employeeId||'').trim();
-  const found=store.lookup(month,{empId:reportId,name:displayPersonName(r?.name)});
+  const found=store.lookup(month,{empId:reportId,name:r?.name});
   // A current, independently verified HR leader title defines the leader category
   // even when the monthly schedule has no group. Never override an explicit
   // A-D assignment, an identity conflict, or a historical month.
