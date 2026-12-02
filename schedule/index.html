@@ -6488,7 +6488,12 @@ function p79EmployeeDateEligible(emp,date) {
 
     function p79SpecialNightRosterDate(report,workDate){
       const label=p79OvertimePeriodLabel(report);
-      if(!/^[選颱]24-08$/.test(label))return '';
+      // A shortened election/typhoon night shift also belongs to its original
+      // roster day. Preserve the actual declared period and accounting date.
+      const period=/^[選颱](?:24|00)(?::00)?-(\d{1,2})(?::([0-5]\d))?$/.exec(label);
+      if(!period)return '';
+      const endMinutes=Number(period[1])*60+Number(period[2]||0);
+      if(endMinutes<=0||endMinutes>480||report?.workDate&&String(report.workDate)!==workDate)return '';
       const next=new Date(Date.parse(workDate+'T00:00:00+08:00')+86400000+8*3600000);
       if(!Number.isFinite(next.getTime()))return '';
       return String(report?.overtimeDate||'')===next.toISOString().slice(0,10)?workDate:'';
@@ -8426,9 +8431,13 @@ async function p79SaveScheduleOvertimeDraft(draft){
       // the punch-out falls on the holiday calendar date.
       const priorNormalNight=(detail,start,end)=>{
         const inferred=ctx.attendanceEvidence.actualShifts?.[String(empId).trim().toUpperCase()+'|'+previous];
+        const priorMeta=roster.__meta?.[previous]||{};
+        const priorReport=priorMeta.overtimeReport;
+        const confirmedShortNight=p79ConfirmedOvertimeReport(priorMeta)&&
+          p79SpecialNightRosterDate(priorReport,previous)===previous&&end>day&&end<=day+8*3600000+45*60000;
         return String(detail.workday||'')===previous&&(nightShift(previous)||inferred==='晚')&&
           start>=day-6*3600000&&start<=day+45*60000&&
-          Math.abs(end-(day+8*3600000))<=45*60000;
+          (Math.abs(end-(day+8*3600000))<=45*60000||confirmedShortNight);
       };
       const hasIndependentNightReport=()=>{
         for(const [d,m] of Object.entries(roster.__meta||{})){
