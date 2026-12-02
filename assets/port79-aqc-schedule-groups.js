@@ -4,13 +4,16 @@
 function createStore(normalizeName=v=>String(v||'').replace(/\s+/g,'')){
  const months=new Map();let owner='';
  const meaningfulGroup=g=>{const v=String(g||'').trim();return !!v&&v!=='不分組'&&v!=='不輪班';};
- const aqcRole=value=>/^AQC(?:$|[\s(（／/・·:\-]|司機|操作|人員)/.test(String(value||'').normalize('NFKC').trim().toUpperCase());
+ const leaderRole=value=>/^(?:AQC[\s(（／/・·:\-]*)?(?:副)?組長[)）]?$/.test(String(value||'').normalize('NFKC').trim().toUpperCase());
+ const aqcRole=value=>leaderRole(value)||/^AQC(?:$|[\s(（／/・·:\-]|司機|操作|人員)/.test(String(value||'').normalize('NFKC').trim().toUpperCase());
  function isLiveEmployee(e){
   const state=String(e?.employmentStatus||e?.employeeStatus||e?.employment_status||e?.['在職狀態']||e?.['員工狀態']||e?.status||'').trim().normalize('NFKC').toLowerCase();
   if(/^(resigned|terminated|retired|inactive|quit|leave|loa|離職|已離職|退休|退職|資遣|解雇|解僱|留職停薪|留停)$/.test(state))return false;
-  const terminated=String(e?.terminationDate||e?.lastWorkDate||'').trim().slice(0,10);
-  const today=new Date().toLocaleDateString('en-CA',{timeZone:'Asia/Taipei'});
-  if(/^\d{4}-\d{2}-\d{2}$/.test(terminated)&&terminated<today)return false;
+  const date=v=>{const m=String(v||'').trim().replace(/^民國\s*/,'').replace(/年/g,'/').replace(/月/g,'/').replace(/日/g,'').replace(/\./g,'/').match(/^(\d{2,4})[-/](\d{1,2})[-/](\d{1,2})(?:$|[T\s])/);if(!m)return '';let y=Number(m[1]);if(y<1911)y+=1911;return y+'-'+m[2].padStart(2,'0')+'-'+m[3].padStart(2,'0');};
+  const terminated=date(e?.terminationDate||e?.['離職日期']),last=date(e?.lastWorkDate||e?.['最後工作日']);
+  const today=new Intl.DateTimeFormat('sv-SE',{timeZone:'Asia/Taipei',year:'numeric',month:'2-digit',day:'2-digit'}).format(new Date());
+  if(terminated&&terminated<=today||last&&last<today)return false;
+  if(e?.active===false||e?.isActive===false)return false;
   return true;
  }
  // Match the schedule page: month-specific A-D group > most recent meaningful
@@ -27,11 +30,12 @@ function createStore(normalizeName=v=>String(v||'').replace(/\s+/g,'')){
   }
   return {group:String(current?.group||baseGroup||'不分組').trim()||'不分組',terminal:false};
  }
+ function reportGroup(person,resolved){return leaderRole(person.role)||leaderRole(resolved.group)?'組長':resolved.group;}
  function needsHistory(month){
   const snapshot=months.get(month);
   if(!snapshot)return false;
   return [...snapshot.byId.values()].some(person=>
-   aqcRole(person.role)&&!meaningfulGroup(effectiveGroup(snapshot,person.id,person.baseGroup).group)&&
+   aqcRole(person.role)&&!leaderRole(person.role)&&!meaningfulGroup(effectiveGroup(snapshot,person.id,person.baseGroup).group)&&
    !effectiveGroup(snapshot,person.id,person.baseGroup).terminal
   );
  }
@@ -128,7 +132,7 @@ function createStore(normalizeName=v=>String(v||'').replace(/\s+/g,'')){
   if(snapshot.conflicts.has(match.id))return {group:'排班分組重複，待核對',status:'conflict'};
   if(!aqcRole(match.role))return {group:'排班非 AQC',status:'not-aqc'};
   const resolved=effectiveGroup(snapshot,match.id,match.baseGroup||match.group);
-  return {group:resolved.group,status:'ok',empId:match.id};
+  return {group:reportGroup(match,resolved),status:'ok',empId:match.id};
  }
  return {setOwner,apply,applyHistory,needsHistory,lookup,personnel:month=>[...(months.get(month)?.byId.values()||[])].filter(p=>p.active&&aqcRole(p.role)).map(p=>({empId:p.id,name:p.name,group:lookup(month,{empId:p.id}).group})),has:month=>months.has(month),invalidate:month=>months.delete(month),clear:()=>months.clear()};
 }
