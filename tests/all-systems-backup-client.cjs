@@ -33,6 +33,9 @@ function setup(options={}){
  a.match(code,/function showCard\(item\)\{return !\['sailing','audit','yardFile'\]/,'unsynced Yard originals belong to secondary progress rather than adding a twelfth visible light');
  let t=setup();t.window.Port79AllBackup.show();a.equal(t.nodes.get('p79AllBackupResults').children.length,11,'homepage initially displays eleven cards');await t.window.Port79AllBackup.start();a.equal(t.nodes.get('p79AllBackupResults').children.length,11,'completed homepage keeps eleven cards');for(const type of ['sailing','audit'])a.equal(t.requests.filter(r=>r.type===type).length,1,'hidden category still receives a backup request');a.equal(t.requests.length,14);a.equal(new Set(t.requests.slice(1).map(x=>x.type)).size,13);a.match(t.nodes.get('p79AllBackupStatus').textContent,/全部備份完成 · 11\/11.*其他備份 2\/2/);
  a.equal(t.nodes.get('p79AllBackupProgress').max,11,'homepage progress tracks only the visible 11 cards');
+ a.equal(t.nodes.get('p79BackupDialogPercent').textContent,'100%');
+ a.equal(t.nodes.get('p79BackupDialogCategories').children.length,13);
+ a(t.nodes.get('p79BackupDialogCategories').children.every(row=>row.textContent.endsWith('100% 已核對')));
  t=setup({fail:'leave'});await t.window.Port79AllBackup.start();a.match(t.nodes.get('p79AllBackupStatus').textContent,/10\/11.*其他備份 2\/2/);const id=t.requests.find(x=>x.type==='leave').requestId;t.fail('');await t.window.Port79AllBackup.start();a.equal(t.requests.filter(x=>x.type==='leave').length,2);a.equal(t.requests.at(-1).requestId,id);a.equal(t.requests.filter(x=>x.type==='attendance').length,1);a.match(t.nodes.get('p79AllBackupStatus').textContent,/全部備份完成 · 11\/11.*其他備份 2\/2/);
  t=setup({fail:'audit'});await t.window.Port79AllBackup.start();
  a.equal(t.nodes.get('p79AllBackupProgress').value,11,'hidden audit failure must not distort 11-card progress');
