@@ -29,7 +29,7 @@
 <script defer src="assets/port79-home-drop-import.js?v=20261120-webview2-explicit-iframe-v1"></script>
 <script defer src="https://cdnjs.cloudflare.com/ajax/libs/jszip/3.10.1/jszip.min.js"></script>
 <script defer src="assets/port79-backup-excel.js?v=20261115-diagnostic-v124"></script>
-<script defer src="assets/port79-all-backup.js?v=20261116-receipt-recovery-v123&trim=20261126-v1"></script>
+<script defer src="assets/port79-all-backup.js?v=20261116-receipt-recovery-v123&trim=20261202-backup-dialog"></script>
 <script defer src="assets/port79-all-backup-shared-status.js?v=20261115-dual-excel-status-v120"></script>
 <script src="./assets/port79-vessel-name-directory.js?v=20261110-all-vessels-v1"></script>
 <style>
@@ -469,6 +469,16 @@ html[data-theme="dark"] .p79-yard-count-line>span{color:#18314e}
       </section>
       <section id="p79AllBackupPanel" class="p79-all-backup" hidden aria-label="系統備份狀態">
         <div class="p79-all-backup-top"><strong>系統備份</strong><button type="button" id="p79AllBackupButton">備份資料庫</button></div>
+        <dialog id="p79HistoryArchiveDialog" aria-labelledby="p79HistoryArchiveTitle">
+          <div class="p79-import-modal-head">
+            <h2 id="p79HistoryArchiveTitle">備份資料庫</h2>
+            <form method="dialog"><button type="submit">關閉</button></form>
+          </div>
+          <button type="button" id="p79AllBackupRunButton">執行備份</button>
+          <button type="button" id="cardHistoryArchive" hidden onclick="p79PreviewHistoryArchive()">歷史資料歸檔預檢</button>
+          <p id="p79HistoryArchiveStatus" role="status"></p>
+          <ul id="p79HistoryArchiveEntries"></ul>
+        </dialog>
         <div id="p79AllBackupFeedback" hidden>
           <div id="p79AllBackupStatus" role="status" aria-live="polite"></div>
           <progress id="p79AllBackupProgress" value="0" max="11" hidden aria-label="畫面顯示的 11 項備份進度"></progress>
@@ -686,16 +696,7 @@ html[data-theme="dark"] .p79-yard-count-line>span{color:#18314e}
         <button id="cardYard" class="system-card yard" type="button" onclick="launchSystem('yard')" hidden><span class="icon">▥</span><span class="name">碼頭儲量管理</span><span class="desc">重櫃／空櫃場存、容量設定、插座、長期儲存及 Excel 匯入</span><span class="badge"></span></button>
         <button id="cardHr" class="system-card hr" type="button" onclick="launchSystem('hr')"><span class="icon">👥</span><span class="name">人資管理系統</span><span class="desc">唯一人員主檔、部門職稱、特休、裝置綁定與五大系統權限</span><span class="badge"></span></button>
         <button id="cardHistory" class="system-card history" type="button" onclick="p79NavigateWhileBackingUp('./history-data/')"><span class="icon">🗄️</span><span class="name">歷史資料庫／歷史資料中心</span><span class="desc">考勤、排班、船舶歷史月份集中查詢；連結原有 Google Drive 資料，不重建、不搬移</span><span class="badge">歷史</span></button>
-        <button id="cardHistoryArchive" class="system-card history" type="button" hidden onclick="p79PreviewHistoryArchive()"><span class="icon" aria-hidden="true">🗄️</span><span class="name">歷史資料歸檔</span><span class="desc">核對舊月份出勤資料與年度資料庫</span></button>
       </div>
-      <dialog id="p79HistoryArchiveDialog" aria-labelledby="p79HistoryArchiveTitle">
-        <div class="p79-import-modal-head">
-          <h2 id="p79HistoryArchiveTitle">歷史資料歸檔</h2>
-          <form method="dialog"><button type="submit">關閉</button></form>
-        </div>
-        <p id="p79HistoryArchiveStatus" role="status"></p>
-        <ul id="p79HistoryArchiveEntries"></ul>
-      </dialog>
       <dialog id="p79HomeImportDialog" aria-label="自動辨識匯入進度">
         <div class="p79-import-modal-head">
           <h2 id="p79HomeImportTitle">Excel 自動辨識匯入</h2>
@@ -1606,7 +1607,7 @@ async function p79PreviewHistoryArchive(){
   button.disabled=true;
   entries.replaceChildren();
   status.textContent='正在核對舊月份出勤分頁…';
-  dialog.showModal();
+  if(!dialog.open)dialog.showModal();
   try {
     const body=new URLSearchParams({action:'historyArchivePreview',token});
     const response=await fetchTimeout(GAS_URL,{method:'POST',body,cache:'no-store'},45000,'歷史資料歸檔預檢');
@@ -2253,10 +2254,10 @@ if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',
 <script src="./assets/port79-approved-leave-summary.js?v=20261101-unit-leave-v1"></script>
 <script src="./assets/port79-home-audit-inline-editor.js?v=20261123-webview2-ready-v1"></script>
 <script src="./assets/port79-home-early-punch-alert.js?v=20261121-punch-visible-v6"></script>
-<script src="./assets/port79-monthly-dashboard.js?v=20261121-punch-visible-v6&prior=20261111-overtime-live-and-json-v1&ot=20261112-converted-home-v2&ot=20261112-switch-leave-donut-v1&compact=20261113-single-line-v1&precision=20261113-converted-two-decimals-v1&trim=20261126-v1&vesselRestore=20261202-v1"></script>
+<script src="./assets/port79-monthly-dashboard.js?v=20261121-punch-visible-v6&prior=20261111-overtime-live-and-json-v1&ot=20261112-converted-home-v2&ot=20261112-switch-leave-donut-v1&compact=20261113-single-line-v1&precision=20261113-converted-two-decimals-v1&trim=20261202-backup-dialog&vesselRestore=20261202-v1"></script>
 <link rel="stylesheet" href="./assets/port79-reference-dashboard.css?v=20261109-home-overtime-name-center-v1&donut=20261112-v1&ot=20261112-switch-leave-donut-v1&compact=20261113-single-line-v1&layout=20261113-equal-attendance-kpi-v4">
 <link rel="stylesheet" href="./assets/port79-gate-home.css?v=20261107-gate-equal-height-v2-six-metrics-visible-v3">
-<script src="./assets/port79-reference-dashboard.js?v=20261111-overtime-no-false-empty-v1&donut=20261112-v1&ot=20261112-converted-home-v2&ot=20261112-switch-leave-donut-v1&precision=20261113-converted-two-decimals-v1&trim=20261126-v1&vesselRestore=20261202-v1"></script>
+<script src="./assets/port79-reference-dashboard.js?v=20261111-overtime-no-false-empty-v1&donut=20261112-v1&ot=20261112-converted-home-v2&ot=20261112-switch-leave-donut-v1&precision=20261113-converted-two-decimals-v1&trim=20261202-backup-dialog&vesselRestore=20261202-v1"></script>
 <script src="./assets/port79-google-sheet-schedule.js?v=20261110-all-vessels-v1"></script>
 <script src="./assets/port79-efficiency-week-month-pager.js?v=20261108-source-freshness-v1"></script>
 <script src="./assets/port79-gate-home.js?v=20261115-import-refresh-v1"></script>
