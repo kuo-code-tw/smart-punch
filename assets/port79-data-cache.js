@@ -1106,8 +1106,11 @@ async function readAttendanceDatabase(targetSys='attendance',onProgress,readOpti
     const reuseWorkhours=readOptions.checkOnly===true&&canKeepAttendance&&
      await getDisplaySnapshot('workhours',{timeoutMs:1500}).catch(()=>null);
     verifyAttendanceDownloadContext(expected);
-    if(!reuseWorkhours||reuseWorkhours.data?.fullDatabase!==true||
-       reuseWorkhours.data?.sourceRevision!==old.sourceRevision||
+    if(!reuseWorkhours||reuseWorkhours.displayScope!==scope||reuseWorkhours.cacheEndpoint!==expected.endpoint||
+       reuseWorkhours.data?.fullDatabase!==true||reuseWorkhours.data?.sourceRevision!==old.sourceRevision||
+       !Array.isArray(reuseWorkhours.data?.records)||
+       JSON.stringify(reuseWorkhours.data?.months)!==JSON.stringify(months)||
+       JSON.stringify(reuseWorkhours.data?.employees)!==JSON.stringify(employees)||
        !Array.isArray(reuseWorkhours.data?.monthStats)||
        reuseWorkhours.data.monthStats.length!==months.length||
        !months.every(m=>reuseWorkhours.data.monthStats.some(x=>x.month===m&&x.ok===true))||
