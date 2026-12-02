@@ -20955,7 +20955,7 @@ function p79EmployeeDateEligible(emp,date) {
             const pending = p79AttendanceManualSyncPendingCount();
             countEl.textContent = pending > 0 ? `(${pending})` : '';
             button.title = pending > 0
-                ? ('目前有 ' + pending + ' 筆考勤等待寫入雲端。快速同步最多同時送 4 筆不同考勤。')
+                ? ('目前有 ' + pending + ' 筆考勤尚未確認。快速同步依序寫入，雲端忙碌時自動退避，暫停的修改保留核對。')
                 : '目前沒有待同步資料；點擊只做輕量雲端確認，不重送整批 試算表。';
         }
 
@@ -24772,7 +24772,7 @@ window.p79UpdateAttendanceLiveProgress=update;
 
 
 <script src="../assets/port79-punch-device-state.js?v=20261022-self-binding"></script>
-<script id="p79-attendance-v5-clean-core" src="../assets/port79-attendance-core.js?v=20261116-bounded-retry-v2&dup=20261124-final-two-v1&sync=20261125-local-first-edit-v2&identical=20261125-v1&lane=20261126-v1&retryBudget=20261126-v2&withdraw=20261126-v1&recovery=20261126-v3&readRetry=20261201-v1&writeBusy=20261201-v1"></script>
+<script id="p79-attendance-v5-clean-core" src="../assets/port79-attendance-core.js?v=20261116-bounded-retry-v2&dup=20261124-final-two-v1&sync=20261125-local-first-edit-v2&identical=20261125-v1&lane=20261126-v1&retryBudget=20261126-v2&withdraw=20261126-v1&recovery=20261126-v3&readRetry=20261201-v1&writeBusy=20261201-v1&preflightBusy=20261202-v1"></script>
 
 
 

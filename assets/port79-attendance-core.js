@@ -27,8 +27,8 @@ function p79ExplicitPrewriteBusy(error){
     /^雲端目前正在處理其他資料，請稍後自動重試$/.test(String(data.error||''));
 }
 function p79AttendanceRetryDelay(payload, attempts, error=null) {
-  if(p79ExplicitPrewriteBusy(error)&&['updateRecord','editRecord','deleteRecord'].includes(String(payload?.action||''))){
-    return Math.max(Number(error.serverData.retryAfterMs)||0,Math.min(60000,15000*Math.pow(2,Math.min(Math.max(0,attempts-1),2))));
+  if((p79ExplicitPrewriteBusy(error)||error?.attendancePreflightBusy===true)&&['updateRecord','editRecord','deleteRecord'].includes(String(payload?.action||''))){
+    return Math.max(Number(error?.serverData?.retryAfterMs)||0,Math.min(60000,15000*Math.pow(2,Math.min(Math.max(0,attempts-1),2))));
   }
   if(String(payload?.action||'')==='deleteRecord'){
     return Math.min(3600000, Math.max(300000, 300000*Math.pow(2,Math.min(Math.max(0,attempts-1),4))));
@@ -741,7 +741,15 @@ async function send(payload,timeout=25000){
   let timer=setTimeout(()=>ctrl.abort(),timeout);
   try{
     if(['updateRecord','editRecord'].includes(String(payload.action||''))){
-      const cloud=await p79ReadAttendanceEditCloud(payloadRecordId(payload),ctrl.signal,payload,true);
+      let cloud;
+      try{
+        cloud=await p79ReadAttendanceEditCloud(payloadRecordId(payload),ctrl.signal,payload,true);
+      }catch(error){
+        // Read-only preflight refusal: no attendance mutation has been sent.
+        if(error?.retryable!==false&&String(error?.message||error)==='雲端目前正在處理其他資料，請稍後自動重試')
+          throw Object.assign(new Error('上傳前核對：'+error.message),{retryable:true,attendancePreflightBusy:true});
+        throw error;
+      }
       if(p79AttendanceEditAlreadySaved(payload,cloud))return {ok:true,alreadySaved:true};
       if(normalizeCompareValue(payload.originalTimeStr)!==normalizeCompareValue(cloud.timeStr)||
          (payload.originalPunchType&&String(payload.originalPunchType)!==(typeof getAttendanceRecordType==='function'?getAttendanceRecordType(cloud):String(cloud.status)))){
@@ -844,6 +852,10 @@ function p79TransientAttendanceError(error){
 }
 function p79TrackAttendanceCloudFailure(item,error){
  if(error?.browserLaneDeferred===true)return false;
+ if(error?.attendancePreflightBusy===true){
+  // Retain earlier ambiguous-write history; a refused read is not a failed write.
+  item.retryHold=false;delete item.retryRecoveryAt;return false;
+ }
  if(p79ExplicitPrewriteBusy(error)){
   item.cloudFailureStreak=0;item.retryHold=false;delete item.retryRecoveryAt;return false;
  }
@@ -857,7 +869,7 @@ function p79TrackAttendanceCloudFailure(item,error){
  return item.retryHold;
 }
 function p79PauseAttendanceWrite(payload,error,attempts){
-  if(p79ExplicitPrewriteBusy(error))return false;
+  if(p79ExplicitPrewriteBusy(error)||error?.attendancePreflightBusy===true)return false;
   const edit=['updateRecord','editRecord'].includes(String(payload?.action||''));
   const conflict=/原時間不符|原始時間不符|已由其他分頁修改|已被其他.*修改|TIME_CONFLICT|STALE_RECORD/i.test(String(error?.message||error||''));
   return edit && (conflict || error?.retryable===false || (attempts>=3&&!p79TransientAttendanceError(error)));
@@ -974,7 +986,7 @@ async function drain(force=false){
         cur.state='pending';
         const retryHold=p79TrackAttendanceCloudFailure(cur,err);        cur.lastError=String(err?.message||err||'失敗');
         cur.lastFailureRetryable=err?.retryable!==false;
-        cur.prewriteBusyUntil=p79ExplicitPrewriteBusy(err)?Date.now()+p79AttendanceRetryDelay(cur.payload,cur.attempts,err):0;
+        cur.prewriteBusyUntil=(p79ExplicitPrewriteBusy(err)||err?.attendancePreflightBusy===true)?Date.now()+p79AttendanceRetryDelay(cur.payload,cur.attempts,err):0;
         cur.paused=err?.browserLaneDeferred!==true&&(retryHold||p79PauseAttendanceWrite(cur.payload,err,attempts));
         cur.nextRetryAt=cur.paused?Number.MAX_SAFE_INTEGER:Date.now()+(err?.browserLaneDeferred===true?5000+Math.floor(Math.random()*5000):p79AttendanceRetryDelay(cur.payload,attempts,err));
         saveQueue(q.map(x=>x.key===cur.key?cur:x));
@@ -1063,7 +1075,7 @@ async function p79LegacyParallelDrain(force=true, concurrency=4){
       cur.state='pending';
       const retryHold=p79TrackAttendanceCloudFailure(cur,err);      cur.lastError=String(err?.message||err||'失敗');
         cur.lastFailureRetryable=err?.retryable!==false;
-        cur.prewriteBusyUntil=p79ExplicitPrewriteBusy(err)?Date.now()+p79AttendanceRetryDelay(cur.payload,cur.attempts,err):0;
+        cur.prewriteBusyUntil=(p79ExplicitPrewriteBusy(err)||err?.attendancePreflightBusy===true)?Date.now()+p79AttendanceRetryDelay(cur.payload,cur.attempts,err):0;
       cur.paused=err?.browserLaneDeferred!==true&&(retryHold||p79PauseAttendanceWrite(cur.payload,err,attempts));
         cur.nextRetryAt=cur.paused?Number.MAX_SAFE_INTEGER:Date.now()+(err?.browserLaneDeferred===true?5000+Math.floor(Math.random()*5000):p79AttendanceRetryDelay(cur.payload,attempts,err));
       saveQueue(current.map(x=>x.key===cur.key?cur:x));
@@ -1541,7 +1553,7 @@ async function submitAttendanceWrite(payload,successMsg,onSuccess,onError){
         current.attempts=Number(current.attempts||0)+(err?.browserLaneDeferred===true?0:1);
         const retryHold=p79TrackAttendanceCloudFailure(current,err);
         current.lastError=reason;current.lastFailureRetryable=err?.retryable!==false;current.state='pending';
-        current.prewriteBusyUntil=p79ExplicitPrewriteBusy(err)?Date.now()+p79AttendanceRetryDelay(current.payload,current.attempts,err):0;
+        current.prewriteBusyUntil=(p79ExplicitPrewriteBusy(err)||err?.attendancePreflightBusy===true)?Date.now()+p79AttendanceRetryDelay(current.payload,current.attempts,err):0;
         current.paused=err?.browserLaneDeferred!==true&&(retryHold||p79PauseAttendanceWrite(payload,err,current.attempts));
         current.nextRetryAt=current.paused?Number.MAX_SAFE_INTEGER:Date.now()+(err?.browserLaneDeferred===true?5000+Math.floor(Math.random()*5000):p79AttendanceRetryDelay(payload,current.attempts,err));
         saveQueue(readQueue().map(x=>x.key===current.key&&samePayload(x.payload,payload)?current:x));
