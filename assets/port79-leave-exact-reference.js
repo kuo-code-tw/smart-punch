@@ -110,7 +110,9 @@ function init(){
  const selectedStatus=()=>document.getElementById('filterStatus')?.value||'';
  function updateTable(){
   if(!active())return;
-  const all=[...body.querySelectorAll(':scope > tr')];
+  // The official empty/unverified message is a single colspan cell, not a record.
+  // Leave it visible regardless of local keyword search and never paginate it.
+  const all=[...body.querySelectorAll(':scope > tr')].filter(tr=>tr.cells.length>1);
   const keyword=search.value.trim().toLocaleLowerCase('zh-TW');
   // Display-only search. All department/job/status filtering remains
   // delegated to the original official leave table controller.
