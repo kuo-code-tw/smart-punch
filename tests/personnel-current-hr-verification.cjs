@@ -87,6 +87,27 @@ assert.match(el('p79prGroups').innerHTML,/aria-label="組長"/);
 assert.match(el('p79prGroups').innerHTML,/組長甲/);
 assert.match(el('p79prGroups').innerHTML,/組長乙/);
 assert.doesNotMatch(el('p79prGroups').innerHTML,/離職測試|待核對/);
+// Reproduce the real configuration without storing personal data: in-service leader,
+ // explicit no-rotation group, and a WORKING REPORT using the attendance number.
+const leader={empId:'LEAD1',attNo:'ATT1',name:'測試組長',jobTitle:'組長',employmentStatus:'在職'};
+const unassignedStore=require('../assets/port79-aqc-schedule-groups.js').createStore();
+unassignedStore.apply(month,{ok:true,month,employees:[leader],schedules:[{empId:leader.empId,month,schedule:{__personnel:{role:'組長',group:'不分組',groupExplicit:true}}}]});
+assert.equal(unassignedStore.lookup(month,{empId:'ATT1',name:leader.name}).group,'組長');
+c.systemEmployees=[leader];c.isoTodayLocal=()=>month+'-02';c.currentOperationScheduleStore=()=>unassignedStore;c.operationScheduleReads=new Map();
+vm.runInContext(fn('personnelGroupCode'),c);vm.runInContext(fn('operationGroupForRecord'),c);
+const report={...row(leader.name,'ATT1','leader-record'),workDate:month+'-01'};
+assert.equal(c.operationGroupForRecord(report),'組長');
+assert.equal(c.p79VerifiedAqcReportView([report]).persons[0].group,'組長');
+assert.equal(c.p79VerifiedAqcReportView([{...report,name:'其他姓名'}]).rows.length,0);
+c.currentOperationScheduleStore=()=>({lookup:()=>({status:'ok',group:'不分組'})});
+assert.equal(c.operationGroupForRecord(report),'組長','verified current HR role resolves an unassigned schedule');
+assert.equal(c.operationGroupForRecord({...report,workDate:'2026-11-01'}),'不分組','never backdate current leader title');
+c.currentOperationScheduleStore=()=>({lookup:()=>({status:'ok',group:'B組'})});
+assert.equal(c.operationGroupForRecord(report),'B組','explicit group is not overwritten by HR fallback');
+c.currentOperationScheduleStore=()=>({lookup:()=>({status:'ambiguous',group:'工號對應重複，待核對'})});
+assert.equal(c.operationGroupForRecord(report),'工號對應重複，待核對');
+c.systemEmployees=[leader,{empId:'OTHER',attNo:'ATT1',name:'其他人',jobTitle:'AQC',employmentStatus:'resigned'}];
+assert.equal(c.p79VerifiedAqcReportView([report]).rows.length,0,'ambiguous attendance alias is never guessed');
 assert.match(html,/personnel-reference-dashboard\.js\?v=20261117-schedule-roster-v3/,'new script version invalidates previous cached personnel dashboard');
 assert.match(html,/const hrView=p79VerifiedAqcReportView\(rs\)/);
 assert.match(html,/apiGetQuick\('gcGetEmployees',\{\},20000\)/,'current HR roster uses one bounded authenticated dedicated endpoint request');
