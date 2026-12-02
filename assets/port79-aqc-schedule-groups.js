@@ -6,8 +6,10 @@ function createStore(normalizeName=v=>String(v||'').replace(/\s+/g,'')){
  const meaningfulGroup=g=>{const v=String(g||'').trim();return !!v&&v!=='不分組'&&v!=='不輪班';};
  const leaderRole=value=>/^(?:AQC[\s(（／/・·:\-]*)?(?:副)?組長[)）]?$/.test(String(value||'').normalize('NFKC').trim().toUpperCase());
  const aqcRole=value=>leaderRole(value)||/^AQC(?:$|[\s(（／/・·:\-]|司機|操作|人員)/.test(String(value||'').normalize('NFKC').trim().toUpperCase());
+ const employmentState=e=>String(e?.employmentStatus||e?.employeeStatus||e?.employment_status||e?.['在職狀態']||e?.['員工狀態']||e?.status||'').trim().normalize('NFKC').toLowerCase();
+ const hasEmploymentStatus=e=>/^(active|employed|在職|正常|resigned|terminated|retired|inactive|quit|leave|loa|離職|已離職|退休|退職|資遣|解雇|解僱|留職停薪|留停)$/.test(employmentState(e))||typeof e?.isActive==='boolean'||typeof e?.active==='boolean';
  function isLiveEmployee(e){
-  const state=String(e?.employmentStatus||e?.employeeStatus||e?.employment_status||e?.['在職狀態']||e?.['員工狀態']||e?.status||'').trim().normalize('NFKC').toLowerCase();
+  const state=employmentState(e);
   if(/^(resigned|terminated|retired|inactive|quit|leave|loa|離職|已離職|退休|退職|資遣|解雇|解僱|留職停薪|留停)$/.test(state))return false;
   const date=v=>{const m=String(v||'').trim().replace(/^民國\s*/,'').replace(/年/g,'/').replace(/月/g,'/').replace(/日/g,'').replace(/\./g,'/').match(/^(\d{2,4})[-/](\d{1,2})[-/](\d{1,2})(?:$|[T\s])/);if(!m)return '';let y=Number(m[1]);if(y<1911)y+=1911;return y+'-'+m[2].padStart(2,'0')+'-'+m[3].padStart(2,'0');};
   const terminated=date(e?.terminationDate||e?.['離職日期']),last=date(e?.lastWorkDate||e?.['最後工作日']);
@@ -84,11 +86,11 @@ function createStore(normalizeName=v=>String(v||'').replace(/\s+/g,'')){
   });
   for(const employee of data.employees){
    const id=normId(employee.empId||employee.employeeId||employee.id||employee['工號']);if(!id||id==='ADMIN')continue;
-   const base={id,name:String(employee.name||'').trim(),role:String(employee.jobTitle||employee.deptDetail||employee.role||employee.dept||'AQC').trim(),group:String(employee.group||'不分組').trim(),active:isLiveEmployee(employee)};
+   const base={id,name:String(employee.name||'').trim(),role:String(employee.jobTitle||employee.deptDetail||employee.role||employee.dept||'AQC').trim(),group:String(employee.group||'不分組').trim(),active:isLiveEmployee(employee),employmentVerified:hasEmploymentStatus(employee)};
    const override=overrides.get(id),person=override?{...base,role:override.role||base.role,group:override.group||base.group,baseGroup:base.group}:{...base,baseGroup:base.group};
    const previous=byId.get(id);
    if(previous){
-    if(normalizeName(previous.name)!==normalizeName(person.name)||previous.role!==person.role||previous.group!==person.group)conflicts.add(id);
+    if(normalizeName(previous.name)!==normalizeName(person.name)||previous.role!==person.role||previous.group!==person.group||previous.active!==person.active||previous.employmentVerified!==person.employmentVerified)conflicts.add(id);
     continue;
    }
    byId.set(id,person);
@@ -134,7 +136,7 @@ function createStore(normalizeName=v=>String(v||'').replace(/\s+/g,'')){
   const resolved=effectiveGroup(snapshot,match.id,match.baseGroup||match.group);
   return {group:reportGroup(match,resolved),status:'ok',empId:match.id};
  }
- return {setOwner,apply,applyHistory,needsHistory,lookup,personnel:month=>[...(months.get(month)?.byId.values()||[])].filter(p=>p.active&&aqcRole(p.role)).map(p=>({empId:p.id,name:p.name,group:lookup(month,{empId:p.id}).group})),has:month=>months.has(month),invalidate:month=>months.delete(month),clear:()=>months.clear()};
+ return {setOwner,apply,applyHistory,needsHistory,lookup,personnel:(month,options={})=>[...(months.get(month)?.byId.values()||[])].filter(p=>p.active&&aqcRole(p.role)&&(!options.requireStatus||p.employmentVerified)&&!months.get(month)?.conflicts.has(p.id)).map(p=>({empId:p.id,name:p.name,group:lookup(month,{empId:p.id}).group})),has:month=>months.has(month),invalidate:month=>months.delete(month),clear:()=>months.clear()};
 }
 const api={createStore};
 if(typeof module==='object'&&module.exports)module.exports=api;else {root.P79AqcScheduleGroups=api;root.dispatchEvent?.(new Event('p79-aqc-schedule-groups-ready'));}
