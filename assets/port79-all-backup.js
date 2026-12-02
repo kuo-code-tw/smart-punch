@@ -175,7 +175,7 @@ function render(){
    value.textContent=item.result?'100%':item.running?'…':'0%';
    heading.append(name,value);
    const state=d.createElement('small');
-   state.textContent=item.result?'已核對':item.error?'未完成':item.waiting?'等待資料儲存':item.running?'備份及讀回核對中':'待處理';
+   state.textContent=item.result?(item.result.unchanged?'無異動，已核對既有備份':'備份完成，已核對'):item.error?'未完成：'+item.error:item.waiting?'等待資料儲存':item.running?'備份及讀回核對中':'待處理';
    row.append(heading,state);
    if(item.error){row.title=item.error;row.setAttribute('aria-label',name.textContent+' '+state.textContent+'：'+item.error);}
    return row;
