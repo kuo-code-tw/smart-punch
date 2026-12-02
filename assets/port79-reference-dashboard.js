@@ -82,8 +82,7 @@ function vessels(v){
  const source=Array.isArray(v.vessels)?v.vessels:[];
  const latest=model.latestCompletedVessels(source,Number.MAX_SAFE_INTEGER);
  const countLabel=$('p79DashShipRankingCount');
- const problemCount=latest.filter(s=>s.importIssues?.length).length;
- if(countLabel){countLabel.textContent='本月完工資料 '+latest.length+' 艘 · '+(problemCount?'需核對 '+problemCount+' 艘':'依完工時間排序');countLabel.style.color=problemCount?'#b91c1c':'';}
+ if(countLabel)countLabel.textContent='本月完工資料 '+latest.length+' 艘 · 依完工時間排序';
  const completionLabel=s=>{
   const full=String(s.completedAt||'').match(/^20\d{2}-(\d{2})-(\d{2})T(\d{2}):(\d{2})/);
   if(full)return full[1]+'/'+full[2]+' '+full[3]+':'+full[4];
@@ -92,10 +91,8 @@ function vessels(v){
  };
  if(table)table.innerHTML=latest.length?latest.map((s,i)=>{
   const chinese=p79ImportedChineseShipName(s)||'未提供';
-  const issues=Array.isArray(s.importIssues)?s.importIssues:[];
-  const warning=issues.length?' · 需核對：'+issues.join('；'):'';
-  return '<tr'+(issues.length?' class="p79r-vessel-import-issue" title="'+esc(issues.join('；'))+'"':'')+'><td>'+badge(i+1)+'</td>'+
-   '<td title="'+esc(s.name+' / '+chinese+' / '+s.workingNo+warning)+'"><span class="p79r-vessel-one-line">'+(issues.length?'<span aria-label="匯入資料需核對">⚠ </span>':'')+esc(s.name)+'<span class="p79r-vessel-chinese-name">（'+esc(chinese)+'）</span></span></td>'+
+  return '<tr><td>'+badge(i+1)+'</td>'+
+   '<td title="'+esc(s.name+' / '+chinese+' / '+s.workingNo)+'"><span class="p79r-vessel-one-line">'+esc(s.name)+'<span class="p79r-vessel-chinese-name">（'+esc(chinese)+'）</span></span></td>'+
    '<td title="'+esc(s.wharf||'—')+'">'+esc(s.wharf||'—')+'</td>'+
    '<td>'+fmt(s.moves)+'</td>'+
    '<td title="'+esc(s.completedAt?'WORKING SHEET LASHING 完工：'+s.completedAt.replace('T',' ').slice(0,16):(s.completionDate?'僅記錄完工日期：'+s.completionDate+'；完工時刻未記錄':'正式船舶資料沒有完工日期與時刻'))+'">'+esc(completionLabel(s))+'</td>'+
