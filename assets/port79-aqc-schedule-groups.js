@@ -136,7 +136,7 @@ function createStore(normalizeName=v=>String(v||'').replace(/\s+/g,'')){
   const resolved=effectiveGroup(snapshot,match.id,match.baseGroup||match.group);
   return {group:reportGroup(match,resolved),status:'ok',empId:match.id};
  }
- return {setOwner,apply,applyHistory,needsHistory,lookup,personnel:(month,options={})=>[...(months.get(month)?.byId.values()||[])].filter(p=>p.active&&aqcRole(p.role)&&(!options.requireStatus||p.employmentVerified)&&!months.get(month)?.conflicts.has(p.id)).map(p=>({empId:p.id,name:p.name,group:lookup(month,{empId:p.id}).group})),has:month=>months.has(month),invalidate:month=>months.delete(month),clear:()=>months.clear()};
+ return {setOwner,apply,applyHistory,needsHistory,lookup,personnel:(month,options={})=>[...(months.get(month)?.byId.values()||[])].filter(p=>p.active&&aqcRole(p.role)&&(!options.requireStatus||p.employmentVerified)&&!months.get(month)?.conflicts.has(p.id)).map(p=>({empId:p.id,name:p.name,group:lookup(month,{empId:p.id}).group})),hasEmploymentData:month=>[...(months.get(month)?.byId.values()||[])].some(p=>p.employmentVerified),has:month=>months.has(month),invalidate:month=>months.delete(month),clear:()=>months.clear()};
 }
 const api={createStore};
 if(typeof module==='object'&&module.exports)module.exports=api;else {root.P79AqcScheduleGroups=api;root.dispatchEvent?.(new Event('p79-aqc-schedule-groups-ready'));}
