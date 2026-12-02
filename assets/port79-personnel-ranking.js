@@ -3,7 +3,7 @@
 function rankMonth({month,records=[],roster=[],metrics,groupFor,normalize=v=>String(v||'').replace(/\s+/g,''),sortBy='eff'}){
  if(!/^20\d{2}-(0[1-9]|1[0-2])$/.test(month))return [];
  const people=new Map(),names=new Map();
- const validGroup=g=>/^[ABCD](?:組|班|GROUP)?$/i.test(String(g||'').normalize('NFKC').replace(/\s+/g,''));
+ const validGroup=g=>/^(?:[ABCD](?:組|班|GROUP)?|組長)$/i.test(String(g||'').normalize('NFKC').replace(/\s+/g,''));
  const addGroup=(p,g)=>{
    const group=String(g||'').trim();
    if(validGroup(group)){
