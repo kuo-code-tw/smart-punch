@@ -88,11 +88,11 @@ function rankingStoreInitialization(){
   getPort79Year:()=> '2026',isoTodayLocal:()=> '2026-11-18',
   monthlyRankingRecords:()=>[],currentOperationScheduleStore:()=>({has:()=>true}),
   ensureOperationScheduleGroups:()=>{},p79EnsureFreshOfficialAqcRoster:()=>{},
-  p79AqcHeadcountVerified:true,p79VerifiedAqcReportView:()=>({verified:true,rows:[],persons:[],rosterCount:0,excluded:0}),
+  p79AqcHeadcountVerified:true,systemEmployees:[{employmentStatus:'active'}],p79VerifiedAqcReportView:()=>({verified:true,rows:[],persons:[],rosterCount:0,excluded:0}),
   people:()=>[],workloadRecordMetrics:r=>r,operationGroupForRecord:()=> 'A組',normalizePersonName:s=>s,
   compareDriverNames:(a,b)=>a.localeCompare(b),esc:s=>String(s),monthlyRankingReads:new Map(),
   gcToken:'owner',activeEfficiencyTabName:()=> 'weekly',p79QueueVisibleMonthlyRanking:()=>{}};
- vm.createContext(c);vm.runInContext(fn('renderMonthlyRanking'),c);
+ vm.createContext(c);for(const name of ['p79AqcEmploymentState','p79AqcEmploymentKnown','p79AqcRosterStatusKnown','renderMonthlyRanking'])vm.runInContext(fn(name),c);
  assert.doesNotThrow(()=>c.renderMonthlyRanking(),'complete monthly ranking should not access an uninitialized store');
  assert.match(el('rankingCount').textContent,/2026-11/);
 }
