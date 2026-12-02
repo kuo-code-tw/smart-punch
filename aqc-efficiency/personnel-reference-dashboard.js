@@ -22,9 +22,10 @@
       last=score;return {...p,refRank:rankValue};
     });
   }
+  const groupLabel=g=>g==='組長'?g:g+' 組';
   function renderGroups(persons,groupCode){
     const host=document.getElementById('p79prGroups');if(!host)return;
-    const groups=['A','B','C','D'];
+    const groups=['A','B','C','D','組長'];
     // Keep each group's independent scroll position when filters or live data re-render.
     const scrollPositions=new Map(Array.from(host.querySelectorAll('.p79pr-group-scroll')).map(el=>[el.dataset.group,el.scrollTop]));
     host.innerHTML=groups.map((g,idx)=>{
@@ -32,13 +33,13 @@
       const total=list.reduce((a,p)=>{a.hours+=n(p.hours);a.containers+=n(p.containers);a.hc+=n(p.hc);return a},{hours:0,containers:0,hc:0});
       const eff=total.hours>0?(total.containers+total.hc)/total.hours:null;
       // Display every matching employee, not only the top three; keep ranking order.
-      return '<section class="p79pr-group" aria-label="'+g+' 組">'+
-        '<header class="p79pr-group-head"><b>♟ '+g+' 組</b><span>'+list.length+' 人</span></header>'+
+      return '<section class="p79pr-group" aria-label="'+groupLabel(g)+'">'+
+        '<header class="p79pr-group-head"><b>♟ '+groupLabel(g)+'</b><span>'+list.length+' 人</span></header>'+
         '<div class="p79pr-gstats"><div><div class="num">'+fmt.format(total.containers)+'</div><div class="lbl">櫃數</div></div>'+
         '<div><div class="num">'+h(total.hours)+'</div><div class="lbl">時數</div></div>'+
         '<div><div class="num">'+fmt.format(total.hc)+'</div><div class="lbl">H/C</div></div></div>'+
         '<div class="p79pr-eff"><span>組別平均效率</span><strong>'+(eff===null?'—':f(eff))+'</strong></div>'+
-        '<div class="p79pr-group-scroll" data-group="'+g+'" role="region" tabindex="0" aria-label="'+g+' 組完整人員名單，可使用滑鼠滾輪上下捲動">'+
+        '<div class="p79pr-group-scroll" data-group="'+g+'" role="region" tabindex="0" aria-label="'+groupLabel(g)+'完整人員名單，可使用滑鼠滾輪上下捲動">'+
         '<table><thead><tr><th>姓名</th><th>櫃數</th><th>時數</th><th>效率</th></tr></thead><tbody>'+
         (list.length?list.map(p=>'<tr><td title="'+safe(p.name)+'">'+safe(p.name)+'</td><td>'+fmt.format(p.containers)+'</td><td>'+h(p.hours)+'</td><td>'+(n(p.hours)>0?f(p.eff):'—')+'</td></tr>').join(''):'<tr><td colspan="4">此條件沒有作業人員資料</td></tr>')+
         '</tbody></table></div><div class="p79pr-scroll-hint">↕ 往下捲動查看全部 '+list.length+' 人</div></section>';
@@ -46,7 +47,7 @@
     host.querySelectorAll('.p79pr-group-scroll').forEach(el=>{el.scrollTop=scrollPositions.get(el.dataset.group)||0;});
     const extra=persons.filter(p=>!groupCode(p.group));
     const warning=document.getElementById('p79prGroupWarning');
-    if(warning){warning.hidden=!extra.length;warning.textContent=extra.length?'組別待核對：'+extra.length+' 人尚未能對應正式 A／B／C／D 排班組別，仍納入上方總數與作業明細。':'';}
+    if(warning){warning.hidden=!extra.length;warning.textContent=extra.length?'組別待核對：'+extra.length+' 人尚未能對應正式 A／B／C／D／組長 排班組別，仍納入上方總數與作業明細。':'';}
   }
   function renderTrend(rows,metric,period){
     const host=document.getElementById('p79prDailyChart');if(!host)return;
@@ -89,12 +90,12 @@
   }
   function renderCompare(persons,groupCode){
     const host=document.getElementById('p79prCompareChart');if(!host)return;
-    const groups=['A','B','C','D'].map(g=>{const list=persons.filter(p=>groupCode(p.group)===g),hours=list.reduce((v,p)=>v+n(p.hours),0),containers=list.reduce((v,p)=>v+n(p.containers),0),hc=list.reduce((v,p)=>v+n(p.hc),0);return {g,hours,eff:hours>0?(containers+hc)/hours:null};});
+    const groups=['A','B','C','D','組長'].map(g=>{const list=persons.filter(p=>groupCode(p.group)===g),hours=list.reduce((v,p)=>v+n(p.hours),0),containers=list.reduce((v,p)=>v+n(p.containers),0),hc=list.reduce((v,p)=>v+n(p.hc),0);return {g,hours,eff:hours>0?(containers+hc)/hours:null};});
     const max=Math.max(1,...groups.map(x=>x.eff||0));
-    const colors=['#368bd7','#26ad9a','#9161bf','#e6a14b'];
-    let svg='<svg viewBox="0 0 350 220" role="img" aria-label="A 至 D 組別加權效率比較">';
+    const colors=['#368bd7','#26ad9a','#9161bf','#e6a14b','#64748b'];
+    let svg='<svg viewBox="0 0 350 220" role="img" aria-label="A 至 D 與組長加權效率比較">';
     for(let i=0;i<=4;i++){const yy=190-i*38;svg+='<line x1="34" x2="332" y1="'+yy+'" y2="'+yy+'" stroke="#e9eff6"/><text x="30" y="'+(yy+3)+'" font-size="10" fill="#7f91a9" text-anchor="end">'+f(max*i/4)+'</text>';}
-    groups.forEach((d,i)=>{const bh=(d.eff||0)/max*138,x=65+i*76,y=190-bh;svg+='<rect x="'+x+'" y="'+y.toFixed(1)+'" width="39" height="'+bh.toFixed(1)+'" rx="4" fill="'+colors[i]+'"/><text x="'+(x+19.5)+'" y="'+(y-7).toFixed(1)+'" font-size="12" font-weight="800" text-anchor="middle" fill="#215478">'+(d.eff===null?'—':f(d.eff))+'</text><text x="'+(x+19.5)+'" y="209" text-anchor="middle" font-size="12" fill="#536d89">'+d.g+' 組</text>';});
+    groups.forEach((d,i)=>{const bh=(d.eff||0)/max*138,x=49+i*59,y=190-bh;svg+='<rect x="'+x+'" y="'+y.toFixed(1)+'" width="39" height="'+bh.toFixed(1)+'" rx="4" fill="'+colors[i]+'"/><text x="'+(x+19.5)+'" y="'+(y-7).toFixed(1)+'" font-size="12" font-weight="800" text-anchor="middle" fill="#215478">'+(d.eff===null?'—':f(d.eff))+'</text><text x="'+(x+19.5)+'" y="209" text-anchor="middle" font-size="12" fill="#536d89">'+groupLabel(d.g)+'</text>';});
     host.innerHTML='<div class="p79pr-chart">'+svg+'</svg></div>';
   }
   function renderRanking(persons,groupCode){

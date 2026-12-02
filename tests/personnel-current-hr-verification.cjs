@@ -26,12 +26,12 @@ const before=JSON.stringify(rows);
 const c={
  systemEmployees:employees,p79AqcHeadcountVerified:false,
  normalizePersonName:s=>String(s||'').replace(/\s+/g,''),displayPersonName:s=>String(s||''),
- isAqcEmployee:e=>e.jobTitle==='AQC'&&e.employmentStatus==='active',
+ currentOfficialJobTitle:e=>e.jobTitle,
  workloadRecordMetrics:r=>({hours:2,disc:10,load:2,hc:1,containers:12}),
  personnelGroupCode:v=>/^[ABCD]組$/.test(v)?v[0]:'',
  operationGroupForRecord:r=>r.empId==='A1'?'A組':'B組'
 };
-vm.createContext(c);vm.runInContext(fn('p79VerifiedAqcReportView'),c);
+vm.createContext(c);for(const name of ['p79AqcEmploymentState','p79AqcEmploymentKnown','p79AqcRosterStatusKnown','isAqcEmployee','p79VerifiedAqcReportView'])vm.runInContext(fn(name),c);
 let result=c.p79VerifiedAqcReportView(rows);
 assert.equal(result.verified,false,'cached report alone cannot establish official current AQC headcount');
 assert.equal(result.persons.length,0);assert.equal(result.rows.length,0);
@@ -60,6 +60,33 @@ assert.equal(el('p79prPeople').textContent,'2');
 assert.equal(el('p79prCount').textContent,'9','all historical WORKING REPORT records remain visible after HR verification');
 assert.match(el('p79prFreshness').textContent,/人資在職 AQC 3 人/);
 assert.match(el('p79prFreshness').textContent,/已排除 6 筆/);
+// Independent group leader card, and no assumption of active status from incomplete HR rows.
+assert.equal(c.isAqcEmployee({jobTitle:'組長',employmentStatus:'active'}),true);
+assert.equal(c.isAqcEmployee({jobTitle:'組長',employmentStatus:'resigned'}),false);
+assert.equal(c.isAqcEmployee({jobTitle:'AQC',employmentStatus:'active',terminationDate:'2020-01-01'}),false);
+c.systemEmployees=[{empId:'NO-STATUS',name:'缺少狀態',jobTitle:'AQC'}];
+assert.equal(c.p79AqcRosterStatusKnown(),false);
+assert.equal(c.p79VerifiedAqcReportView(rows).verified,false);
+const store=require('../assets/port79-aqc-schedule-groups.js').createStore();
+const month='2026-12';
+const testEmployees=[
+ {empId:'LEADER',name:'組長甲',jobTitle:'組長',employmentStatus:'active'},
+ {empId:'GROUP',name:'組長乙',jobTitle:'AQC',employmentStatus:'active'},
+ {empId:'ACTIVE',name:'組員',jobTitle:'AQC',employmentStatus:'active'},
+ {empId:'RESIGNED',name:'離職測試',jobTitle:'AQC',employmentStatus:'resigned'},
+ {empId:'OLD',name:'到期測試',jobTitle:'AQC',employmentStatus:'active',terminationDate:'2020-01-01'},
+ {empId:'UNKNOWN',name:'待核對',jobTitle:'AQC'}
+];
+store.apply(month,{ok:true,month,employees:testEmployees,schedules:testEmployees.map(e=>({empId:e.empId,month,schedule:{__personnel:{role:e.jobTitle,group:e.empId==='GROUP'?'組長':'A組'}}}))});
+const roster=store.personnel(month,{requireStatus:true});
+assert.deepEqual(roster.map(p=>p.empId),['LEADER','GROUP','ACTIVE']);
+assert.deepEqual(roster.map(p=>p.group),['組長','組長','A組']);
+window.P79PersonnelReference.render({sourceRows:rows,persons:roster.map(p=>({...p,hours:2,containers:40,hc:0,eff:20})),rosterVerified:true,metrics:c.workloadRecordMetrics,groupCode:g=>g==='組長'?g:g[0]});
+assert.equal((el('p79prGroups').innerHTML.match(/<section class="p79pr-group"/g)||[]).length,5);
+assert.match(el('p79prGroups').innerHTML,/aria-label="組長"/);
+assert.match(el('p79prGroups').innerHTML,/組長甲/);
+assert.match(el('p79prGroups').innerHTML,/組長乙/);
+assert.doesNotMatch(el('p79prGroups').innerHTML,/離職測試|待核對/);
 assert.match(html,/personnel-reference-dashboard\.js\?v=20261117-schedule-roster-v3/,'new script version invalidates previous cached personnel dashboard');
 assert.match(html,/const hrView=p79VerifiedAqcReportView\(rs\)/);
 assert.match(html,/apiGetQuick\('gcGetEmployees',\{\},20000\)/,'current HR roster uses one bounded authenticated dedicated endpoint request');

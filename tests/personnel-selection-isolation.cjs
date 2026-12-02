@@ -14,7 +14,7 @@ el('rankingMonth').value='2026-11';el('weeklyMonthFilter').value='2026-11';el('p
 const c={
  document:{getElementById:el},window:{P79PersonnelRanking:{rankMonth}},
  getPort79Year:()=> '2026',isoTodayLocal:()=> '2026-11-18',
- gcToken:'',records:entries,shipMasters:[],p79AqcHeadcountVerified:true,
+ gcToken:'',records:entries,shipMasters:[],p79AqcHeadcountVerified:true,systemEmployees:[{employmentStatus:'active'}],
  p79VerifiedAqcReportView:rows=>({verified:true,source:'hr',rows}),
  p79ScheduledAqcReportView:()=>({verified:false,rows:[]}),
  people:()=>[{empId:'A',name:'王甲'},{empId:'B',name:'林乙'},{empId:'C',name:'陳丙'}],
@@ -27,7 +27,7 @@ const c={
  Array,String,Date,Number,Map,Set,console
 };
 vm.createContext(c);
-for(const name of ['weeklyFilteredRecords','renderMonthlyRanking'])vm.runInContext(fn(name),c);
+for(const name of ['p79AqcEmploymentState','p79AqcEmploymentKnown','p79AqcRosterStatusKnown','weeklyFilteredRecords','renderMonthlyRanking'])vm.runInContext(fn(name),c);
 c.renderMonthlyRanking();
 assert(el('rankingBody').innerHTML.includes('王甲'));
 assert(!el('rankingBody').innerHTML.includes('林乙'));
@@ -69,6 +69,7 @@ c.rankedPersonnelEfficiencyPersons=ps=>ps.map(p=>({...p,effRank:1}));
 c.vesselLabelForRecord=r=>r.workingNo;
 c.normalizeAqcNo=s=>s||'';
 c.compareWorkingReportChronology=(a,b)=>a.workDate.localeCompare(b.workDate);
+vm.runInContext(fn('personnelRecordRemark'),c);
 vm.runInContext(fn('buildPersonnelStatisticsExcelData'),c);
 el('personStatPerson').value='EMP:A';
 el('weeklyStart').value='2026-11-06';el('weeklyEnd').value='2026-11-06';

@@ -45,7 +45,7 @@ const ctx={window:{},document,Map,Set,Date,Array,
  people:()=>[]
 };
 vm.createContext(ctx);
-for(const name of ['p79ScheduledAqcReportView','p79VerifiedAqcReportView','updateCurrentAqcHeadcount'])
+for(const name of ['p79AqcEmploymentState','p79AqcEmploymentKnown','p79AqcRosterStatusKnown','p79ScheduledAqcReportView','p79VerifiedAqcReportView','updateCurrentAqcHeadcount'])
  vm.runInContext(fn(name),ctx);
 const view=ctx.p79VerifiedAqcReportView(records);
 assert.equal(view.verified,true,'valid schedule AQC roster must not be blocked by failed HR-only API');

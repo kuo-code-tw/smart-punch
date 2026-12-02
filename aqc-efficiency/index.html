@@ -1712,12 +1712,12 @@ html[data-p79-home-vessel-import="1"] #p79WorkspaceTopbar{display:none!important
           <div class="p79pr-kpi mint"><span class="p79pr-icon">⚓</span><div class="p79pr-inner"><div class="p79pr-name">作業櫃數</div><div class="p79pr-value" id="p79prContainers">—</div><div class="p79pr-hint">DISC + LOAD</div></div></div>
           <div class="p79pr-kpi orange"><span class="p79pr-icon">◉</span><div class="p79pr-inner"><div class="p79pr-name">整體效率</div><div class="p79pr-value" id="p79prEff">—</div><div class="p79pr-hint">(櫃數 + H/C) / 時數</div></div></div>
         </div>
-        <div class="p79pr-section-title"><span>▦ A／B／C／D 組別作業一覽</span><small>依所選日期區間統計｜每組顯示效率前三名（同分並列）</small></div>
+        <div class="p79pr-section-title"><span>▦ A／B／C／D／組長 作業一覽</span><small>依所選日期區間統計｜各組依效率排序（同分並列）</small></div>
         <div id="p79prGroups" class="p79pr-groups" aria-live="polite"></div>
         <div id="p79prGroupWarning" class="p79pr-group-alert" role="status" hidden></div>
         <div class="p79pr-panels">
           <section class="p79pr-panel"><div class="p79pr-panel-title">▥ 每日人員作業量與效率趨勢 <span class="sub">所選日期區間</span></div><div id="p79prDailyChart"></div></section>
-          <section class="p79pr-panel"><div class="p79pr-panel-title">▥ A／B／C／D 組別效率比較 <span class="sub">組別加權效率</span></div><div id="p79prCompareChart"></div></section>
+          <section class="p79pr-panel"><div class="p79pr-panel-title">▥ A／B／C／D／組長 效率比較 <span class="sub">組別加權效率</span></div><div id="p79prCompareChart"></div></section>
           <section class="p79pr-panel"><div class="p79pr-panel-title">♟ 人員效率排行 <span class="sub">TOP 5｜同分並列</span></div><table class="p79pr-rank-table"><thead><tr><th>排名</th><th>姓名</th><th>組別</th><th>作業櫃數</th><th>效率</th></tr></thead><tbody id="p79prRankBody"></tbody></table></section>
         </div>
         <div id="personnelGroupCards" hidden></div><div id="personnelUnassigned" hidden></div>
@@ -2183,18 +2183,32 @@ function currentOfficialJobTitle(e){
   ).trim();
 }
 
+function p79AqcEmploymentState(e){
+ return String(e?.employmentStatus||e?.employeeStatus||e?.employment_status||e?.['在職狀態']||e?.['員工狀態']||e?.status||'').trim().normalize('NFKC').toLowerCase();
+}
+function p79AqcEmploymentKnown(e){
+ return /^(active|employed|在職|正常|resigned|terminated|retired|inactive|quit|leave|loa|離職|已離職|退休|退職|資遣|解雇|解僱|留職停薪|留停)$/.test(p79AqcEmploymentState(e))||typeof e?.active==='boolean'||typeof e?.isActive==='boolean';
+}
+function p79AqcRosterStatusKnown(){
+ return p79AqcHeadcountVerified===true&&Array.isArray(systemEmployees)&&systemEmployees.length>0&&systemEmployees.every(p79AqcEmploymentKnown);
+}
 function isAqcEmployee(e){
   if(!e)return false;
   // 現職名冊先依正式人資狀態過濾；離職／留停者即使仍保留 AQC 職稱也不可計入目前人數。
   const employmentState=String(e.employmentStatus||e.employeeStatus||e.employment_status||e['在職狀態']||e['員工狀態']||e.status||'').trim().normalize('NFKC').toLowerCase();
   if(/^(?:resigned|terminated|retired|inactive|quit|leave|loa|離職|已離職|退休|退職|資遣|解雇|解僱|留職停薪|留停)$/.test(employmentState))return false;
 
+  const date=v=>{const m=String(v||'').trim().replace(/^民國\s*/,'').replace(/年/g,'/').replace(/月/g,'/').replace(/日/g,'').replace(/\./g,'/').match(/^(\d{2,4})[-/](\d{1,2})[-/](\d{1,2})(?:$|[T\s])/);if(!m)return '';let y=Number(m[1]);if(y<1911)y+=1911;return y+'-'+m[2].padStart(2,'0')+'-'+m[3].padStart(2,'0');};
+  const today=new Intl.DateTimeFormat('sv-SE',{timeZone:'Asia/Taipei',year:'numeric',month:'2-digit',day:'2-digit'}).format(new Date());
+  const end=date(e.terminationDate||e['離職日期']),last=date(e.lastWorkDate||e['最後工作日']);
+  if(e.active===false||e.isActive===false||end&&end<=today||last&&last<today)return false;
+
   // v2026.09.26.25：
   // 「目前職稱」優先於舊部門、歷史作業、舊分組文字。
   // 例如員工已從 AQC 調任 ARMG，就不能因為部門/歷史資料仍含 AQC 而繼續顯示在 AQC 人員頁。
   const currentJob=currentOfficialJobTitle(e).toUpperCase();
   if(currentJob){
-    return currentJob.includes('AQC');
+    return currentJob.includes('AQC')||/^(?:副)?組長$/.test(currentJob);
   }
 
   // 只有人資主檔真的沒有職稱欄位時，才用部門做舊資料備援。
@@ -2230,7 +2244,7 @@ function people(){
 }
 function updateCurrentAqcHeadcount(){
   const el=document.getElementById('kpiPeople');if(!el)return;
-  if(p79AqcHeadcountVerified){
+  if(p79AqcRosterStatusKnown()){
     el.textContent=String(people().length);
     el.title='依最新人資主檔計算在職 AQC 人數（不含離職與留停）';
     return;
@@ -2238,8 +2252,8 @@ function updateCurrentAqcHeadcount(){
   // Employee status comes from the authenticated monthly schedule roster,
   // never from old WORKING REPORT names or old local personnel caches.
   const month=(typeof isoTodayLocal==='function'?isoTodayLocal():new Date().toISOString().slice(0,10)).slice(0,7),store=typeof currentOperationScheduleStore==='function'?currentOperationScheduleStore():null;
-  const verified=store?.has(month)&&operationScheduleReads.get(month)?.status==='ready';
-  el.textContent=verified?String(store.personnel(month).length):'—';
+  const verified=store?.has(month)&&store.hasEmploymentData?.(month)&&operationScheduleReads.get(month)?.status==='ready';
+  el.textContent=verified?String(store.personnel(month,{requireStatus:true}).length):'—';
   el.title=verified?'依當月正式排班表 AQC 在職人員統計；人資端仍可另行核對':
     '正在讀取當月正式排班編組，不以歷史作業紀錄推算人數';
 }
@@ -7570,7 +7584,7 @@ function renderMonthlyRanking(){
   const store=currentOperationScheduleStore();
   ensureOperationScheduleGroups(sourceRows.length?sourceRows:[{workDate:period.start||month+'-01'}]);
   if(typeof p79EnsureFreshOfficialAqcRoster==='function')p79EnsureFreshOfficialAqcRoster();
-  const verified=p79AqcHeadcountVerified?p79VerifiedAqcReportView(sourceRows):p79ScheduledAqcReportView(sourceRows,month);
+  const verified=p79AqcRosterStatusKnown()?p79VerifiedAqcReportView(sourceRows):p79ScheduledAqcReportView(sourceRows,month);
   const rangeLabel=period.custom?(period.start===period.end?period.start:period.start+' ～ '+period.end):month+' 整月';
   if(!verified.verified){
     body.innerHTML='<tr><td colspan="12" class="p-5 text-amber-700">正在核對正式 AQC 名冊；不會顯示未經確認的全員名單。</td></tr>';
@@ -7707,6 +7721,7 @@ function setWeeklyGroupFilter(groupNameValue){
 }
 
 function personnelGroupCode(value){
+  if(/^(?:AQC[\s(（／/・·:\-]*)?(?:副)?組長[)）]?$/.test(String(value||'').normalize('NFKC').trim().toUpperCase()))return '組長';
   const match=String(value||'').normalize('NFKC').toUpperCase().replace(/\s+/g,'').match(/^([ABCD])(?:組|班|GROUP)?$/);
   return match?match[1]:'';
 }
@@ -7733,7 +7748,7 @@ function rankedPersonnelEfficiencyPersons(list){
 }
 function renderPersonnelGroupCards(persons){
   const box=document.getElementById('personnelGroupCards');if(!box)return;
-  const groups={A:[],B:[],C:[],D:[]},unassigned=[];
+  const groups={A:[],B:[],C:[],D:[],'組長':[]},unassigned=[];
   for(const person of persons){const code=personnelGroupCode(person.group);if(code)groups[code].push(person);else unassigned.push(person);}
   const rows=list=>rankedPersonnelEfficiencyPersons(list).map(p=>`<tr>
     <td class="p79-rank" title="${p.effRank===null?'無有效時數':'效率排名：'+p.effRank}">${p.effRank===null?'—':'第'+p.effRank+'名'}</td>
@@ -7744,11 +7759,11 @@ function renderPersonnelGroupCards(persons){
     <td>${p.hours>0?p.eff.toFixed(2):'—'}</td>
   </tr>`).join('');
   const table=list=>`<div class="p79-compact-efficiency"><table class="tbl p79-group-table w-full text-center"><colgroup><col style="width:10%"><col style="width:24%"><col style="width:17%"><col style="width:15%"><col style="width:17%"><col style="width:17%"></colgroup><thead><tr><th title="效率排名">名次</th><th>工號</th><th>姓名</th><th>時數</th><th>櫃數</th><th>效率</th></tr></thead><tbody>${rows(list)||'<tr><td colspan="6" class="p-2 text-slate-400">此期間沒有作業紀錄</td></tr>'}</tbody></table></div>`;
-  const colors={A:'border-indigo-200 bg-indigo-50',B:'border-emerald-200 bg-emerald-50',C:'border-amber-200 bg-amber-50',D:'border-rose-200 bg-rose-50'};
+  const colors={A:'border-indigo-200 bg-indigo-50',B:'border-emerald-200 bg-emerald-50',C:'border-amber-200 bg-amber-50',D:'border-rose-200 bg-rose-50','組長':'border-slate-200 bg-slate-50'};
   if(!document.getElementById('p79CompactEfficiencyStyle')){const style=document.createElement('style');style.id='p79CompactEfficiencyStyle';style.textContent='';document.head.appendChild(style);}
   box.innerHTML=Object.entries(groups).map(([code,list])=>{
     const hours=list.reduce((v,p)=>v+p.hours,0),containers=list.reduce((v,p)=>v+p.containers,0),hc=list.reduce((v,p)=>v+p.hc,0),count=list.length;
-    return `<section class="rounded-xl border ${colors[code]} overflow-hidden" aria-label="${code}組"><div class="p79-group-head"><div class="flex justify-between items-center"><h3 class="font-black">${code}組</h3><span class="p79-group-count">${count} 人</span></div><div class="p79-group-meta text-slate-600">${containers} 櫃・${hours.toFixed(2)} 小時・效率 ${hours>0?((containers+hc)/hours).toFixed(2):'—'}</div></div>${table(list)}</section>`;
+    return `<section class="rounded-xl border ${colors[code]} overflow-hidden" aria-label="${code==='組長'?code:code+'組'}"><div class="p79-group-head"><div class="flex justify-between items-center"><h3 class="font-black">${code==='組長'?code:code+'組'}</h3><span class="p79-group-count">${count} 人</span></div><div class="p79-group-meta text-slate-600">${containers} 櫃・${hours.toFixed(2)} 小時・效率 ${hours>0?((containers+hc)/hours).toFixed(2):'—'}</div></div>${table(list)}</section>`;
   }).join('');
   const other=document.getElementById('personnelUnassigned');
   if(other)other.innerHTML=unassigned.length?`<div class="border border-amber-200 rounded-xl p-2"><div class="font-bold text-amber-800 text-xs mb-2">組別待核對（${unassigned.length} 人，含未載入或未對應排班）</div>${table(unassigned)}</div>`:'';
@@ -7769,8 +7784,8 @@ function p79ScheduledAqcReportView(sourceRows,preferredMonth=''){
   if(!store)return {verified:false,rows:[],persons:[],rosterCount:0,excluded:source.length,source:'schedule'};
   const byMonth=new Map(),all=new Map();
   for(const month of months){
-    if(!store.has(month)||operationScheduleReads.get(month)?.status!=='ready')continue;
-    const roster=store.personnel(month).filter(p=>!!p.name&&!!p.empId);
+    if(!store.has(month)||!store.hasEmploymentData?.(month)||operationScheduleReads.get(month)?.status!=='ready')continue;
+    const roster=store.personnel(month,{requireStatus:true}).filter(p=>!!p.name&&!!p.empId);
     const ids=new Map(roster.map(p=>[String(p.empId).trim().toUpperCase(),p]));
     const names=new Map();
     for(const p of roster){
@@ -7816,7 +7831,7 @@ function p79ScheduledAqcReportView(sourceRows,preferredMonth=''){
 }
 function p79VerifiedAqcReportView(sourceRows){
   const rows=Array.isArray(sourceRows)?sourceRows:[];
-  if(p79AqcHeadcountVerified!==true)return typeof p79ScheduledAqcReportView==='function'?p79ScheduledAqcReportView(rows):{verified:false,rows:[],persons:[],rosterCount:0,excluded:rows.length};
+  if(!p79AqcRosterStatusKnown())return typeof p79ScheduledAqcReportView==='function'?p79ScheduledAqcReportView(rows,typeof personnelStatisticsPeriod==='function'?personnelStatisticsPeriod().month:''):{verified:false,rows:[],persons:[],rosterCount:0,excluded:rows.length};
   const official=Array.isArray(systemEmployees)?systemEmployees:[];
   const employeeId=e=>String(e?.empId||e?.employeeId||e?.id||e?.['工號']||e?.attNo||e?.attendanceNo||e?.attendanceId||e?.['考勤號碼']||'').trim().toUpperCase();
   const employeeName=e=>String(e?.name||e?.employeeName||e?.['姓名']||'').trim();
@@ -17084,7 +17099,7 @@ C.mountRange({startId:'shipEditFirstDate',endId:'shipEditLastDate',label:'作業
 
 });
 </script>
-<script src="../assets/port79-aqc-schedule-groups.js?v=20261117-schedule-history-v4"></script>
+<script src="../assets/port79-aqc-schedule-groups.js?v=20261117-schedule-history-v4&leader=20261202-v1"></script>
 <script src="../assets/port79-vessel-monthly-report.js?v=20261102-operation-count-hide-zeros-v1"></script>
 <script src="../assets/port79-seven-top.js?v=20261109-working-sheet-service&org=20261112-unit-source-v2&menu=20261113-terminal-system-v1&auth=20261115-recovery-v2&sidebar=20261130-settings-role-v1"></script>
 
@@ -17237,7 +17252,7 @@ body[data-p79-system="efficiency"] #summaryDashboardTable :is(th,td):nth-child(1
 <script defer src="../assets/port79-aqc-daily-active.js?v=20261111-active-days-desc-v3"></script>
 <link rel="stylesheet" href="../assets/port79-management-workspace.css?v=20261030-compact-content-v1&menu=20261112-clean-v1&nav=20261117-dark-original-v2&harbor=20261117-restored-v1&brand=20261117-restore-v2&ui=20261117-white-reference-v2&theme=20261117-dark-sidebar-coherent-v1">
 <link rel="stylesheet" href="./vessel-tab-palette.css?v=20261109-v115">
-<link rel="stylesheet" href="./personnel-reference-dashboard.css?v=20261126-remark-v1">
+<link rel="stylesheet" href="./personnel-reference-dashboard.css?v=20261126-remark-v1&leader=20261202-v1">
 <script src="../assets/port79-management-workspace.js?v=20261115-shared-user-activity-v3&nav=20261117-dark-original-v1&brand=20261117-restore-v2&contrast=20261117-inline-v2&ui=20261117-white-reference-v1&sidebar=20261130-settings-role-v1"></script>
 <script>
 /* Gate management shows the designed dashboard and keeps the original importer. */
@@ -17286,7 +17301,7 @@ window.addEventListener('load',function(){
 #p79GateImportDialogStatus[data-kind="success"]{color:#047857}
 .p79-gate-dialog-actions{display:flex;justify-content:flex-end}
 </style>
-<script src="./personnel-reference-dashboard.js?v=20261117-schedule-roster-v3&dates=20261118-full-month-v2"></script>
+<script src="./personnel-reference-dashboard.js?v=20261117-schedule-roster-v3&dates=20261118-full-month-v2&leader=20261202-v1"></script>
 <script src="../assets/port79-gate-dialog.js?v=20261110-parent-dialog-v6"></script>
 <link rel="stylesheet" href="./driver-workstation-dashboard.css?v=20261117-trend-v3">
 <script src="../assets/port79-working-clock.js?v=20261125-v1"></script>
