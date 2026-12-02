@@ -62,24 +62,29 @@ body[data-p79-system="history"] .picker .p79-umnav-label{
 <body data-p79-system="history">
 <header class="top"><div class="topin"><div class="brand"><div class="logo">🗄️</div><div><div class="title">歷史資料中心</div><div class="sub">考勤歷史・排班歷史・船舶歷史｜已讀月份會保存在本機</div></div></div><nav class="nav"><a href="../attendance/">🕒 考勤</a><a href="../work-hours/">📊 工時統計</a><a href="../leave/">📝 請假</a><a href="../schedule/">📅 排班</a><a href="../aqc-efficiency/">🚢 效率</a><a href="../hr/">👥 人資</a><a class="active" href="./">🗄️ 歷史資料</a><a href="../">⌂ 首頁</a></nav></div></header>
 <main class="wrap">
-<section class="hero"><div><h1>歷史資料集中查詢</h1><p>歷史資料直接從 Google Drive 的「79號碼頭－出勤資料／排班資料／船舶資料」年度試算表讀取；第一次讀取後會保存本機快取。</p></div><div class="picker"><input id="month" type="month"><button id="loadBtn" type="button">讀取月份</button></div></section>
-<div class="history-excel-bar">
-<button type="button" id="historyBackupNow" disabled title="備份連線尚未就緒">☁️ 一鍵備份整月資料</button>
-<span id="historyBackupStatus" role="status">即時備份尚未啟用</span>
-<button type="button" id="historyExportExcel" disabled>📥 匯出考勤歷史</button>
-<button type="button" id="historyExcelTemplate">📄 匯出考勤歷史範本</button>
-<button type="button" id="historyImportExcel">📤 匯入考勤歷史核對</button>
-<input type="file" id="historyExcelFile" accept=".xlsx,.xls" hidden>
-<span id="historyExcelMessage" aria-live="polite">先讀取月份，再匯出或比對</span>
-</div>
-<section id="historyDrivePanel" class="history-excel-bar" hidden aria-label="Google雲端硬碟年月備份下載">
-<strong>Google 雲端硬碟年月備份</strong>
-<label>備份年份 <input id="historyDriveYear" type="number" min="2000" max="2099" step="1" aria-label="備份年份" style="width:100px"></label>
-<label>備份月份 <select id="historyDriveMonth" aria-label="備份月份"><option value="">整年度</option><option value="01">01月</option><option value="02">02月</option><option value="03">03月</option><option value="04">04月</option><option value="05">05月</option><option value="06">06月</option><option value="07">07月</option><option value="08">08月</option><option value="09">09月</option><option value="10">10月</option><option value="11">11月</option><option value="12">12月</option></select></label>
-<button id="historyDriveFind" type="button">查詢雲端備份</button>
-<a id="historyDriveOpen" hidden target="_blank" rel="noopener">開啟雲端備份下載</a>
-<span id="historyDriveStatus" role="status"></span>
-<small>依備份建立年月分類；檔案可能包含新舊資料。上方「歷史資料月份」與原有匯出功能仍依資料所屬月份查詢。</small>
+<section class="hero history-compact" id="historyCompactToolbar" aria-label="歷史資料操作工具列">
+  <div class="history-toolbar-main">
+    <h1 title="歷史資料直接從 Google Drive 年度試算表讀取；第一次讀取後會保存本機快取。">歷史資料集中查詢</h1>
+    <div class="picker" aria-label="歷史資料所屬月份"><input id="month" type="month" aria-label="歷史資料月份"><button id="loadBtn" type="button">讀取月份</button></div>
+    <div class="history-compact-group" aria-label="備份及試算表操作">
+      <button type="button" id="historyBackupNow" disabled title="備份連線尚未就緒">整月備份</button>
+      <button type="button" id="historyExportExcel" disabled title="匯出考勤歷史">匯出歷史</button>
+      <button type="button" id="historyExcelTemplate" title="匯出考勤歷史範本">匯出範本</button>
+      <button type="button" id="historyImportExcel" title="匯入考勤歷史核對">匯入核對</button>
+      <input type="file" id="historyExcelFile" accept=".xlsx,.xls" hidden>
+    </div>
+    <section id="historyDrivePanel" class="history-compact-group history-drive-compact" hidden aria-label="Google雲端硬碟年月備份下載">
+      <strong title="依備份建立年月分類；與歷史資料所屬月份不同。">備份年月</strong>
+      <input id="historyDriveYear" type="number" min="2000" max="2099" step="1" aria-label="備份年份" title="備份建立年份">
+      <select id="historyDriveMonth" aria-label="備份月份"><option value="">整年度</option><option value="01">01月</option><option value="02">02月</option><option value="03">03月</option><option value="04">04月</option><option value="05">05月</option><option value="06">06月</option><option value="07">07月</option><option value="08">08月</option><option value="09">09月</option><option value="10">10月</option><option value="11">11月</option><option value="12">12月</option></select>
+      <button id="historyDriveFind" type="button" title="依備份建立年月查詢 Google 雲端硬碟資料夾">查詢雲端備份</button>
+    </section>
+  </div>
+  <div class="history-toolbar-feedback" id="historyToolbarFeedback" hidden>
+    <span id="historyBackupStatus" role="status">即時備份尚未啟用</span>
+    <span id="historyExcelMessage" aria-live="polite">先讀取月份，再匯出或比對</span>
+    <span id="historyDriveFeedback" hidden><a id="historyDriveOpen" hidden target="_blank" rel="noopener">開啟雲端備份下載</a> <span id="historyDriveStatus" role="status"></span></span>
+  </div>
 </section>
 <div id="historyImportPreview" class="history-import-preview" hidden></div>
 <div class="tabs"><button class="tab active" data-type="attendance"><strong>🕒 考勤歷史</strong><small>依月份讀取完整考勤紀錄</small></button><button class="tab" data-type="schedule"><strong>📅 排班歷史</strong><small>依月份查看人員班表</small></button><button class="tab" data-type="vessel"><strong>🚢 船舶歷史</strong><small>依月份讀取船舶主檔與作業明細</small></button></div>
@@ -345,9 +350,9 @@ C.mountMonth({inputId:'month'});
    const exportButton=document.getElementById('historyExportExcel');
    const importButton=document.getElementById('historyImportExcel');
    const templateButton=document.getElementById('historyExcelTemplate');
-   if(exportButton)exportButton.textContent='📥 匯出'+name;
-   if(importButton)importButton.textContent='📤 匯入'+name+'核對';
-   if(templateButton)templateButton.textContent='📄 匯出'+name+'範本';
+   if(exportButton){exportButton.textContent='匯出歷史';exportButton.title='匯出'+name;}
+   if(importButton){importButton.textContent='匯入核對';importButton.title='匯入'+name+'核對';}
+   if(templateButton){templateButton.textContent='匯出範本';templateButton.title='匯出'+name+'範本';}
  }
  document.querySelectorAll('.tabs .tab').forEach(el=>el.addEventListener('click',()=>queueMicrotask(update)));
  update();
@@ -356,5 +361,50 @@ C.mountMonth({inputId:'month'});
 <link rel="stylesheet" href="../assets/port79-management-workspace.css?v=20261030-compact-content-v1&menu=20261112-clean-v1&nav=20261117-dark-original-v2&harbor=20261117-restored-v1&brand=20261117-restore-v2&ui=20261117-white-reference-v2&theme=20261117-dark-sidebar-coherent-v1">
 <script src="../assets/port79-management-workspace.js?v=20261115-shared-user-activity-v3&nav=20261117-dark-original-v1&brand=20261117-restore-v2&contrast=20261117-inline-v2&ui=20261117-white-reference-v1&sidebar=20261130-settings-role-v1"></script>
 <script defer src="../assets/port79-history-drive.js?v=20261116-drive-year-month-v1"></script>
+<style id="p79-history-compact-toolbar-20261202">
+html body[data-p79-system="history"] #historyCompactToolbar{display:block;min-width:0;padding:8px 10px!important;border-radius:12px!important;margin:0 0 8px;box-shadow:none;}
+#historyCompactToolbar .history-toolbar-main{display:flex;align-items:center;gap:8px;flex-wrap:nowrap;overflow-x:auto;min-width:0;scrollbar-width:thin;padding:2px;}
+html body[data-p79-system="history"] #historyCompactToolbar h1{flex:0 0 auto;font-size:14px!important;margin:0;white-space:nowrap;font-weight:900;color:inherit;}
+#historyCompactToolbar .picker,#historyCompactToolbar .history-compact-group{display:flex;align-items:center;gap:5px;flex:0 0 auto;flex-wrap:nowrap;width:auto;min-width:0;}
+#historyCompactToolbar .history-compact-group{padding-left:8px;border-left:1px solid var(--line,#dbe3ee);}
+#historyCompactToolbar #historyDrivePanel{flex-wrap:nowrap;gap:5px;}
+#historyCompactToolbar [hidden]{display:none!important;}
+#historyCompactToolbar button,#historyCompactToolbar input:not([type="file"]),#historyCompactToolbar select{font:inherit;font-size:12px;font-weight:700;min-height:32px;height:32px;border-radius:8px;white-space:nowrap;flex:0 0 auto;}
+#historyCompactToolbar button{border:0;padding:0 10px;background:#334155;color:#fff;cursor:pointer;}
+#historyCompactToolbar button:disabled{opacity:.45;cursor:not-allowed;}
+#historyCompactToolbar button:focus-visible,#historyCompactToolbar input:focus-visible,#historyCompactToolbar select:focus-visible{outline:2px solid #2563eb;outline-offset:2px;}
+#historyCompactToolbar #historyBackupNow{background:#047857;}
+#historyCompactToolbar #loadBtn,#historyCompactToolbar #historyDriveFind{background:#0f172a;}
+#historyCompactToolbar .picker .p79-umnav{min-width:0;width:auto;gap:4px;padding:2px;flex:0 0 auto;}
+html body[data-p79-system="history"] #historyCompactToolbar .picker .p79-umnav button{width:28px;height:28px;min-height:28px;padding:0;font-size:18px;}
+#historyCompactToolbar .p79-umnav-label{min-width:96px;font-size:12px;}
+#historyCompactToolbar .history-drive-compact strong{font-size:11px;white-space:nowrap;font-weight:700;}
+#historyCompactToolbar #historyDriveYear,#historyCompactToolbar #historyDriveMonth{background:var(--p79-w-panel,#fff);color:var(--p79-w-text,var(--text,#0f172a));border:1px solid var(--line,#dbe3ee);padding:0 5px;}
+#historyCompactToolbar #historyDriveYear{width:72px;}
+#historyCompactToolbar #historyDriveMonth{width:74px;}
+#historyCompactToolbar .history-toolbar-feedback{display:flex;flex-wrap:wrap;align-items:center;gap:4px 12px;padding:5px 2px 0;font-size:12px;line-height:1.5;color:inherit;overflow-wrap:anywhere;}
+#historyCompactToolbar .history-toolbar-feedback a{font-weight:800;text-decoration:underline;color:inherit;}
+#historyCompactToolbar .history-toolbar-feedback span{font-size:12px;}
+@media(max-width:760px){#historyCompactToolbar .history-toolbar-main{flex-wrap:wrap;overflow-x:visible;row-gap:6px;}#historyCompactToolbar .history-compact-group,#historyCompactToolbar #historyDrivePanel{flex-wrap:wrap;max-width:100%;padding-left:0;border-left:0;}#historyCompactToolbar .picker{max-width:100%;flex-wrap:wrap;}}
+</style>
+<script id="p79-history-compact-feedback-20261202">
+(function(){
+  const $=id=>document.getElementById(id);
+  const backup=$('historyBackupStatus'),excel=$('historyExcelMessage'),drive=$('historyDrivePanel'),driveStatus=$('historyDriveStatus'),driveLink=$('historyDriveOpen'),driveFeedback=$('historyDriveFeedback'),feedback=$('historyToolbarFeedback'),button=$('historyBackupNow');
+  const idleBackup=new Set(['即時備份尚未啟用','一次備份所選月份的考勤、班表、船舶；保留原始資料']);
+  function sync(){
+    backup.hidden=idleBackup.has(backup.textContent.trim())&&!backup.querySelector('a');
+    excel.hidden=excel.textContent.trim()==='先讀取月份，再匯出或比對';
+    driveFeedback.hidden=drive.hidden||(!driveStatus.textContent.trim()&&driveLink.hidden);
+    feedback.hidden=backup.hidden&&excel.hidden&&driveFeedback.hidden;
+    button.title=button.disabled?'備份連線尚未就緒或正在執行':'一次備份所選月份的考勤、班表、船舶；保留原始資料';
+  }
+  const observer=new MutationObserver(sync);
+  [backup,excel,driveStatus].forEach(el=>observer.observe(el,{childList:true,subtree:true,characterData:true}));
+  [drive,driveLink].forEach(el=>observer.observe(el,{attributes:true,attributeFilter:['hidden']}));
+  observer.observe(button,{attributes:true,attributeFilter:['disabled']});
+  sync();
+})();
+</script>
 </body></html>
 
