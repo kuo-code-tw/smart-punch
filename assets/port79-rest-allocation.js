@@ -60,7 +60,7 @@ function p79RestElectionQuotaExcluded(date,roster={},meta=roster.__meta?.[date]|
   return overlap&&report.planned===true&&['例','休','國'].includes(report.category)&&
     (/每月未休假加班|每月未休假預排|未休假加班預排/.test(String(report.note||'')+' '+String(meta.note||''))||meta.restQuotaOvertime===true);
 }
-function p79AllocateRestMonth(schedule,meta,month,excludedDates=[],employmentStart='',employmentEnd='',nationalExcludedDates=[],typhoonDates=[],observedOffDates=[],quotaExemptReportDates=[],cycleStart='') {
+function p79AllocateRestMonth(schedule,meta,month,excludedDates=[],employmentStart='',employmentEnd='',nationalExcludedDates=[],typhoonDates=[],observedOffDates=[],quotaExemptReportDates=[],cycleStart='',approvedLeaveDates=[]) {
   const quota=p79RestQuota(month), result=JSON.parse(JSON.stringify(meta||{})), excluded=new Set(excludedDates),nationalBlocked=new Set(nationalExcludedDates),typhoonProtected=new Set(typhoonDates);
   // A fully checked no-punch work shift is shown as 休 in the roster. Reconcile it
   // with the SAME quota allocator instead of letting the UI count an extra 休
@@ -68,6 +68,10 @@ function p79AllocateRestMonth(schedule,meta,month,excludedDates=[],employmentSta
   // Caller supplies only evidence-verified no-punch dates; never infer from a
   // blank or pending attendance record inside this pure allocator.
   const observedOff=new Set(observedOffDates),quotaExempt=new Set(quotaExemptReportDates);
+  // An approved leave is a legitimate covered date, even if its roster cell
+  // was removed when leave was approved. Never fill a genuinely unplanned date.
+  const approvedLeave=new Set(approvedLeaveDates);
+  for(const date of approvedLeave)excluded.add(date);
   for(const date of Object.keys(schedule||{})){
     if(!date.startsWith(month+'-')||!p79RestElectionQuotaExcluded(date,schedule,result[date]||{}))continue;
     excluded.add(date);nationalBlocked.add(date);quotaExempt.add(date);
@@ -122,7 +126,7 @@ function p79AllocateRestMonth(schedule,meta,month,excludedDates=[],employmentSta
   quota.counts=quota.slots.reduce((a,s)=>(a[s.category]++,a),{'例':0,'休':0,'國':0});
   hasExampleSurplus=dates.filter(date=>isSavedExample(date)&&
     !excluded.has(date)&&!typhoonProtected.has(date)&&!quotaExempt.has(date)).length>quota.counts.例;
-  if(dates.some(d=>!schedule[d]))throw new Error('本月有未排班日期，請補齊班表後再配對');
+  if(dates.some(d=>!String(schedule[d]||'').trim()&&!approvedLeave.has(d)))throw new Error('本月有未排班日期，請補齊班表後再配對');
   // Clear stale unapproved national classifications on the calculation copy.
   // Never rewrite the saved roster or a locked/confirmed report.
   if(noNationalQuota)for(const date of dates){
