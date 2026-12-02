@@ -130,18 +130,20 @@ function displayScope(){
  try{const s=JSON.parse(sessionStorage.getItem('port79_user_session')||sessionStorage.getItem('admin_session')||'null');
  return JSON.stringify([s?.systemPermissions||{},s?.dataScope||{},s?.dataScopeJobs||{}]);}catch(_){return '';}
 }
-async function put(row){
+async function put(row,options={}){
  if(currentViewerRow(row))row={...row,displayScope:row.displayScope??displayScope(),cacheEndpoint:row.cacheEndpoint??gasUrl()};
  rememberMemory(row);
  const disk=mirrorSnapshot(row);
- try{await putLocal(row);return true}catch(error){
+ try{await putLocal(row,options);return true}catch(error){
   // IndexedDB 失敗時不可等待延後計時器；立刻將待寫資料實際落盤作為備援。
   await loadFolder().catch(()=>null);await Promise.resolve();await flushFolder();if(await disk)return true;throw error
  }
 }
-async function putLocal(row){
+async function putLocal(row,options={}){
  const db=await openDb();
- const replacingAttendance=row.data?.fullDatabase&&row.key===systemKey('attendance');
+ // A verified unchanged full database must not evict the small month preview.
+ // A real replacement (including a changed revision) retains existing invalidation.
+ const replacingAttendance=!options.preserveAttendancePreview&&row.data?.fullDatabase&&row.key===systemKey('attendance');
  const previewKey=row.key+'|startup-preview';
  if(replacingAttendance)forgetMemory(previewKey);
  return new Promise((resolve,reject)=>{
@@ -984,8 +986,8 @@ async function readScheduleMonthDelta(month,options={}){
   return readMonthDelta('getScheduleDataSecure',month,row?.data,options);
  }finally{clearTimeout(timer);}
 }
-async function saveSystemSnapshot(sys,data){
- await put({key:systemKey(sys),kind:'system',system:sys,savedAt:Date.now(),size:safeSize(data),data});
+async function saveSystemSnapshot(sys,data,options={}){
+ await put({key:systemKey(sys),kind:'system',system:sys,savedAt:Date.now(),size:safeSize(data),data},options);
  return data;
 }
 function attendanceRecordStableKey(r){
@@ -1090,10 +1092,28 @@ async function readAttendanceDatabase(targetSys='attendance',onProgress,readOpti
    const confirmed=await fetchJson('getSyncMeta',{token:t},'',readOptions).catch(error=>{if(['P79_AUTH','P79_TRANSPORT'].includes(error?.code))throw error;return null;});
   verifyAttendanceDownloadContext(expected);
    if(String(confirmed?.revision||'')===String(before.revision)){
-   // The revision was checked twice; renew the persisted verification timestamp,
-   // otherwise every later startup re-enters the expired-cache download path.
-   if(!Array.isArray(readOptions.authorizedSystems)||readOptions.authorizedSystems.includes('attendance'))await saveSystemSnapshot('attendance',old);
-   if(!Array.isArray(readOptions.authorizedSystems)||readOptions.authorizedSystems.includes('workhours'))await saveSystemSnapshot('workhours',old);
+   // The exact cloud revision, months and scoped roster were checked twice.
+   // On automatic startup, a still-valid local full snapshot needs no rewrite.
+   // Refresh its timestamp before the 24-hour reuse window expires, or after
+   // a local edit; an unchanged verified snapshot does not invalidate the preview.
+   const canKeepAttendance=readOptions.checkOnly===true&&previous.savedAt>=stamp&&
+    Date.now()-Number(previous.savedAt)<12*60*60*1000;
+   if((!Array.isArray(readOptions.authorizedSystems)||readOptions.authorizedSystems.includes('attendance'))&&!canKeepAttendance)
+    await saveSystemSnapshot('attendance',old,{preserveAttendancePreview:previous.savedAt>=stamp});
+   if(!Array.isArray(readOptions.authorizedSystems)||readOptions.authorizedSystems.includes('workhours')){
+    // Startup prepares the real workhours month separately when authorized.
+    // Keep the original full mirror behavior for manual downloads and older callers.
+    const reuseWorkhours=readOptions.checkOnly===true&&canKeepAttendance&&
+     await getDisplaySnapshot('workhours',{timeoutMs:1500}).catch(()=>null);
+    verifyAttendanceDownloadContext(expected);
+    if(!reuseWorkhours||reuseWorkhours.data?.fullDatabase!==true||
+       reuseWorkhours.data?.sourceRevision!==old.sourceRevision||
+       !Array.isArray(reuseWorkhours.data?.monthStats)||
+       reuseWorkhours.data.monthStats.length!==months.length||
+       !months.every(m=>reuseWorkhours.data.monthStats.some(x=>x.month===m&&x.ok===true))||
+       Date.now()-Number(reuseWorkhours.savedAt)>=12*60*60*1000)
+     await saveSystemSnapshot('workhours',old);
+   }
    onProgress?.('attendance',months.length,months.length,'reused','雲端版本未變，重用電腦完整快取（未下載月份）');
    if(targetSys==='attendance'||targetSys==='workhours')await applyAttendanceSnapshotToPage(old,true);
    return {...old,reusedCache:true};
