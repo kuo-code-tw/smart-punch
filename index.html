@@ -686,7 +686,16 @@ html[data-theme="dark"] .p79-yard-count-line>span{color:#18314e}
         <button id="cardYard" class="system-card yard" type="button" onclick="launchSystem('yard')" hidden><span class="icon">▥</span><span class="name">碼頭儲量管理</span><span class="desc">重櫃／空櫃場存、容量設定、插座、長期儲存及 Excel 匯入</span><span class="badge"></span></button>
         <button id="cardHr" class="system-card hr" type="button" onclick="launchSystem('hr')"><span class="icon">👥</span><span class="name">人資管理系統</span><span class="desc">唯一人員主檔、部門職稱、特休、裝置綁定與五大系統權限</span><span class="badge"></span></button>
         <button id="cardHistory" class="system-card history" type="button" onclick="p79NavigateWhileBackingUp('./history-data/')"><span class="icon">🗄️</span><span class="name">歷史資料庫／歷史資料中心</span><span class="desc">考勤、排班、船舶歷史月份集中查詢；連結原有 Google Drive 資料，不重建、不搬移</span><span class="badge">歷史</span></button>
+        <button id="cardHistoryArchive" class="system-card history" type="button" hidden onclick="p79PreviewHistoryArchive()"><span class="icon" aria-hidden="true">🗄️</span><span class="name">歷史資料歸檔</span><span class="desc">核對舊月份出勤資料與年度資料庫</span></button>
       </div>
+      <dialog id="p79HistoryArchiveDialog" aria-labelledby="p79HistoryArchiveTitle">
+        <div class="p79-import-modal-head">
+          <h2 id="p79HistoryArchiveTitle">歷史資料歸檔</h2>
+          <form method="dialog"><button type="submit">關閉</button></form>
+        </div>
+        <p id="p79HistoryArchiveStatus" role="status"></p>
+        <ul id="p79HistoryArchiveEntries"></ul>
+      </dialog>
       <dialog id="p79HomeImportDialog" aria-label="自動辨識匯入進度">
         <div class="p79-import-modal-head">
           <h2 id="p79HomeImportTitle">Excel 自動辨識匯入</h2>
@@ -1406,6 +1415,9 @@ function showSession(session){
     historyCard.style.display=canUse?'':'none';
     historyCard.disabled=!canUse;
   }
+  const archiveCard=$('cardHistoryArchive');
+  archiveCard.hidden=!(role==='superadmin'&&session.systemPermissions.history==='manage');
+  archiveCard.style.display=archiveCard.hidden?'none':'';
   // Hide the combined History + Backup grid cell only when both controls are hidden.
   const historyStack=$('p79HistoryBackupStack');
   if(historyStack)historyStack.hidden=!!$('cardHistory')?.hidden&&!!$('p79AllBackupPanel')?.hidden;
@@ -1584,6 +1596,38 @@ async function manageLogin(){
 $('punchLoginBtn').onclick=punchLogin;$('manageLoginBtn').onclick=manageLogin;$('account').oninput=()=>{if(port79DeploymentUpdating)return;p79NoteLoginActivity();passwordTouched=false;++identityLookupSeq;identityWarmPromise=null;identityWarmAccount='';$('password').value='';$('password').disabled=true;$('password').placeholder='正在判斷身分...';scheduleIdentityLookup()};$('account').onblur=()=>{if($('account').value.trim()&&!passwordTouched)autoDetectLoginIdentity()};$('account').onkeydown=e=>{if(e.key==='Enter'){e.preventDefault();autoDetectLoginIdentity().then(()=>{if(!$('password').disabled)$('password').focus();else punchLogin()})}};$('password').oninput=()=>{p79NoteLoginActivity();passwordTouched=true};$('password').onkeydown=e=>{if(e.key==='Enter')manageLogin()};$('logoutBtn').onclick=clearSession;
 
 function getToken(){return String(sessionStorage.getItem('port79_user_token')||sessionStorage.getItem('port79_admin_token')||'').trim()}
+async function p79PreviewHistoryArchive(){
+  const button=$('cardHistoryArchive');
+  const dialog=$('p79HistoryArchiveDialog');
+  const status=$('p79HistoryArchiveStatus');
+  const entries=$('p79HistoryArchiveEntries');
+  const token=getToken();
+  if(button.disabled||button.hidden||!token)return;
+  button.disabled=true;
+  entries.replaceChildren();
+  status.textContent='正在核對舊月份出勤分頁…';
+  dialog.showModal();
+  try {
+    const body=new URLSearchParams({action:'historyArchivePreview',token});
+    const response=await fetchTimeout(GAS_URL,{method:'POST',body,cache:'no-store'},45000,'歷史資料歸檔預檢');
+    const report=await readJson(response,'歷史資料歸檔預檢');
+    if(report?.ok!==true||report.mode!=='preview'||!Array.isArray(report.entries))throw Error(report?.error||'目前部署尚未提供歸檔預檢');
+    if(getToken()!==token||button.hidden)return;
+    for(const entry of report.entries){
+      const item=document.createElement('li');
+      const comparison=entry.comparable
+        ? `一致 ${entry.exact}、衝突 ${entry.conflicts}、年度庫缺少 ${entry.missing}`
+        : '待核對目的地與表頭';
+      item.textContent=`${entry.source}（${entry.month}，${entry.rows} 筆）→ ${entry.destination}。${comparison}。刪除保護 ${entry.blocked} 筆、缺少 ID ${entry.unidentified} 筆。`;
+      entries.append(item);
+    }
+    status.textContent=report.entries.length?'預檢完成，資料待核對。':'沒有找到待核對的舊月份出勤分頁。';
+  }catch(error){
+    status.textContent=String(error.message||error);
+  }finally{
+    button.disabled=false;
+  }
+}
 function buildSsoHref(base){
   const token=getToken();
   if(!token)return base;  const clean=String(base||'').split('#')[0];
