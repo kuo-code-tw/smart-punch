@@ -176,7 +176,7 @@ function p79RenderLeaveDonut(rows,summary){
  });
 }
 function renderAttendancePage(){
- const ot=chartPage===0;
+ const ot=chartPage===1;
  const title=$('p79DashAttendanceChartTitle');
  if(title)title.innerHTML='<span class="p79r-panel-mark">↥</span>'+(ot?'本月員工職稱加班時數統計（'+(overtimeChartMode==='actual'?'實際':'換算')+'）':'本月各職稱核准請假天數');
  const pageLabel=$('p79DashChartPage');
