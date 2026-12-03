@@ -229,7 +229,7 @@ function show(){
  return true;
 }
 async function start(onlyId=null){
- if(busy||!allowed(session()))return;const feedback=$('p79AllBackupFeedback');if(feedback)feedback.hidden=false;let c;try{c={actor:session().empId,token:token(),endpoint:endpoint()};}catch(e){message(e.message);return;}busy=true;const btn=$('p79AllBackupRunButton');if(btn)btn.disabled=true;message('正在核對備份服務與各分類資料來源…');
+ if(busy||!allowed(session()))return;g.Port79BackupExcel?.clearDownload?.();const feedback=$('p79AllBackupFeedback');if(feedback)feedback.hidden=false;let c;try{c={actor:session().empId,token:token(),endpoint:endpoint()};}catch(e){message(e.message);return;}busy=true;g.Port79BackupExcel?.refreshDownload?.();const btn=$('p79AllBackupRunButton');if(btn)btn.disabled=true;message('正在核對備份服務與各分類資料來源…');
  let failure='';
  let phase='準備 Excel 備份元件';
  try{
@@ -263,7 +263,7 @@ async function start(onlyId=null){
  }catch(e){if(same(c))failure=phase+'未完成：'+String(e.message||e).slice(0,240);}
  finally{
   if(c&&same(c)&&batch&&batch.items.some(i=>!i.result)){const excel=$('p79BackupExcelStatus');if(excel)excel.textContent='雲端分類備份尚未全部核對完成；電腦端Excel尚未產生。已完成項目保留，可重試未完成項目。';}
-  busy=false;if(c&&same(c)){render();if(failure)message(failure);if(btn){btn.disabled=false;if(!batch)btn.textContent='備份資料庫';}if(batch?.items.every(i=>i.result)&&(!g.Port79BackupExcel||batch.excelComplete)){clearCheckpoint(c);batch=null;}}else refresh();}
+  busy=false;g.Port79BackupExcel?.refreshDownload?.();if(c&&same(c)){render();if(failure)message(failure);if(btn){btn.disabled=false;if(!batch)btn.textContent='備份資料庫';}if(batch?.items.every(i=>i.result)&&(!g.Port79BackupExcel||batch.excelComplete)){clearCheckpoint(c);batch=null;}}else refresh();}
 }
 function refresh(){
  g.Port79BackupExcel?.refreshDownload?.();
