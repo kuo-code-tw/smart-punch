@@ -3,12 +3,13 @@
 'use strict';
 const d=g.document;
 let readyDownload=null;
-function clearDownload(){if(readyDownload)g.URL.revokeObjectURL(readyDownload.url);readyDownload=null;const b=d.getElementById('p79BackupDownload');if(b)b.hidden=true;const diagnostic=d.getElementById('p79BackupErrorDetails');if(diagnostic)diagnostic.hidden=true;}
+function clearDownload(){if(readyDownload)g.URL.revokeObjectURL(readyDownload.url);readyDownload=null;const b=d.getElementById('p79BackupDownload');if(b)b.hidden=true;const dialogButton=d.getElementById('p79BackupDialogDownload');if(dialogButton)dialogButton.hidden=true;const diagnostic=d.getElementById('p79BackupErrorDetails');if(diagnostic)diagnostic.hidden=true;}
 function refreshDownload(){if(!allowed()||(readyDownload&&!readyDownload.same()))clearDownload();}
 function offerDownload(blob,c){
  clearDownload();const name='79號碼頭完整備份_'+stamp()+'.zip',url=g.URL.createObjectURL(blob);readyDownload={url,name,same:c.same};
  let b=d.getElementById('p79BackupDownload');if(!b){b=d.createElement('button');b.id='p79BackupDownload';b.type='button';b.textContent='下載';b.style.marginInlineStart='8px';d.getElementById('p79AllBackupButton')?.insertAdjacentElement('afterend',b);b.addEventListener('click',()=>{refreshDownload();if(!readyDownload)return;const a=d.createElement('a');a.href=readyDownload.url;a.download=readyDownload.name;d.body.append(a);a.click();a.remove();state('雲端Excel：已保存｜電腦端：已開始下載 '+readyDownload.name+'，請以瀏覽器下載完成為準；可再次按「下載」。');});}
  b.hidden=false;b.title=name;
+ const dialogButton=d.getElementById('p79BackupDialogDownload');if(dialogButton){dialogButton.hidden=false;dialogButton.title=name;}
 }
 async function validateArchive(blob){
  if(!blob||blob.size<22)throw Error('壓縮檔尚未完整產生，未提供下載');
@@ -22,7 +23,7 @@ const columns={empId:'工號',name:'姓名',date:'日期',month:'月份',year:'�
 function allowed(){try{const s=JSON.parse(g.sessionStorage.getItem('port79_user_session')||'null');return !!s&&!s.punchOnly&&String(s.adminRole||s.role).toLowerCase()==='superadmin';}catch(_){return false;}}
 function secret(k){return /密碼|password|passhash|salt|token|secret|credential|apiKey|cookie/i.test(k);}
 function clean(x){if(Array.isArray(x))return x.map(clean);if(x&&typeof x==='object'){const out={};for(const k of Object.keys(x))if(!secret(k))out[k]=clean(x[k]);return out;}return x;}
-function state(text){let n=d.getElementById('p79BackupExcelStatus');if(!n){n=d.createElement('div');n.id='p79BackupExcelStatus';n.setAttribute('role','status');d.getElementById('p79AllBackupFeedback')?.append(n);}n.textContent=text;}
+function state(text){let n=d.getElementById('p79BackupExcelStatus');if(!n){n=d.createElement('div');n.id='p79BackupExcelStatus';n.setAttribute('role','status');d.getElementById('p79AllBackupFeedback')?.append(n);}n.textContent=text;const dialogStatus=d.getElementById('p79BackupDialogExcelStatus');if(dialogStatus){dialogStatus.hidden=!text;dialogStatus.textContent=text;}}
 function stamp(){return new Intl.DateTimeFormat('sv-SE',{timeZone:'Asia/Taipei',year:'numeric',month:'2-digit',day:'2-digit',hour:'2-digit',minute:'2-digit',second:'2-digit',hour12:false}).format(new Date()).replace(/[-: ]/g,'');}
 function bytes(s){return Uint8Array.from(g.atob(s),c=>c.charCodeAt(0));}
 function base64(b){let s='';const v=new Uint8Array(b);for(let i=0;i<v.length;i+=16384)s+=String.fromCharCode(...v.subarray(i,i+16384));return g.btoa(s);}
@@ -276,23 +277,27 @@ async function run(batch,c){
    stateData.local=true;
   }
   const items=batch.items.filter(x=>x.type!=='yardFile');
-  for(const item of items){if(stateData.completed[item.type])continue;
+  for(const [position,item] of items.entries()){if(stateData.completed[item.type])continue;
    if(!item.result?.verified)throw Error('仍有雲端分類未核對，未標記Excel完成');
    const label=labels[item.type],id=item.result.backupId;
-   state('雲端原始備份已確認；正在保存及下載「'+label+'」Excel…');
+   const stage='Excel '+(position+1)+'/'+items.length+'｜'+label;
+   state(stage+'：正在讀取來源清單…');
    const list=await call(c,{phase:'list',type:item.type,backupId:id});
    if(!Number.isInteger(list.total)||list.total<1||list.total>1000)throw Error('Excel來源清單不完整');
    for(let i=0;i<list.total;i++){
     const key=item.type+'|'+id+'|'+i;if(downloaded[key])continue;
+    state(stage+'：正在取得及核對來源 '+(i+1)+'/'+list.total+'…');
     const r=await call(c,{type:item.type,backupId:id,index:i},list.total);
     if(!r.verified||r.backupId!==id||r.index!==i||!r.file||!/^[^\\/:*?"<>|]+\.xlsx$/.test(r.file.name))throw Error('Excel檔案回條不完整');
     const b=bytes(r.file.base64);if(await hash(b)!==r.file.hash)throw Error('Excel下載內容校驗不符');
     downloaded[key]=b;
    }
+   state(stage+'：正在核對雲端檔案…');
    const done=await call(c,{phase:'complete',type:item.type,backupId:id});if(done.verified!==true)throw Error('雲端Excel尚未確認完整');
    const snapshotMonth=exportMonth(item.result.backupAt);
    if(!snapshotMonth)throw Error(label+'備份日期無法確認');
    const files=Array.from({length:list.total},(_,i)=>downloaded[item.type+'|'+id+'|'+i]);
+   state(stage+'：正在按月份合併…');
    const categoryMonths=new Map();
    addCategoryMonths(g.XLSX,files,label,snapshotMonth,categoryMonths);
    for(const [month,tables] of categoryMonths){
@@ -303,6 +308,7 @@ async function run(batch,c){
    stateData.completed[item.type]=done;
   }
   stateData.cloud=true;
+  state('分類均已核對；正在建立 '+months.size+' 份月份 Excel 並打包…');
   writeMonthlyWorkbooks(g.XLSX,zip,months);
   const blob=await zip.generateAsync({type:'blob',compression:'STORE',mimeType:'application/zip'});if(!c.same())throw Error('登入已變更，未提供備份下載');
   state('雲端Excel：已保存｜正在檢查壓縮檔完整性…');
