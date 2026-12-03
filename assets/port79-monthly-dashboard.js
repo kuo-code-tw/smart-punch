@@ -368,7 +368,7 @@ if(typeof module==='object'&&module.exports)module.exports=api;
 root.P79MonthlyDashboard=api;
 if(!root.document)return;
 let overtimeDisplayMode='actual',lastOvertimeData=null;
-let vesselRefreshEpoch=0;
+let vesselRefreshEpoch=0,overtimeRefreshEpoch=0;
 let loadedKey='',loading=false,sessionStamp='',pendingReviewItems=null,pendingReviewMonth='',pendingReviewDialog=null,pendingReviewSelection=-1,lastPendingReadAt=0,pendingReviewRefreshing=false,pendingReviewError='',pendingReviewVerifiedAt='';
 function session(){try{return JSON.parse(root.sessionStorage.getItem('port79_user_session')||'null')}catch(_){return null}}
 function permissions(){
@@ -633,6 +633,7 @@ function showAttendance(a){
  if(pendingReviewDialog?.open)renderPendingReview();
 }
 function reset(){
+ ++overtimeRefreshEpoch;
  lastOvertimeData=null;
  statusText('p79DashOvertimeUnreported','未申報／預排資料待讀取');
  root.P79HomeEarlyPunchAlert?.reset();
@@ -920,6 +921,39 @@ async function load(forceCloud=false){
  const rosterChecks=p.schedule?pendingAuditSchedule(ym,token):null;
  const scheduleAuditPromise=rosterChecks?rosterChecks.initial:Promise.reject(Error('缺少正式班表檢視權限'));
  const leavePromise=requestApprovedLeave(token,16000);
+ // Overtime must not be stranded on the first (possibly historical) roster.
+ // Keep the audit's fast preview independent of the authoritative overtime report.
+ const overtimeEpoch=overtimeRefreshEpoch;
+ let overtimeSnapshot=null,overtimeEmployeeRoster=[];
+ const validOvertimeRun=()=>overtimeEpoch===overtimeRefreshEpoch&&month()===ym&&
+   String(session()?.empId||'')===String(s.empId||'')&&permissions().schedule&&
+   $('systems')?.classList.contains('show')&&
+   (root.sessionStorage.getItem('port79_user_token')||root.sessionStorage.getItem('port79_admin_token')||'')===token;
+ function publishOvertime(data){
+  if(!validOvertimeRun()||!Array.isArray(data?.schedules))return;
+  // A late history result or HR refresh must not replace verified live data.
+  if(overtimeSnapshot?.p79HomeScheduleSource==='live'&&data.p79HomeScheduleSource!=='live')return;
+  overtimeSnapshot=data;
+  const employees=[...(Array.isArray(data.employees)?data.employees:[]),...overtimeEmployeeRoster];
+  showOvertime({...analyzeOvertime({...data,employees},ym),
+   sourceWarning:data.p79HomeLiveWarning||'',sourceMode:data.p79HomeScheduleSource||'history'});
+ }
+ if(rosterChecks){
+  void rosterChecks.initial.then(publishOvertime).catch(()=>{});
+  if(rosterChecks.live){
+   // The audit uses a short 12s deadline. Retry the read-only official source
+   // once with a longer deadline instead of freezing the chart on a snapshot.
+   void rosterChecks.live.catch(error=>{
+    if(!validOvertimeRun())throw error;
+    return requestHomeCurrentSchedule(ym,token,45000);
+   }).then(publishOvertime).catch(()=>{});
+  }
+  void leavePromise.then(data=>{
+   if(!validOvertimeRun())return;
+   overtimeEmployeeRoster=Array.isArray(data.employees)?data.employees:[];
+   if(overtimeSnapshot)publishOvertime(overtimeSnapshot);
+  }).catch(()=>{});
+ }
  const checkPromise=Promise.allSettled([attendanceAuditPromise,scheduleAuditPromise,leavePromise]);
  let auditDeadlineTimer=0;
  const boundedCheck=Promise.race([
@@ -1027,20 +1061,19 @@ async function load(forceCloud=false){
     else if(kind==='schedule'&&Array.isArray(data.schedules)){
       scheduleSnapshot=data;
       enrichPendingReview(data);
-      render({...analyzeOvertime(data,ym),sourceWarning:data.p79HomeLiveWarning||'',sourceMode:data.p79HomeScheduleSource||'history'});
+      publishOvertime(data);
       // Read-only roster grouping for the people-efficiency leaderboard.
       root.P79ReferenceDashboard?.setGroupRoster(data,ym);
     }
     else throw Error('該月份資料結構不完整');
-   }catch(error){if(kind==='vessel'&&vesselEpochAtStart!==vesselRefreshEpoch)continue;const message=error?.message||String(error);failures.push((kind==='vessel'?'船舶':kind==='schedule'?'加班':'考勤')+'：'+message);statusText(captionId,'無法載入：'+message);if(kind==='schedule'){root.P79ReferenceDashboard?.setOvertimeReport({month:ym,error:'加班申報資料讀取失敗：'+message});renderHomeOvertimeList(null);} }
+   }catch(error){if(kind==='vessel'&&vesselEpochAtStart!==vesselRefreshEpoch)continue;const message=error?.message||String(error);failures.push((kind==='vessel'?'船舶':kind==='schedule'?'加班':'考勤')+'：'+message);statusText(captionId,'無法載入：'+message);if(kind==='schedule'&&validOvertimeRun()&&!overtimeSnapshot){root.P79ReferenceDashboard?.setOvertimeReport({month:ym,error:'加班申報資料讀取失敗：'+message});renderHomeOvertimeList(null);} }
   }
   try{
    const data=await leavePromise;
    if(month()!==ym||session()?.empId!==s.empId||(root.sessionStorage.getItem('port79_user_token')||root.sessionStorage.getItem('port79_admin_token')||'')!==token)return;
    root.P79ReferenceDashboard?.setLeaveReport(root.P79ApprovedLeaveSummary.aggregate({...data,month:ym}));
    leaveSnapshot=data;
-   // Formal employee HR titles also resolve roles for overtime reports in a schedule-only snapshot.
-   if(scheduleSnapshot&&p.schedule)showOvertime({...analyzeOvertime({...scheduleSnapshot,employees:data.employees},ym),sourceWarning:scheduleSnapshot.p79HomeLiveWarning||'',sourceMode:scheduleSnapshot.p79HomeScheduleSource||'history'});
+   // Overtime HR enrichment is handled independently above; never restore the audit's older snapshot here.
   }catch(error){if(month()===ym)root.P79ReferenceDashboard?.setLeaveReport({month:ym,error:'核准請假資料未完成核對：'+String(error.message||error)});}
   // The independent bounded audit above owns this card; do not overwrite a
   // confirmed result with this reporting loop's unrelated boundary error.
