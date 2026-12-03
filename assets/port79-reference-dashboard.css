@@ -1337,3 +1337,30 @@ html body.p79-workspace:has(#systems.show):has(#p79Dashboard) #p79Dashboard .p79
  align-self:stretch!important;
  padding:8px 10px!important
 }
+
+/* 2026-12-03: equal-height desktop attendance panels, including both chart pages. */
+@media screen and (min-width:1051px){
+ html body.p79-workspace:has(#systems.show):has(#p79Dashboard) #p79Dashboard .p79d-attendance-panels{
+  --p79-attendance-panel-height:213px;align-items:stretch!important;
+ }
+ html body.p79-workspace:has(#systems.show):has(#p79Dashboard) #p79Dashboard .p79d-attendance-panels>article:is(.p79r-current-shift-card,#p79DashAttendancePages,.p79r-people-panel){
+  box-sizing:border-box!important;height:var(--p79-attendance-panel-height)!important;min-height:var(--p79-attendance-panel-height)!important;max-height:var(--p79-attendance-panel-height)!important;
+  align-self:stretch!important;display:flex!important;flex-direction:column!important;overflow:hidden!important;padding:9px 9px 6px!important;
+ }
+ html body.p79-workspace:has(#systems.show):has(#p79Dashboard) #p79Dashboard .p79d-attendance-panels>article>.p79d-panel-title,
+ html body.p79-workspace:has(#systems.show):has(#p79Dashboard) #p79Dashboard .p79d-attendance-panels .p79r-group-filters{flex:0 0 auto!important}
+ html body.p79-workspace:has(#systems.show):has(#p79Dashboard) #p79Dashboard .p79d-attendance-panels #p79CurrentShiftList,
+ html body.p79-workspace:has(#systems.show):has(#p79Dashboard) #p79Dashboard .p79d-attendance-panels #p79DashAttendanceBars,
+ html body.p79-workspace:has(#systems.show):has(#p79Dashboard) #p79Dashboard .p79d-attendance-panels .p79r-people-panel .p79d-table-scroll{
+  flex:1 1 0!important;min-height:0!important;height:auto!important;max-height:none!important;overflow-y:auto!important;overscroll-behavior:contain;scrollbar-width:thin;
+ }
+ html body.p79-workspace:has(#systems.show):has(#p79Dashboard) #p79Dashboard .p79d-attendance-panels #p79DashAttendanceBars{overflow-x:hidden!important}
+ #p79DashAttendancePages .p79r-ot-ring{width:min(100%,calc(var(--p79-attendance-panel-height) - 53px))!important}
+ #p79DashAttendancePages .p79r-ot-legend-head{padding:4px 5px;margin-bottom:1px;line-height:1.2}
+ #p79DashAttendancePages .p79r-ot-legend-row{min-height:22px;padding:2px 5px;line-height:1.2}
+ #p79DashAttendancePages .p79r-ot-center strong{font-size:clamp(20px,1.7vw,30px)}
+ #p79DashAttendancePages .p79r-ot-note{margin-top:3px;padding:0;line-height:1.3}
+}
+@media screen and (min-width:1500px){
+ html body.p79-workspace:has(#systems.show):has(#p79Dashboard) #p79Dashboard .p79d-attendance-panels{--p79-attendance-panel-height:230px}
+}
