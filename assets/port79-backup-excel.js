@@ -14,7 +14,7 @@ async function validateArchive(blob){
  if(!blob||blob.size<22)throw Error('壓縮檔尚未完整產生，未提供下載');
  const data=await blob.arrayBuffer(),head=new Uint8Array(data,0,4);if(head[0]!==80||head[1]!==75||head[2]!==3||head[3]!==4)throw Error('壓縮檔格式錯誤，未提供下載');
  const check=await g.JSZip.loadAsync(data,{checkCRC32:true}),files=Object.values(check.files).filter(f=>!f.dir);
- if(!files.length||!files.some(f=>f.name==='電腦端資料/本機資料.xlsx')||!files.some(f=>f.name==='備份說明/備份範圍.xlsx'))throw Error('壓縮檔內容不完整，未提供下載');
+ if(!files.length||files.some(f=>!/^20\d{2}-(?:0[1-9]|1[0-2])\.xlsx$/.test(f.name)))throw Error('壓縮檔內容不完整，未提供下載');
  return check;
 }
 const labels={personnel:'人資',attendance:'出勤',schedule:'排班',leave:'請假',overtime:'加班',workhours:'工時',efficiency:'作業效率',vessel:'船舶',sailing:'船期',audit:'系統稽核',gate:'碼頭進出站',routes:'碼頭航線',yard:'碼頭儲量'};
@@ -152,23 +152,114 @@ function localWorkbookParts(source){
  if(!parts.length||parts.length>128||parts.some(p=>p.length>LOCAL_EXCEL_PART_LIMIT))throw Error('本機Excel分冊數量或大小超出安全限制，資料保留未上傳');
  return parts;
 }
+const monthFields=['月份','資料年月','完整考勤時間','考勤時間','作業日期','工作日期','加班日期','出勤日期','刷卡日期','進出站日期','日期','起始日期','開始日期','請假開始日期','靠泊日期','到港日期','預計到港','實際到港','ETA','ETB','異動時間','修改時間','刪除時間','時間'];
+function exportMonth(value){
+ if(value instanceof Date&&!Number.isNaN(value.getTime()))return value.toISOString().slice(0,7);
+ const raw=String(value??'').trim();
+ const snapshot=raw.match(/^(20\d{2})(0[1-9]|1[0-2])(?:0[1-9]|[12]\d|3[01])-\d{6}$/);
+ if(snapshot)return snapshot[1]+'-'+snapshot[2];
+ const m=raw.match(/^(?:民國\s*)?(\d{2,4})[-/年](0?[1-9]|1[0-2])(?=$|[-/月\sT])/);
+ if(!m)return '';
+ const year=Number(m[1])+(m[1].length<4?1911:0);
+ return year>=2000&&year<=2099?year+'-'+m[2].padStart(2,'0'):'';
+}
+function monthsForRow(headers,row,sheetMonth,snapshotMonth){
+ const start=['起始日期','開始日期','請假開始日期'].map(h=>headers.indexOf(h)).find(i=>i>=0);
+ const end=['結束日期','終止日期','請假結束日期'].map(h=>headers.indexOf(h)).find(i=>i>=0);
+ let from=start===undefined?'':exportMonth(row[start]),to=end===undefined?'':exportMonth(row[end]);
+ if(from&&to&&from<=to){
+  const months=[];
+  for(let i=0;from<=to&&i<120;i++){
+   months.push(from);const [y,m]=from.split('-').map(Number);
+   from=m===12?(y+1)+'-01':y+'-'+String(m+1).padStart(2,'0');
+  }
+  if(from<=to)throw Error('跨月日期範圍超過十年，請先核對來源');
+  return months;
+ }
+ for(const field of monthFields){
+  const i=headers.indexOf(field);
+  if(i>=0){const month=exportMonth(row[i]);if(month)return [month];}
+ }
+ return [sheetMonth||snapshotMonth];
+}
+function addMonthRows(months,label,key,title,headers,rows,sheetMonth,snapshotMonth){
+ for(const row of rows){
+  if(!row.some(v=>v!==''&&v!=null))continue;
+  for(const month of monthsForRow(headers,row,sheetMonth,snapshotMonth)){
+   if(!month)throw Error(label+'資料月份無法確認');
+   if(!months.has(month))months.set(month,new Map());
+   const tables=months.get(month);
+   if(!tables.has(key))tables.set(key,{name:label+'_'+title,rows:[headers]});
+   tables.get(key).rows.push(row);
+  }
+ }
+}
+function addCategoryMonths(X,files,label,snapshotMonth,months){
+ const read=bytes=>X.read(bytes,{type:'array',cellDates:true});
+ const rows=(book,name)=>X.utils.sheet_to_json(book.Sheets[name],{header:1,blankrows:true,defval:''});
+ const index=(book)=>{
+  if(!book.Sheets['完整資料索引'])throw Error(label+'備份缺少完整資料索引');
+  return rows(book,'完整資料索引').slice(1).filter(r=>r[0]&&r[1]).map(r=>{
+   const sourceId=String(r[4]).match(/\/spreadsheets\/d\/([\w-]+)/)?.[1];
+   if(!sourceId)throw Error(label+'備份來源連結無法核對');
+   return {key:JSON.stringify([r[0],r[1]]),title:String(r[1]),id:sourceId,fresh:String(r[2]).startsWith('新增或異動')};
+  });
+ };
+ const authoritative=new Map();
+ for(const item of index(read(files[0]))){
+  if(authoritative.has(item.key))throw Error(label+'有重複來源識別，未合併');
+  authoritative.set(item.key,item);
+ }
+ const seen=new Set();
+ for(const file of files){
+  const book=read(file),fresh=index(book).filter(item=>item.fresh);
+  const numbered=book.SheetNames.filter(name=>/^\d+_/.test(name));
+  if(numbered.length!==fresh.length)throw Error(label+'備份分頁與索引數量不同');
+  for(const name of numbered){
+   const item=fresh[Number(name.split('_',1)[0])-1];
+   if(!item)throw Error(label+'備份分頁序號不完整');
+   if(authoritative.get(item.key)?.id!==item.id)continue;
+   if(seen.has(item.key))throw Error(label+'重複讀到同一份正式來源');
+   seen.add(item.key);
+   const sheet=rows(book,name),heading=sheet[0]?.[0];
+   if(typeof heading!=='string'||!heading.endsWith('：'+item.title)||!sheet[3]?.some(Boolean))throw Error(label+'備份分頁標題與欄位無法核對');
+   const headers=sheet[3].map(x=>String(x).trim());
+   const reportedMonth=item.title.match(/(?:^|[^0-9])((?:20)?\d{2,3}[-/年](?:0[1-9]|1[0-2]))(?=[^0-9]|$)/)?.[1];
+   const sheetMonth=exportMonth(reportedMonth);
+   addMonthRows(months,label,JSON.stringify([label,item.key]),item.title,headers,sheet.slice(4),sheetMonth,snapshotMonth);
+  }
+ }
+ if(seen.size!==authoritative.size)throw Error(label+'尚有歷史來源未讀回，未提供月份下載');
+}
+function writeMonthlyWorkbooks(X,zip,months){
+ for(const [month,tables] of [...months.entries()].sort(([a],[b])=>a.localeCompare(b))){
+  const book=X.utils.book_new(),used=new Set();
+  for(const table of tables.values()){
+   const base=table.name.replace(/[\[\]*?:/\\]/g,'_').slice(0,31);
+   let name=base,n=1;
+   while(used.has(name)){const suffix='_'+(++n);name=base.slice(0,31-suffix.length)+suffix;}
+   used.add(name);
+   const sheet=X.utils.aoa_to_sheet(table.rows);
+   sheet['!cols']=table.rows[0].map(x=>({wch:Math.min(30,Math.max(13,String(x).length*2+4))}));
+   X.utils.book_append_sheet(book,sheet,name);
+  }
+  zip.file(month+'.xlsx',X.write(book,{bookType:'xlsx',type:'array',compression:true}));
+ }
+}
 async function run(batch,c){
  if(!allowed()||!c.same())throw Error('僅超級管理員可取得Excel備份');
  const stateData=batch.excelState||(batch.excelState={zip:new g.JSZip(),completed:{},local:false,cloud:false});
  const zip=stateData.zip;
  const downloaded=stateData.downloaded||(stateData.downloaded={});
+ const months=stateData.months||(stateData.months=new Map());
  try{
   if(!stateData.local){
    state('雲端分類備份已確認；正在產生目前電腦的Excel…');
    if(!stateData.localBytes)stateData.localBytes=workbook(await localData(c));
    if(!stateData.localParts)stateData.localParts=localWorkbookParts(stateData.localBytes);
    const parts=stateData.localParts,uploaded=stateData.localUploaded||(stateData.localUploaded={});
-   if(parts.length>1){
-    zip.file('備份說明/本機資料分冊說明.txt','本機Excel因資料量超過單一雲端檔案限制，已完整分為 '+parts.length+' 份 XLSX。請依「電腦端資料」內的檔案順序閱讀，分冊可能重複欄位標題，但原始資料列未刪除。');
-   }
    for(let i=0;i<parts.length;i++){
-    const b=parts[i],name=i===0?'本機資料.xlsx':'本機資料_第'+(i+1)+'份_共'+parts.length+'份.xlsx';
-    zip.file('電腦端資料/'+name,b);
+    const b=parts[i];
     if(uploaded[i])continue;
     state('雲端分類備份已確認；正在上傳目前電腦Excel（'+(i+1)+'/'+parts.length+'）…');
     const digest=await hash(b);
@@ -176,7 +267,12 @@ async function run(batch,c){
     if(receipt.verified!==true||receipt.hash!==digest)throw Error('本機Excel第'+(i+1)+'份雲端回條不完整');
     uploaded[i]=true;
    }
-   for(const item of await g.Port79AllBackup.getLocalOriginals())if(item.actor===c.actor){const name=String(item.name||'儲量原檔.xlsx').replace(/[\\/:*?"<>|]/g,'_');zip.file('電腦端資料/原始匯入檔/'+String(item.hash||item.id).replace(/[^a-z0-9]/gi,'').slice(-12)+'_'+name,item.bytes);}
+   const localBook=g.XLSX.read(stateData.localBytes,{type:'array',cellDates:true});
+   const localMonth=stamp().replace(/^(\d{4})(\d{2}).*$/,'$1-$2');
+   for(const name of localBook.SheetNames){
+    const [headers,...rows]=g.XLSX.utils.sheet_to_json(localBook.Sheets[name],{header:1,defval:''});
+    if(headers?.length)addMonthRows(months,'本機',JSON.stringify(['本機',name]),name,headers.map(x=>String(x).trim()),rows,'',localMonth);
+   }
    stateData.local=true;
   }
   const items=batch.items.filter(x=>x.type!=='yardFile');
@@ -191,12 +287,23 @@ async function run(batch,c){
     const r=await call(c,{type:item.type,backupId:id,index:i},list.total);
     if(!r.verified||r.backupId!==id||r.index!==i||!r.file||!/^[^\\/:*?"<>|]+\.xlsx$/.test(r.file.name))throw Error('Excel檔案回條不完整');
     const b=bytes(r.file.base64);if(await hash(b)!==r.file.hash)throw Error('Excel下載內容校驗不符');
-    zip.file('雲端資料/'+label+'/'+r.file.name,b);downloaded[key]=true;
+    downloaded[key]=b;
    }
-   const done=await call(c,{phase:'complete',type:item.type,backupId:id});if(done.verified!==true)throw Error('雲端Excel尚未確認完整');stateData.completed[item.type]=done;
+   const done=await call(c,{phase:'complete',type:item.type,backupId:id});if(done.verified!==true)throw Error('雲端Excel尚未確認完整');
+   const snapshotMonth=exportMonth(item.result.backupAt);
+   if(!snapshotMonth)throw Error(label+'備份日期無法確認');
+   const files=Array.from({length:list.total},(_,i)=>downloaded[item.type+'|'+id+'|'+i]);
+   const categoryMonths=new Map();
+   addCategoryMonths(g.XLSX,files,label,snapshotMonth,categoryMonths);
+   for(const [month,tables] of categoryMonths){
+    if(!months.has(month))months.set(month,new Map());
+    for(const [key,table] of tables)months.get(month).set(key,table);
+   }
+   files.forEach((_,i)=>delete downloaded[item.type+'|'+id+'|'+i]);
+   stateData.completed[item.type]=done;
   }
   stateData.cloud=true;
-  zip.file('備份說明/備份範圍.xlsx',workbook({備份清單:Object.entries(stateData.completed).map(([type,r])=>({分類:labels[type],Excel份數:r.files,雲端成功時間:r.backupAt})),說明:[{資料:'電腦端資料僅涵蓋目前瀏覽器可讀取的資料；其他電腦未上傳的資料，必須在該電腦執行備份。'}]}));
+  writeMonthlyWorkbooks(g.XLSX,zip,months);
   const blob=await zip.generateAsync({type:'blob',compression:'STORE',mimeType:'application/zip'});if(!c.same())throw Error('登入已變更，未提供備份下載');
   state('雲端Excel：已保存｜正在檢查壓縮檔完整性…');
   await validateArchive(blob);if(!c.same())throw Error('登入已變更，未提供備份下載');
@@ -206,5 +313,5 @@ async function run(batch,c){
   batch.excelComplete=true;g.Port79SharedBackupStatus?.refresh?.();
  }catch(e){state((stateData.cloud?'雲端Excel：已保存':'雲端Excel：尚未全部完成')+'｜電腦端：尚未完成；'+(e.backupScope?e.backupScope+'｜':'')+rawError(e)+'。已完成項目保留，可按原按鈕繼續。');throw e;}
 }
-g.Port79BackupExcel={prepare,run,workbook,localWorkbookParts,clean,allowed,localData,validateArchive,refreshDownload,clearDownload};
+g.Port79BackupExcel={prepare,run,workbook,localWorkbookParts,addCategoryMonths,writeMonthlyWorkbooks,clean,allowed,localData,validateArchive,refreshDownload,clearDownload};
 })(window);
