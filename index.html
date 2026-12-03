@@ -28,7 +28,7 @@
 <script defer src="assets/port79-yard-account-sync.js?v=1"></script>
 <script defer src="assets/port79-home-drop-import.js?v=20261120-webview2-explicit-iframe-v1"></script>
 <script defer src="https://cdnjs.cloudflare.com/ajax/libs/jszip/3.10.1/jszip.min.js"></script>
-<script defer src="assets/port79-backup-excel.js?v=20261203-monthly-download"></script>
+<script defer src="assets/port79-backup-excel.js?v=20261203-monthly-progress"></script>
 <script defer src="assets/port79-all-backup.js?v=20261116-receipt-recovery-v123&trim=20261202-backup-cards"></script>
 <script defer src="assets/port79-all-backup-shared-status.js?v=20261115-dual-excel-status-v120"></script>
 <script src="./assets/port79-vessel-name-directory.js?v=20261110-all-vessels-v1"></script>
@@ -502,6 +502,8 @@ html[data-theme="dark"] .p79-yard-count-line>span{color:#18314e}
             <div class="p79-backup-progress-heading"><strong>雲端備份</strong><output id="p79BackupDialogPercent">0%</output></div>
             <progress id="p79BackupDialogProgress" value="0" max="100" aria-label="雲端備份進度"></progress>
             <p id="p79BackupDialogStatus" role="status">尚未開始備份</p>
+            <p id="p79BackupDialogExcelStatus" role="status" hidden></p>
+            <button type="button" id="p79BackupDialogDownload" hidden onclick="document.getElementById('p79BackupDownload')?.click()">下載月份 Excel</button>
             <ul id="p79BackupDialogCategories"></ul>
           </section>
           <section class="p79-backup-dialog-section" aria-label="歸檔預檢進度">
