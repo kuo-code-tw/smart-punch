@@ -118,3 +118,8 @@
 @media(max-width:850px){#systems #p79AllBackupPanel #p79AllBackupResults{grid-template-columns:repeat(4,minmax(0,1fr))}}
 @media(max-width:620px){#systems #p79AllBackupPanel #p79AllBackupResults{grid-template-columns:repeat(3,minmax(0,1fr))}}
 @media(max-width:420px){#systems #p79AllBackupPanel #p79AllBackupResults{grid-template-columns:repeat(2,minmax(0,1fr))}}
+
+/* Keep backup and download as one compact action group; disabled is visible. */
+#systems #p79AllBackupPanel .p79-all-backup-actions{display:flex;align-items:center;justify-content:flex-end;gap:8px;margin-inline-start:auto;flex-wrap:nowrap}
+#systems #p79AllBackupPanel #p79BackupDownload{width:auto;min-width:76px;min-height:34px;height:34px;margin:0;padding:6px 13px;border-radius:8px;font-size:12px;font-weight:750}
+#systems #p79AllBackupPanel #p79BackupDownload:disabled,#p79BackupDialogDownload:disabled{background:#e2e8f0!important;color:#64748b!important;opacity:1!important;cursor:not-allowed!important;box-shadow:none!important}

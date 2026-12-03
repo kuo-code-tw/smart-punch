@@ -2,14 +2,42 @@
 (function(g){
 'use strict';
 const d=g.document;
-let readyDownload=null;
-function clearDownload(){if(readyDownload)g.URL.revokeObjectURL(readyDownload.url);readyDownload=null;const b=d.getElementById('p79BackupDownload');if(b)b.hidden=true;const dialogButton=d.getElementById('p79BackupDialogDownload');if(dialogButton)dialogButton.hidden=true;const diagnostic=d.getElementById('p79BackupErrorDetails');if(diagnostic)diagnostic.hidden=true;}
-function refreshDownload(){if(!allowed()||(readyDownload&&!readyDownload.same()))clearDownload();}
+let readyDownload=null,boundDownload=null;
+const downloadLockedTitle='全部備份及壓縮檔檢查完成後才能下載';
+function downloadButton(){
+ let b=d.getElementById('p79BackupDownload');
+ if(!b){b=d.createElement('button');b.id='p79BackupDownload';b.type='button';b.textContent='下載';d.getElementById('p79AllBackupButton')?.insertAdjacentElement('afterend',b);}
+ if(b!==boundDownload){
+  boundDownload=b;
+  b.addEventListener('click',()=>{
+   if(!refreshDownload())return;
+   const a=d.createElement('a');a.href=readyDownload.url;a.download=readyDownload.name;d.body.append(a);a.click();a.remove();
+   state('雲端Excel：已保存｜電腦端：已開始下載 '+readyDownload.name+'，請以瀏覽器下載完成為準；可再次按「下載」。');
+  });
+ }
+ return b;
+}
+function syncDownload(){
+ const enabled=!!readyDownload&&!g.Port79AllBackup?.isBusy?.();
+ for(const b of [downloadButton(),d.getElementById('p79BackupDialogDownload')]){
+  if(b){b.hidden=false;b.disabled=!enabled;b.title=enabled?readyDownload.name:downloadLockedTitle;}
+ }
+ return enabled;
+}
+function clearDownload(){
+ if(readyDownload)g.URL.revokeObjectURL(readyDownload.url);
+ readyDownload=null;syncDownload();
+ const diagnostic=d.getElementById('p79BackupErrorDetails');if(diagnostic)diagnostic.hidden=true;
+}
+function refreshDownload(){
+ if(!allowed()||(readyDownload&&!readyDownload.same())){clearDownload();return false;}
+ return syncDownload();
+}
 function offerDownload(blob,c){
- clearDownload();const name='79號碼頭完整備份_'+stamp()+'.zip',url=g.URL.createObjectURL(blob);readyDownload={url,name,same:c.same};
- let b=d.getElementById('p79BackupDownload');if(!b){b=d.createElement('button');b.id='p79BackupDownload';b.type='button';b.textContent='下載';b.style.marginInlineStart='8px';d.getElementById('p79AllBackupButton')?.insertAdjacentElement('afterend',b);b.addEventListener('click',()=>{refreshDownload();if(!readyDownload)return;const a=d.createElement('a');a.href=readyDownload.url;a.download=readyDownload.name;d.body.append(a);a.click();a.remove();state('雲端Excel：已保存｜電腦端：已開始下載 '+readyDownload.name+'，請以瀏覽器下載完成為準；可再次按「下載」。');});}
- b.hidden=false;b.title=name;
- const dialogButton=d.getElementById('p79BackupDialogDownload');if(dialogButton){dialogButton.hidden=false;dialogButton.title=name;}
+ clearDownload();
+ const name='79號碼頭完整備份_'+stamp()+'.zip',url=g.URL.createObjectURL(blob);
+ readyDownload={url,name,same:c.same};
+ refreshDownload();
 }
 async function validateArchive(blob){
  if(!blob||blob.size<22)throw Error('壓縮檔尚未完整產生，未提供下載');
@@ -29,6 +57,7 @@ function bytes(s){return Uint8Array.from(g.atob(s),c=>c.charCodeAt(0));}
 function base64(b){let s='';const v=new Uint8Array(b);for(let i=0;i<v.length;i+=16384)s+=String.fromCharCode(...v.subarray(i,i+16384));return g.btoa(s);}
 async function hash(b){return Array.from(new Uint8Array(await g.crypto.subtle.digest('SHA-256',b)),n=>n.toString(16).padStart(2,'0')).join('');}
 async function prepare(){
+ clearDownload();
  if(!allowed())throw Error('僅超級管理員可查看及執行備份');
  if(!g.XLSX||!g.JSZip)throw Error('Excel備份元件尚未載入，請稍後再試');
  state('正在準備本次雲端與電腦端Excel備份…');
@@ -248,6 +277,7 @@ function writeMonthlyWorkbooks(X,zip,months){
  }
 }
 async function run(batch,c){
+ clearDownload();
  if(!allowed()||!c.same())throw Error('僅超級管理員可取得Excel備份');
  const stateData=batch.excelState||(batch.excelState={zip:new g.JSZip(),completed:{},local:false,cloud:false});
  const zip=stateData.zip;
@@ -317,7 +347,7 @@ async function run(batch,c){
   const completedAt=new Intl.DateTimeFormat('zh-TW',{timeZone:'Asia/Taipei',year:'numeric',month:'2-digit',day:'2-digit',hour:'2-digit',minute:'2-digit',second:'2-digit',hour12:false}).format(new Date());
   state('雲端Excel：全部保存完成｜壓縮檔完整性檢查通過｜請按旁邊「下載」儲存到電腦；目前尚未下載｜'+completedAt+'（台灣時間）。重新整理或關閉本頁前請先下載。');
   batch.excelComplete=true;g.Port79SharedBackupStatus?.refresh?.();
- }catch(e){state((stateData.cloud?'雲端Excel：已保存':'雲端Excel：尚未全部完成')+'｜電腦端：尚未完成；'+(e.backupScope?e.backupScope+'｜':'')+rawError(e)+'。已完成項目保留，可按原按鈕繼續。');throw e;}
+ }catch(e){if(readyDownload)clearDownload();state((stateData.cloud?'雲端Excel：已保存':'雲端Excel：尚未全部完成')+'｜電腦端：尚未完成；'+(e.backupScope?e.backupScope+'｜':'')+rawError(e)+'。已完成項目保留，可按原按鈕繼續。');throw e;}
 }
 g.Port79BackupExcel={prepare,run,workbook,localWorkbookParts,addCategoryMonths,writeMonthlyWorkbooks,clean,allowed,localData,validateArchive,refreshDownload,clearDownload};
 })(window);

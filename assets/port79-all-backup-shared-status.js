@@ -31,6 +31,43 @@
     if(isNaN(date.getTime()))return '';
     return new Intl.DateTimeFormat('zh-TW',{timeZone:'Asia/Taipei',year:'numeric',month:'2-digit',day:'2-digit',hour:'2-digit',minute:'2-digit',second:'2-digit',hour12:false}).format(date);
   }
+  // Last verified cloud receipts are historical, not an active batch or a local ZIP.
+  function idleHistory(){
+    return !g.Port79AllBackup?.isBusy?.()&&!g.Port79AllBackup?.hasPendingBatch?.();
+  }
+  function syncHistoryDialog(byType,latest){
+    if(!idleHistory())return;
+    const status=d.getElementById('p79AllBackupStatus');
+    const dialog=d.getElementById('p79BackupDialogStatus');
+    const historical=/尚未開始備份|待核對|正在核對上次雲端備份紀錄|尚未取得雲端共用備份紀錄|雲端備份紀錄/;
+    if(!status||!historical.test(status.textContent||''))return;
+    const types=[...order,...excluded],done=order.filter(t=>byType.get(t)?.verified===true).length,other=excluded.filter(t=>byType.get(t)?.verified===true).length;
+    const total=done+other,percent=Math.floor(100*total/types.length);
+    const complete=total===types.length;
+    const msg='雲端備份紀錄 · '+done+'/'+order.length+' 類已備份（另有 '+other+'/'+excluded.length+' 項其他備份） · 最近完成 '+latest+'（台灣時間；所有電腦共用）'+(complete?' · 已有完整分類備份，無須因開啟視窗重做。':'');
+    status.textContent=msg;if(dialog)dialog.textContent=msg;
+    const progress=d.getElementById('p79BackupDialogProgress'),value=d.getElementById('p79BackupDialogPercent');
+    if(progress)progress.value=percent;if(value)value.textContent=percent+'%';
+    const home=d.getElementById('p79AllBackupProgress');if(home){home.max=order.length;home.value=done;}
+    const list=d.getElementById('p79BackupDialogCategories');
+    if(list&&typeof list.replaceChildren==='function'){
+      list.replaceChildren(...types.map(type=>{
+        const receipt=byType.get(type),verified=receipt?.verified===true;
+        const row=d.createElement('li');row.setAttribute('data-backup-state',verified?'done':'pending');
+        const heading=d.createElement('div'),name=d.createElement('strong'),value=d.createElement('span'),detail=d.createElement('small');
+        name.textContent=receipt?.label||type;value.textContent=verified?'100%':'0%';heading.append(name,value);
+        detail.textContent=verified?'上次雲端備份已核對 · '+localTime(receipt.backupAt):'尚無已核對的雲端備份紀錄';
+        row.append(heading,detail);return row;
+      }));
+    }
+    const run=d.getElementById('p79AllBackupRunButton');
+    if(run)run.textContent=complete?'重新備份（選用）': '執行備份';
+    const excel=d.getElementById('p79BackupDialogExcelStatus');
+    if(excel&&complete){
+      const ready=g.Port79BackupExcel?.refreshDownload?.();
+      if(!ready){excel.hidden=false;excel.textContent='上次雲端分類備份仍有效；目前瀏覽器沒有已核對的 ZIP 下載檔。這不代表需要重新備份雲端資料。';}
+    }
+  }
   function apply() {
     const who=current(), data=last.status;
     if(!who || !data || who.key!==last.identity)return;
@@ -70,9 +107,7 @@
     const other=excluded.filter(type=>byType.get(type)?.verified===true).length;
     const allTimes=data.groups.filter(x=>x.verified&&x.backupAt).map(x=>({raw:x.excelBackupAt||x.backupAt,time:localTime(x.excelBackupAt||x.backupAt)})).sort((a,b)=>a.raw.localeCompare(b.raw));
     const latest=allTimes.length?allTimes[allTimes.length-1].time:'尚無紀錄';
-    if(status && (/尚未開始備份|待核對|雲端備份紀錄/.test(status.textContent||''))){
-      status.textContent='雲端備份紀錄 · '+done+'/'+order.length+' 類已備份（另有 '+other+'/'+excluded.length+' 項其他備份） · 最近完成 '+latest+'（台灣時間；所有電腦共用）';
-    }
+    syncHistoryDialog(byType,latest);
   }
   async function load(force) {
     const who=current();
@@ -100,8 +135,10 @@
         if(current()?.key!==who.key)return;
         last.at=Date.now();last.error=String(error?.message||error);
         const status=d.getElementById('p79AllBackupStatus');
-        if(status && /尚未開始備份 · 0\//.test(status.textContent||'')){
-          status.textContent='尚未取得雲端共用備份紀錄；畫面 0 項不代表雲端沒有備份。';
+        if(idleHistory()&&status&&/尚未開始備份|正在核對上次雲端備份紀錄|尚未取得雲端共用備份紀錄/.test(status.textContent||'')){
+          status.textContent='尚未取得雲端共用備份紀錄；不代表雲端沒有備份，請勿因此重新備份。';
+          const dialog=d.getElementById('p79BackupDialogStatus');if(dialog)dialog.textContent=status.textContent;
+          const value=d.getElementById('p79BackupDialogPercent');if(value)value.textContent='待核對';
         }
       }
     })();

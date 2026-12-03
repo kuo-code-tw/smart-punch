@@ -223,13 +223,12 @@ function show(){
   list.replaceChildren(fresh);
   const progress=$('p79AllBackupProgress');
   if(progress){progress.value=0;progress.max=HOME_TYPES.length;progress.hidden=false;}
-  message('尚未開始備份 · 0/'+HOME_TYPES.length+
-   '（另有 '+(TYPES.length-HOME_TYPES.length)+' 項其他備份：船期、系統稽核；灰燈為待備份）');
+  message('正在核對上次雲端備份紀錄…');
  }
  return true;
 }
 async function start(onlyId=null){
- if(busy||!allowed(session()))return;const feedback=$('p79AllBackupFeedback');if(feedback)feedback.hidden=false;let c;try{c={actor:session().empId,token:token(),endpoint:endpoint()};}catch(e){message(e.message);return;}busy=true;const btn=$('p79AllBackupRunButton');if(btn)btn.disabled=true;message('正在核對備份服務與各分類資料來源…');
+ if(busy||!allowed(session()))return;g.Port79BackupExcel?.clearDownload?.();const feedback=$('p79AllBackupFeedback');if(feedback)feedback.hidden=false;let c;try{c={actor:session().empId,token:token(),endpoint:endpoint()};}catch(e){message(e.message);return;}busy=true;g.Port79BackupExcel?.refreshDownload?.();const btn=$('p79AllBackupRunButton');if(btn)btn.disabled=true;message('正在核對備份服務與各分類資料來源…');
  let failure='';
  let phase='準備 Excel 備份元件';
  try{
@@ -263,7 +262,7 @@ async function start(onlyId=null){
  }catch(e){if(same(c))failure=phase+'未完成：'+String(e.message||e).slice(0,240);}
  finally{
   if(c&&same(c)&&batch&&batch.items.some(i=>!i.result)){const excel=$('p79BackupExcelStatus');if(excel)excel.textContent='雲端分類備份尚未全部核對完成；電腦端Excel尚未產生。已完成項目保留，可重試未完成項目。';}
-  busy=false;if(c&&same(c)){render();if(failure)message(failure);if(btn){btn.disabled=false;if(!batch)btn.textContent='備份資料庫';}if(batch?.items.every(i=>i.result)&&(!g.Port79BackupExcel||batch.excelComplete)){clearCheckpoint(c);batch=null;}}else refresh();}
+  busy=false;g.Port79BackupExcel?.refreshDownload?.();if(c&&same(c)){render();if(failure)message(failure);if(btn){btn.disabled=false;if(!batch)btn.textContent='備份資料庫';}if(batch?.items.every(i=>i.result)&&(!g.Port79BackupExcel||batch.excelComplete)){clearCheckpoint(c);batch=null;}}else refresh();}
 }
 function refresh(){
  g.Port79BackupExcel?.refreshDownload?.();
@@ -280,10 +279,10 @@ function refresh(){
 }
 function init(){
  const dialog=$('p79HistoryArchiveDialog');
- $('p79AllBackupButton')?.addEventListener('click',()=>{if(allowed(session())&&dialog&&!dialog.open)dialog.showModal();});
+ $('p79AllBackupButton')?.addEventListener('click',()=>{if(allowed(session())&&dialog&&!dialog.open){dialog.showModal();g.Port79SharedBackupStatus?.refresh?.();}});
  $('p79AllBackupRunButton')?.addEventListener('click',()=>{void start();});
  show();
 }
-g.Port79AllBackup={start,refresh,show,isBusy:()=>busy,rememberYardImport,types:TYPES.map(([type,label])=>({type,label})),yardSnapshot,getLocalOriginals:async()=>allowed(session())?(await records()).filter(r=>r.actor===session()?.empId):[]};
+g.Port79AllBackup={start,refresh,show,isBusy:()=>busy,hasPendingBatch:()=>!!batch,rememberYardImport,types:TYPES.map(([type,label])=>({type,label})),yardSnapshot,getLocalOriginals:async()=>allowed(session())?(await records()).filter(r=>r.actor===session()?.empId):[]};
 if(d.readyState==='loading')d.addEventListener('DOMContentLoaded',init,{once:true});else init();
 })(window);

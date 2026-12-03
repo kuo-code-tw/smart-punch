@@ -22,15 +22,15 @@
 <meta http-equiv="Pragma" content="no-cache">
 <meta http-equiv="Expires" content="0">
 <title>79號碼頭雲端智慧系統｜八大系統入口</title>
-<link rel="stylesheet" href="assets/port79-all-backup.css?v=20261114-backup-above-vessel-v3">
+<link rel="stylesheet" href="assets/port79-all-backup.css?v=20261203-download-lock">
 <link rel="stylesheet" href="assets/port79-home-drop-import.css?v=20261115-auto-dispatch-v1">
 <script defer src="https://cdn.sheetjs.com/xlsx-0.20.3/package/dist/xlsx.full.min.js"></script>
 <script defer src="assets/port79-yard-account-sync.js?v=1"></script>
 <script defer src="assets/port79-home-drop-import.js?v=20261120-webview2-explicit-iframe-v1"></script>
 <script defer src="https://cdnjs.cloudflare.com/ajax/libs/jszip/3.10.1/jszip.min.js"></script>
-<script defer src="assets/port79-backup-excel.js?v=20261203-monthly-progress"></script>
-<script defer src="assets/port79-all-backup.js?v=20261116-receipt-recovery-v123&trim=20261202-backup-cards"></script>
-<script defer src="assets/port79-all-backup-shared-status.js?v=20261115-dual-excel-status-v120"></script>
+<script defer src="assets/port79-backup-excel.js?v=20261203-monthly-progress-download-lock"></script>
+<script defer src="assets/port79-all-backup.js?v=20261116-receipt-recovery-v123&trim=20261203-dialog-cloud-sync"></script>
+<script defer src="assets/port79-all-backup-shared-status.js?v=20261203-dialog-cloud-sync"></script>
 <script src="./assets/port79-vessel-name-directory.js?v=20261110-all-vessels-v1"></script>
 <style>
 *{box-sizing:border-box}
@@ -488,7 +488,7 @@ html[data-theme="dark"] .p79-yard-count-line>span{color:#18314e}
         <input id="p79HomeImportInput" type="file" accept=".xlsx,.xls,.csv" multiple hidden aria-label="選擇自動辨識匯入的 Excel 檔案">
       </section>
       <section id="p79AllBackupPanel" class="p79-all-backup" hidden aria-label="系統備份狀態">
-        <div class="p79-all-backup-top"><strong>系統備份</strong><button type="button" id="p79AllBackupButton">備份資料庫</button></div>
+        <div class="p79-all-backup-top"><strong>系統備份</strong><div class="p79-all-backup-actions"><button type="button" id="p79AllBackupButton">備份資料庫</button><button type="button" id="p79BackupDownload" disabled title="全部備份及壓縮檔檢查完成後才能下載">下載</button></div></div>
         <dialog id="p79HistoryArchiveDialog" aria-labelledby="p79HistoryArchiveTitle">
           <div class="p79-import-modal-head">
             <h2 id="p79HistoryArchiveTitle">備份資料庫</h2>
@@ -503,7 +503,7 @@ html[data-theme="dark"] .p79-yard-count-line>span{color:#18314e}
             <progress id="p79BackupDialogProgress" value="0" max="100" aria-label="雲端備份進度"></progress>
             <p id="p79BackupDialogStatus" role="status">尚未開始備份</p>
             <p id="p79BackupDialogExcelStatus" role="status" hidden></p>
-            <button type="button" id="p79BackupDialogDownload" hidden onclick="document.getElementById('p79BackupDownload')?.click()">下載月份 Excel</button>
+            <button type="button" id="p79BackupDialogDownload" disabled title="全部備份及壓縮檔檢查完成後才能下載" onclick="document.getElementById('p79BackupDownload')?.click()">下載月份 Excel</button>
             <ul id="p79BackupDialogCategories"></ul>
           </section>
           <section class="p79-backup-dialog-section" aria-label="歸檔預檢進度">
