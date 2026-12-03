@@ -8,24 +8,38 @@ function setup(options={}){
  const element=(tag='')=>({tag,children:[],querySelector(t){return this.children.find(x=>x.tag===t)||null;},textContent:'',style:{},setAttribute(){},append(...nodes){this.children.push(...nodes);},insertAdjacentElement(where,n){nodes.set(n.id,n);},addEventListener(k,f){this['on'+k]=f;},click(){this.onclick?.();},remove(){}});
  const get=id=>{if(id==='p79BackupDownload'&&!nodes.has(id))return null;if(!nodes.has(id))nodes.set(id,element());return nodes.get(id);};
  const data=new Map([['gc_records_v1',JSON.stringify([{empId:'A',name:'測試',password:'secret',token:'never-export',schedule:{'2026-11-01':'早'}}])]]);
- const workbook={utils:{book_new:()=>({sheets:[]}),aoa_to_sheet:rows=>({rows}),book_append_sheet:(b,s,n)=>b.sheets.push({name:n,...s})},write:b=>{captured=b;return Uint8Array.from([80,75,3,4]).buffer;}};
+ const readCloud=(input)=>{
+  const n=input[4],id=n?'archive':'backup';
+  const row=(title,status,source)=>['來源庫',title,status,1,'https://docs.google.com/spreadsheets/d/'+source+'/edit'];
+  const index=n?[row('歷史表','新增或異動，已備份',id),row('過期表','新增或異動，已備份',id)]:[row('11月表','新增或異動，已備份',id),row('歷史表','未異動，沿用已核對備份','archive')];
+  const sheets={'完整資料索引':{rows:[['庫','工作表','本次處理','資料筆數','歷史備份連結'],...index]}};
+  index.filter(r=>r[2].startsWith('新增')).forEach((r,i)=>{sheets[(i+1)+'_'+r[1]]={rows:[['船舶歷史備份：'+r[1]],[],[],['作業日期','資料'],[n?'2026-10-08':'2026-11-01',r[1]]]};});
+  return {SheetNames:Object.keys(sheets),Sheets:sheets};
+ };
+ const workbook={utils:{book_new:()=>({sheets:[]}),aoa_to_sheet:rows=>({rows}),sheet_to_json:s=>s.rows,book_append_sheet:(b,s,n)=>b.sheets.push({name:n,...s})},read:b=>b.length===5?readCloud(b):{SheetNames:['本機資料'],Sheets:{'本機資料':{rows:[['日期','內容'],['2026-11-01','本機']]}}},write:b=>{captured=b;return Uint8Array.from([80,75,3,4]).buffer;}};
  class Zip{constructor(){this.zip=new JSZip();}file(name,value){files.set(name,value);this.zip.file(name,value);return this;}async generateAsync(opts){return this.zip.generateAsync(opts);}static loadAsync(...args){return JSZip.loadAsync(...args);}}
- const bytes=Buffer.from([80,75,3,4]),digest=crypto.createHash('sha256').update(bytes).digest('hex');
- let pickerCalls=0;const downloads=[];const w={URL:{createObjectURL:b=>{downloads.push(b);return 'blob:fixture';},revokeObjectURL(){}},document:{getElementById:get,createElement:element,body:element()},XLSX:workbook,JSZip:Zip,crypto:crypto.webcrypto,sessionStorage:{getItem:k=>k==='port79_user_session'?JSON.stringify({empId:actor,adminRole:role}):null},localStorage:{getItem:k=>data.get(k)||null},Port79AllBackup:{getLocalOriginals:async()=>[{actor:'B',name:'禁止外洩.xlsx',bytes},{actor:'A',name:'儲量.xlsx',hash:'fixture',bytes}]},Port79DataCache:{viewerKey:()=> 'A@superadmin',all:async()=>[{key:'A@superadmin|system',kind:'system',system:'attendance',data:{rows:[{name:'本人資料'}]}},{key:'B@superadmin|system',kind:'system',data:{rows:[{name:'其他帳號'}]}}]},showSaveFilePicker:async()=>{pickerCalls++;return ({createWritable:async()=>({write:async b=>written.push(b),close:async()=>written.push('closed')})});},setTimeout:(fn,ms)=>options.fast&&ms<=30000?(Promise.resolve().then(()=>{options.onWait?.();fn();}),0):setTimeout(fn,ms),clearTimeout,btoa:s=>Buffer.from(s,'binary').toString('base64'),atob:s=>Buffer.from(s,'base64').toString('binary'),fetch:async(url,opts)=>{const p=JSON.parse(opts.body);calls.push(p);const override=options.before?.(p,calls);if(override)return override;if(p.phase==='local')return {ok:true,json:async()=>({ok:true,verified:true,hash:p.hash})};if(p.phase==='list')return {ok:true,json:async()=>({ok:true,total:2})};if(p.phase==='complete')return {ok:true,json:async()=>({ok:true,verified:true,files:2,backupAt:'2026-11-15T10:00:00Z'})};return {ok:true,json:async()=>({ok:true,verified:true,index:p.index,backupId:p.backupId,file:{name:'歷史資料_第'+p.index+'份.xlsx',hash:digest,base64:bytes.toString('base64')}})};}};
+ const bytes=Buffer.from([80,75,3,4]);
+ let pickerCalls=0;const downloads=[];const w={URL:{createObjectURL:b=>{downloads.push(b);return 'blob:fixture';},revokeObjectURL(){}},document:{getElementById:get,createElement:element,body:element()},XLSX:workbook,JSZip:Zip,crypto:crypto.webcrypto,sessionStorage:{getItem:k=>k==='port79_user_session'?JSON.stringify({empId:actor,adminRole:role}):null},localStorage:{getItem:k=>data.get(k)||null},Port79AllBackup:{getLocalOriginals:async()=>[{actor:'B',name:'禁止外洩.xlsx',bytes},{actor:'A',name:'儲量.xlsx',hash:'fixture',bytes}]},Port79DataCache:{viewerKey:()=> 'A@superadmin',all:async()=>[{key:'A@superadmin|system',kind:'system',system:'attendance',data:{rows:[{name:'本人資料'}]}},{key:'B@superadmin|system',kind:'system',data:{rows:[{name:'其他帳號'}]}}]},showSaveFilePicker:async()=>{pickerCalls++;return ({createWritable:async()=>({write:async b=>written.push(b),close:async()=>written.push('closed')})});},setTimeout:(fn,ms)=>options.fast&&ms<=30000?(Promise.resolve().then(()=>{options.onWait?.();fn();}),0):setTimeout(fn,ms),clearTimeout,btoa:s=>Buffer.from(s,'binary').toString('base64'),atob:s=>Buffer.from(s,'base64').toString('binary'),fetch:async(url,opts)=>{const p=JSON.parse(opts.body);calls.push(p);const override=options.before?.(p,calls);if(override)return override;if(p.phase==='local')return {ok:true,json:async()=>({ok:true,verified:true,hash:p.hash})};if(p.phase==='list')return {ok:true,json:async()=>({ok:true,total:2})};if(p.phase==='complete')return {ok:true,json:async()=>({ok:true,verified:true,files:2,backupAt:'2026-11-15T10:00:00Z'})};const exportBytes=Buffer.concat([bytes,Buffer.from([p.index])]);return {ok:true,json:async()=>({ok:true,verified:true,index:p.index,backupId:p.backupId,file:{name:'歷史資料_第'+p.index+'份.xlsx',hash:crypto.createHash('sha256').update(exportBytes).digest('hex'),base64:exportBytes.toString('base64')}})};}};
  vm.runInNewContext(frontend,{window:w,URL,AbortController,Uint8Array,Intl,Date,console});
  return {w,pickerCalls:()=>pickerCalls,downloads,calls,files,nodes,written,setRole:v=>role=v,setActor:v=>actor=v,captured:()=>captured};
 }
 (async()=>{
  const x=setup(),api=x.w.Port79BackupExcel;
+ const aggregate=new Map();
+ api.addCategoryMonths(x.w.XLSX,[Uint8Array.from([80,75,3,4,0]),Uint8Array.from([80,75,3,4,1])],'出勤','2026-11',aggregate);
+ api.addCategoryMonths(x.w.XLSX,[Uint8Array.from([80,75,3,4,0]),Uint8Array.from([80,75,3,4,1])],'請假','2026-11',aggregate);
+ assert.equal(aggregate.get('2026-10').size,2);
+ assert.equal(aggregate.get('2026-11').size,2);
+ assert(!JSON.stringify([...aggregate.values()].flatMap(x=>[...x.values()])).includes('過期表'));
  const data=await api.localData({actor:'A',endpoint:'https://example.invalid/exec',same:()=>true});
  assert(!JSON.stringify(data).includes('其他帳號'));assert(!JSON.stringify(data).includes('never-export'));assert(!JSON.stringify(data).includes('secret'));
  api.workbook({...data,長文:[{內容:'甲'.repeat(40000)}]});const book=x.captured();assert(book.sheets.some(s=>s.name.includes('長文字明細')),'long cells preserve full data in readable segments');assert(JSON.stringify(book).includes('工號'));assert(!JSON.stringify(book).includes('secret'));
- const batch={excelDestination:await api.prepare(),items:[{type:'vessel',result:{verified:true,backupId:'backup'}}]};
+ const batch={excelDestination:await api.prepare(),items:[{type:'vessel',result:{verified:true,backupId:'backup',backupAt:'20261115-100000'}}]};
  await api.run(batch,{actor:'A',endpoint:'https://example.invalid/exec',token:'fixture',same:()=>true});
  assert(batch.excelComplete);assert.equal(x.calls.filter(p=>p.phase==='local').length,1);assert.equal(x.calls.filter(p=>p.index!==undefined).length,2,'all inherited snapshot files are downloaded');
- assert(x.files.has('雲端資料/船舶/歷史資料_第0份.xlsx'));assert(x.files.has('電腦端資料/本機資料.xlsx'));assert(![...x.files.keys()].some(k=>k.includes('禁止外洩')));assert(x.files.has('備份說明/備份範圍.xlsx'));assert.equal(x.written.length,0,'no empty or partial destination file is created');assert.equal(x.pickerCalls(),0,'no save picker creates a placeholder before cloud completion');assert.equal(x.nodes.get('p79BackupDownload').hidden,false);assert.match(x.nodes.get('p79BackupExcelStatus').textContent,/尚未下載/);assert.equal(x.downloads.length,1);const archive=await JSZip.loadAsync(await x.downloads[0].arrayBuffer(),{checkCRC32:true});assert(archive.file('電腦端資料/本機資料.xlsx'));assert(archive.file('雲端資料/船舶/歷史資料_第0份.xlsx'));x.nodes.get('p79BackupDownload').click();assert.match(x.nodes.get('p79BackupExcelStatus').textContent,/已開始下載/);x.nodes.get('p79BackupDownload').click();assert.equal(x.calls.filter(p=>p.phase==='local').length,1,'repeated download never repeats cloud backup');await assert.rejects(api.validateArchive(new Blob([])),/尚未完整/);await assert.rejects(api.validateArchive(new Blob(['not a zip'.repeat(10)])),/格式錯誤/);let corrupt=Buffer.from(await x.downloads[0].arrayBuffer());const signature=Buffer.from([80,75,3,4]);let start=corrupt.indexOf(signature);let dataStart=start+30+corrupt.readUInt16LE(start+26)+corrupt.readUInt16LE(start+28);if(corrupt.readUInt32LE(start+18)===0){start=corrupt.indexOf(signature,start+4);dataStart=start+30+corrupt.readUInt16LE(start+26)+corrupt.readUInt16LE(start+28);}corrupt[dataStart]^=255;await assert.rejects(api.validateArchive(new Blob([corrupt])),/CRC|Corrupted|signature|compression|uncompressed|size/i);
+ assert.deepEqual([...x.files.keys()].sort(),['2026-10.xlsx','2026-11.xlsx']);assert.equal(x.written.length,0,'no empty or partial destination file is created');assert.equal(x.pickerCalls(),0,'no save picker creates a placeholder before cloud completion');assert.equal(x.nodes.get('p79BackupDownload').hidden,false);assert.match(x.nodes.get('p79BackupExcelStatus').textContent,/尚未下載/);assert.equal(x.downloads.length,1);const archive=await JSZip.loadAsync(await x.downloads[0].arrayBuffer(),{checkCRC32:true});assert(archive.file('2026-10.xlsx'));assert(archive.file('2026-11.xlsx'));x.nodes.get('p79BackupDownload').click();assert.match(x.nodes.get('p79BackupExcelStatus').textContent,/已開始下載/);x.nodes.get('p79BackupDownload').click();assert.equal(x.calls.filter(p=>p.phase==='local').length,1,'repeated download never repeats cloud backup');await assert.rejects(api.validateArchive(new Blob([])),/尚未完整/);await assert.rejects(api.validateArchive(new Blob(['not a zip'.repeat(10)])),/格式錯誤/);let corrupt=Buffer.from(await x.downloads[0].arrayBuffer());const signature=Buffer.from([80,75,3,4]);let start=corrupt.indexOf(signature);let dataStart=start+30+corrupt.readUInt16LE(start+26)+corrupt.readUInt16LE(start+28);if(corrupt.readUInt32LE(start+18)===0){start=corrupt.indexOf(signature,start+4);dataStart=start+30+corrupt.readUInt16LE(start+26)+corrupt.readUInt16LE(start+28);}corrupt[dataStart]^=255;await assert.rejects(api.validateArchive(new Blob([corrupt])),/CRC|Corrupted|signature|compression|uncompressed|size/i);
  for(const role of ['admin','employee']){x.setRole(role);await assert.rejects(api.prepare(),/超級管理員/);}
- function makeBatch(){return {items:[{type:'vessel',result:{verified:true,backupId:'backup'}}]};}
+ function makeBatch(){return {items:[{type:'vessel',result:{verified:true,backupId:'backup',backupAt:'20261115-100000'}}]};}
  for(const phase of ['local','list','export','complete']){
   let failed=false;const retry=setup({fast:true,before:p=>{if((p.phase||'export')===phase&&!failed){failed=true;throw new TypeError('Failed to fetch');}}}),b=makeBatch();
   await retry.w.Port79BackupExcel.run(b,{actor:'A',endpoint:'https://example.invalid/exec',token:'fixture',same:()=>true});assert(b.excelComplete,'automatic '+phase+' retry completes');
@@ -37,7 +51,8 @@ function setup(options={}){
  function fixtureLarge(x){
   const X=x.w.XLSX,rows=[['欄位','內容'],...Array.from({length:26},(_,i)=>['ROW-'+i,'原始內容'+i])];
   let first=true;
-  X.read=()=>({SheetNames:['1_本機大量資料'],Sheets:{'1_本機大量資料':{rows}}});
+  const oldRead=X.read;
+  X.read=b=>b.length===5?oldRead(b):({SheetNames:['1_本機大量資料'],Sheets:{'1_本機大量資料':{rows}}});
   X.utils.sheet_to_json=s=>s.rows;
   X.write=b=>{
    if(first){first=false;const a=new Uint8Array(11*1024*1024);a.set([80,75,3,4]);return a.buffer;}
@@ -55,14 +70,13 @@ function setup(options={}){
  assert(uploads.length>1,'oversized Excel must be divided into multiple server uploads');
  assert(uploads.every((p,i)=>p.partIndex===i&&p.partTotal===uploads.length&&p.base64.length<6*1024*1024),'no upload may exceed the safe server envelope');
  const localZip=await JSZip.loadAsync(await large.downloads[0].arrayBuffer(),{checkCRC32:true});
- const names=Object.keys(localZip.files).filter(n=>/^電腦端資料\/本機資料.*\.xlsx$/.test(n));
- assert.equal(names.length,uploads.length,'download ZIP must contain every cloud-uploaded workbook part');
- assert(localZip.file('備份說明/本機資料分冊說明.txt'),'user must be told to read all Excel parts');
+ const names=Object.keys(localZip.files);
+ assert(names.every(n=>/^20\d{2}-\d{2}\.xlsx$/.test(n)));
  const collected=[];
  for(const name of names){
   const b=Buffer.from(await localZip.file(name).async('uint8array'));
   const json=b.subarray(4,b.indexOf(0,4)).toString('utf8');
-  collected.push(...JSON.parse(json).flat().filter(v=>v!=='欄位'));
+  collected.push(...JSON.parse(json).flat().filter(v=>String(v).startsWith('ROW-')));
  }
  assert.deepEqual(collected,largeRows.slice(1).map(r=>r[0]),'every original row appears exactly once despite repeated headers');
 
