@@ -223,8 +223,7 @@ function show(){
   list.replaceChildren(fresh);
   const progress=$('p79AllBackupProgress');
   if(progress){progress.value=0;progress.max=HOME_TYPES.length;progress.hidden=false;}
-  message('尚未開始備份 · 0/'+HOME_TYPES.length+
-   '（另有 '+(TYPES.length-HOME_TYPES.length)+' 項其他備份：船期、系統稽核；灰燈為待備份）');
+  message('正在核對上次雲端備份紀錄…');
  }
  return true;
 }
@@ -280,10 +279,10 @@ function refresh(){
 }
 function init(){
  const dialog=$('p79HistoryArchiveDialog');
- $('p79AllBackupButton')?.addEventListener('click',()=>{if(allowed(session())&&dialog&&!dialog.open)dialog.showModal();});
+ $('p79AllBackupButton')?.addEventListener('click',()=>{if(allowed(session())&&dialog&&!dialog.open){dialog.showModal();g.Port79SharedBackupStatus?.refresh?.();}});
  $('p79AllBackupRunButton')?.addEventListener('click',()=>{void start();});
  show();
 }
-g.Port79AllBackup={start,refresh,show,isBusy:()=>busy,rememberYardImport,types:TYPES.map(([type,label])=>({type,label})),yardSnapshot,getLocalOriginals:async()=>allowed(session())?(await records()).filter(r=>r.actor===session()?.empId):[]};
+g.Port79AllBackup={start,refresh,show,isBusy:()=>busy,hasPendingBatch:()=>!!batch,rememberYardImport,types:TYPES.map(([type,label])=>({type,label})),yardSnapshot,getLocalOriginals:async()=>allowed(session())?(await records()).filter(r=>r.actor===session()?.empId):[]};
 if(d.readyState==='loading')d.addEventListener('DOMContentLoaded',init,{once:true});else init();
 })(window);
