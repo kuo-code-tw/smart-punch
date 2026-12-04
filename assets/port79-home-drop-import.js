@@ -186,7 +186,7 @@ async function loadOriginal(kind){
    }catch(err){finish(Error(names[kind]+' 原系統無法從同一網域載入，請更新 Windows 程式檔案後重試；未寫入任何資料'))}
   };
   frame.onerror=()=>finish(Error('原系統載入失敗'));
-  frame.src=url+'&homeDropVersion=20261204-vessel-safe-recovery-v1';
+  frame.src=url+'&homeDropVersion=20261204-original-vessel-import-v2';
  });
 }
 async function runKind(kind,files){
@@ -217,8 +217,8 @@ async function runKind(kind,files){
   const total=Number(result?.processed)||0,ok=Number(result?.success)||0,failed=Number(result?.failed)||0;
   if(!total||failed||ok!==total)
    throw Error(lastVesselError||('船舶原系統未完成：解析成功 '+ok+'/'+Math.max(total,files.length)+'；請核對檔案工作表與人員明細'));
-  if(result?.cloudConfirmed===true)return {message:'船舶｜雲端寫入與讀回確認成功 '+ok+'/'+total+' 份',tone:'success'};
-  return {message:'船舶｜解析 '+ok+'/'+total+' 份；'+String(result?.cloudIssue||'尚未取得雲端資料讀回確認')+'。請先核對後再處理',tone:'pending'};
+  if(result?.cloudSaved===true)return {message:'船舶｜原系統雲端寫入成功 '+ok+'/'+total+' 份',tone:'success'};
+  return {message:'船舶｜原系統已處理 '+ok+'/'+total+' 份；'+String(result?.cloudIssue||'雲端尚未確認寫入')+'。',tone:'pending'};
  }
  throw Error('未知匯入目標');
 }
