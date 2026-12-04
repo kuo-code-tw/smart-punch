@@ -9950,7 +9950,16 @@ async function postCloudConfirmed(action,payload){
   }
   return result;
 }
-async function flushQueue(){
+// Only an explicitly non-destructive, complete prior snapshot may use the
+// home-import recovery path. Fresh cloud merge remains mandatory before replay.
+function p79CanResumeHomeVesselWrite(item,recoveryIds){
+  return !!(item?.id&&item.uncertainWrite===true&&item.action==='gcSyncAll'&&
+    item.safeMerge===true&&!item.payload?.__destructiveSync&&
+    !item.lastSentPayload?.__destructiveSync&&recoveryIds?.has(item.id)&&
+    [item.payload,item.lastSentPayload].every(p=>p&&['records','shipMasters','groups','assignments'].every(k=>Array.isArray(p[k]))));
+}
+async function flushQueue(options={}){
+  const homeRecoveryIds=options.homeRecoveryIds;
   await ensureGcQueueReady();
   if(gcQueueFlushPromise)return gcQueueFlushPromise;
   if(!readQueue().length)return {ok:true};
@@ -9973,7 +9982,14 @@ async function flushQueue(){
               if(index>=0){live.splice(index,1);await saveQueue(live);}
               continue;
             }
-            if(!p79EfficiencyManualSyncActive)throw Error('上次寫入逾時，讀回尚未吻合；已保留資料並停止重送，請按同步船舶資料核對');
+            if(!p79EfficiencyManualSyncActive){
+              if(!p79CanResumeHomeVesselWrite(item,homeRecoveryIds))
+                throw Error('上次寫入逾時，讀回尚未吻合；已保留資料並停止重送，請按同步船舶資料核對');
+              // Same safe-merge route as explicit manual sync, never resend the old
+              // attempted payload. Consume the permission before a new write is attempted.
+              homeRecoveryIds.delete(item.id);
+              p79EfficiencySyncStep('接續前次船舶安全同步','重新取得完整雲端並合併；不重送舊快照');
+            }
           }
           let payload=item.payload||{};
           // 所有整批補傳每次都重新讀雲端合併，包含舊版本留下的佇列。
@@ -12906,15 +12922,21 @@ async function importExcelFiles(fileList){
 // Success counts are parser results, not a claim that cloud read-back succeeded.
 // A cloud write may finish after the first network timeout. Resume only through
 // flushQueue(), which verifies uncertain writes before it ever retries them.
-async function p79HomeDrainVesselQueue(){
+let p79HomeVesselQueueIssue='';
+async function p79HomeDrainVesselQueue(homeRecoveryIds=new Set()){
  const waits=[1500,3500,7000];
+ p79HomeVesselQueueIssue='';
  for(let attempt=0;attempt<=waits.length;attempt++){
-  if(!readQueue().length)return true;
+  if(!readQueue().length){p79HomeVesselQueueIssue='';return true;}
   cloudStatus('首頁匯入｜正在自動核對與接續待同步船舶資料（'+(attempt+1)+'/'+(waits.length+1)+'）',false);
-  try{await flushQueue();}catch(error){
+  try{
+   const outcome=await flushQueue({homeRecoveryIds});
+   p79HomeVesselQueueIssue=String(outcome?.error||'');
+  }catch(error){
+   p79HomeVesselQueueIssue=String(error?.message||error);
    console.warn('船舶自動接續未完成，保留待同步資料',error);
   }
-  if(!readQueue().length)return true;
+  if(!readQueue().length){p79HomeVesselQueueIssue='';return true;}
   if(attempt<waits.length)await new Promise(resolve=>setTimeout(resolve,waits[attempt]));
  }
  return false;
@@ -12937,8 +12959,11 @@ window.P79VesselHomeImport={
   if(port79ShipAutoSyncBusy||p79EfficiencyManualSyncActive)
    throw Error('雲端船舶資料仍在同步，請完成後重新拖入檔案');
   await ensureGcQueueReady();
-  if(readQueue().length && !await p79HomeDrainVesselQueue())
-   throw Error('前次船舶資料仍在雲端核對中，已保留待同步資料；為避免重複匯入已停止本次上傳');
+  // Only prior uncertain safe-merge entries get one recovery opportunity per
+  // import. An uncertain write created by this import is read back, not replayed.
+  const homeRecoveryIds=new Set(readQueue().filter(item=>item?.uncertainWrite===true).map(item=>item.id));
+  if(readQueue().length && !await p79HomeDrainVesselQueue(homeRecoveryIds))
+   throw Error('前次船舶資料未完成同步（'+readQueue().length+' 批），已保留原資料，本次尚未匯入。原因：'+(p79HomeVesselQueueIssue||'雲端仍未確認')+'。');
   cloudStatus('首頁匯入｜正在核對最新船舶主檔...',false);
   const ready=await restoreVesselDataFromCloud(false,true);
   if(!ready)throw Error('尚未取得正式雲端完整船舶主檔，已安全停止匯入');
@@ -12960,7 +12985,7 @@ window.P79VesselHomeImport={
    // Uncertain writes remain protected by flushQueue's strict readback guard.
    const drained=await p79HomeDrainVesselQueue();
    if(!drained){
-    cloudIssue='資料已保留於本機；自動補傳尚未取得雲端確認，原始紀錄不會重複上傳';
+    cloudIssue='資料已保留於本機；自動補傳尚未取得雲端確認。原因：'+(p79HomeVesselQueueIssue||'雲端仍未確認')+'；請勿重複匯入';
    }else try{
     cloudStatus('首頁匯入｜正在讀回雲端船舶主檔與人員明細...',false);
     const verified=await p79ReadFullVesselData('gcGetData',{});
