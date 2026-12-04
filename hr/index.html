@@ -276,7 +276,7 @@ body[data-p79-system="hr"]>header.top{display:none!important}
 
 <dialog id="sessionLogDialog" class="wide-dialog"><div class="modal">
   <div class="modalhead">
-    <div><b>🧾 登入／登出紀錄</b><div class="muted">查看管理員與員工的登入、登出紀錄。清除只會刪除這張紀錄表內容，不會刪除人員、考勤、請假、排班或效率資料。</div></div>
+    <div><b>🧾 登入／登出紀錄</b><div class="muted">查看管理員與員工的登入、登出紀錄。職稱優先使用紀錄原值，未保存時依工號顯示人資現職（標記「現職」）。清除只會刪除這張紀錄表內容，不會刪除人員、考勤、請假、排班或效率資料。</div></div>
     <button class="btn" onclick="sessionLogDialog.close()">關閉</button>
   </div>
   <div style="display:flex;gap:8px;justify-content:space-between;align-items:center;flex-wrap:wrap;margin-bottom:10px">
@@ -287,7 +287,7 @@ body[data-p79-system="hr"]>header.top{display:none!important}
       <button class="btn danger hidden" id="clearSessionLogsBtn" onclick="clearSessionLogs()">🗑 清除登入／登出紀錄</button>
     </div>
   </div>
-  <div class="tablewrap" style="max-height:62vh"><table style="min-width:920px"><thead><tr><th>時間</th><th>工號</th><th>姓名</th><th>角色</th><th>動作</th><th>裝置</th></tr></thead><tbody id="sessionLogBody"></tbody></table></div>
+  <div class="tablewrap" style="max-height:62vh"><table style="min-width:1020px"><thead><tr><th>時間</th><th>工號</th><th>姓名</th><th>職稱</th><th>角色</th><th>動作</th><th>裝置</th></tr></thead><tbody id="sessionLogBody"></tbody></table></div>
 </div></dialog>
 
 <dialog id="permissionDialog" class="wide-dialog"><div class="modal">
@@ -1696,30 +1696,49 @@ async function openSessionLogs(){
   sessionLogDialog.showModal();
   await loadSessionLogs();
 }
-async function loadSessionLogs(){
-  if(!canHr('audit.view'))return;
-  const body=$('sessionLogBody');
-  body.innerHTML='<tr><td colspan="6">載入中...</td></tr>';
-  try{
-    const d=await apiGet('hrGetSessionLogs');
-    const rows=Array.isArray(d.sessionLogs)?d.sessionLogs:[];
-    $('sessionLogCount').textContent=`共 ${rows.length} 筆`;
-    if(!rows.length){body.innerHTML='<tr><td colspan="6">目前沒有登入／登出紀錄</td></tr>';return}
-    body.innerHTML=rows.slice().reverse().map(x=>{
-      const action=String(x.action||'').toLowerCase();
-      const actionLabel=action==='login'?'登入':action==='logout'?'登出':(x.action||'—');
-      return `<tr><td>${esc(x.time||'')}</td><td>${esc(x.empId||'')}</td><td>${esc(x.name||'')}</td><td>${esc(roleLabel(String(x.role||'employee')))}</td><td>${esc(actionLabel)}</td><td>${esc(x.deviceId||'')}</td></tr>`
-    }).join('');
-  }catch(e){body.innerHTML=`<tr><td colspan="6">讀取失敗：${esc(e.message||e)}</td></tr>`}
-}
-function p79SessionLogExportRows(logs){
+// Current HR title is not historical evidence; identify fallback explicitly.
+function p79SessionLogExportRows(logs,roster=[]){
   if(!Array.isArray(logs))throw Error('雲端登入紀錄格式不完整');
-  const str=v=>String(v??'');
+  const str=v=>String(v??''),key=v=>str(v).trim().toUpperCase();
+  const titleOf=e=>str(e?.jobTitle||e?.deptDetail||'').trim();
+  const byId=new Map();
+  for(const e of roster){
+    const id=key(e.empId),title=titleOf(e);
+    if(!id||!title)continue;
+    if(byId.has(id)&&byId.get(id)!==title)byId.set(id,'');
+    else byId.set(id,title);
+  }
   return logs.slice().reverse().map(x=>{
-    const action=str(x.action).toLowerCase();
-    return [str(x.time),str(x.empId),str(x.name),roleLabel(str(x.role||'employee')),
+    const action=str(x.action).toLowerCase(),id=key(x.empId);
+    const recorded=titleOf(x),current=byId.get(id);
+    const title=recorded||(current?current+'（現職）':'—');
+    return [str(x.time),str(x.empId),str(x.name),title,roleLabel(str(x.role||'employee')),
       action==='login'?'登入':action==='logout'?'登出':str(x.action||'—'),str(x.deviceId)];
   });
+}
+async function p79SessionLogTitleRoster(){
+  if(!canHr('people.view'))return [];
+  try{
+    if(p79HrLoadPromise)await p79HrLoadPromise;
+    if(p79HrCloudDataReady)return employees;
+    const data=await apiGet('hrGetEmployees',30000);
+    return Array.isArray(data.employees)?data.employees:[];
+  }catch(e){return [];}
+}
+let p79SessionLogReadEpoch=0;
+async function loadSessionLogs(){
+  if(!canHr('audit.view'))return;
+  const body=$('sessionLogBody'),epoch=++p79SessionLogReadEpoch,readToken=token;
+  const valid=()=>epoch===p79SessionLogReadEpoch&&token===readToken&&canHr('audit.view')&&sessionLogDialog.open;
+  body.innerHTML='<tr><td colspan="7">載入中...</td></tr>';
+  try{
+    const [d,roster]=await Promise.all([apiGet('hrGetSessionLogs'),p79SessionLogTitleRoster()]);
+    if(!valid())return;
+    const rows=p79SessionLogExportRows(d.sessionLogs,canHr('people.view')?roster:[]);
+    $('sessionLogCount').textContent='共 '+rows.length+' 筆';
+    if(!rows.length){body.innerHTML='<tr><td colspan="7">目前沒有登入／登出紀錄</td></tr>';return}
+    body.innerHTML=rows.map(row=>'<tr>'+row.map(value=>'<td>'+esc(value)+'</td>').join('')+'</tr>').join('');
+  }catch(e){if(valid())body.innerHTML='<tr><td colspan="7">讀取失敗：'+esc(e.message||e)+'</td></tr>'}
 }
 async function exportSessionLogs(){
   const allowed=()=>canHr('audit.view')&&canHr('audit.export');
@@ -1731,14 +1750,14 @@ async function exportSessionLogs(){
   try{
     await window.p79EnsureXlsx();
     if(typeof XLSX==='undefined')throw Error('Excel 元件尚未載入');
-    const data=await apiGet('hrGetSessionLogs',30000);
+    const [data,roster]=await Promise.all([apiGet('hrGetSessionLogs',30000),p79SessionLogTitleRoster()]);
     if(token!==exportToken||session!==exportSession||!allowed()||!sessionLogDialog.open)
       throw Error('登入身分、權限或視窗已變更，已停止匯出');
-    const rows=p79SessionLogExportRows(data.sessionLogs);
+    const rows=p79SessionLogExportRows(data.sessionLogs,canHr('people.view')?roster:[]);
     if(!rows.length)return alert('目前沒有登入／登出紀錄可匯出');
     // String cells preserve leading zeroes and treat formula-like text as literal text.
-    const sheet=XLSX.utils.aoa_to_sheet([['時間','工號','姓名','角色','動作','裝置'],...rows]);
-    sheet['!cols']=[{wch:24},{wch:16},{wch:16},{wch:16},{wch:12},{wch:36}];
+    const sheet=XLSX.utils.aoa_to_sheet([['時間','工號','姓名','職稱','角色','動作','裝置'],...rows]);
+    sheet['!cols']=[{wch:24},{wch:16},{wch:16},{wch:22},{wch:16},{wch:12},{wch:36}];
     sheet['!autofilter']={ref:sheet['!ref']};
     const wb=XLSX.utils.book_new();
     XLSX.utils.book_append_sheet(wb,sheet,'登入登出紀錄');
