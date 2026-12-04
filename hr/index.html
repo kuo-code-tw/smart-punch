@@ -283,6 +283,7 @@ body[data-p79-system="hr"]>header.top{display:none!important}
     <div class="muted" id="sessionLogCount">共 0 筆</div>
     <div style="display:flex;gap:8px">
       <button class="btn" onclick="loadSessionLogs()">↻ 重新整理</button>
+      <button type="button" class="btn hidden" id="exportSessionLogsBtn" onclick="exportSessionLogs()" title="重新讀取雲端登入／登出紀錄並下載 Excel">⬇ 匯出 Excel</button>
       <button class="btn danger hidden" id="clearSessionLogsBtn" onclick="clearSessionLogs()">🗑 清除登入／登出紀錄</button>
     </div>
   </div>
@@ -1691,6 +1692,7 @@ window.p79HrCleanupBypassDeviceBindings=p79HrCleanupBypassDeviceBindings;
 async function openSessionLogs(){
   if(!canHr('audit.view'))return alert('沒有查看登入紀錄權限');
   $('clearSessionLogsBtn').classList.toggle('hidden',!canHr('audit.clear'));
+  $('exportSessionLogsBtn').classList.toggle('hidden',!canHr('audit.export'));
   sessionLogDialog.showModal();
   await loadSessionLogs();
 }
@@ -1709,6 +1711,41 @@ async function loadSessionLogs(){
       return `<tr><td>${esc(x.time||'')}</td><td>${esc(x.empId||'')}</td><td>${esc(x.name||'')}</td><td>${esc(roleLabel(String(x.role||'employee')))}</td><td>${esc(actionLabel)}</td><td>${esc(x.deviceId||'')}</td></tr>`
     }).join('');
   }catch(e){body.innerHTML=`<tr><td colspan="6">讀取失敗：${esc(e.message||e)}</td></tr>`}
+}
+function p79SessionLogExportRows(logs){
+  if(!Array.isArray(logs))throw Error('雲端登入紀錄格式不完整');
+  const str=v=>String(v??'');
+  return logs.slice().reverse().map(x=>{
+    const action=str(x.action).toLowerCase();
+    return [str(x.time),str(x.empId),str(x.name),roleLabel(str(x.role||'employee')),
+      action==='login'?'登入':action==='logout'?'登出':str(x.action||'—'),str(x.deviceId)];
+  });
+}
+async function exportSessionLogs(){
+  const allowed=()=>canHr('audit.view')&&canHr('audit.export');
+  if(!allowed())return alert('沒有查看及匯出操作紀錄權限');
+  const button=$('exportSessionLogsBtn'),exportToken=token,exportSession=session;
+  if(!exportToken||!exportSession)return alert('登入狀態已失效，請重新登入');
+  if(!button||button.disabled)return;
+  button.disabled=true;const oldLabel=button.textContent;button.textContent='正在匯出…';
+  try{
+    await window.p79EnsureXlsx();
+    if(typeof XLSX==='undefined')throw Error('Excel 元件尚未載入');
+    const data=await apiGet('hrGetSessionLogs',30000);
+    if(token!==exportToken||session!==exportSession||!allowed()||!sessionLogDialog.open)
+      throw Error('登入身分、權限或視窗已變更，已停止匯出');
+    const rows=p79SessionLogExportRows(data.sessionLogs);
+    if(!rows.length)return alert('目前沒有登入／登出紀錄可匯出');
+    // String cells preserve leading zeroes and treat formula-like text as literal text.
+    const sheet=XLSX.utils.aoa_to_sheet([['時間','工號','姓名','角色','動作','裝置'],...rows]);
+    sheet['!cols']=[{wch:24},{wch:16},{wch:16},{wch:16},{wch:12},{wch:36}];
+    sheet['!autofilter']={ref:sheet['!ref']};
+    const wb=XLSX.utils.book_new();
+    XLSX.utils.book_append_sheet(wb,sheet,'登入登出紀錄');
+    const stamp=new Intl.DateTimeFormat('sv-SE',{timeZone:'Asia/Taipei',year:'numeric',month:'2-digit',day:'2-digit',hour:'2-digit',minute:'2-digit',second:'2-digit',hourCycle:'h23'}).format(new Date()).replace(' ','_').replaceAll(':','');
+    XLSX.writeFile(wb,'登入登出紀錄_'+stamp+'.xlsx');
+  }catch(e){alert('匯出登入／登出紀錄失敗：'+(e.message||e));}
+  finally{button.disabled=false;button.textContent=oldLabel;}
 }
 async function clearSessionLogs(){
   if(!canHr('audit.clear'))return alert('只有被授予「清除登入/登出紀錄」權限的人員可以執行');
