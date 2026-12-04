@@ -9950,16 +9950,7 @@ async function postCloudConfirmed(action,payload){
   }
   return result;
 }
-// Only an explicitly non-destructive, complete prior snapshot may use the
-// home-import recovery path. Fresh cloud merge remains mandatory before replay.
-function p79CanResumeHomeVesselWrite(item,recoveryIds){
-  return !!(item?.id&&item.uncertainWrite===true&&item.action==='gcSyncAll'&&
-    item.safeMerge===true&&!item.payload?.__destructiveSync&&
-    !item.lastSentPayload?.__destructiveSync&&recoveryIds?.has(item.id)&&
-    [item.payload,item.lastSentPayload].every(p=>p&&['records','shipMasters','groups','assignments'].every(k=>Array.isArray(p[k]))));
-}
-async function flushQueue(options={}){
-  const homeRecoveryIds=options.homeRecoveryIds;
+async function flushQueue(){
   await ensureGcQueueReady();
   if(gcQueueFlushPromise)return gcQueueFlushPromise;
   if(!readQueue().length)return {ok:true};
@@ -9982,14 +9973,7 @@ async function flushQueue(options={}){
               if(index>=0){live.splice(index,1);await saveQueue(live);}
               continue;
             }
-            if(!p79EfficiencyManualSyncActive){
-              if(!p79CanResumeHomeVesselWrite(item,homeRecoveryIds))
-                throw Error('上次寫入逾時，讀回尚未吻合；已保留資料並停止重送，請按同步船舶資料核對');
-              // Same safe-merge route as explicit manual sync, never resend the old
-              // attempted payload. Consume the permission before a new write is attempted.
-              homeRecoveryIds.delete(item.id);
-              p79EfficiencySyncStep('接續前次船舶安全同步','重新取得完整雲端並合併；不重送舊快照');
-            }
+            if(!p79EfficiencyManualSyncActive)throw Error('上次寫入逾時，讀回尚未吻合；已保留資料並停止重送，請按同步船舶資料核對');
           }
           let payload=item.payload||{};
           // 所有整批補傳每次都重新讀雲端合併，包含舊版本留下的佇列。
@@ -12674,7 +12658,7 @@ let excelDragDepth=0;
 let excelBatchImporting=false;
 let excelImportQueue=[];
 let excelCurrentImportKey='';
-let excelQueueStats={success:0,failed:0,processed:0,totalQueued:0,importedJobs:[]};
+let excelQueueStats={success:0,failed:0,processed:0,totalQueued:0,importedJobs:[],cloudWrite:null};
 let lastExcelImportResult={ok:false,file:'',reason:'尚未匯入',records:0,workingNo:''};
 let excelLiveState={fileName:'',stage:'',current:0,total:0,waiting:0,pct:0,state:'idle'};
 let excelLiveHideTimer=null;
@@ -12844,7 +12828,7 @@ async function importExcelFiles(fileList){
   // v7.42：正在匯入時不再阻擋第二批檔案，改成加入等待佇列。
   // 實際寫入仍採單檔依序處理，避免 lastExcelImportResult / records / 雲端同步互相覆蓋。
   if(!excelBatchImporting){
-    excelQueueStats={success:0,failed:0,processed:0,totalQueued:0,importedJobs:[]};
+    excelQueueStats={success:0,failed:0,processed:0,totalQueued:0,importedJobs:[],cloudWrite:null};
   }
   const q=queueExcelFiles(incoming);
   if(!q.added){
@@ -12918,96 +12902,27 @@ async function importExcelFiles(fileList){
 }
 
 
-// Homepage drop zone calls the ORIGINAL importer in this authenticated frame.
-// Success counts are parser results, not a claim that cloud read-back succeeded.
-// A cloud write may finish after the first network timeout. Resume only through
-// flushQueue(), which verifies uncertain writes before it ever retries them.
-let p79HomeVesselQueueIssue='';
-async function p79HomeDrainVesselQueue(homeRecoveryIds=new Set()){
- const waits=[1500,3500,7000];
- p79HomeVesselQueueIssue='';
- for(let attempt=0;attempt<=waits.length;attempt++){
-  if(!readQueue().length){p79HomeVesselQueueIssue='';return true;}
-  cloudStatus('首頁匯入｜正在自動核對與接續待同步船舶資料（'+(attempt+1)+'/'+(waits.length+1)+'）',false);
-  try{
-   const outcome=await flushQueue({homeRecoveryIds});
-   p79HomeVesselQueueIssue=String(outcome?.error||'');
-  }catch(error){
-   p79HomeVesselQueueIssue=String(error?.message||error);
-   console.warn('船舶自動接續未完成，保留待同步資料',error);
-  }
-  if(!readQueue().length){p79HomeVesselQueueIssue='';return true;}
-  if(attempt<waits.length)await new Promise(resolve=>setTimeout(resolve,waits[attempt]));
- }
- return false;
-}
+// The homepage is only another entry to the ordinary vessel Excel importer.
 let p79VesselHomeImportInitialized=false;
 window.P79VesselHomeImport={
  importFiles:async function(files){
-  if(!Array.isArray(files)&&!(files&&typeof files.length==='number'))
-    throw Error('沒有可匯入的船舶 Excel');
-  // The embedded page must finish SSO and local initialization before any
-  // cloud read. The full vessel cloud read is then performed explicitly.
+  const requested=Array.from(files||[]);
+  if(!requested.length||requested.some(file=>!isExcelFile(file)))throw Error('沒有可匯入的船舶 Excel');
+  // Wait for the same authenticated local data initialization used by the page.
   for(let step=0;step<120&&!p79VesselHomeImportInitialized;step++)
    await new Promise(resolve=>setTimeout(resolve,250));
-  if(!p79VesselHomeImportInitialized||!p79EfficiencyAuthReady||!canManageEfficiency())
+  if(!p79VesselHomeImportInitialized||!p79EfficiencyAuthReady||!canManageEfficiency()||!requireSuperAdminAccess())
    throw Error('船舶系統尚未完成最高管理員身分核對，未執行匯入');
-  // The ordinary vessel page hydrates cloud data asynchronously after the
-  // iframe load event. Do not import into an incomplete master list.
-  for(let step=0;step<120&&port79ShipAutoSyncBusy;step++)
-   await new Promise(resolve=>setTimeout(resolve,250));
-  if(port79ShipAutoSyncBusy||p79EfficiencyManualSyncActive)
-   throw Error('雲端船舶資料仍在同步，請完成後重新拖入檔案');
+  // Load the durable queue without draining or clearing it; the original
+  // importer owns validation, local saving, queueing and cloud synchronization.
   await ensureGcQueueReady();
-  // Only prior uncertain safe-merge entries get one recovery opportunity per
-  // import. An uncertain write created by this import is read back, not replayed.
-  const homeRecoveryIds=new Set(readQueue().filter(item=>item?.uncertainWrite===true).map(item=>item.id));
-  if(readQueue().length && !await p79HomeDrainVesselQueue(homeRecoveryIds))
-   throw Error('前次船舶資料未完成同步（'+readQueue().length+' 批），已保留原資料，本次尚未匯入。原因：'+(p79HomeVesselQueueIssue||'雲端仍未確認')+'。');
-  cloudStatus('首頁匯入｜正在核對最新船舶主檔...',false);
-  const ready=await restoreVesselDataFromCloud(false,true);
-  if(!ready)throw Error('尚未取得正式雲端完整船舶主檔，已安全停止匯入');
-  const requested=Array.from(files);
-  await importExcelFiles(files);
-  // Parsing alone is not successful import: require empty durable outbox and
-  // authoritative readback of every ship master and imported record ID.
-  let cloudConfirmed=false,cloudIssue='';
-  const jobs=excelQueueStats.importedJobs||[];
-  if(excelQueueStats.processed!==requested.length||
-    excelQueueStats.success!==requested.length||
-    excelQueueStats.failed!==0||jobs.length!==requested.length||
-    jobs.some(job=>!job.workingNo||!job.recordCount||
-      job.recordIds.length!==job.recordCount||job.recordIds.some(id=>!id))){
-   cloudIssue='有船舶報表或人員明細尚未完成匯入';
-  }else{
-   // One Excel may finish parsing before the server confirms its write.
-   // Do not make the user re-import: safely drain the durable queue first.
-   // Uncertain writes remain protected by flushQueue's strict readback guard.
-   const drained=await p79HomeDrainVesselQueue();
-   if(!drained){
-    cloudIssue='資料已保留於本機；自動補傳尚未取得雲端確認。原因：'+(p79HomeVesselQueueIssue||'雲端仍未確認')+'；請勿重複匯入';
-   }else try{
-    cloudStatus('首頁匯入｜正在讀回雲端船舶主檔與人員明細...',false);
-    const verified=await p79ReadFullVesselData('gcGetData',{});
-    const masters=Array.isArray(verified?.shipMasters)?verified.shipMasters:[];
-    const recordIds=new Set((Array.isArray(verified?.records)?verified.records:[])
-     .map(row=>String(row?.id||'').trim()).filter(Boolean));
-    cloudConfirmed=jobs.every(job=>
-     masters.some(m=>String(m?.workingNo||'').trim()===job.workingNo)&&
-     job.recordIds.every(id=>recordIds.has(id)));
-    if(!cloudConfirmed)cloudIssue='雲端讀回主檔或人員明細尚未全部吻合；請先核對，避免重複匯入';
-    else cloudStatus('首頁匯入｜船舶主檔與人員明細已從雲端確認',true);
-   }catch(error){
-    cloudIssue='雲端讀回未完成：'+String(error?.message||error).slice(0,150);
-   }
-  }
-  return {
-   processed:excelQueueStats.processed,
-   success:excelQueueStats.success,
-   failed:excelQueueStats.failed,
-   cloudConfirmed,cloudIssue,
-   cloudStatus:String(document.getElementById('cloudState')?.textContent||'')
-  };
+  await importExcelFiles(requested);
+  const stats=excelQueueStats, pending=readQueue().length;
+  const cloudSaved=stats.cloudWrite?.ok===true&&!pending;
+  return {processed:stats.processed,success:stats.success,failed:stats.failed,
+   cloudSaved,pending,
+   cloudIssue:cloudSaved?'':pending?'原系統已保留待同步資料 '+pending+' 批，請勿重複匯入':'原系統尚未回報雲端寫入成功',
+   cloudStatus:String(document.getElementById('cloudState')?.textContent||'')};
  }
 };
 
@@ -13441,6 +13356,7 @@ async function importExcel(file) {
 
     setExcelImportStage('同步船舶主檔與人員明細到雲端',88);
     const upload=await postCloud('gcSyncAll',{groups,assignments,records,shipMasters});
+    if(excelBatchImporting)excelQueueStats.cloudWrite=upload;
     if(!upload?.ok){setExcelImportStage('本機已保存，等待雲端補傳',96);return;}
 
     // 最後一份才更新本次船舶主檔；讀回驗證改成背景，不阻塞匯入完成。
@@ -16677,11 +16593,11 @@ async function initGcPage(){
   restoreDualAuditWorkingCache();
   renderEfficiencyTabFast('dashboard');
 
-  // Homepage embedded importer waits for an explicit full cloud-read preflight.
-  // Do not start ordinary page's background auto-sync concurrently with its upload.
+  // The embedded entry uses the original importer with initialized local data.
+  // Do not start a competing background sync inside the short-lived iframe.
   if(new URLSearchParams(location.search).get('homeImport')==='1'){
     p79VesselHomeImportInitialized=true;
-    cloudStatus('首頁匯入：待核對正式雲端船舶資料',false);
+    cloudStatus('首頁匯入：原系統已就緒',false);
     return;
   }
 
