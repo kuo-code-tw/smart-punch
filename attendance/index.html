@@ -1116,6 +1116,7 @@ html.dark body[data-p79-system="attendance"] #adminRecordsTableBody tr td[data-p
 <link rel="stylesheet" href="../assets/port79-org-context.css?v=20261112-unified-v1">
 <script src="../assets/port79-org-context.js?v=20261112-unified-v1"></script>
 <script defer src="../assets/port79-hover-notes.js?v=20261125-hover-v1"></script>
+<script src="../assets/port79-session-audit.js?v=1"></script>
 </head>
 <!-- v2026.09.28.8.0：五大系統統一介面／重新整理／編輯模式同步／篩選樣式一致化；保留原系統資料與核心邏輯。 -->
 <body class="port79-employee-only bg-slate-50 text-slate-800 dark:bg-slate-900 dark:text-slate-100 min-h-screen flex flex-col justify-between transition-colors duration-200" data-p79-system="attendance">
@@ -3394,7 +3395,6 @@ html.dark body[data-p79-system="attendance"] #adminRecordsTableBody tr td[data-p
         let isAdminLoggedIn = false;
         let currentAdminId = '';
         let currentEmployeeSessionEmpId = '';
-        let employeeLoginTimer = null;
 
         const ADMIN_MONITOR_OPTIONS = ['attendanceRecords', 'liveAttendance', 'overtimeStats', 'attendanceStats', 'leaveRequests', 'leaveBalances', 'employeeList', 'departments', 'settings'];
         const ADMIN_ACTION_OPTIONS = ['attendanceCreate', 'attendanceImport', 'attendanceEdit', 'attendanceDelete', 'leaveCreate', 'leaveReview', 'leaveDelete', 'leaveBalanceImport', 'departmentManage', 'settingsManage', 'cloudSync', 'attendanceExport', 'leaveExport'];
@@ -4509,29 +4509,9 @@ html.dark body[data-p79-system="attendance"] #adminRecordsTableBody tr td[data-p
 
             const data = await performCloudRequest(payload);
             const errorText = String(data?.error || '');
-            if (!data?.ok && payload?.action === 'logSession'
-                && /未知操作\s*:\s*\[logSession\]/i.test(errorText)) {
-                // 部分已部署後端可以使用 syncAllData，卻仍由舊的 doPost 回覆不認得
-                // logSession。直接改走安全合併通道，只補傳這一筆登入／登出紀錄。
-                const fallbackData = await performCloudRequest({
-                    action: 'syncAllData',
-                    employees: [],
-                    records: [],
-                    leaveRecords: [],
-                    sessionLogs: payload.session ? [payload.session] : []
-                });
-                if (fallbackData?.ok) {
-                    return {
-                        ...fallbackData,
-                        recoveredBySyncAll: true,
-                        message: '登入登出紀錄已透過安全合併通道同步'
-                    };
-                }
-                return {
-                    ok: true,
-                    localOnly: true,
-                    warning: `登入登出紀錄已保留在本機；直接寫入及安全合併均未完成：${String(fallbackData?.error || errorText || '未知錯誤')}`
-                };
+            if (payload?.action === 'logSession' &&
+                (data?.ok !== true || data.ignored || String(data.id) !== String(payload?.session?.id))) {
+                return {ok: false, error: errorText || '雲端尚未確認這筆登入登出紀錄'};
             }
             if (!data?.ok && payload?.action === 'updateRecord'
                 && errorText.includes('找不到要修改的考勤紀錄') && payload?.record) {
@@ -4601,7 +4581,7 @@ html.dark body[data-p79-system="attendance"] #adminRecordsTableBody tr td[data-p
                 try {
                     setCloudSyncStatus(`☁️ 正在補傳 ${entryIndex + 1}/${queue.length}：${getCloudPayloadDescription(entry.payload)}`, 'loading');
                     const data = await sendCloudPayload(entry.payload, true);
-                    if (data?.ok) {
+                    if (data?.ok === true && !data.localOnly && !data.queued) {
                         syncedCount++;
                     } else {
                         const attempts = Number(entry.attempts || 0) + 1;
@@ -4700,7 +4680,7 @@ html.dark body[data-p79-system="attendance"] #adminRecordsTableBody tr td[data-p
 
             return sendCloudPayload(payload, false)
             .then(data => {
-                if (data?.ok) {
+                if (data?.ok === true && !data.localOnly && !data.queued) {
                     // 單筆新增/修改/刪除本頁已經立即套用，可直接前進 cursor；
                     // syncRecords 是整批 canonical 變更，必須保留 reset 事件讓下一輪 delta poll 做完整校正。
                     if (Number(data?.deltaSeq || 0) > 0 && ['addRecord','updateRecord','editRecord','deleteRecord'].includes(String(payload?.action || ''))) {
@@ -4715,13 +4695,8 @@ html.dark body[data-p79-system="attendance"] #adminRecordsTableBody tr td[data-p
                         }
                     }
 
-                    if (data.localOnly) {
-                        setCloudSyncStatus('🟠 GAS 版本較舊：登入登出暫存本機', 'loading');
-                        showToast(data.warning, 'warning');
-                    } else {
-                        setCloudSyncStatus(pending > 0 ? `🟠 待同步 ${pending} 筆（自動重試中）` : `🟢 已同步：${payloadDescription}`, pending > 0 ? 'loading' : 'success');
-                        if (successMsg) showToast(successMsg, 'success');
-                    }
+                    setCloudSyncStatus(pending > 0 ? `🟠 待同步 ${pending} 筆（自動重試中）` : `🟢 已同步：${payloadDescription}`, pending > 0 ? 'loading' : 'success');
+                    if (successMsg) showToast(successMsg, 'success');
                     if (typeof onSuccess === 'function') onSuccess(data);
                     if (pending > 0) scheduleCloudOutboxRetry(500);
                     // 讓本機也盡快取得正式雲端 revision；其他裝置則由狀態列 revision 自動偵測。
@@ -4807,7 +4782,9 @@ html.dark body[data-p79-system="attendance"] #adminRecordsTableBody tr td[data-p
                 const adminRole = String(activeAdmin?.adminRole || activeAdmin?.role || '').toLowerCase();
                 const adminToken = String(sessionStorage.getItem('port79_admin_token') || sessionStorage.getItem('port79_gc_superadmin_token') || sessionStorage.getItem('port79_gc_token') || '').trim();
                 if (!adminToken || !['admin','superadmin'].includes(adminRole)) {
-                    sessionStorage.setItem('port79_user_session', JSON.stringify(session));
+                    const activeEmployee = JSON.parse(sessionStorage.getItem('port79_user_session') || 'null');
+                    const auditId = activeEmployee?.empId === session.empId ? activeEmployee.loginAuditId : '';
+                    sessionStorage.setItem('port79_user_session', JSON.stringify({...session, loginAuditId: auditId || undefined}));
                     sessionStorage.setItem('port79_home_emp_id', session.empId);
                 }
                 return session;
@@ -5059,6 +5036,7 @@ html.dark body[data-p79-system="attendance"] #adminRecordsTableBody tr td[data-p
 
             // 首頁已驗證成功，不再把 currentEmp 留成 null。完整人資資料改由背景補齊。
             currentEmp = getHomepageVerifiedEmployeeFallback();
+            if (currentEmp) recordEmployeeSessionLogin(currentEmp);
             const sessionName = String(session?.name || session?.employeeName || '').trim();
             const sessionAttNo = String(session?.attNo || session?.attendanceNo || '').trim();
             const sessionDept = String(session?.dept || session?.department || '').trim();
@@ -8288,20 +8266,23 @@ async function loadAttendanceCoreSyncData(showMessage = false) {
 
         function logSessionEvent(emp, action, role = 'employee', options = {}) {
             if (!emp || !['LOGIN', 'LOGOUT'].includes(action)) return null;
+            const timeStr = makeSessionTimeString();
             const session = {
-                id: `${Date.now()}_${Math.random().toString(36).slice(2, 9)}`,
+                id: window.crypto?.randomUUID?.() || `${Date.now()}_${Math.random().toString(36).slice(2)}`,
                 empId: String(emp.empId || '').trim().toUpperCase(),
                 name: String(emp.name || '').trim(),
+                jobTitle: String(emp.jobTitle || emp.deptDetail || '').trim(),
                 role,
                 action,
-                timeStr: makeSessionTimeString(),
+                time: timeStr,
+                timeStr,
                 deviceId: getDeviceId(),
                 source: options.source || (role === 'admin' ? 'admin-backend' : 'employee-web')
             };
             sessionLogs.push(session);
             if (sessionLogs.length > 5000) sessionLogs = sessionLogs.slice(-5000);
-            saveSessionLogs();
-            if (!options.localOnly) postToCloud({ action: 'logSession', session });
+            if (!options.localOnly) window.Port79SessionAudit?.record(session, sysConfig?.gasUrl);
+            try { saveSessionLogs(); } catch (error) { console.warn('登入紀錄快取失敗', error); }
             if (isAdminLoggedIn) renderAdminLiveTable();
             return session;
         }
@@ -9685,27 +9666,32 @@ async function loadAttendanceCoreSyncData(showMessage = false) {
         }
 
         function endCurrentEmployeeSession() {
-            clearTimeout(employeeLoginTimer);
-            employeeLoginTimer = null;
             if (!currentEmployeeSessionEmpId) return;
-            const previous = employees.find(emp => String(emp.empId || '').trim().toUpperCase() === currentEmployeeSessionEmpId);
+            const previous = employees.find(emp => String(emp.empId || '').trim().toUpperCase() === currentEmployeeSessionEmpId) ||
+                (currentEmp?.empId === currentEmployeeSessionEmpId ? currentEmp : null);
             if (previous) logSessionEvent(previous, 'LOGOUT', 'employee');
             currentEmployeeSessionEmpId = '';
         }
 
-        function scheduleEmployeeSessionLogin(emp) {
-            clearTimeout(employeeLoginTimer);
+        function recordEmployeeSessionLogin(emp) {
             const empId = String(emp?.empId || '').trim().toUpperCase();
-            if (!empId || currentEmployeeSessionEmpId === empId) return;
-            employeeLoginTimer = setTimeout(() => {
-                const inputValue = document.getElementById('inputEmpId')?.value || '';
-                const confirmed = findEmployeeByInput(inputValue);
-                if (!confirmed || String(confirmed.empId || '').trim().toUpperCase() !== empId) return;
-                if (currentEmployeeSessionEmpId && currentEmployeeSessionEmpId !== empId) endCurrentEmployeeSession();
-                currentEmployeeSessionEmpId = empId;
-                logSessionEvent(confirmed, 'LOGIN', 'employee');
-                document.getElementById('btnEmployeeLogout')?.classList.remove('hidden');
-            }, 700);
+            if (!empId || isAdminLoggedIn || currentEmployeeSessionEmpId === empId) return;
+            let homeSession;
+            try { homeSession = JSON.parse(sessionStorage.getItem('port79_user_session') || 'null'); } catch (error) {}
+            const fromHome = homeSession?.empId === empId && homeSession.adminRole === 'employee';
+            const input = document.getElementById('inputEmpId');
+            if (!fromHome && (!input?.readOnly || !isFirstPunchVerified(emp))) return;
+            if (currentEmployeeSessionEmpId) endCurrentEmployeeSession();
+            currentEmployeeSessionEmpId = empId;
+            if (!fromHome || !homeSession.loginAuditId) {
+                const event = logSessionEvent(emp, 'LOGIN', 'employee');
+                if (fromHome && event) {
+                    try {
+                        sessionStorage.setItem('port79_user_session', JSON.stringify({...homeSession, loginAuditId: event.id}));
+                    } catch (error) { console.warn('保存登入紀錄編號失敗', error); }
+                }
+            }
+            document.getElementById('btnEmployeeLogout')?.classList.remove('hidden');
         }
 
         function logoutEmployeeSession() {
@@ -9759,7 +9745,7 @@ async function loadAttendanceCoreSyncData(showMessage = false) {
             if (found) {
                 currentEmp = found;
                 if(p79IsPunchEntryMode())p79MobileRefreshOfficial(false).catch(()=>{});
-                scheduleEmployeeSessionLogin(found);
+                recordEmployeeSessionLogin(found);
                 renderEmployeeLeaveBalance(currentEmp);
                 renderEmployeeSchedule(currentEmp);
                 // In punch-only mode the employee must actually see their own full roster.
@@ -26057,6 +26043,7 @@ setInterval(()=>{if(!document.hidden)reconcile()},60000);
 <script>window.Port79OrgContext.configure({system:'attendance',container:()=>document.getElementById('viewAdmin'),people:()=>employees,render:()=>{if(typeof p79RenderOnlyVisibleAttendanceView==='function')p79RenderOnlyVisibleAttendanceView();}});</script>
 <script src="../assets/port79-attendance-audit-handoff.js?v=20261121-inline-channel-v3"></script>
 <script src="../assets/port79-attendance-inline-guest.js?v=20261123-webview2-ready-retry-v1"></script>
+<script>window.Port79SessionAudit?.start(sysConfig?.gasUrl);</script>
 </body>
 </html>
 
