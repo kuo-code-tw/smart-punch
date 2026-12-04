@@ -186,7 +186,7 @@ async function loadOriginal(kind){
    }catch(err){finish(Error(names[kind]+' 原系統無法從同一網域載入，請更新 Windows 程式檔案後重試；未寫入任何資料'))}
   };
   frame.onerror=()=>finish(Error('原系統載入失敗'));
-  frame.src=url+'&homeDropVersion=20261116-auto-import-v2';
+  frame.src=url+'&homeDropVersion=20261204-vessel-safe-recovery-v1';
  });
 }
 async function runKind(kind,files){
