@@ -1991,7 +1991,7 @@ html[data-p79-home-vessel-import="1"] #p79WorkspaceTopbar{display:none!important
 
 <div id="toast" class="fixed bottom-5 left-1/2 -translate-x-1/2 z-50 hidden max-w-[92vw] rounded-xl bg-slate-900 text-white px-4 py-3 text-sm shadow-2xl"></div>
 
-<script src="../assets/port79-vessel-versions.js?v=20261030-separate-calls-v3"></script>
+<script src="../assets/port79-vessel-versions.js?v=20261204-source-working-no"></script>
 <script>
 const APP_VERSION='2026.10.16.118';
 // BUILD PATCH: 2026.09.24-MONTHLY-AUTO-TOTALMOVES-V7
@@ -4033,7 +4033,9 @@ function dashboardWorkingReportBadge(job){
   const signed=v=>v>0?'+'+v:String(v);
   const label=pending?'待核對':a.status==='match'?'✓ 一致':Math.abs(a.diff||0)>0.01?'⚠ 櫃數差 '+signed(a.diff):'⚠ '+(a.reasons?.[0]||'明細差異');
   const numbers=pending?(a.count?'WR '+a.containers+'／WS 待確認':'司機明細待讀取'):'WR '+a.containers+'／WS '+a.moves;
-  const title=['全船 '+a.count+' 筆 WORKING REPORT；WS 為作業量＋SHIFT。',...a.reasons].join(' ');
+  const scope=job?.workingSheetSource?.operationScope;
+  const title=['全船 '+a.count+' 筆 WORKING REPORT；WS 為作業量＋SHIFT。',
+    scope?.removedEmptyDischarge?.total>0?`WS 原表 ${scope.original.totalMoves} Moves，按橋吊小計扣除 ${scope.removedEmptyDischarge.total} 個空櫃。`:'', ...a.reasons].filter(Boolean).join(' ');
   return `<button type="button" class="vessel-wr-badge audit-${a.status}" aria-label="司機櫃數核對 ${esc(a.workingNo)}" title="${esc(title)}" onclick="openVesselDetail(this.dataset.workingNo,this.dataset.vessel,this.dataset.wharf)" data-wharf="${esc(job?.wharf||'')}" data-working-no="${esc(a.workingNo)}" data-vessel="${esc(job?.vessel||'')}"><strong>${esc(label)}</strong><span>${esc(numbers)}</span></button>`;
 }
 function renderVesselWorkingReportComparison(job){
@@ -4229,7 +4231,7 @@ function renderDashboard(){
       <td>${dashboardWorkingReportBadge(x)}</td>
       <td>${shipChangeStatusBadge(x)}</td>
       <td class="font-bold whitespace-nowrap">${esc(dashboardRocDate(dashboardJobDateValue(x)))}</td>
-      ${dashboardChangeCell(x,'workingNo',esc(originalNumericWorkingNo(x.sourceWorkingNo||x.workingNo))+(vesselImportCallNumber(x)>1?'（第'+vesselImportCallNumber(x)+'靠）':''),'font-black text-indigo-700')}
+      ${dashboardChangeCell(x,'workingNo',esc(importSourceWorkingNo(x))+(vesselImportCallNumber(x)>1?'（第'+vesselImportCallNumber(x)+'靠）':''),'font-black text-indigo-700')}
       ${dashboardChangeCell(x,'vessel',`<button class="font-black text-indigo-700 hover:underline text-[0.92rem]" onclick="openVesselDetail('${esc(x.workingNo)}',this.dataset.vessel,this.dataset.wharf)" data-wharf="${esc(x.wharf||'')}" data-vessel="${esc(x.vessel)}">${esc(x.vessel)}</button><div class="text-xs text-slate-500">中文：${esc(p79VesselChineseDisplay(x)||'未提供')}</div>`)}
       ${dashboardChangeCell(x,'voyageI',voyage)}
       ${dashboardChangeCell(x,'wharf',wharf)}
@@ -9288,14 +9290,12 @@ function sameShipMasterJob(a,b){
 // Different numeric WORKING numbers may be editions of the SAME visit only
 // when sourceWorkingNo explicitly records the correction.
 function sameVerifiedCorrectedShipJob(a,b){
-  if(!a||!b)return false;
+  if(!a||!b||importSourceWorkingNo(a)!==importSourceWorkingNo(b))return false;
   const an=String(a.workingNo||'').trim(),bn=String(b.workingNo||'').trim();
   if(!/^\d{7,}(?:-(?:CALL)?\d+)?$/i.test(an)||!/^\d{7,}(?:-(?:CALL)?\d+)?$/i.test(bn)||an===bn)return false;
   const as=String(a.sourceWorkingNo||a.workingSheetSource?.sourceWorkingNo||an).trim();
   const bs=String(b.sourceWorkingNo||b.workingSheetSource?.sourceWorkingNo||bn).trim();
-  const link=(as!==an&&originalNumericWorkingNo(as)===originalNumericWorkingNo(bn))||
-    (bs!==bn&&originalNumericWorkingNo(bs)===originalNumericWorkingNo(an))||
-    (as===bs&&(as!==an||bs!==bn));
+  const link=as!==an||bs!==bn;
   if(!link||vesselImportCallNumber(a)!==vesselImportCallNumber(b))return false;
   const ship=normalizeShipText(a.vessel),wharf=normalizeShipText(a.wharf);
   const voyage=normalizeShipText(a.voyageI||a.voyageE);
@@ -9315,6 +9315,7 @@ function sameShipMasterJobWithSerialGuard(a,b){
   const aNo=String(a?.workingNo||'').trim();
   const bNo=String(b?.workingNo||'').trim();
   if(!aNo||!bNo)return true;
+  if(importSourceWorkingNo(a)!==importSourceWorkingNo(b))return false;
   const as=normalizeMonthlySerial(aNo);
   const bs=normalizeMonthlySerial(bNo);
   // v2026.10.01：完整序號必須相同；子序號是獨立作業識別。
@@ -9895,7 +9896,8 @@ async function buildSafeGcSyncPayload(payload={}){
 }
 
 async function p79VerifyTimedOutEfficiencyWrite(action,payload,readSnapshot=null){
-  if(action!=='gcSyncAll')return false;
+  const singleImport=action==='gcUpsertShipMaster'&&payload?.importDetails===true;
+  if(action!=='gcSyncAll'&&!singleImport)return false;
   try{
     if(typeof p79EfficiencySyncStep==='function')p79EfficiencySyncStep(readSnapshot?'比對已讀取的完整資料':'讀回核對上次寫入結果');
     const remote=readSnapshot||await apiGetQuick('gcGetData',{},GC_FULL_READ_TIMEOUT_MS);
@@ -9912,6 +9914,16 @@ async function p79VerifyTimedOutEfficiencyWrite(action,payload,readSnapshot=null
       if(map.size!==actual.length)return false;
       return expected.every(row=>{const other=map.get(identity(row));return !!other&&[...new Set([...fields,...Object.keys(row).filter(key=>!key.startsWith('_'))])].every(field=>row[field]===undefined||equalValue(row[field],other[field]));});
     };
+    if(singleImport){
+      const expected=payload.shipMaster;
+      const stored=(remote.shipMasters||[]).find(x=>x.workingNo===expected.workingNo);
+      const same=(a,b,fields)=>fields.every(key=>equalValue(a[key],b[key]));
+      if(!stored||!same(expected,stored,['sourceWorkingNo','wharf','workingSheetImportedAt',
+        'totalContainers','totalMoves','shiftMoves','hatches','workingSheetSource']))return false;
+      const saved=new Map((remote.records||[]).filter(r=>r.workingNo===expected.workingNo).map(r=>[r.id,r]));
+      return payload.records.length>0&&payload.records.every(row=>saved.has(row.id)&&
+        same(row,saved.get(row.id),['workingNo','sourceWorkingNo','wharf','workingSheetImportedAt','disc','load','hatches','sheetTotalMoves']));
+    }
     if(!compare(payload.records,remote.records,'id',['workingNo','empId','name','workDate','startTime','endTime','disc','load','hatches','containers','timeHours','rawDisc','rawLoad','bundleDeduct','workingSheetImportedAt'],true))return false;
     if(!compare(payload.shipMasters,remote.shipMasters,shipMasterKey,['vessel','voyageI','voyageE','wharf','serviceI','serviceE','totalContainers','hatches','totalMoves','shiftMoves','bundleDeduct','workingSheetImportedAt']))return false;
     if(!compare(payload.groups,remote.groups,'id',['name']))return false;
@@ -9986,7 +9998,7 @@ async function flushQueue(){
             writeAttempted=true;
             try{result=await apiPost(item.action,payload);}
             catch(writeError){
-              if(/逾時|timeout|Abort|fetch|Network/i.test(String(writeError?.message||writeError))&&await p79VerifyTimedOutEfficiencyWrite(item.action,payload))result={ok:true,verifiedReadback:true};
+              if(/逾時|timeout|Abort|fetch|Network/i.test(String(writeError?.message||writeError))&&await p79VerifyTimedOutEfficiencyWrite(item.action,payload))result={ok:true,verifiedReadback:true,workingNo:payload.shipMaster?.workingNo,importedDetails:payload.records?.length};
               else throw writeError;
             }
           }
@@ -12049,6 +12061,43 @@ function renderRouteData(){
   ).join('');
 }
 
+function workingSheetOperationScope(rows, disc, load, inHatch, shift, bundle, ttlContainers, ttlMoves, cranes){
+  const label=(r,c)=>normSheetLabel(rows[r]?.[c]);
+  const header=rows.findIndex((row,r)=>label(r,2)==='BAY NO' && label(r,3)==='LADEN' &&
+    label(r,7)==='EMPTY' && label(r+1,3)==='DISCHARGE' && label(r+1,5)==='LOAD' &&
+    label(r+1,7)==='DISCHARGE' && label(r+1,9)==='LOAD' && label(r,13)==='SHIFT' &&
+    /^IN HATCH\s*SHIFT$/.test(label(r,11)) && label(r,15)==='RELOAD' &&
+    [3,5,7,9,11,13,15].every(c=>/^20/.test(label(r+2,c)) && /^40/.test(label(r+2,c+1))));
+  if(header<0 || !cranes.length || ttlContainers-bundle!==ttlMoves ||
+     disc+load+inHatch+shift*2!==ttlContainers)return null;
+  const empty=rows.slice(0,header).find(row=>normSheetLabel(row[1])==='EMPTY');
+  if(!empty || normSheetLabel(empty[0]))return null;
+  const totals=Array(14).fill(0), subRows=[];
+  for(const crane of cranes){
+    const start=crane.sheetRow;
+    if(start<=header+2)return null;
+    let end=start;
+    while(end<rows.length && !['AQC','SUB'].includes(label(end,2)) && end<start+40)end++;
+    if(label(end,2)!=='SUB' || subRows.includes(end+1))return null;
+    subRows.push(end+1);
+    const values=Array.from({length:14},(_,i)=>Number(rows[end][i+3]??0));
+    if(values.some(v=>!Number.isSafeInteger(v)||v<0))return null;
+    values.forEach((v,i)=>{totals[i]+=v;});
+  }
+  const sum=(a,b)=>totals[a]+totals[b];
+  const localDisc=sum(0,1)+sum(4,5),localLoad=sum(2,3)+sum(6,7);
+  const delta20=Number(empty[3]||0)-totals[4],delta40=Number(empty[4]||0)-totals[5];
+  const removed=delta20+delta40;
+  if(!Number.isSafeInteger(removed)||removed<=0||delta20<0||delta40<0||Number(empty[5]||0)!==0||
+     disc-localDisc!==removed||localLoad!==load||sum(8,9)!==inHatch||sum(10,11)!==shift||
+     disc-removed+load<bundle)return null;
+  return {reason:'WS_EMPTY_DISCHARGE_SUMMARY_EXCEEDS_AQC_SUBTOTALS',
+    original:{disc,load,inHatch,shift,totalContainers:ttlContainers,totalMoves:ttlMoves,
+      emptyDischarge20:Number(empty[3]||0),emptyDischarge40:Number(empty[4]||0)},
+    detail:{disc:localDisc,load:localLoad,emptyDischarge20:totals[4],emptyDischarge40:totals[5],subRows},
+    removedEmptyDischarge:{20:delta20,40:delta40,total:removed},totalMoves:ttlMoves-removed};
+}
+
 function parseWorkingSheetSummary(book){
   const ws=book.Sheets['WORKING SHEET'];if(!ws)return null;
 
@@ -12064,11 +12113,9 @@ function parseWorkingSheetSummary(book){
 
   const {serviceI,serviceE}=parseWorkingSheetService(ws);
 
-  let workingNo=String(firstValueRightOfLabel(ws,['NO.','NO.:','NO:','NO'],5)||'').trim();
-  if(!/^\d{5,10}$/.test(workingNo)){
-    const fixed=String(cellVal(ws,'Q3')||'').trim();
-    if(/^\d{5,10}$/.test(fixed))workingNo=fixed;
-  }
+  const q3=String(cellVal(ws,'Q3')??'').trim();
+  const labeledNo=String(firstValueRightOfLabel(ws,['NO.','NO.:','NO:','NO'],5)??'').trim();
+  const workingNo=/^\d{5,10}(?:-\d+)?$/.test(q3)?q3:(labeledNo||q3);
 
   let wharf=String(firstValueRightOfLabel(ws,[
     'WHARF NO.','WHARF NO:','WHARFNO.','WHARFNO:','WHARF NO','WHARFNO'
@@ -12175,6 +12222,13 @@ function parseWorkingSheetSummary(book){
     });
   });
 
+  const operationScope=workingSheetOperationScope(rows,directDisc,directLoad,directInHatch,rawShift,
+    bundleDeduct,sheetTtlCtnr,sheetTtlMoves,aqcs);
+  if(operationScope){
+    totalContainers-=operationScope.removedEmptyDischarge.total;
+    totalMoves=operationScope.totalMoves;
+  }
+
   // 固定四段 AQC 小計時數 R22/R32/R42/R52，若 row[17] 讀不到則補值。
   const fixedRows=[22,32,42,52];
   aqcs.forEach((a,i)=>{if(!a.hours&&fixedRows[i])a.hours=num(cellVal(ws,`R${fixedRows[i]}`))});
@@ -12192,8 +12246,13 @@ function parseWorkingSheetSummary(book){
     bundleInfo:bundleInfo.items||[],
     importAudit:{
       moveSource:moveTable.ok?moveTable.source:'fixed-cell fallback',
-      disc:directDisc,load:directLoad,inHatch:directInHatch,shiftRaw:directShift,
-      sizeBreakdown:moveTable.sizeBreakdown||null,
+      disc:operationScope?.detail.disc??directDisc,load:directLoad,inHatch:directInHatch,shiftRaw:directShift,
+      operationScope,
+      sizeBreakdown:operationScope&&moveTable.sizeBreakdown?.disc?{
+        ...moveTable.sizeBreakdown,disc:{...moveTable.sizeBreakdown.disc,
+          20:moveTable.sizeBreakdown.disc[20]-operationScope.removedEmptyDischarge[20],
+          40:moveTable.sizeBreakdown.disc[40]-operationScope.removedEmptyDischarge[40]}
+      }:moveTable.sizeBreakdown||null,
       sheetTtlCtnr, sheetTtlMoves, rawSheetContainers,
       bundleDeduct:num(bundleInfo.deduct)
     }
@@ -12947,7 +13006,7 @@ function vesselImportCallNumber(value){
   return Number(String(value?.workingNo||'').match(/-CALL(\d+)$/i)?.[1])||1;
 }
 function sameOriginalImportJob(a,b){
-  if(originalNumericWorkingNo(importSourceWorkingNo(a))!==originalNumericWorkingNo(importSourceWorkingNo(b)))return false;
+  if(importSourceWorkingNo(a)!==importSourceWorkingNo(b))return false;
   if(vesselImportCallNumber(a)!==vesselImportCallNumber(b))return false;
   return sameShipMasterJob(a,b);
 }
@@ -12958,20 +13017,13 @@ function importSourceWorkingNo(v){
 function nextDistinctWorkingNo(rawNo){
   const raw=String(rawNo||'').trim();
   if(!raw)return raw;
-  const root=raw.replace(/-\d+$/,'');
-  const used=new Set((shipMasters||[]).map(s=>String(s?.workingNo||'').trim()).filter(Boolean));
-  let maxSuffix=1;
-  used.forEach(no=>{
-    if(no===root){maxSuffix=Math.max(maxSuffix,1);return;}
-    const m=no.match(new RegExp('^'+root.replace(/[.*+?^${}()|[\]\\]/g,'\\$&')+'-(\\d+)$'));
-    if(m)maxSuffix=Math.max(maxSuffix,Number(m[1])||1);
-  });
-  let n=Math.max(2,maxSuffix+1);
-  while(used.has(`${root}-${n}`))n++;
-  return `${root}-${n}`;
+  const used=new Set((shipMasters||[]).map(s=>String(s?.workingNo||'').trim()));
+  let sequence=2;
+  while(used.has(raw+'-SYS'+sequence))sequence++;
+  return raw+'-SYS'+sequence;
 }
 function resolveImportWorkingNo(summary, imported, fileName=''){
-  const rawNo=originalNumericWorkingNo(summary?.sourceWorkingNo||summary?.workingNo);
+  const rawNo=importSourceWorkingNo(summary);
   if(!rawNo)return {rawNo:'',effectiveNo:'',collision:false};
 
   const dates=[...new Set((imported||[]).map(r=>String(r?.workDate||'').slice(0,10)).filter(Boolean))].sort();
@@ -12990,7 +13042,7 @@ function resolveImportWorkingNo(summary, imported, fileName=''){
   };
 
   if(/^\d{7,}$/.test(rawNo)){
-    const family=(shipMasters||[]).filter(s=>originalNumericWorkingNo(importSourceWorkingNo(s))===rawNo);
+    const family=(shipMasters||[]).filter(s=>importSourceWorkingNo(s)===rawNo);
     const call=vesselImportCallNumber(candidate);
     const matches=family.filter(s=>sameOriginalImportJob(s,candidate));
     if(matches.length){
@@ -13000,7 +13052,7 @@ function resolveImportWorkingNo(summary, imported, fileName=''){
       const effectiveNo=stable?String(stable.workingNo):call===1&&!rootOccupied?rawNo:rawNo+'-CALL'+call;
       return {rawNo,effectiveNo,collision:false,reused:true};
     }
-    if(!family.length&&call===1)return {rawNo,effectiveNo:rawNo,collision:false,reused:false};
+    if(!family.length&&call===1&&!(shipMasters||[]).some(s=>String(s.workingNo)===rawNo))return {rawNo,effectiveNo:rawNo,collision:false,reused:false};
     if(family.some(s=>normalizeShipText(s.vessel)!==normalizeShipText(candidate.vessel)))
       throw new Error('原始船號 '+rawNo+' 與另一艘船的資料相同，請核對來源檔；未覆寫其他船舶');
     // A named second call is a separate physical operation, not a revision.
@@ -13016,7 +13068,7 @@ function resolveImportWorkingNo(summary, imported, fileName=''){
   // 例如舊檔 NO=5260149，系統自動拆成 5260149-1；之後使用者把 試算表 NO 改成 5260149-1，
   // 即使舊版日期曾解析錯，也必須沿用 -1，不能再生出 -2。
   const storedMatches=(shipMasters||[]).filter(s=>
-    String(s?.workingNo||'').trim()===rawNo && sameImportJobCoreLoose(s,candidate)
+    String(s?.workingNo||'').trim()===rawNo && sameOriginalImportJob(s,candidate)
   );
   if(storedMatches.length){
     return {rawNo,effectiveNo:rawNo,collision:false,reused:true,storedReuse:true};
@@ -13040,7 +13092,7 @@ function resolveImportWorkingNo(summary, imported, fileName=''){
   // 再找「原始 NO 相同 + 真正同一作業」。
   const same=(shipMasters||[]).find(s=>{
     const src=importSourceWorkingNo(s);
-    if(src!==rawNo && String(s?.workingNo||'').trim()!==rawNo)return false;
+    if(src!==rawNo)return false;
     return sameShipMasterJob(s,candidate);
   });
   if(same){
@@ -13132,7 +13184,8 @@ async function importExcel(file) {
     imported=mergeWorkingReportRecords(imported).map(r=>({
       ...r,
       workingSheetImportedAt,
-      workingSheetRuleVersion
+      workingSheetRuleVersion,
+      workingSheetOperationScope:summary.importAudit.operationScope
     }));
     if(!summary)return toast('找不到 WORKING SHEET 船舶資料');
     if(!imported.length){lastExcelImportResult={ok:false,file:String(file?.name||''),reason:'WORKING REPORT 沒有讀到人員作業明細',records:0,workingNo:String(summary?.workingNo||'')};return toast('WORKING REPORT 沒有讀到人員作業明細');}
@@ -13226,7 +13279,7 @@ async function importExcel(file) {
 
         // 清掉舊版因同一測試檔重匯而產生的 -2/-3 重複項。
         // 必須同根 NO + 同船/航次/碼頭/核心數值，且來源檔名屬同一家族，才允許清理。
-        const sameRoot=vesselImportCallNumber(oldMaster)===vesselImportCallNumber(candidateMaster)&&workingNoRoot(oldNo)===workingNoRoot(no);
+        const sameRoot=importSourceWorkingNo(oldMaster)===importSourceWorkingNo(candidateMaster)&&vesselImportCallNumber(oldMaster)===vesselImportCallNumber(candidateMaster)&&workingNoRoot(oldNo)===workingNoRoot(no);
         const oldFileFamily=normalizeImportFileStem(oldMaster?.sourceFileName||oldMaster?.workingSheetSource?.sourceFileName||'');
         if(sameRoot && currentFileFamily && oldFileFamily===currentFileFamily && sameImportJobCoreLoose(oldMaster,candidateMaster)){
           replaceNos.add(oldNo);
@@ -13294,6 +13347,7 @@ async function importExcel(file) {
         disc:num(audit.disc),
         load:num(audit.load),
         sizeBreakdown:audit.sizeBreakdown||null,
+        operationScope:audit.operationScope||null,
         inHatch:num(audit.inHatch),
         shiftRaw:num(audit.shiftRaw),
         totalContainers:num(summary.totalContainers),
@@ -13330,7 +13384,7 @@ async function importExcel(file) {
       shipMasters=shipMasters.filter(s=>{
         if(String(s.workingNo||'')===master.workingNo)return false;
         if(sameShipMasterJobWithSerialGuard(s,master)||sameOriginalImportJob(s,master))return false;
-        const sameRoot=vesselImportCallNumber(s)===vesselImportCallNumber(master)&&workingNoRoot(s?.workingNo)===workingNoRoot(master?.workingNo);
+        const sameRoot=importSourceWorkingNo(s)===importSourceWorkingNo(master)&&vesselImportCallNumber(s)===vesselImportCallNumber(master)&&workingNoRoot(s?.workingNo)===workingNoRoot(master?.workingNo);
         const oldFileFamily=normalizeImportFileStem(s?.sourceFileName||s?.workingSheetSource?.sourceFileName||'');
         if(sameRoot && currentFileFamily && oldFileFamily===currentFileFamily && sameImportJobCoreLoose(s,master))return false;
         return true;
@@ -13601,7 +13655,7 @@ function linkedChildMasterCandidates(parent){
     const stored=String(s?.workingNo||'').trim();
     const source=String(importSourceWorkingNo(s)||stored).trim();
     if(!stored || stored===parentStored||/-CALL\d+$/i.test(stored))return false;
-    if(workingNoRoot(source)!==root && workingNoRoot(stored)!==root)return false;
+    if(source!==parentSource || workingNoRoot(stored)!==root)return false;
     if(!workingNoHasSuffix(source) && !workingNoHasSuffix(stored))return false;
     if(normalizeShipText(s?.vessel)!==pv)return false;
     if(parent.wharf&&s.wharf&&normalizeShipText(parent.wharf)!==normalizeShipText(s.wharf))return false;

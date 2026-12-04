@@ -12,9 +12,9 @@ const item=(workingNo,compareDate,totalContainers,more={})=>({
  ...base,workingNo,compareDate,totalContainers,totalMoves:totalContainers,...more
 });
 const samples=[
- item('5260196-4','2026-10-29',299,{workingSheetImportedAt:'2026-10-29T12:00:00Z'}),
- item('5260196-3','2026-10-27',488,{workingSheetImportedAt:'2026-10-27T12:00:00Z'}),
- item('5260196-2','2026-10-27',488,{workingSheetImportedAt:'2026-10-27T10:00:00Z'}),
+ item('5260196-4','2026-10-29',299,{sourceWorkingNo:'5260196',workingSheetImportedAt:'2026-10-29T12:00:00Z'}),
+ item('5260196-3','2026-10-27',488,{sourceWorkingNo:'5260196',workingSheetImportedAt:'2026-10-27T12:00:00Z'}),
+ item('5260196-2','2026-10-27',488,{sourceWorkingNo:'5260196',workingSheetImportedAt:'2026-10-27T10:00:00Z'}),
  item('5260196','2026-10-29',299,{workingSheetImportedAt:'2026-10-29T13:00:00Z'})
 ];
 const before=JSON.stringify(samples),result=versions.collapse(samples);
@@ -43,8 +43,8 @@ assert(efficiency.includes('const superseded=new Set(versioned?.collapse?.(shipM
  'AQC person summary excludes only proven superseded edit rows');
 assert(efficiency.includes('const current=versioned?.collapse?.(masters)?.rows||masters'),
  'AQC vessel count uses current view rather than raw suffix rows');
-assert(efficiency.includes('port79-vessel-versions.js?v=20261030-separate-calls-v3'));
-assert(home.includes('port79-vessel-versions.js?v=20261030-separate-calls-v3'));
+assert(efficiency.includes('port79-vessel-versions.js?v=20261204-source-working-no'));
+assert(home.includes('port79-vessel-versions.js?v=20261204-source-working-no'));
 
 // The original error shadowed the selector-building function options()
 // with a later block-scoped const options in the click handler.

@@ -9,6 +9,7 @@
  'use strict';
  const txt=v=>String(v??'').trim().replace(/\s+/g,' ').toUpperCase();
  const no=v=>String(v??'').trim().toUpperCase();
+ const sourceNo=r=>no(r?.sourceWorkingNo||r?.workingSheetSource?.sourceWorkingNo||r?.workingNo);
  const rootNo=v=>no(v).replace(/-(?:CALL)?\d+$/,'');
  const dateOf=r=>String(r?.compareDate||r?.lastDate||r?._cloudLastDate||r?.firstDate||r?.date||'').slice(0,10);
  const number=v=>v==null||v===''?null:Number.isFinite(Number(v))?Number(v):null;
@@ -38,7 +39,7 @@
   // independently of corrected quantities. Untimed legacy rows retain the
   // conservative quantity key so unknown history is never discarded.
   const revision=importedAt(r)&&voyage;
-  return JSON.stringify([rootNo(workingNo),callNumber(r),date,vessel,voyage,txt(r?.wharf),
+  return JSON.stringify([sourceNo(r),callNumber(r),date,vessel,voyage,txt(r?.wharf),
     ...(revision?['import-revision']:[q.containers,q.moves,q.hatches,q.shifts])]);
  }
  function correctionLink(a,b){
@@ -46,9 +47,8 @@
   if(!/^\d{7,}(?:-(?:CALL)?\d+)?$/.test(an)||!/^\d{7,}(?:-(?:CALL)?\d+)?$/.test(bn)||an===bn)return false;
   const as=no(a?.sourceWorkingNo||a?.workingSheetSource?.sourceWorkingNo||an);
   const bs=no(b?.sourceWorkingNo||b?.workingSheetSource?.sourceWorkingNo||bn);
-  const link=(as!==an&&rootNo(as)===rootNo(bn))||(bs!==bn&&rootNo(bs)===rootNo(an))||
-    (as===bs&&(as!==an||bs!==bn));
-  if(!link||callNumber(a)!==callNumber(b))return false;
+  const link=as!==an||bs!==bn;
+  if(as!==bs||!link||callNumber(a)!==callNumber(b))return false;
   if(!txt(a?.vessel)||txt(a?.vessel)!==txt(b?.vessel)||!txt(a?.wharf)||txt(a?.wharf)!==txt(b?.wharf))return false;
   const av=txt(a?.voyageI||a?.voyageE||a?.voyage),bv=txt(b?.voyageI||b?.voyageE||b?.voyage);
   if(!av||av!==bv||!/^20\d{2}-\d{2}-\d{2}$/.test(dateOf(a))||dateOf(a)!==dateOf(b))return false;

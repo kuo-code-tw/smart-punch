@@ -37,7 +37,7 @@ const revisionBase={
   totalContainers:488,totalMoves:488,hatches:30,shiftMoves:0,
   workingSheetSource:{disc:336,load:152}
 };
-const revisionCopy={...revisionBase,workingNo:'5260196-1',
+const revisionCopy={...revisionBase,workingNo:'5260196-1',sourceWorkingNo:'5260196',
   workingSheetImportedAt:'2026-10-30T07:27:06.000Z'};
 const actualSecondCall={...revisionBase,workingNo:'5260196-CALL2',
   sourceFileName:'WAN HAI 105 S466 (第二靠) Working Sheet.xlsx',
