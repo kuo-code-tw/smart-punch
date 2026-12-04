@@ -9973,7 +9973,7 @@ async function flushQueue(){
               if(index>=0){live.splice(index,1);await saveQueue(live);}
               continue;
             }
-            if(!p79EfficiencyManualSyncActive)throw Error('上次寫入逾時，讀回尚未吻合；已保留資料並停止重送，請按同步船舶資料核對');
+            if(!p79EfficiencyManualSyncActive && !(item.action==='gcUpsertShipMaster'&&item.payload?.importDetails===true))throw Error('上次寫入逾時，讀回尚未吻合；已保留資料並停止重送，請按同步船舶資料核對');
           }
           let payload=item.payload||{};
           // 所有整批補傳每次都重新讀雲端合併，包含舊版本留下的佇列。
@@ -9991,6 +9991,11 @@ async function flushQueue(){
             }
           }
           if(!result?.ok)throw Error(result?.error||'雲端未確認寫入成功');
+          if(item.action==='gcUpsertShipMaster'&&payload.importDetails===true&&
+            (String(result.workingNo)!==String(payload.shipMaster.workingNo)||result.importedDetails!==payload.records.length)){
+            throw Error('雲端未確認本次船舶的全部明細，已保留待同步資料');
+          }
+
           // 只移除本次已確認的快照，保留上傳期間加入或修改的其他項目。
           const signature=JSON.stringify(item);
           const live=readQueue(),index=live.findIndex(x=>JSON.stringify(x)===signature);
@@ -13346,43 +13351,12 @@ async function importExcel(file) {
     toast(bundleAudit.ok
       ? `已匯入 ${summary.vessel||'船舶'}：${imported.length} 筆 AQC 作業明細`
       : `⚠️ 已匯入 ${summary.vessel||'船舶'}：${imported.length} 筆明細｜Bundle 待核對 ${bundleAuditMetadata.unassignedDeduct}（未分派給人員）`);
-    // 匯入佇列中還有檔案時，只先寫本機，不要每一份都重送整包雲端資料。
-    // 最後由 importExcelFiles() 統一同步一次，速度會快很多。
-    const hasMoreQueuedFiles = excelBatchImporting && excelImportQueue.length > 0;
-    if(hasMoreQueuedFiles){
-      setExcelImportStage(`本檔完成｜等待其餘 ${excelImportQueue.length} 份`,96);
-      return;
-    }
-
-    setExcelImportStage('同步船舶主檔與人員明細到雲端',88);
-    const upload=await postCloud('gcSyncAll',{groups,assignments,records,shipMasters});
-    if(excelBatchImporting)excelQueueStats.cloudWrite=upload;
-    if(!upload?.ok){setExcelImportStage('本機已保存，等待雲端補傳',96);return;}
-
-    // 最後一份才更新本次船舶主檔；讀回驗證改成背景，不阻塞匯入完成。
-    try{
-      setExcelImportStage('更新本次船舶主檔',95);
-      await apiPost('gcUpsertShipMaster',{shipMaster:master,records});
-      cloudStatus('本次船舶主檔已更新');
-    }catch(e){
-      console.error('本次船舶主檔單筆更新失敗',e);
-      toast(`⚠️ 本機已更新，但雲端單筆更新失敗：${e?.message||e}`);
-    }
-
-    Promise.resolve().then(async()=>{
-      try{
-        const verifyMonth=String(master?.compareMonth||master?.firstDate||summary?.workDate||'').slice(0,7);
-        const verify=await apiGet('gcGetData',/^\d{4}-\d{2}$/.test(verifyMonth)?{month:verifyMonth}:efficiencyCloudScopeParams());
-        const cloudMaster=(verify.shipMasters||[]).find(x=>String(x.workingNo||'').trim()===String(summary.workingNo).trim());
-        if(cloudMaster){
-          shipMasters=canonicalShipMasters(mergeShipMastersPreferComplete(shipMasters,verify.shipMasters||[]));
-          saveLocal();
-          cloudStatus('雲端資料已背景驗證');
-        }
-      }catch(e){
-        console.warn('背景驗證雲端船舶主檔失敗',e);
-      }
+    setExcelImportStage('同步本次船舶主檔與人員明細',88);
+    const upload=await postCloud('gcUpsertShipMaster',{
+      shipMaster:master,records:imported,importDetails:true
     });
+    if(excelBatchImporting)excelQueueStats.cloudWrite=upload;
+    if(!upload?.ok)setExcelImportStage('本機已保存，等待雲端補傳',96);
     return;
   }
   setExcelImportStage('辨識 試算表 格式',25);
