@@ -1,0 +1,106 @@
+// Port79 GAS standalone read-only reminder endpoint. Add this file to the current GAS project.
+// Router insertion and deployment instructions: docs/shift-reminder-deployment.md
+function p79ReminderPlanPeriodsV1_(date,shift,meta,specialStart,leaves){
+ const H=3600000,M=60000,base=Date.parse(date+'T00:00:00+08:00');
+ if(!Number.isFinite(base))return [];
+ const min=v=>{if(v===null||v===undefined||v==='')return null;const m=/^(\d{1,2})(?::(\d{2}))?$/.exec(String(v));if(!m)return null;const h=Number(m[1]),n=Number(m[2]||0);return h<=48&&n<60?h*60+n:null;};
+ const range=(a,b)=>{a=min(a);b=min(b);if(a===null||b===null)return null;while(b<=a)b+=1440;return b-a<=1440?[base+a*M,base+b*M]:null;};
+ const normal={早:[8,16],中:[16,24],晚:[24,32]}[shift];
+ let standard=normal?[base+normal[0]*H,base+normal[1]*H]:null;
+ const r=meta?.overtimeReport;
+ const active=!!r?.id&&meta?.overtimeExcluded!==true&&r.deleted!==true&&r.revoked!==true&&!/取消|撤銷|刪除|作廢|cancel|revok/i.test(String(r.status||''))&&!(meta?.overtimeRevocations||[]).some(x=>x?.confirmed===true&&String(x.reportId)===String(r.id));
+ if(['離','離職'].includes(shift))return [];
+ // Special start can change only a known normal period; unknown end is not guessed.
+ if(specialStart&&standard){
+  const a=min(specialStart);
+  if(a===null)return [];
+  let start=base+a*M;while(start<standard[0])start+=24*H;
+  if(start>=standard[1])return [];
+  standard=[start,standard[1]];
+ }
+ const result=[];
+ const add=(span,label,channel,suffix)=>{if(span&&span[1]>span[0]&&span[1]-span[0]<=24*H)result.push({id:date+'|'+suffix,date,label,channel,start:span[0],end:span[1]});};
+ const code={早:'早班',中:'中班',晚:'晚班'}[shift]||String(shift||'');
+ if(active){
+  const overtime=range(r.overtimeStart,r.overtimeEnd);
+  if(!overtime)return []; // unresolved overtime: never assume standard checkout
+  if(r.position==='before'||r.position==='after'){
+   // Reports carry a normal anchor; align time-only overtime to the actual shift day.
+   const normalReport=range(r.normalStart,r.normalEnd);
+   if(!standard||!normalReport)return [];
+   let best=null;
+   for(const offset of [-1,0,1,2]){
+    const a=overtime[0]+offset*24*H,b=overtime[1]+offset*24*H;
+    if(r.position==='before'&&b===standard[0])best=[a,standard[1]];
+    if(r.position==='after'&&a===standard[1])best=[standard[0],b];
+   }
+   if(!best)return [];
+   add(best,code+'＋延時加班','REGULAR','regular');
+  }else if(r.position==='full'||!r.position){
+   // A holiday/cover report is a single work period; independent overtime on a normal shift is separate.
+   if(standard){
+    const options=[-1,0,1].map(k=>[overtime[0]+k*24*H,overtime[1]+k*24*H]).sort((a,b)=>Math.abs(a[0]-standard[0])-Math.abs(b[0]-standard[0]));
+    const o=options[0];
+    if(o[0]<=standard[1]&&o[1]>=standard[0])add([Math.min(o[0],standard[0]),Math.max(o[1],standard[1])],code+'＋加班','REGULAR','regular');
+    else{add(standard,code,'REGULAR','regular');add(o,'獨立加班','EITHER','overtime');}
+   }else add(overtime,'休假／代班加班','EITHER','overtime');
+  }else return [];
+ }else{
+  // A flag without the authoritative time is insufficient.
+  if(meta?.overtime===true&&meta?.overtimeExcluded!==true)return [];
+  if(standard)add(standard,code,'REGULAR','regular');
+ }
+ // The leave table has calendar dates. Date-only approved leave cannot establish
+ // a partial-day boundary; suppress that affected period rather than invent hours.
+ return result.filter(p=>!(leaves||[]).some(l=>{
+  const dates=t=>{const m=/^(\d{4})[-/](\d{1,2})[-/](\d{1,2})/.exec(String(t||''));return m?m[1]+'-'+m[2].padStart(2,'0')+'-'+m[3].padStart(2,'0'):'';};
+  const a=dates(l.startTime||l.startDate),b=dates(l.endTime||l.endDate);
+  const last=new Date(p.end-1+8*H).toISOString().slice(0,10);
+  return a&&b&&a<=last&&b>=date;
+ }));
+}
+
+function p79ReadPunchReminderPlanV1_(params){
+ const ss=getSpreadsheet_(true),session=userRequireTokenCore_(ss,params.token||params.gcToken||params.userToken||'');
+ const empId=normalizeEmpId_(session?.empId);
+ if(!empId)throw Error('登入身分無效');
+ const now=Date.now(),H=3600000,day=new Date(now+8*H).toISOString().slice(0,10),base=Date.parse(day+'T00:00:00+08:00');
+ const settings=getSystemConfig_().p79SystemSettingsV1?.punchReminder||{enabled:false};
+ if(settings.enabled!==true)return {ok:true,complete:true,empId,day,settings,periods:[],previousRecords:[]};
+ const leaveSheet=ss.getSheetByName(SHEET_LEAVE);
+ if(!leaveSheet)throw Error('請假資料未讀齊');
+ const leaves=readLeaveRecords_(leaveSheet).filter(x=>normalizeEmpId_(x.empId)===empId&&String(x.status||'')==='已核准');
+ const specialStarts=p79SpecialWorkStarts_(ss),months=new Map(),periods=[];
+ const dates=[];
+ // Current day + previous seven roster dates + next date for competing shift assignment.
+ for(let offset=-7;offset<=1;offset++){
+  const date=new Date(base+offset*24*H+8*H).toISOString().slice(0,10);dates.push(date);
+  const month=date.slice(0,7);
+  if(!months.has(month)){
+   const rows=readScheduleMonthOnly_(ss,month);
+   if(!Array.isArray(rows))throw Error('正式班表未讀齊');
+   const own=rows.find(x=>normalizeEmpId_(x.empId)===empId&&normalizeScheduleMonth_(x.month)===month);
+   months.set(month,own?.schedule||{});
+  }
+  const roster=months.get(month);
+  if(!Object.prototype.hasOwnProperty.call(roster,date))continue;
+  periods.push(...p79ReminderPlanPeriodsV1_(date,String(roster[date]||'').trim(),roster.__meta?.[date]||{},specialStarts[date],leaves));
+ }
+ const previousRecords=[],current=attendanceCurrentMonthKey_(),deleted=getDeletedRecordIds_(ss);
+ // Cross-month evidence must come from official monthly archive, not local cache.
+ for(const month of new Set(dates.map(d=>d.slice(0,7)))){
+  if(month>=current)continue;
+  const sheet=getAttendanceMonthlySheet_(ss,month,false);
+  if(!sheet)throw Error('相鄰月份正式考勤未讀齊');
+  const rows=readRecords_(sheet);
+  if(!Array.isArray(rows))throw Error('相鄰月份正式考勤未讀齊');
+  for(const r of rows){
+   if(normalizeEmpId_(r.empId)!==empId||!r.id||deleted.has(String(r.id)))continue;
+   const t=p79OvertimePunchEpochV1_(r);
+   if(!Number.isFinite(t)||t<base-9*24*H||t>now)continue;
+   // Only the employee's own minimal attendance identity/time and pairing fields.
+   previousRecords.push({id:r.id,empId,attNo:r.attNo,name:r.name,timeStr:r.timeStr,status:r.status,v5PairTargetId:r.v5PairTargetId,manualPairClockInId:r.manualPairClockInId,manualPairClockOutId:r.manualPairClockOutId});
+  }
+ }
+ return {ok:true,complete:true,empId,day,settings,periods,previousRecords};
+}
