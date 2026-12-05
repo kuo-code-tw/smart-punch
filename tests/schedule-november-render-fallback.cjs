@@ -31,7 +31,7 @@ ctx.p79ScheduleHasOfficialData=()=>false;ctx.p79ScheduleSourceState.kind='loadin
 assert.equal(ctx.p79ScheduleRenderReadOnlyFallback(Error('not verified')),false,'must not display unverified state');
 ctx.p79SchedulePreviewRenderError(Error('not verified'));
 assert(!main.innerHTML.includes('<table'),'no fake data shown before cloud/cache confirmation');
-assert(html.includes("const rosterShift=String(monthlyScheduleData[emp.id]?.[dayStr]??'').trim()||'待排班';"),'the normal day-cell view must not fabricate 休 for absent dates');
+assert(html.includes("const rawRosterShift=String(monthlyScheduleData[emp.id]?.[dayStr]??'').trim()||'待排班';"),'the normal day-cell view must not fabricate 休 for absent dates');
 assert(html.includes("if(shiftVal==='待排班')"),'pending dates must not be counted as work or off');
 assert(html.includes("pairedWork&&rosterShift==='待排班'"),'a valid paired punch still shows 已出勤 for an unplanned date');
 console.log('PASS November four-command roster: verified read-only recovery, actual shifts retained, missing days not forged, role/identity isolation, pending totals, no cloud mutation');
