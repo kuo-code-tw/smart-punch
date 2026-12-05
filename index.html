@@ -2253,6 +2253,9 @@ if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',
  html.p79-compact-login #loginBox>.p79-remember-id{order:4}
  html.p79-compact-login #loginBox>.login-action-grid{order:5}
  html.p79-compact-login #adminPasswordField{order:6;margin-top:7px}
+ /* Keep release tools below every login control on phones. */
+ html.p79-compact-login #loginBox>#p79LoginVersionStatus{order:98}
+ html.p79-compact-login #loginBox>#p79LoginCheckNow{order:99}
 
  html.p79-compact-login #loginBox #status{height:40px!important;min-height:40px!important;max-height:40px!important;padding:5px 8px!important;margin-bottom:8px!important;font-size:11px!important;line-height:1.3!important}
  html.p79-compact-login #loginBox .field{margin-bottom:7px!important}
