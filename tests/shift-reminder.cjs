@@ -43,6 +43,49 @@ test('approved leave with only dates fails closed',()=>assert.equal(plan('早',{
 test('overtime flag without times fails closed',()=>assert.equal(plan('中',{overtime:true}).length,0));
 test('cross year',()=>assert.equal(check([{...base,start:d('2026-12-31T16:00'),end:d('2027-01-01T00:00')}],[],d('2027-01-01T00:15')).length,1));
 test('overlapping plans suppress ambiguous notices',()=>assert.equal(check([base,{...base,id:'x',start:base.start+3600000}],[],base.end+900000).length,0));
+
+test('50 distinct employees never materialize the full roster or leave table',()=>{
+ let fullReads=0,ownReads=0,archive=null;
+ function sheet(rows){
+  return {getLastRow:()=>rows.length+1,getRange:(start,col,n,width)=>({
+   createTextFinder(pattern){
+    let sensitive=true;
+    const f={useRegularExpression(){return f;},matchCase(v){sensitive=v;return f;},matchEntireCell(){return f;},
+     findAll(){return rows.slice(start-2,start-2+n).map((row,i)=>({row,i})).filter(x=>new RegExp(pattern,sensitive?'':'i').test(String(x.row[col-1]))).map(x=>({getRow:()=>start+x.i}));},
+     findNext(){return f.findAll()[0]||null;}};
+    return f;
+   },
+   getDisplayValues(){if(n===rows.length&&width>1)fullReads++;else ownReads+=n;return rows.slice(start-2,start-2+n).map(row=>row.slice(col-1,col-1+width));}
+  })};
+ }
+ Object.assign(ctx,{
+  SCHEDULE_HEADERS:Array(6),LEAVE_HEADERS:Array(12),SHEET_SCHEDULE:'roster',
+  normalizeEmpId_:v=>String(v||'').trim().toUpperCase(),
+  normalizeScheduleMonth_:v=>{const m=String(v).trim().match(/^(\\d{4})[-\\/]?(\\d{1,2})$/);return m?m[1]+'-'+m[2].padStart(2,'0'):String(v).trim();},
+  safeJsonParse_:(v,d)=>{try{return JSON.parse(v);}catch(e){return d;}},
+  scheduleCurrentMonthKey_:()=> '2026-12',
+  p79ReminderArchiveSheetV1_:()=>archive,
+  readLeaveRecords_:s=>s.getLastRow()<2?[]:s.getRange(2,1,s.getLastRow()-1,12).getDisplayValues().map(row=>({empId:String(row[2]).trim().toUpperCase(),status:row[10]}))
+ });
+ const roster=(emp,month,shift)=>[emp,'name','role','group',month,JSON.stringify({[date]:shift})];
+ const rows=Array.from({length:500},(_,i)=>roster('E'+i,'2026-12',i%2?'早':'中'));
+ rows.push(roster(' e.1+ ','2026-12','晚'),roster('E011','2026-11','休'));
+ const ss={getSheetByName:()=>sheet(rows)};
+ for(let i=0;i<50;i++)assert.equal(ctx.p79ReminderOwnRosterV1_(ss,'2026-12','E'+i)[date],i%2?'早':'中');
+ assert.equal(fullReads,0);assert.equal(ownReads,50);
+ assert.equal(ctx.p79ReminderOwnRosterV1_(ss,'2026-12','E.1+')[date],'晚');
+ assert.equal(Object.keys(ctx.p79ReminderOwnRosterV1_(ss,'2026-12','E999')).length,0);
+ archive=sheet([roster('E999','2026/11','中'),roster('E1','2026-11','晚')]);
+ assert.equal(ctx.p79ReminderOwnRosterV1_(ss,'2026-11','E1')[date],'晚');
+ assert.equal(Object.keys(ctx.p79ReminderOwnRosterV1_(ss,'2026-11','E011')).length,0);
+ archive=sheet([roster('E999','2026-10','中')]);
+ assert.equal(ctx.p79ReminderOwnRosterV1_(ss,'2026-11','E011')[date],'休');
+ const l=(id,status)=>['','',''+id,'','','','','','','',status,''];
+ const leaves=ctx.p79ReminderOwnLeavesV1_(sheet([l('E0','已核准'),l('E1','已核准'),l(' e0 ','待審核')]),'E0');
+ assert.equal(leaves.length,1);assert.equal(leaves[0].empId,'E0');
+ assert.equal(fullReads,0);
+});
+
 const html=fs.readFileSync('attendance/index.html','utf8');
 assert(html.includes('src="../assets/port79-shift-reminder.js?'));
 assert(html.includes('window.p79PunchInProgress!==true && window.P79MissingPunchNotice && !window.P79ShiftReminder'));
