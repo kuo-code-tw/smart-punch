@@ -56,6 +56,58 @@ async function roster(){
   assert.equal(await ctx.p79ScheduleWithPassiveReadLock(()=>{lockCalls++;return true}),true);
   assert.equal(lockCalls,1);
 }
+async function snapshots(){
+  const digest='a'.repeat(64);
+  let data={ok:true,month:'2026-12',scheduleBaseDigest:digest,employees:[{empId:'A'}],schedules:[{empId:'A',month:'2026-12',schedule:{'2026-12-06':'早'}}],leaveRecords:[]};
+  let applied=0,verified=0,full=0;
+  const ctx=vm.createContext({
+    Date,AbortController,setTimeout:()=>1,clearTimeout:()=>{},console,
+    GAS_URL:'https://example.invalid/',isGasUrlConfigured:()=>true,
+    currentScheduleMonthKey:()=> '2026-12',currentPort79SsoToken:()=> 'token',scheduleTaipeiTodayKey:()=> '2026-12-06',
+    p79SchedulePreviewEpoch:1,p79ScheduleLocalMutationVersion:0,p79ScheduleCloudReadController:null,
+    port79ScheduleDirty:false,scheduleSaveTimer:null,personnelSaveTimer:null,port79ScheduleWriteInFlight:null,p79ScheduleProtectLocalUntil:0,
+    p79ScheduleLastAppliedSnapshot:null,p79ScheduleBaseDigest:digest,p79ScheduleGroupHistoryUnverifiedMonth:'',
+    p79ScheduleSourceState:{kind:'live',month:'2026-12',error:''},
+    p79ScheduleHasOfficialData:()=>true,p79ApplySchedulePayload:()=>applied++,
+    p79ConfirmScheduleSource:()=>{},p79RefreshScheduleRoleHistory:()=>{},applyScheduleAccessUi:()=>{},
+    p79RenderScheduleDataSource:()=>{},p79ScheduleRestClient:()=>({refreshIfStale:()=>verified++,refresh:()=>full++}),
+    saveAllDataToLocalStorage:()=>{},cloudLoaded:false,
+    window:{Port79DataCache:{viewerKey:()=> 'viewer',readScheduleMonthDelta:async()=>data}},
+    fetch:async()=>({ok:true,json:async()=>data})
+  });
+  vm.runInContext(section('    function p79ScheduleSnapshotSignature(', '    let p79ScheduleCloudReadController')+section('    async function loadCloudData(', '    function p79CreateScheduleSaveRequestId('),ctx);
+  async function read(force=false){const result={allowUnchanged:true,unchanged:false};assert.equal(await ctx.loadCloudData(false,force,result),true);return result.unchanged}
+  assert.equal(await read(),false);assert.equal(applied,1);
+  assert.equal(await read(),true);assert.equal(applied,1);
+  data={...data,leaveRecords:[{empId:'A',status:'已核准'}]};
+  assert.equal(await read(),false);assert.equal(applied,2,'approved leave invalidates identical roster digest');
+  ctx.p79ScheduleLocalMutationVersion++;
+  assert.equal(await read(),false);assert.equal(applied,3,'local edits invalidate previous applied snapshot');
+  assert.equal(await read(true),false);assert.equal(applied,4,'manual read must not skip full apply');
+  assert.equal(full,1);assert.equal(verified,4);
+}
+async function pendingEvidence(){
+  let reads=0,leave=[],rejects=[],active=true;
+  const context=vm.createContext({window:{},console});
+  vm.runInContext(fs.readFileSync('assets/port79-schedule-rest-evidence.js','utf8'),context);
+  const client=context.window.P79ScheduleRestEvidence.create({
+    now:()=>Date.parse('2026-12-06T00:00:00+08:00'),token:()=> 'A',employees:()=>[],schedules:()=>[],
+    leaveDates:()=>leave,isCurrentMonth:()=>active,
+    read:()=>{reads++;return new Promise((_resolve,reject)=>rejects.push(reject))}
+  });
+  const p=client.refresh('2026-12'),q=client.refreshIfStale('2026-12'),q2=client.refreshIfStale('2026-12');
+  await Promise.resolve();assert.equal(reads,2);
+  rejects.splice(0).forEach(reject=>reject(Error('temporary')));
+  await Promise.all([p,q,q2]);
+  assert.equal(reads,2,'failed shared read must not start a retry storm');
+  leave=['A|2026-12-06'];
+  const next=client.refreshIfStale('2026-12');
+  assert.equal(client.status('2026-12').leaveSignature,JSON.stringify(leave));
+  const waiting=client.refreshIfStale('2026-12');active=false;
+  await Promise.resolve();assert.equal(reads,4);
+  rejects.splice(0).forEach(reject=>reject(Error('temporary')));
+  await Promise.all([next,waiting]);assert.equal(reads,4);
+}
 function evidence(){
   const ctx=vm.createContext({p79SchedulePreviewEpoch:1,p79ScheduleLocalMutationVersion:0,scheduleTaipeiTodayKey:()=> '2026-12-06',Date:{now:()=>100000}});
   vm.runInContext(section('    function p79ScheduleEvidenceRenderKey(', '    function p79ScheduleRestLeaveDates('),ctx);
@@ -91,7 +143,7 @@ async function poll(){
   await tick();assert.equal(calls,2);
 }
 (async()=>{
-  await roster();evidence();await poll();
+  await roster();await snapshots();await pendingEvidence();evidence();await poll();
   assert.doesNotMatch(section('    async function refreshScheduleAttendanceState(', '    function scheduleNextAttendanceStatePoll('),/renderRoleScheduleView\s*\(/);
   assert.match(html,/if\(forceFullRead\)p79ScheduleRestClient\(\)\.refresh\(requestMonth\)/);
   assert.match(html,/else p79ScheduleRestClient\(\)\.refreshIfStale\(requestMonth\)/);
