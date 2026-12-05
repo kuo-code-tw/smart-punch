@@ -33,7 +33,7 @@
 <script src="../assets/port79-overtime-reason.js?v=20261030-readonly-audit-v4"></script>
 <script src="../assets/port79-monthly-rest-overtime.js?v=20261123-true-simple-official-v2&fullRoster=20261124-v21&reconcile=20261028-shared-v2&exempt=20261028-typhoon-v3&tdz=20261030-options-v1&noWork=20261106&result=20261125-confirmed-popup-v1&electionGuard=20261127-v1&leaveQuota=20261127-v139&actualElection=20261129-v140b&electionQuota=20261129-v141&absenceAudit=20261129-v1&manualDateRange=20261130-v2&manualFormalDate=20261130-v1&approvedLeave=20261202-v1"></script>
 <script src="../assets/port79-schedule-rest-summary.js?v=20261030-confirmed-rest-count&leaveQuota=20261127-v139"></script>
-<script src="../assets/port79-schedule-rest-evidence.js?v=20261202-attendance-write-sync-v153"></script>
+<script src="../assets/port79-schedule-rest-evidence.js?v=20261206-responsive-sync-v1"></script>
 <script src="../assets/port79-schedule-transfer-roles.js?v=20261125-export-overtime-option-v1"></script>
 <script id="p79-default-light-v20261001">
 (function(){
@@ -8190,12 +8190,21 @@ async function p79SaveScheduleOvertimeDraft(draft){
       // the successful check time itself does not require recreating the table.
       const {checkedAt,...evidence}=state.evidence||{};
       return JSON.stringify([month,p79SchedulePreviewEpoch,p79ScheduleLocalMutationVersion,
-        state.rosterSignature,state.personnelSignature,scheduleTaipeiTodayKey(),
+        state.rosterSignature,state.personnelSignature,state.leaveSignature,scheduleTaipeiTodayKey(),
         Math.floor(Date.now()/900000),evidence]);
     }
     function p79ScheduleRestLeaveDates(month,employeeId='') {
       const dates=[],totalDays=p79RestQuota(month).days;
-      for(const emp of employees.filter(e=>!employeeId||e.id===employeeId))for(let d=1;d<=totalDays;d++){const date=month+'-'+String(d).padStart(2,'0');if(approvedLeaveForEmployee(emp.id,date))dates.push(String(emp.id).toUpperCase()+'|'+date);}return dates;
+      const people=employees.filter(e=>!employeeId||e.id===employeeId);
+      // Normalize approved leave once per date, rather than scanning the entire
+      // leave table for every employee/date pair. Exact employee-ID matching only.
+      const days=Array.from({length:totalDays},(_,i)=>month+'-'+String(i+1).padStart(2,'0'));
+      const idsByDate=new Map(days.map(date=>[date,new Set(approvedLeaveRecordsOnDate(date).map(item=>String(item?.empId||item?.employeeId||'').trim().toUpperCase()).filter(Boolean))]));
+      for(const emp of people){
+        const id=String(emp.id||'').trim().toUpperCase();
+        if(id)for(const date of days)if(idsByDate.get(date).has(id))dates.push(String(emp.id).toUpperCase()+'|'+date);
+      }
+      return dates;
     }
     function p79ScheduleRestClient() {
       // Use the SAME authenticated official attendance source as the
@@ -8203,6 +8212,7 @@ async function p79SaveScheduleOvertimeDraft(draft){
       // snapshot while the save pipeline reads getAttendanceMainDirect.
       if(!p79ScheduleRestEvidenceClient)p79ScheduleRestEvidenceClient=window.P79ScheduleRestEvidence.create({
         token:currentPort79SsoToken,employees:()=>employees,
+        isCurrentMonth:month=>month===currentScheduleMonthKey(),
         dateEligible:(emp,date)=>p79EmployeeDateEligible(emp,date),
         schedules:()=>employees.map(e=>({empId:e.id,schedule:{...(monthlyScheduleData[e.id]||{}),__meta:monthlyScheduleMeta[e.id]||{}}})),
         buildShifts:rows=>window.P79SchedulePunchRestore.buildAttendanceShifts(rows,employees),timestamp:p79DirectAttendanceTimestamp,leaveDates:p79ScheduleRestLeaveDates,
