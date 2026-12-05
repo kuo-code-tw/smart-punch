@@ -1,4 +1,4 @@
-// Integration replacement for getScheduleDataSecure_ in GAS v157.
+// Integration replacement for getScheduleDataSecure_ in GAS v158.
 function getScheduleDataSecure_(existingSs, options) {
   const opt = options || {};
   const targetMonth = normalizeScheduleMonth_(opt.month || scheduleCurrentMonthKey_()) || scheduleCurrentMonthKey_();
@@ -41,12 +41,17 @@ function getScheduleDataSecure_(existingSs, options) {
   // 先前 650ms 會在其他模組 / 心跳短暫佔用時頻繁回傳「排班資料正在寫入」。
   const lock = LockService.getScriptLock();
   if (!lock.tryLock(8000)) {
+    // Another reader may have published the correct snapshot at the timeout.
+    // Recheck current revisions and reuse it without taking the global lock.
+    const latestRevisions=readRevisionParts();
+    const warm=readCached(latestRevisions);
+    if(warm)return scopeSnapshot(warm);
     return jsonOutput({
       ok:false,
       retryable:true,
       action:'getScheduleDataSecure',
       month:targetMonth,
-      revision:revision,
+      revision:[...latestRevisions,targetMonth].join(':'),
       error:'雲端正處理其他操作，排班讀取等候 8 秒後仍未取得鎖，請稍後重新讀取'
     });
   }
@@ -70,7 +75,6 @@ function getScheduleDataSecure_(existingSs, options) {
     const [scheduleRevision,leaveRevision,employeeRevision]=revisions;
     const revision=[...revisions,targetMonth].join(':');
     const ss = existingSs || getSpreadsheet_(true);
-    const leaveSheet = getSheetFast_(ss, SHEET_LEAVE, LEAVE_HEADERS);
     const rawEmployees = p79GetEmployeeMasterCached_(ss).filter(function(emp) {
       return normalizeEmpId_(emp.empId) !== 'ADMIN';
     });
@@ -85,7 +89,7 @@ function getScheduleDataSecure_(existingSs, options) {
     const leaveCacheKey = 'SCHEDULE_LEAVES_V2_' + leaveRevision;
     let leaveRecords = p79FastCacheGetJson_(leaveCacheKey);
     if (!Array.isArray(leaveRecords)) {
-      leaveRecords = readLeaveRecords_(leaveSheet);
+      leaveRecords = readLeaveRecords_(getSheetFast_(ss, SHEET_LEAVE, LEAVE_HEADERS));
       p79FastCachePutJson_(leaveCacheKey, leaveRecords, 300);
     }
 

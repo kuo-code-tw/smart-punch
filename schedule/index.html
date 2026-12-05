@@ -3957,27 +3957,44 @@ document.documentElement.dataset.p79SchedulePage=new URLSearchParams(location.se
       });
       return latest;
     }
-    let scheduleNightAttendanceCache=null;
+    let scheduleNightAttendanceCache=null, scheduleNightAttendanceGeneration=0;
+    function invalidateScheduleNightAttendance(){
+      scheduleNightAttendanceGeneration++;
+      scheduleNightAttendanceCache=null;
+    }
     async function readScheduleNightAttendance(token) {
       const today=scheduleTaipeiTodayKey(),nightDate=scheduleNightRosterDate();
       if(today===nightDate){scheduleNightAttendanceCache=null;return null;}
       const staff=employees;
       const cached=scheduleNightAttendanceCache;
-      if(cached?.token===token&&cached.today===today&&cached.nightDate===nightDate&&
-         cached.staff===staff&&Date.now()-cached.at<30000)return cached.result;
+      const generation=scheduleNightAttendanceGeneration;
       const months=[...new Set([nightDate.slice(0,7),today.slice(0,7)])];
       const controller=new AbortController(),timer=setTimeout(()=>controller.abort(),20000);
+      const current=()=>generation===scheduleNightAttendanceGeneration&&token===currentPort79SsoToken()&&
+        today===scheduleTaipeiTodayKey()&&nightDate===scheduleNightRosterDate()&&staff===employees;
+      const readRevision=async()=>{
+        try{
+          const response=await fetch(GAS_URL+'?action=getSyncMeta&token='+encodeURIComponent(token)+'&t='+Date.now(),{cache:'no-store',signal:controller.signal});
+          const data=await response.json();
+          return response.ok&&data?.ok===true?String(data.revision||''):'';
+        }catch(error){return '';}
+      };
       try {
+        const revision=await readRevision();
+        if(!current())throw new Error('晚班考勤已異動，請重新核對');
+        if(revision&&cached?.revision===revision&&cached.token===token&&cached.today===today&&
+           cached.nightDate===nightDate&&cached.staff===staff&&Date.now()-cached.at<30000)return cached.result;
+        scheduleNightAttendanceCache=null;
         const results=await Promise.all(months.map(async month=>{
           const response=await fetch(GAS_URL+'?action=getAttendanceMainDirect&month='+encodeURIComponent(month)+'&token='+encodeURIComponent(token)+'&t='+Date.now(),{cache:'no-store',signal:controller.signal});
           const data=await response.json();
           if(!response.ok||!data.ok||!Array.isArray(data.records)||String(data.month||'')!==month)throw new Error(data.error||'跨日晚班正式考勤未完成讀取');
           return data.records;
         }));
-        if(token!==currentPort79SsoToken()||today!==scheduleTaipeiTodayKey()||
-           nightDate!==scheduleNightRosterDate()||staff!==employees)throw new Error('日期、員工或登入狀態已變更，稍後重新核對晚班');
+        const confirmedRevision=revision?await readRevision():'';
+        if(!current()||confirmedRevision&&revision!==confirmedRevision)throw new Error('晚班考勤已異動，請重新核對');
         const result={nightDate,latest:scheduleNightAttendanceLatest(results.flat(),staff)};
-        scheduleNightAttendanceCache={token,today,nightDate,staff,at:Date.now(),result};
+        if(confirmedRevision)scheduleNightAttendanceCache={token,today,nightDate,staff,revision,at:Date.now(),result};
         return result;
       } finally {clearTimeout(timer);}
     }
@@ -4286,6 +4303,7 @@ document.documentElement.dataset.p79SchedulePage=new URLSearchParams(location.se
       let attendanceWriteRefreshTimer=null;
       window.addEventListener('storage',event=>{
         if(event.key==='port79_attendance_sync_notice_v1'&&event.newValue){
+          invalidateScheduleNightAttendance();
           clearTimeout(attendanceWriteRefreshTimer);
           attendanceWriteRefreshTimer=setTimeout(()=>{
             const month=currentScheduleMonthKey();

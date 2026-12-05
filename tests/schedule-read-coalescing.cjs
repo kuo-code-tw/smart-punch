@@ -4,7 +4,7 @@ const fs=require('node:fs');
 const vm=require('node:vm');
 const source=fs.readFileSync('backend/schedule-read-coalescing.gs','utf8');
 const month='2026-12';
-let rosterReads=0, scopeReads=0, writes=0, releases=0;
+let rosterReads=0, scopeReads=0, writes=0, releases=0, leaveSheetOpens=0;
 let held=false, waitCanAcquire=true, fillWhileWaiting=null, changeDuringRead=false;
 let revision=['S1','L1','E1'];
 const cache=new Map();
@@ -14,11 +14,11 @@ const scope={
  getScheduleSyncRevision_:()=>revision[0],getLeaveSyncRevision_:()=>revision[1],getEmployeeAuthRevision_:()=>revision[2],
  p79FastCacheGetJson_:key=>cache.get(key),p79FastCachePutJson_:(key,value)=>{writes++;cache.set(key,value);},
  LockService:{getScriptLock:()=>({
-  tryLock:ms=>{assert.equal(ms,8000);if(!waitCanAcquire)return false;fillWhileWaiting?.();held=true;return true;},
+  tryLock:ms=>{assert.equal(ms,8000);fillWhileWaiting?.();if(!waitCanAcquire)return false;held=true;return true;},
   releaseLock:()=>{assert(held);held=false;releases++;}
  })},
  SHEET_LEAVE:'leave',LEAVE_HEADERS:[],getSpreadsheet_:()=>({}),
- getSheetFast_:()=>({}),p79GetEmployeeMasterCached_:()=>[{empId:'EMP01',password:'synthetic'}],
+ getSheetFast_:()=>{leaveSheetOpens++;return {};},p79GetEmployeeMasterCached_:()=>[{empId:'EMP01',password:'synthetic'}],
  normalizeEmpId_:id=>id,normalizeEmployeePayload_:emp=>({...emp}),
  readLeaveRecords_:()=>[],getScheduleGroups_:()=>[],p79ReadLeaveCoverAssignments_:()=>[],
  p79LinkedCancellationViewsV102_:()=>[],
@@ -45,6 +45,16 @@ assert.equal(scopeReads,51);
 assert.equal(request('EMP01','S1:L1:E1:2026-12').notModified,true);
 fillWhileWaiting=null;cache.clear();waitCanAcquire=false;
 assert.equal(request().retryable,true);
+fillWhileWaiting=()=>cache.set('SCHEDULE_MONTH_V4_2026-12_S1_L1_E1',existing);
+assert.equal(request('EMP02').schedules.length,0,'a published snapshot on timeout still applies the requesting account scope');
+assert.equal(rosterReads,1);
+assert(!held);
+fillWhileWaiting=null;cache.clear();
+cache.set('SCHEDULE_LEAVES_V2_L1',[]);
+waitCanAcquire=true;
+assert.equal(request().ok,true);
+assert.equal(leaveSheetOpens,1,'a cold roster with a warm leave cache never opens the leave sheet');
+cache.clear();
 waitCanAcquire=true;changeDuringRead=true;
 const writesBefore=writes;
 assert.equal(request().retryable,true);
