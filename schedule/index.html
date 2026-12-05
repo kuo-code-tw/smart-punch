@@ -3356,11 +3356,17 @@ document.documentElement.dataset.p79SchedulePage=new URLSearchParams(location.se
       }, delay);
     }
 
-    function queueScheduleEditRender(delay=320) {
+    let schedulePendingCellRender=null;
+    function queueScheduleEditRender(delay=320,edit=null) {
+      if(scheduleEditRenderTimer&&(!schedulePendingCellRender||!edit||schedulePendingCellRender.empId!==edit.empId))
+        edit=null;
+      schedulePendingCellRender=edit;
       clearTimeout(scheduleEditRenderTimer);
       scheduleEditRenderTimer = setTimeout(() => {
         scheduleEditRenderTimer = null;
-        try { renderRoleScheduleView(); } catch (e) { console.warn('排班延遲重繪失敗', e); }
+        const pending=schedulePendingCellRender;
+        schedulePendingCellRender=null;
+        try { renderRoleScheduleView(pending); } catch (e) { console.warn('排班延遲重繪失敗', e); }
       }, delay);
     }
 
@@ -3982,6 +3988,7 @@ document.documentElement.dataset.p79SchedulePage=new URLSearchParams(location.se
       try {
         const revision=await readRevision();
         if(!current())throw new Error('晚班考勤已異動，請重新核對');
+        if(!revision){scheduleNightAttendanceCache=null;throw new Error('晚班考勤版本未核對');}
         if(revision&&cached?.revision===revision&&cached.token===token&&cached.today===today&&
            cached.nightDate===nightDate&&cached.staff===staff&&Date.now()-cached.at<30000)return cached.result;
         scheduleNightAttendanceCache=null;
@@ -3991,8 +3998,8 @@ document.documentElement.dataset.p79SchedulePage=new URLSearchParams(location.se
           if(!response.ok||!data.ok||!Array.isArray(data.records)||String(data.month||'')!==month)throw new Error(data.error||'跨日晚班正式考勤未完成讀取');
           return data.records;
         }));
-        const confirmedRevision=revision?await readRevision():'';
-        if(!current()||confirmedRevision&&revision!==confirmedRevision)throw new Error('晚班考勤已異動，請重新核對');
+        const confirmedRevision=await readRevision();
+        if(!current()||revision!==confirmedRevision)throw new Error('晚班考勤已異動或版本未核對');
         const result={nightDate,latest:scheduleNightAttendanceLatest(results.flat(),staff)};
         if(confirmedRevision)scheduleNightAttendanceCache={token,today,nightDate,staff,revision,at:Date.now(),result};
         return result;
@@ -4048,7 +4055,9 @@ document.documentElement.dataset.p79SchedulePage=new URLSearchParams(location.se
         const baseSet = new Set(
           data.activeEmpIds.map(v => String(v || '').trim().toUpperCase()).filter(Boolean)
         );
-        const night = await readScheduleNightAttendance(token);
+        let night=null,nightUnverified=false;
+        try{night=await readScheduleNightAttendance(token);}
+        catch(error){nightUnverified=true;console.warn('晚班考勤暫未核對',error);}
         if(requestViewVersion!==p79ScheduleAttendanceViewVersion||requestMonth!==currentScheduleMonthKey()||!scheduleCanShowLiveAttendance()||token!==currentPort79SsoToken())return false;
         const nextSet = applyScheduleNightAttendance(baseSet,night);
 
@@ -4061,7 +4070,7 @@ document.documentElement.dataset.p79SchedulePage=new URLSearchParams(location.se
         p79ScheduleAttendanceRetryAt=0;
         p79ScheduleAttendanceLastSyncedAt = Date.now();
         const syncedAt = new Date().toLocaleTimeString('zh-TW',{timeZone:'Asia/Taipei',hour:'2-digit',minute:'2-digit',second:'2-digit',hour12:false});
-        setScheduleAttendanceLiveStatus('ok', '考勤燈號已同步 ' + syncedAt + '｜已簽到未簽退 ' + nextSet.size + ' 人'+(night?'｜含 '+night.nightDate.replace(/-/g,'/')+' 跨日晚班':''));
+        setScheduleAttendanceLiveStatus('ok', '考勤燈號已同步 ' + syncedAt + '｜已簽到未簽退 ' + nextSet.size + ' 人'+(night?'｜含 '+night.nightDate.replace(/-/g,'/')+' 跨日晚班':nightUnverified?'｜跨日晚班待核對':''));
 
         if (before !== after || !wasSynced) {
           renderTodaySchedulePanel();
@@ -7318,8 +7327,14 @@ async function p79SaveScheduleOvertimeDraft(draft){
       finally{button.disabled=false;}
     }
     const p79ScheduleRenderMetrics={renders:0,slowRenders:0,lastMs:0,maxMs:0};
-    function renderRoleScheduleView() {
-      p79DisposeRosterScroll();
+    function renderRoleScheduleView(edit=null) {
+      if(edit&&(!p79ScheduleHasOfficialData()||!scheduleCanEditNow()||
+         edit.month!==currentScheduleMonthKey()||edit.epoch!==p79SchedulePreviewEpoch||
+         edit.role!==activeRoleTab||edit.group!==activeGroupFilter||
+         edit.employees!==employees||!activeRoleTab||isScheduleRoleRosterCollapsed(activeRoleTab))){
+        return renderRoleScheduleView();
+      }
+      if(!edit)p79DisposeRosterScroll();
       if(!p79ScheduleHasOfficialData()&&!(p79ScheduleSourceState.month===currentScheduleMonthKey()&&['cache','provisional'].includes(p79ScheduleSourceState.kind))){
         const target=document.getElementById('app-main-container');
         const failed=!!p79ScheduleSourceState.error;
@@ -7484,6 +7499,24 @@ async function p79SaveScheduleOvertimeDraft(draft){
         `;
       }
 
+      // The employee's monthly allocation can alter other dates in the same
+      // row. Compare all its cells, preserving unchanged DOM and the scroll anchors.
+      if(edit){
+        const emp=roleEmps.find(person=>person.id===edit.empId);
+        const previous=document.querySelector('#p79RosterScroll tr[data-p79-drag-emp="'+CSS.escape(edit.empId)+'"]');
+        if(!emp||!previous)return renderRoleScheduleView();
+        const template=document.createElement('template');
+        template.innerHTML='<table><tbody>'+renderEmployeeRow(emp)+'</tbody></table>';
+        const next=template.content.querySelector('tr');
+        if(!next||next.cells.length!==previous.cells.length)return renderRoleScheduleView();
+        const oldCells=Array.from(previous.cells);
+        for(const [i,cell] of Array.from(next.cells).entries()){
+          if(i===0)continue; // keep the frozen-name mirror and drag bindings intact
+          if(!oldCells[i].isEqualNode(cell))oldCells[i].replaceWith(cell);
+        }
+        applyScheduleAccessUi();
+        return;
+      }
       let html = `
         <div class="bg-white rounded-2xl border border-slate-200 shadow-sm overflow-hidden">
 
@@ -7575,7 +7608,7 @@ async function p79SaveScheduleOvertimeDraft(draft){
               <tbody class="divide-y divide-slate-200">
       `;
 
-      roleEmps.forEach(emp => {
+      function renderEmployeeRow(emp) {
         const automaticRestMeta = p79AutomaticRestMetadata(emp.id, yearMonth);
         const restBalance=p79ScheduleRestBalance(emp,yearMonth,automaticRestMeta);
         let workDays = 0;
@@ -7730,7 +7763,7 @@ async function p79SaveScheduleOvertimeDraft(draft){
         const restCategoryCells=p79ScheduleRestCountCells(emp,yearMonth,automaticRestMeta,typhoonShownDates,typhoonWorkedDates,visibleRestDates,specialSummaryColumns);
         const lockBadge = emp.lockType === 'FIXED_LOCKED' ? '<span class="text-[9px] bg-purple-100 text-purple-700 px-1 rounded font-bold">🔒固定</span>' : '';
 
-        html += `
+        return `
           <tr data-p79-drag-emp="${emp.id}" class="hover:bg-slate-50 transition p79-draggable-employee">
             <td class="p79-person-cell sticky-col-left border-r bg-white" style="${p79ScheduleGroupStyle(emp.group)}">
               <div class="p79-person-main">
@@ -7745,7 +7778,8 @@ async function p79SaveScheduleOvertimeDraft(draft){
             <td class="p79-attendance-total py-1 text-center font-bold text-emerald-700 bg-emerald-50/50 border-r text-xs">${workDays}天</td>
           </tr>
         `;
-      });
+      }
+      roleEmps.forEach(emp => {html+=renderEmployeeRow(emp);});
 
       html += `
               </tbody>
@@ -8234,7 +8268,10 @@ async function p79SaveScheduleOvertimeDraft(draft){
       // It does not fabricate an approved leave application or delete existing leave links.
       // 立即保留資料，但不要每改一格就重建「所有人 × 31天」整張表。
       queueScheduleCloudSave();
-      queueScheduleEditRender(320);
+      // Rest/leave transitions can affect other staff's substitute suggestions.
+      const onlyWorkShift=['早','中','晚'].includes(previousShift)&&['早','中','晚'].includes(val);
+      queueScheduleEditRender(320,onlyWorkShift?{empId,month:dayStr.slice(0,7),
+        epoch:p79SchedulePreviewEpoch,role:activeRoleTab,group:activeGroupFilter,employees}:null);
       // 重新按新班別配對已讀取的打卡；不可沿用舊班別的無卡判定。
       p79ScheduleRestClient().refresh(dayStr.slice(0,7));
 

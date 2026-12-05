@@ -36,8 +36,14 @@ await c.readScheduleNightAttendance('session');assert.equal(requests.length,2);a
 invalidMonth=true;c.invalidateScheduleNightAttendance();await assert.rejects(c.readScheduleNightAttendance('session'),/未完成讀取/);
 c.scheduleNightRosterDate=()=> '2026-11-01';c.fetch=async()=>{throw new Error('daytime must not scan months')};assert.equal(await c.readScheduleNightAttendance('session'),null);
 Object.assign(c,{console,p79ScheduleAttendanceViewVersion:0,applyScheduleAttendanceMonthScope:()=>true,currentScheduleMonthKey:()=> '2026-10',scheduleCanShowLiveAttendance:()=>true,p79ScheduleAttendanceStateBusy:false,p79ScheduleAttendanceAuthExpired:false,p79ScheduleAttendanceHasSynced:false,p79ScheduleAttendanceLastSyncedAt:0,isGasUrlConfigured:()=>true,p79RefreshScheduleDutyPeriod(){},refreshNightRosterSnapshot(){},setScheduleAttendanceLiveStatus(){},renderTodaySchedulePanel(){},renderRoleScheduleView(){},todayAttendanceActiveEmpIds:new Set(),scheduleTaipeiTodayKey:()=> '2026-10-18',scheduleNightRosterDate:()=> '2026-10-17'});
-c.fetch=async(url)=>url.includes('getScheduleAttendanceState')?{ok:true,json:async()=>({ok:true,today:'2026-10-18',activeEmpIds:['E2']})}:{ok:true,json:async()=>({ok:true,month:'2026-10',records:rows})};
+c.fetch=async(url)=>url.includes('getSyncMeta')?{ok:true,json:async()=>({ok:true,revision:'r5'})}:url.includes('getScheduleAttendanceState')?{ok:true,json:async()=>({ok:true,today:'2026-10-18',activeEmpIds:['E2']})}:{ok:true,json:async()=>({ok:true,month:'2026-10',records:rows})};
 vm.runInContext(fn('refreshScheduleAttendanceState'),c);assert(await c.refreshScheduleAttendanceState());assert(c.todayAttendanceActiveEmpIds.has('E1'));assert(c.todayAttendanceActiveEmpIds.has('E3'));assert(!c.todayAttendanceActiveEmpIds.has('E2'));
+
+const oldFetch=c.fetch;
+c.invalidateScheduleNightAttendance();
+c.fetch=async(url)=>url.includes('getSyncMeta')?{ok:false,json:async()=>({ok:false})}:oldFetch(url);
+assert(await c.refreshScheduleAttendanceState(),'fresh current-day lights remain usable if the overnight version check fails');
+assert.deepEqual([...c.todayAttendanceActiveEmpIds],['E2'],'unverified night data cannot restore an old light');
 
 for(const m of html.matchAll(/<script\b([^>]*)>([\s\S]*?)<\/script>/g))if(!/\bsrc=|application\/json|importmap/.test(m[1]))new vm.Script(m[2]);
 console.log('PASS prior-evening IN lights, later OUT clears, identity fallback, collisions, stale/future exclusions, OUT tie, cross-month reads, invalid response and daytime bypass');

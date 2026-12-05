@@ -7,14 +7,15 @@ const month='2026-12';
 let rosterReads=0, scopeReads=0, writes=0, releases=0, leaveSheetOpens=0;
 let held=false, waitCanAcquire=true, fillWhileWaiting=null, changeDuringRead=false;
 let revision=['S1','L1','E1'];
+let now=1000;const waits=[];
 const cache=new Map();
 const row={empId:'EMP01',schedule:{'2026-12-06':'早'}};
 const scope={
- normalizeScheduleMonth_:x=>x, scheduleCurrentMonthKey_:()=>month, normalizeText_:x=>x,
+ Date:{now:()=>now},normalizeScheduleMonth_:x=>x, scheduleCurrentMonthKey_:()=>month, normalizeText_:x=>x,
  getScheduleSyncRevision_:()=>revision[0],getLeaveSyncRevision_:()=>revision[1],getEmployeeAuthRevision_:()=>revision[2],
  p79FastCacheGetJson_:key=>cache.get(key),p79FastCachePutJson_:(key,value)=>{writes++;cache.set(key,value);},
  LockService:{getScriptLock:()=>({
-  tryLock:ms=>{assert.equal(ms,8000);fillWhileWaiting?.();if(!waitCanAcquire)return false;held=true;return true;},
+  tryLock:ms=>{waits.push(ms);fillWhileWaiting?.();if(!waitCanAcquire){now+=ms;return false;}held=true;return true;},
   releaseLock:()=>{assert(held);held=false;releases++;}
  })},
  SHEET_LEAVE:'leave',LEAVE_HEADERS:[],getSpreadsheet_:()=>({}),
@@ -44,9 +45,13 @@ assert.equal(releases,51);
 assert.equal(scopeReads,51);
 assert.equal(request('EMP01','S1:L1:E1:2026-12').notModified,true);
 fillWhileWaiting=null;cache.clear();waitCanAcquire=false;
-assert.equal(request().retryable,true);
+assert.equal(request().lockWaitMs,8000);
+assert.deepEqual(waits.slice(-2),[250,7750]);
 fillWhileWaiting=()=>cache.set('SCHEDULE_MONTH_V4_2026-12_S1_L1_E1',existing);
-assert.equal(request('EMP02').schedules.length,0,'a published snapshot on timeout still applies the requesting account scope');
+const warm=request('EMP02');
+assert.equal(warm.schedules.length,0,'warm cache still applies requesting account scope');
+assert.equal(warm.lockWaitMs,250);
+assert.equal(waits.at(-1),250);
 assert.equal(rosterReads,1);
 assert(!held);
 fillWhileWaiting=null;cache.clear();

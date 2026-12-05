@@ -25,6 +25,7 @@ function getScheduleDataSecure_(existingSs, options) {
     });
   }
 
+  const lockRequestedAt=Date.now();
   const scopeSnapshot = result => jsonOutput(p79FilterScheduleSnapshot_(
     existingSs||getSpreadsheet_(true),opt.scopeSession,result));
   function readCached(parts) {
@@ -40,23 +41,32 @@ function getScheduleDataSecure_(existingSs, options) {
   // 此鎖只保護讀取期間的一致性；不更動任何編輯鎖、班別或儲存權限。
   // 先前 650ms 會在其他模組 / 心跳短暫佔用時頻繁回傳「排班資料正在寫入」。
   const lock = LockService.getScriptLock();
-  if (!lock.tryLock(8000)) {
+  let acquired=lock.tryLock(250);
+  if(!acquired){
+    const warm=readCached(readRevisionParts());
+    if(warm)return scopeSnapshot(Object.assign(warm,{lockWaitMs:Date.now()-lockRequestedAt}));
+    const remaining=8000-(Date.now()-lockRequestedAt);
+    acquired=remaining>0&&lock.tryLock(remaining);
+  }
+  const lockWaitMs=Date.now()-lockRequestedAt;
+  if (!acquired) {
     // Another reader may have published the correct snapshot at the timeout.
     // Recheck current revisions and reuse it without taking the global lock.
     const latestRevisions=readRevisionParts();
     const warm=readCached(latestRevisions);
-    if(warm)return scopeSnapshot(warm);
+    if(warm)return scopeSnapshot(Object.assign(warm,{lockWaitMs}));
     return jsonOutput({
       ok:false,
       retryable:true,
       action:'getScheduleDataSecure',
       month:targetMonth,
+      lockWaitMs:lockWaitMs,
       revision:[...latestRevisions,targetMonth].join(':'),
       error:'雲端正處理其他操作，排班讀取等候 8 秒後仍未取得鎖，請稍後重新讀取'
     });
   }
 
-  const result=readWithLock();
+  const result=Object.assign(readWithLock(),{lockWaitMs});
   return result.ok===true?scopeSnapshot(result):jsonOutput(result);
 
   function readWithLock() {
