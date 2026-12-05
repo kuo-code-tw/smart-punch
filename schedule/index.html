@@ -5117,7 +5117,8 @@ function p79EmployeeDateEligible(emp,date) {
         if(typeof p79RefreshScheduleRestCounts==='function')p79RefreshScheduleRestCounts(requestMonth);
         // Reuse the existing signature/60s freshness guard instead of forcing
         // another whole-month attendance read after every roster refresh.
-        p79ScheduleRestClient().refreshIfStale(requestMonth);
+        if(forceFullRead)p79ScheduleRestClient().refresh(requestMonth);
+        else p79ScheduleRestClient().refreshIfStale(requestMonth);
         cloudLoaded = true;
         saveAllDataToLocalStorage();
         if (showAlert) alert('✅ 已重新載入 Google 雲端最新資料！');
