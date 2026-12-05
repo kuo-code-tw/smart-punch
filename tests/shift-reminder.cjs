@@ -8,7 +8,7 @@ const settings={enabled:true,inMinutes:10,outMinutes:15};
 const base={id:date+'|regular',date,label:'中班',start:d(date+'T16:00'),end:d('2026-12-06T00:00'),channel:'REGULAR'};
 const row={channel:'REGULAR',in:base.start-600000,inId:'IN'};
 const check=(periods,rows,now,c=settings,complete=true)=>api.collect({periods,rows,now,settings:c,complete});
-const plan=(shift,meta={},special=null,leave=[])=>ctx.p79ReminderPlanPeriodsV1_(date,shift,meta,special,leave);
+const plan=(shift,meta={},special=null,leave=[],times={})=>ctx.p79ReminderPlanPeriodsV1_(date,shift,meta,special,leave,times);
 const report=(position,normalStart,normalEnd,overtimeStart,overtimeEnd)=>({overtimeReport:{id:'TEST',position,normalStart,normalEnd,overtimeStart,overtimeEnd}});
 let passed=0;function test(name,fn){fn();passed++;console.log('PASS '+name);}
 test('before start',()=>assert.equal(check([base],[],base.start-1).length,0));
@@ -22,6 +22,16 @@ test('zero-minute threshold',()=>assert.equal(check([base],[],base.start,{...set
 test('switch off',()=>assert.equal(check([base],[],base.end+900000,{...settings,enabled:false}).length,0));
 test('incomplete official evidence',()=>assert.equal(check([base],[],base.end+900000,settings,false).length,0));
 test('normal middle',()=>assert.equal(plan('中')[0].end,d('2026-12-06T00:00')));
+test('special shift uses official end instead of normal end',()=>{
+ const periods=plan('早',{shiftEnd:'19:30'},'10:00');
+ assert.equal(periods[0].start,d(date+'T10:00'));
+ assert.equal(periods[0].end,d(date+'T19:30'));
+ assert.equal(check(periods,[],d(date+'T16:15'),{...settings,inEnabled:false}).length,0);
+});
+test('special shift without official end never guesses checkout',()=>assert.equal(plan('早',{},'10:00').length,0));
+test('special roster code uses explicit shift times',()=>assert.equal(plan('颱',{shiftStart:'20:00',shiftEnd:'04:00'})[0].end,d('2026-12-06T04:00')));
+test('configured night shift remains on next calendar day',()=>assert.equal(plan('晚',{},null,[],{晚:{start:'00:00',end:'09:00'}})[0].end,d('2026-12-06T09:00')));
+test('clock-out switch is independent',()=>assert.equal(check([base],[],base.end+900000,{...settings,outEnabled:false})[0].missing.join(','),'上班簽到'));
 test('night shift belongs to previous roster date',()=>assert.equal(plan('晚')[0].end,d('2026-12-06T08:00')));
 test('midnight overtime',()=>assert.equal(plan('中',report('after',16,24,0,4))[0].end,d('2026-12-06T04:00')));
 test('night overtime',()=>assert.equal(plan('晚',report('after',24,8,8,12))[0].end,d('2026-12-06T12:00')));
