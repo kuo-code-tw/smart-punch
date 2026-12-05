@@ -41,7 +41,7 @@
  return {config,collect};
 })();if(typeof module!=='undefined'&&module.exports)module.exports=api;if(root){root.P79ShiftReminder=api;(function reminderRuntime(root,api){
  if(!root||!root.document)return;
- let busy=false,plan=null,planAt=0,owner='',sessionToken='',lastTry=0,acks=new Map(),displayKey='';
+ let busy=false,plan=null,planAt=0,owner='',sessionToken='',lastTry=0,retryAfter=0,failures=0,acks=new Map(),displayKey='';
  const doc=root.document;
  const close=()=>{doc.getElementById('p79ShiftReminderDialog')?.remove();displayKey='';};
  const fmt=t=>new Date(t+8*3600000).toISOString().slice(0,16).replace('T',' ');
@@ -78,14 +78,14 @@
    if(doc.hidden){close();return;}
    if(typeof currentEmp==='undefined'||!currentEmp||typeof p79IsPunchEntryMode!=='function'||!p79IsPunchEntryMode()){close();plan=null;owner='';acks.clear();return;}
    const emp=currentEmp,id=String(emp.empId||'').trim().toUpperCase(),token=String(sessionStorage.getItem('port79_user_token')||'');
-   if(id!==owner||token!==sessionToken){close();plan=null;planAt=0;lastTry=0;acks.clear();owner=id;sessionToken=token;}
+   if(id!==owner||token!==sessionToken){close();plan=null;planAt=0;lastTry=0;retryAfter=0;failures=0;acks.clear();owner=id;sessionToken=token;}
    if(!id||!token||root.p79PunchInProgress===true||!navigator.onLine){close();return;}
    if(busy)return;
    // Existing fast official punch snapshot is reused; never call the punch write or refresh functions.
    if(!p79MobileHasOfficial(emp)||Date.now()-p79MobileOfficial.verifiedAt>90000){close();return;}
    const now=Date.now(),day=new Date(now+8*3600000).toISOString().slice(0,10);
    if(!plan||plan.day!==day||now-planAt>=120000){
-    if(now-lastTry<60000){close();return;}
+    if(now-lastTry<60000||now<retryAfter){close();return;}
     busy=true;lastTry=now;
     try{
      const url=new URL(getActiveGasUrl());
@@ -94,9 +94,9 @@
      const ctl=new AbortController(),timer=setTimeout(()=>ctl.abort(),15000);
      let data;try{const res=await fetch(url.toString(),{cache:'no-store',signal:ctl.signal});if(!res.ok)throw Error('HTTP '+res.status);data=await res.json();}finally{clearTimeout(timer);}
      if(String(currentEmp?.empId||'').trim().toUpperCase()!==id||String(sessionStorage.getItem('port79_user_token')||'')!==token){close();return;}
-     if(data?.ok!==true||data.empId!==id||data.day!==day||data.complete!==true||!Array.isArray(data.periods)||!Array.isArray(data.previousRecords)||!data.settings){plan=null;close();return;}
-     plan=data;planAt=Date.now();
-    }catch(e){plan=null;close();return;}finally{busy=false;}
+     if(data?.ok!==true||data.empId!==id||data.day!==day||data.complete!==true||!Array.isArray(data.periods)||!Array.isArray(data.previousRecords)||!data.settings)throw Error('提醒資料未讀齊');
+     plan=data;planAt=Date.now();failures=0;retryAfter=0;
+    }catch(e){plan=null;failures=Math.min(failures+1,4);retryAfter=Date.now()+Math.min(300000,60000*Math.pow(2,failures-1))+Math.floor(Math.random()*10000);close();return;}finally{busy=false;}
    }
    if(doc.hidden||!plan||root.p79PunchInProgress===true||String(currentEmp?.empId||'').trim().toUpperCase()!==id||!p79MobileHasOfficial(emp)||Date.now()-p79MobileOfficial.verifiedAt>90000){close();return;}
    const c=api.config(plan.settings);
@@ -136,10 +136,12 @@
    draw(api.collect({periods:plan.periods,rows,settings:c,now:Date.now(),complete:true}),c,Date.now(),emp);
   }catch(e){close();console.warn('漏打卡提醒已安全暫停',e);}
  }
- root.setInterval(tick,60000);
- root.addEventListener('pageshow',()=>root.setTimeout(tick,2500));
- doc.addEventListener('visibilitychange',()=>{if(!doc.hidden)root.setTimeout(tick,2500);else close();});
- root.setTimeout(tick,4000);
+ // Spread shift-change traffic; keep the one-minute local checks and two-minute plan refresh.
+ const stagger=Math.floor(Math.random()*20000);
+ const wake=()=>root.setTimeout(tick,2500+(plan?0:stagger));
+ root.setTimeout(()=>{tick();root.setInterval(tick,60000);},4000+stagger);
+ root.addEventListener('pageshow',wake);
+ doc.addEventListener('visibilitychange',()=>{if(!doc.hidden)wake();else close();});
  // Hide a previously displayed notice immediately when a punch starts or identity changes.
  root.setInterval(()=>{if(root.p79PunchInProgress===true||doc.hidden||typeof currentEmp==='undefined'||!currentEmp||String(currentEmp.empId||'').trim().toUpperCase()!==owner)close();},1000);
 })(root,api);}})(typeof window!=='undefined'?window:null);
