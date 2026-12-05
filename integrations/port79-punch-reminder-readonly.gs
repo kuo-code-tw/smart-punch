@@ -67,12 +67,16 @@ function p79ReminderPlanPeriodsV1_(date,shift,meta,specialStart,leaves,shiftTime
 }
 
 function p79ReadPunchReminderPlanV1_(params){
- const ss=getSpreadsheet_(true),session=userRequireTokenCore_(ss,params.token||params.gcToken||params.userToken||'');
+ const token=String(params.token||params.gcToken||params.userToken||'').trim();
+ const rawSession=token&&CacheService.getScriptCache().get(GC_TOKEN_PREFIX+token);
+ const session=rawSession?JSON.parse(rawSession):null;
  const empId=normalizeEmpId_(session?.empId);
- if(!empId)throw Error('登入身分無效');
+ // Only the existing punch flow may refresh a stale session or reconcile sheet headers.
+ if(!empId||String(session.authRevision||'')!==getEmployeeAuthRevision_())throw Error('登入身分無效');
  const now=Date.now(),H=3600000,day=new Date(now+8*H).toISOString().slice(0,10),base=Date.parse(day+'T00:00:00+08:00');
  const settings=getSystemConfig_().p79SystemSettingsV1?.punchReminder||{enabled:false};
  if(settings.enabled!==true)return {ok:true,complete:true,empId,day,settings,periods:[],previousRecords:[]};
+ const ss=getSpreadsheet_(true);
  const leaveSheet=ss.getSheetByName(SHEET_LEAVE);
  if(!leaveSheet)throw Error('請假資料未讀齊');
  const leaves=readLeaveRecords_(leaveSheet).filter(x=>normalizeEmpId_(x.empId)===empId&&String(x.status||'')==='已核准');
@@ -94,16 +98,17 @@ function p79ReadPunchReminderPlanV1_(params){
   const specialStart=p79SpecialWorkScheduled_(shift,meta)?specialStarts[date]:null;
   periods.push(...p79ReminderPlanPeriodsV1_(date,shift,meta,specialStart,leaves,shiftTimes));
  }
- const previousRecords=[],current=attendanceCurrentMonthKey_(),deleted=Object.assign({},p79DeletedIdsFromSheet_(ss.getSheetByName(SHEET_DELETED_RECORDS)),p79DeletedIdsFromSheet_(ss.getSheetByName(SHEET_PERMANENT_DELETED_RECORDS)));
+ const previousRecords=[],current=attendanceCurrentMonthKey_();
+ const pastMonths=[...new Set(dates.map(d=>d.slice(0,7)))].filter(month=>month<current);
+ const deleted=pastMonths.length?p79PunchDeletedIdsFast_(ss):{};
  // Cross-month evidence must come from official monthly archive, not local cache.
- for(const month of new Set(dates.map(d=>d.slice(0,7)))){
-  if(month>=current)continue;
+ for(const month of pastMonths){
   const sheet=getAttendanceMonthlySheet_(ss,month,false);
   if(!sheet)throw Error('相鄰月份正式考勤未讀齊');
   const rows=readRecords_(sheet);
   if(!Array.isArray(rows))throw Error('相鄰月份正式考勤未讀齊');
   for(const r of rows){
-   if(normalizeEmpId_(r.empId)!==empId||!r.id||deleted[String(r.id)])continue;
+   if(!p79PunchSelfMatches_(session,r)||!r.id||deleted[normalizeId_(r.id)])continue;
    const t=p79OvertimePunchEpochV1_(r);
    if(!Number.isFinite(t)||t<base-9*24*H||t>now)continue;
    // Only the employee's own minimal attendance identity/time and pairing fields.
