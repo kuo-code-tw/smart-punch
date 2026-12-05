@@ -92,7 +92,7 @@ assert.deepEqual(plain(ctx.p79RestQuota(month).counts),{例:5,休:4,國:0},'Nove
  };
  state.window=state;state.P79RestAttendance={state:()=> 'unknown'};
  vm.createContext(state);
- for(const name of ['p79VisibleRestKind','p79ScheduleDisplayDay'])
+ for(const name of ['p79VisibleRestKind','p79ScheduleDisplayDay','p79SpecialAttendanceDecision','p79SpecialCalendarAttendanceDecision','p79SpecialNightDisplayCode','p79AuditNationalPeriodLabel','p79ScheduleMixedRestPreview'])
   vm.runInContext(extract(name),state);
  const plan=ctx.p79AllocateRestMonth(roster,manualRest(),month);
  const evidence={complete:false,actualShifts:{},actualWorkedMinutes:{}};
