@@ -86,7 +86,7 @@ function p79ReadPunchReminderPlanV1_(params){
   if(!Object.prototype.hasOwnProperty.call(roster,date))continue;
   periods.push(...p79ReminderPlanPeriodsV1_(date,String(roster[date]||'').trim(),roster.__meta?.[date]||{},specialStarts[date],leaves));
  }
- const previousRecords=[],current=attendanceCurrentMonthKey_(),deleted=getDeletedRecordIds_(ss);
+ const previousRecords=[],current=attendanceCurrentMonthKey_(),deleted=Object.assign({},p79DeletedIdsFromSheet_(ss.getSheetByName(SHEET_DELETED_RECORDS)),p79DeletedIdsFromSheet_(ss.getSheetByName(SHEET_PERMANENT_DELETED_RECORDS)));
  // Cross-month evidence must come from official monthly archive, not local cache.
  for(const month of new Set(dates.map(d=>d.slice(0,7)))){
   if(month>=current)continue;
@@ -95,7 +95,7 @@ function p79ReadPunchReminderPlanV1_(params){
   const rows=readRecords_(sheet);
   if(!Array.isArray(rows))throw Error('相鄰月份正式考勤未讀齊');
   for(const r of rows){
-   if(normalizeEmpId_(r.empId)!==empId||!r.id||deleted.has(String(r.id)))continue;
+   if(normalizeEmpId_(r.empId)!==empId||!r.id||deleted[String(r.id)])continue;
    const t=p79OvertimePunchEpochV1_(r);
    if(!Number.isFinite(t)||t<base-9*24*H||t>now)continue;
    // Only the employee's own minimal attendance identity/time and pairing fields.
