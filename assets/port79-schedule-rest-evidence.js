@@ -90,9 +90,10 @@ function create(ctx){
   // with an unverified fallback. Retain it only for the SAME roster snapshot.
   const schedules=ctx.schedules(),rosterSignature=JSON.stringify(schedules);
   const personnelSignature=JSON.stringify(ctx.employees());
+  const leaveDates=ctx.leaveDates(month),leaveSignature=JSON.stringify(leaveDates);
   const retained=prior?.token===token&&prior.rosterSignature===rosterSignature&&
-    prior.personnelSignature===personnelSignature&&prior.evidence?.complete===true?prior.evidence:null;
-  const state={token,rosterSignature,personnelSignature,pending:true,error:'',evidence:retained||{complete:false,days:{}}};states.set(month,state);ctx.update?.(month,state);
+    prior.personnelSignature===personnelSignature&&prior.leaveSignature===leaveSignature&&prior.evidence?.complete===true?prior.evidence:null;
+  const state={token,rosterSignature,personnelSignature,leaveSignature,pending:true,error:'',evidence:retained||{complete:false,days:{}}};states.set(month,state);ctx.update?.(month,state);
   state.promise=(async()=>{try{
    const requestedMonths=months(month);
    const fetched=await Promise.allSettled(requestedMonths.map(m=>read(m,token)));
@@ -182,9 +183,9 @@ function create(ctx){
       workDate:row.clockIn&&row.clockOut&&!row.timePrecisionIssue?row.accountingDateKey||row.dateKey||'':''}:null;
    }).filter(Boolean);
    const sessions=mapSessions(pairedRows);
-   if(JSON.stringify(ctx.schedules())!==rosterSignature||JSON.stringify(ctx.employees())!==personnelSignature)
-     throw Error('核對期間人員或班表已更新，需重新讀取考勤');
-   state.evidence=g.P79RestAttendance.build({complete:true,month,now:now(),schedules,sessions,leaveDates:ctx.leaveDates(month)});
+   if(JSON.stringify(ctx.schedules())!==rosterSignature||JSON.stringify(ctx.employees())!==personnelSignature||JSON.stringify(ctx.leaveDates(month))!==leaveSignature)
+     throw Error('核對期間人員、班表或請假已更新，需重新讀取考勤');
+   state.evidence=g.P79RestAttendance.build({complete:true,month,now:now(),schedules,sessions,leaveDates});
    // Explain each single-sided attendance exception directly from its
    // source timestamp. This is read-only diagnostic proof, not a shift change.
    const pendingPunchDetails={};
@@ -209,7 +210,7 @@ function create(ctx){
    if(referenceAvailable){
      const pairedReference=ctx.buildShifts([...referenceRecords.values()]);
      referenceEvidence=g.P79RestAttendance.build({complete:true,month,now:now(),schedules,
-       sessions:mapSessions(pairedReference),leaveDates:ctx.leaveDates(month)});
+       sessions:mapSessions(pairedReference),leaveDates});
    }
    const officialRows=[...records.values()];
    const activeDateIds=new Map(),distinctMonthIds=new Set(),activeMonthDates=new Set();
@@ -354,12 +355,18 @@ function create(ctx){
   finally{state.pending=false;if(ctx.token()===token&&states.get(month)===state)ctx.update?.(month,state);}})();return state.promise;
  }
  function refreshIfStale(month){
-   const s=status(month);
-   const changed=s.rosterSignature!==JSON.stringify(ctx.schedules())||
-     s.personnelSignature!==JSON.stringify(ctx.employees());
-   // A recent response is stale as soon as the roster OR personnel changes.
-   if(s.pending)return s.promise.then(()=>refreshIfStale(month));
-   return changed||!s.evidence.complete||now()-s.evidence.checkedAt>=60000?
+   const token=ctx.token(),s=status(month);
+   const changed=state=>state.rosterSignature!==JSON.stringify(ctx.schedules())||
+     state.personnelSignature!==JSON.stringify(ctx.employees())||state.leaveSignature!==JSON.stringify(ctx.leaveDates(month));
+   // Do not recursively start fresh requests after the same failed read, or
+   // after a month/account switch. A real input change still requires recheck.
+   if(s.pending)return s.promise.then(()=>{
+     if(token!==ctx.token()||ctx.isCurrentMonth?.(month)===false)return null;
+     const current=status(month);
+     if(current!==s)return current.pending?current.promise:current.evidence;
+     return changed(s)?refresh(month):s.error?null:s.evidence;
+   });
+   return changed(s)||!s.evidence.complete||now()-s.evidence.checkedAt>=60000?
      refresh(month):Promise.resolve(s.evidence);
  }
  // Confirmed attendance writes invalidate cached physical months and any
