@@ -33,7 +33,7 @@
 <script src="../assets/port79-overtime-reason.js?v=20261030-readonly-audit-v4"></script>
 <script src="../assets/port79-monthly-rest-overtime.js?v=20261123-true-simple-official-v2&fullRoster=20261124-v21&reconcile=20261028-shared-v2&exempt=20261028-typhoon-v3&tdz=20261030-options-v1&noWork=20261106&result=20261125-confirmed-popup-v1&electionGuard=20261127-v1&leaveQuota=20261127-v139&actualElection=20261129-v140b&electionQuota=20261129-v141&absenceAudit=20261129-v1&manualDateRange=20261130-v2&manualFormalDate=20261130-v1&approvedLeave=20261202-v1"></script>
 <script src="../assets/port79-schedule-rest-summary.js?v=20261030-confirmed-rest-count&leaveQuota=20261127-v139"></script>
-<script src="../assets/port79-schedule-rest-evidence.js?v=20261202-attendance-write-sync-v153"></script>
+<script src="../assets/port79-schedule-rest-evidence.js?v=20261206-responsive-sync-v1"></script>
 <script src="../assets/port79-schedule-transfer-roles.js?v=20261125-export-overtime-option-v1"></script>
 <script id="p79-default-light-v20261001">
 (function(){
@@ -3257,6 +3257,7 @@ document.documentElement.dataset.p79SchedulePage=new URLSearchParams(location.se
     function p79StartSchedulePreview(month){
       const epoch=++p79SchedulePreviewEpoch;
       p79ScheduleOfficialMonth='';p79ScheduleOfficialToken='';p79ScheduleBaseDigest='';
+      p79ScheduleLastAppliedSnapshot=null;
       p79ScheduleSourceState={month,kind:'loading',savedAt:0,error:''};
       p79RenderScheduleDataSource();applyScheduleAccessUi();
       // Do not await the disk: a slow or disconnected folder must not delay cloud reads.
@@ -3459,6 +3460,24 @@ document.documentElement.dataset.p79SchedulePage=new URLSearchParams(location.se
     }
 
     let p79ScheduleReadTask=null;
+    let p79ScheduleBackgroundFailureCount=0;
+    let p79ScheduleBackgroundRetryAt=0;
+    let p79ScheduleLastAppliedSnapshot=null;
+    function p79ScheduleSnapshotSignature(data){
+      // The server digest alone does not cover employee, leave or cover changes.
+      return JSON.stringify([data.scheduleBaseDigest||'',data.employees,data.schedules,
+        data.leaveRecords||[],data.leaveCoverAssignments||[],data.scheduleGroups||[]]);
+    }
+    function p79SchedulePassiveReason(reason){return ['auto','timer','focus','visible','online','login-background'].includes(reason);}
+    async function p79ScheduleWithPassiveReadLock(task){
+      // Same-origin tabs coordinate passive reads without sharing credentials or records.
+      if(typeof navigator==='undefined'||!navigator.locks?.request)return task();
+      let entered=false;
+      try{return await navigator.locks.request('port79-schedule-passive-read-v1',{ifAvailable:true},lock=>{
+        if(!lock)return false;
+        entered=true;return task();
+      });}catch(error){if(entered)throw error;return task();}
+    }
     let p79ScheduleCloudReadController=null;
     let p79ScheduleProtectedRefreshTimer=null;
     // A cloud response discarded during the post-save protection window is NOT a successful sync.
@@ -3475,20 +3494,28 @@ document.documentElement.dataset.p79SchedulePage=new URLSearchParams(location.se
       },delay);
     }
     async function loadScheduleCloudWithRetry(reason='auto',retryCount=3){
-      const month=currentScheduleMonthKey();
+      const month=currentScheduleMonthKey(),epoch=p79SchedulePreviewEpoch,token=currentPort79SsoToken();
+      const passive=p79SchedulePassiveReason(reason);
+      const current=()=>currentScheduleMonthKey()===month&&p79SchedulePreviewEpoch===epoch&&currentPort79SsoToken()===token;
       while(p79ScheduleReadTask){
         const task=p79ScheduleReadTask;
-        if(task.month===month)return task.promise;
+        if(task.month===month&&task.epoch===epoch&&task.token===token&&(passive||!task.passive))return task.promise;
         await task.promise.catch(()=>false);
-        if(currentScheduleMonthKey()!==month)return false;
+        if(!current())return false;
       }
-      const promise=loadScheduleCloudWithRetryOnce(reason,reason==='month'?1:retryCount);
-      const task={month,promise};p79ScheduleReadTask=task;
+      if(!current())return false;
+      const run=()=>loadScheduleCloudWithRetryOnce(reason,reason==='month'?1:retryCount,current);
+      const promise=passive?p79ScheduleWithPassiveReadLock(run):run();
+      const task={month,epoch,token,passive,promise};p79ScheduleReadTask=task;
       try{return await promise;}finally{if(p79ScheduleReadTask===task)p79ScheduleReadTask=null;}
     }
-    async function loadScheduleCloudWithRetryOnce(reason='auto', retryCount=3) {
-      if (!isGasUrlConfigured()) return false;
+    async function loadScheduleCloudWithRetryOnce(reason='auto', retryCount=3, current=()=>true) {
+      if (!isGasUrlConfigured()||!current()) return false;
       if (port79ScheduleAutoSyncBusy) return false;
+      // Only passive polling backs off. User reads, change notifications and
+      // protected post-save verification keep their existing paths.
+      const passive=p79SchedulePassiveReason(reason);
+      if(passive&&Date.now()<p79ScheduleBackgroundRetryAt)return false;
 
       // 有任何尚未送出的修改時，先真正完成寫入；寫入失敗就禁止往回拉舊雲端資料。
       if (port79ScheduleDirty || scheduleSaveTimer || personnelSaveTimer || port79ScheduleWriteInFlight) {
@@ -3499,6 +3526,7 @@ document.documentElement.dataset.p79SchedulePage=new URLSearchParams(location.se
         }
       }
 
+      if(!current())return false;
       const now = Date.now();
       if (!['login','manual','manual-cloud-sync','month'].includes(reason) && now < p79ScheduleProtectLocalUntil) {
         // No fresh GET occurred; never tell callers that the latest cloud roster was loaded.
@@ -3512,14 +3540,22 @@ document.documentElement.dataset.p79SchedulePage=new URLSearchParams(location.se
       port79ScheduleAutoSyncBusy = true;
       try {
         for (let attempt=1; attempt<=retryCount; attempt++) {
-          const ok = await loadCloudData(false,['login','manual','manual-cloud-sync','month'].includes(reason));
+          if(!current())return false;
+          const readResult={unchanged:false,allowUnchanged:passive};
+          const ok = await loadCloudData(false,['login','manual','manual-cloud-sync','month'].includes(reason),readResult);
+          // A cancelled/old request must never retry or repaint the new view.
+          if(!current())return false;
           if (ok) {
+            p79ScheduleBackgroundFailureCount=0;
+            p79ScheduleBackgroundRetryAt=0;
             port79ScheduleLastAutoSyncAt = Date.now();
             const yearMonth = document.getElementById('month-picker')?.value;
             // Official cloud roster is authoritative: never create default shifts during a read.
             // 先顯示已讀到的班表；整月考勤核對及寫入不阻擋首次顯示。
-            try { buildRoleTabsAndRender(); }
-            catch(error) { p79SchedulePreviewRenderError(error); }
+            if(!readResult.unchanged){
+              try { buildRoleTabsAndRender(); }
+              catch(error) { p79ScheduleLastAppliedSnapshot=null;p79SchedulePreviewRenderError(error); }
+            }
             // 雲端班表成功載入後也核對缺打卡；先前只在手動存檔觸發，畫面一直顯示舊班別。
             // 沒有排班編輯權、考勤資料不完整或月份已切換時不變更。
             if(yearMonth && scheduleEditLockState.mine && !port79ScheduleDirty){
@@ -3530,6 +3566,10 @@ document.documentElement.dataset.p79SchedulePage=new URLSearchParams(location.se
           if (attempt < retryCount) {
             await new Promise(r => setTimeout(r, attempt * 1200));
           }
+        }
+        if(passive&&current()){
+          p79ScheduleBackgroundFailureCount=Math.min(3,p79ScheduleBackgroundFailureCount+1);
+          p79ScheduleBackgroundRetryAt=Date.now()+60000*2**(p79ScheduleBackgroundFailureCount-1);
         }
         return false;
       } finally {
@@ -3866,13 +3906,17 @@ document.documentElement.dataset.p79SchedulePage=new URLSearchParams(location.se
 
     let p79ScheduleAttendanceStateTimer = null;
     let p79ScheduleAttendanceStateBusy = false;
+    let p79ScheduleAttendanceLastAttemptAt = 0;
+    let p79ScheduleAttendanceFailures = 0;
+    let p79ScheduleAttendanceRetryAt = 0;
     let p79ScheduleAttendanceHasSynced = false;
     let p79ScheduleAttendanceLastSyncedAt = 0;
     let p79ScheduleAttendanceAuthExpired = false;
     function setScheduleAttendanceLiveStatus(mode, message) {
       if(mode==='error'&&p79ScheduleAttendanceHasSynced){
         p79ScheduleAttendanceHasSynced=false;
-        try{renderTodaySchedulePanel();renderRoleScheduleView();}catch(ignore){}
+        // Live lamps are in the daily panel, not the monthly date cells.
+        try{renderTodaySchedulePanel();}catch(ignore){}
       }
       const el = document.getElementById('todayAttendanceLiveStatus');
       if (!el) return;
@@ -3949,6 +3993,7 @@ document.documentElement.dataset.p79SchedulePage=new URLSearchParams(location.se
       p79RefreshScheduleDutyPeriod();
       refreshNightRosterSnapshot();
       p79ScheduleAttendanceStateBusy = true;
+      p79ScheduleAttendanceLastAttemptAt=Date.now();
       if (!p79ScheduleAttendanceHasSynced) setScheduleAttendanceLiveStatus('loading', '考勤燈號：向正式雲端讀取中…');
       try {
         const url = GAS_URL +
@@ -3987,17 +4032,20 @@ document.documentElement.dataset.p79SchedulePage=new URLSearchParams(location.se
         const wasSynced=p79ScheduleAttendanceHasSynced;
         todayAttendanceActiveEmpIds = nextSet;
         p79ScheduleAttendanceHasSynced = true;
+        p79ScheduleAttendanceFailures=0;
+        p79ScheduleAttendanceRetryAt=0;
         p79ScheduleAttendanceLastSyncedAt = Date.now();
         const syncedAt = new Date().toLocaleTimeString('zh-TW',{timeZone:'Asia/Taipei',hour:'2-digit',minute:'2-digit',second:'2-digit',hour12:false});
         setScheduleAttendanceLiveStatus('ok', '考勤燈號已同步 ' + syncedAt + '｜已簽到未簽退 ' + nextSet.size + ' 人'+(night?'｜含 '+night.nightDate.replace(/-/g,'/')+' 跨日晚班':''));
 
         if (before !== after || !wasSynced) {
           renderTodaySchedulePanel();
-          try { renderRoleScheduleView(); } catch(ignore) {}
         }
         return true;
       } catch(e) {
-        if(requestViewVersion!==p79ScheduleAttendanceViewVersion||requestMonth!==currentScheduleMonthKey())return false;
+        if(requestViewVersion!==p79ScheduleAttendanceViewVersion||requestMonth!==currentScheduleMonthKey()||token!==currentPort79SsoToken())return false;
+        p79ScheduleAttendanceFailures=Math.min(4,p79ScheduleAttendanceFailures+1);
+        p79ScheduleAttendanceRetryAt=Date.now()+Math.min(120000,15000*2**p79ScheduleAttendanceFailures);
         console.warn('今日考勤狀態同步失敗：', e);
         setScheduleAttendanceLiveStatus('error', '考勤燈號同步失敗，正在重試：' + String(e?.message || e || '').slice(0, 110));
         return false;
@@ -4008,24 +4056,27 @@ document.documentElement.dataset.p79SchedulePage=new URLSearchParams(location.se
 
     function scheduleNextAttendanceStatePoll(delayMs) {
       if (p79ScheduleAttendanceStateTimer) clearTimeout(p79ScheduleAttendanceStateTimer);
+      if(p79ScheduleAttendanceAuthExpired)return;
+      const delay=Math.max(1000,Number(delayMs)||5000,
+        p79ScheduleAttendanceLastAttemptAt+10000-Date.now(),p79ScheduleAttendanceRetryAt-Date.now());
       p79ScheduleAttendanceStateTimer = setTimeout(async () => {
-        await refreshScheduleAttendanceState(false);
+        p79ScheduleAttendanceStateTimer=null;
+        // Hidden tabs and historical months do not need live attendance lamps.
+        if(document.visibilityState==='visible'&&scheduleCanShowLiveAttendance()&&!p79ScheduleAttendanceStateBusy)
+          await refreshScheduleAttendanceState(false);
         if (!p79ScheduleAttendanceAuthExpired) scheduleNextAttendanceStatePoll(document.visibilityState === 'visible' ? 15000 : 60000);
-      }, Math.max(1000, Number(delayMs) || 5000));
+      },delay);
     }
 
     function startScheduleAttendanceStateAutoSync() {
-      refreshScheduleAttendanceState(false);
-      scheduleNextAttendanceStatePoll(15000);
-
-      window.addEventListener('focus', () => {
-        if (!p79ScheduleAttendanceAuthExpired) setTimeout(() => refreshScheduleAttendanceState(false), 150);
-      });
-      document.addEventListener('visibilitychange', () => {
-        if (document.visibilityState === 'visible') {
-          if (!p79ScheduleAttendanceAuthExpired) setTimeout(() => refreshScheduleAttendanceState(false), 150);
-        }
-      });
+      scheduleNextAttendanceStatePoll(1000);
+      // Focus/visibility events share the same timer and respect failure backoff.
+      const resume=()=>{
+        if(document.visibilityState==='visible'&&!p79ScheduleAttendanceAuthExpired)
+          scheduleNextAttendanceStatePoll(1000);
+      };
+      window.addEventListener('focus',resume);
+      document.addEventListener('visibilitychange',resume);
     }
 
     function showScheduleNotice(message, type='info', duration=3200) {
@@ -4114,7 +4165,7 @@ document.documentElement.dataset.p79SchedulePage=new URLSearchParams(location.se
           p79RefreshScheduleRestEvidence();
           loadScheduleCloudWithRetry('timer', 2);
         }
-      }, 60000);
+      }, 60000+Math.floor(Math.random()*10000));
 
       // 多個切換事件集中為一次同步，避免 focus/visibility/online 同時重複讀取。
       let scheduleResumeSyncTimer = null;
@@ -4948,7 +4999,7 @@ function p79EmployeeDateEligible(emp,date) {
 
     }
 
-    async function loadCloudData(showAlert = false, forceFullRead = false) {
+    async function loadCloudData(showAlert = false, forceFullRead = false, readResult=null) {
       const requestMonth=currentScheduleMonthKey();
       const requestEpoch=p79SchedulePreviewEpoch;
       const requestToken=currentPort79SsoToken();
@@ -5043,6 +5094,24 @@ function p79EmployeeDateEligible(emp,date) {
           return false;
         }
 
+        const signature=p79ScheduleSnapshotSignature(data);
+        const context={month:requestMonth,epoch:requestEpoch,token,viewer:requestViewer,
+          mutation:requestMutationVersion,day:scheduleTaipeiTodayKey(),signature};
+        const previous=p79ScheduleLastAppliedSnapshot;
+        // Only identical, fully verified live snapshots bypass replacement.
+        if(readResult?.allowUnchanged&&!forceFullRead&&!data.provisional&&
+           data.schedules.length&&p79ScheduleHasOfficialData()&&p79ScheduleSourceState.kind==='live'&&
+           !p79ScheduleSourceState.error&&!p79ScheduleGroupHistoryUnverifiedMonth&&
+           /^[0-9a-f]{64}$/.test(String(data.scheduleBaseDigest||''))&&
+           p79ScheduleBaseDigest===data.scheduleBaseDigest&&previous&&
+           Object.keys(context).every(key=>context[key]===previous[key])){
+          p79ScheduleSourceState={month:requestMonth,kind:'live',savedAt:Date.now(),error:''};
+          p79RenderScheduleDataSource();applyScheduleAccessUi();
+          void p79RefreshScheduleRoleHistory(requestMonth,token,false);
+          void p79ScheduleRestClient().refreshIfStale(requestMonth);
+          cloudLoaded=true;readResult.unchanged=true;return true;
+        }
+        p79ScheduleLastAppliedSnapshot=null;
         p79ApplySchedulePayload(data,requestMonth);
         if(data.provisional===true){
           // 備援可看可匯出，但不取得正式雲端讀取回條，編輯／儲存一律封鎖。
@@ -5079,6 +5148,7 @@ function p79EmployeeDateEligible(emp,date) {
           p79ScheduleGroupHistoryUnverifiedMonth='';
         }
         p79ConfirmScheduleSource(data,requestMonth,requestStartedAt,requestViewer,token);
+        p79ScheduleLastAppliedSnapshot=context;
         void p79RefreshScheduleRoleHistory(requestMonth,token,forceFullRead);
         // Re-enable authorized controls as soon as the official receipt arrives.
         applyScheduleAccessUi();
@@ -5086,7 +5156,10 @@ function p79EmployeeDateEligible(emp,date) {
         // Refresh the left monthly counts IMMEDIATELY; attendance recheck may
         // be delayed or fail and must not strand the counters at cached 3/2.
         if(typeof p79RefreshScheduleRestCounts==='function')p79RefreshScheduleRestCounts(requestMonth);
-        p79ScheduleRestClient().refresh(requestMonth);
+        // Reuse the existing signature/60s freshness guard instead of forcing
+        // another whole-month attendance read after every roster refresh.
+        if(forceFullRead)p79ScheduleRestClient().refresh(requestMonth);
+        else p79ScheduleRestClient().refreshIfStale(requestMonth);
         cloudLoaded = true;
         saveAllDataToLocalStorage();
         if (showAlert) alert('✅ 已重新載入 Google 雲端最新資料！');
@@ -6416,7 +6489,7 @@ function p79EmployeeDateEligible(emp,date) {
     let p79ScheduleRenderedDutyShift='';
     function p79RefreshScheduleDutyPeriod(){
       const next=scheduleTaipeiTodayKey()+'|'+scheduleNightRosterDate()+'|'+scheduleTaipeiDutyShift();if(next===p79ScheduleRenderedDutyShift)return;
-      p79ScheduleRenderedDutyShift=next;renderTodaySchedulePanel();try{renderRoleScheduleView();}catch(ignore){}
+      p79ScheduleRenderedDutyShift=next;renderTodaySchedulePanel();
     }
     function isScheduleEmployeeClockedIn(empId) {
       return scheduleCanShowLiveAttendance()&&p79ScheduleAttendanceHasSynced&&!p79ScheduleAttendanceAuthExpired&&Date.now()-p79ScheduleAttendanceLastSyncedAt<=45000&&todayAttendanceActiveEmpIds.has(String(empId || '').trim().toUpperCase());
@@ -6430,15 +6503,24 @@ function p79EmployeeDateEligible(emp,date) {
       return '<span class="p79-person-checkin today-person-badge bg-sky-100 text-sky-800">已簽到</span>';
     }
 
+    let p79CoverIndexSource;
+    let p79CoverByEmployee=new Map();
     function p79LeaveCoverOnDay(empId, dayStr){
       const id=String(empId||'').trim().toUpperCase();
-      const list=[];
-      (leaveCoverAssignments||[]).forEach(a=>{
-        if(dayStr < a.startDate || dayStr > a.endDate)return;
-        if(String(a.leaveEmpId||'').trim().toUpperCase()===id)list.push({kind:'leave',data:a});
-        if((a.workerIds||[]).some(x=>String(x).trim().toUpperCase()===id))list.push({kind:'worker',data:a});
-      });
-      return list;
+      if(p79CoverIndexSource!==leaveCoverAssignments){
+        p79CoverByEmployee=new Map();
+        const add=(key,kind,data)=>{
+          if(!p79CoverByEmployee.has(key))p79CoverByEmployee.set(key,[]);
+          p79CoverByEmployee.get(key).push({kind,data});
+        };
+        for(const assignment of leaveCoverAssignments||[]){
+          add(String(assignment.leaveEmpId||'').trim().toUpperCase(),'leave',assignment);
+          const workers=new Set((assignment.workerIds||[]).map(worker=>String(worker).trim().toUpperCase()));
+          for(const worker of workers)add(worker,'worker',assignment);
+        }
+        p79CoverIndexSource=leaveCoverAssignments;
+      }
+      return (p79CoverByEmployee.get(id)||[]).filter(({data})=>!(dayStr<data.startDate||dayStr>data.endDate));
     }
     function p79CoverageShift(empId,dayStr){
       const entry=p79LeaveCoverOnDay(empId,dayStr).find(x=>x.kind==='worker');
@@ -6532,13 +6614,23 @@ function p79EmployeeDateEligible(emp,date) {
 
     function p79LeaveCoverBadge(empId,dayStr){return '';}
 
+    let p79ApprovedLeaveSource;
+    let p79ApprovedLeaveRanges=[];
+    const p79ApprovedLeaveByDate=new Map();
     function approvedLeaveRecordsOnDate(dayStr) {
-      return (leaveRecords || []).filter(item => {
-        if (String(item?.status || '') !== '已核准') return false;
-        const start = normalizeScheduleDate(item?.startTime || item?.startDate);
-        const end = normalizeScheduleDate(item?.endTime || item?.endDate);
-        return !!start && !!end && dayStr >= start && dayStr <= end;
-      });
+      if(p79ApprovedLeaveSource!==leaveRecords){
+        p79ApprovedLeaveRanges=(leaveRecords||[]).filter(item=>String(item?.status||'')==='已核准').map(item=>({
+          item,start:normalizeScheduleDate(item?.startTime||item?.startDate),end:normalizeScheduleDate(item?.endTime||item?.endDate)
+        }));
+        p79ApprovedLeaveByDate.clear();
+        p79ApprovedLeaveSource=leaveRecords;
+      }
+      if(!p79ApprovedLeaveByDate.has(dayStr)){
+        if(p79ApprovedLeaveByDate.size>=124)p79ApprovedLeaveByDate.clear();
+        p79ApprovedLeaveByDate.set(dayStr,p79ApprovedLeaveRanges
+          .filter(({start,end})=>start&&end&&dayStr>=start&&dayStr<=end).map(({item})=>item));
+      }
+      return p79ApprovedLeaveByDate.get(dayStr);
     }
 
     function approvedLeaveForEmployee(empId, dayStr, empName='') {
@@ -7195,6 +7287,7 @@ async function p79SaveScheduleOvertimeDraft(draft){
       }catch(error){if(status)status.textContent='拉取失敗：'+error.message;}
       finally{button.disabled=false;}
     }
+    const p79ScheduleRenderMetrics={renders:0,slowRenders:0,lastMs:0,maxMs:0};
     function renderRoleScheduleView() {
       p79DisposeRosterScroll();
       if(!p79ScheduleHasOfficialData()&&!(p79ScheduleSourceState.month===currentScheduleMonthKey()&&['cache','provisional'].includes(p79ScheduleSourceState.kind))){
@@ -7216,6 +7309,7 @@ async function p79SaveScheduleOvertimeDraft(draft){
         }
         return;
       }
+      const renderStarted=performance.now();
       const yearMonth = document.getElementById('month-picker').value;
       const [year, month] = yearMonth.split('-').map(Number);
       const totalDays = getDaysInMonth(year, month);
@@ -7229,6 +7323,7 @@ async function p79SaveScheduleOvertimeDraft(draft){
       if (rangeToEl) rangeToEl.value = monthTo;
       updateScheduleDateRangeSummary();
       const visibleDays = Array.from({length: totalDays}, (_, i) => i + 1);
+      const renderMonthQuota=p79RestQuota(yearMonth);
       const p79EditorLeaveKinds=p79ScheduleLeavePolicy.ready&&
         p79ScheduleLeavePolicy.token===currentPort79SsoToken()&&p79ScheduleLeavePolicy.empId===p79ScheduleLeaveActorId()&&p79ScheduleCanSelectLeave()
         ?p79ScheduleLeavePolicy.types:[];
@@ -7459,7 +7554,7 @@ async function p79SaveScheduleOvertimeDraft(draft){
         const typhoonWorkedDates=[];
         const visibleRestDates={例:[],休:[],國:[]};
         const displayContext={automaticRestMeta,restBalance,attendanceEvidence,attendanceSnapshot,
-          typhoonDays,electionDays,typhoonToday};
+          typhoonDays,electionDays,typhoonToday,monthQuota:renderMonthQuota};
 
         let cellsHtml = '';
         for(const d of visibleDays) {
@@ -7554,9 +7649,10 @@ async function p79SaveScheduleOvertimeDraft(draft){
             (electionDays.has(dayStr)||/選舉|投票/.test(String(window.P79OfficialCalendar?.get(dayStr)?.name||'')))?'election':'';
           const specialIn=p79DirectAttendanceTimestamp({timeStr:pairedDetails?.[0]?.start});
           const specialOut=p79DirectAttendanceTimestamp({timeStr:pairedDetails?.[0]?.end});
-          const officialSpecialMeta={...(monthlyScheduleMeta[emp.id]||{}),[dayStr]:dayMeta};
-          const pendingSpecial=(selected.specialAttendanceParts||[]).filter(part=>
-            P79Overtime.specialPartReportState(part,officialSpecialMeta,part.workDate||dayStr,part.holidayDate||dayStr,part.punch)!=='reported');
+          const specialParts=selected.specialAttendanceParts||[];
+          const officialSpecialMeta=specialParts.length?{...(monthlyScheduleMeta[emp.id]||{}),[dayStr]:dayMeta}:null;
+          const pendingSpecial=specialParts.filter(part=>P79Overtime.specialPartReportState(
+            part,officialSpecialMeta,part.workDate||dayStr,part.holidayDate||dayStr,part.punch)!=='reported');
           const pendingSpecialText=pendingSpecial?.map?.(part=>p79OvertimePeriodLabel(P79Overtime.report(part.row))+' '+Math.floor(part.minutes/60)+'h'+
             (part.minutes%60?' '+part.minutes%60+'分':'')).join('／')||'';
           const cellTitle=[p79ShortScheduleDayTitle(selected,{pairedDetails,pendingDetails,subRec,coverHours}),
@@ -7647,6 +7743,15 @@ async function p79SaveScheduleOvertimeDraft(draft){
       if(Math.abs(window.scrollY-savedPageY)>2)window.scrollTo({top:savedPageY,behavior:'instant'});
       applyScheduleAccessUi();
       p79ScheduleLastRenderError='';
+      const elapsed=Math.round(performance.now()-renderStarted);
+      p79ScheduleRenderMetrics.renders++;
+      p79ScheduleRenderMetrics.lastMs=elapsed;
+      p79ScheduleRenderMetrics.maxMs=Math.max(elapsed,p79ScheduleRenderMetrics.maxMs);
+      if(elapsed>=1000){
+        p79ScheduleRenderMetrics.slowRenders++;
+        if(p79ScheduleRenderMetrics.slowRenders===1||p79ScheduleRenderMetrics.slowRenders%10===0)
+          console.warn('[PORT79 SCHEDULE] Slow roster render', {...p79ScheduleRenderMetrics});
+      }
     }
 
     let p79ManualScheduleSaveBusy=false;
@@ -8110,8 +8215,27 @@ async function p79SaveScheduleOvertimeDraft(draft){
     }
 
     let p79ScheduleRestEvidenceClient=null;
+    let p79ScheduleLastRenderedEvidence=null;
+    function p79ScheduleEvidenceRenderKey(month,state){
+      // Keep changes in classifications, paired punches and source coverage;
+      // the successful check time itself does not require recreating the table.
+      const {checkedAt,...evidence}=state.evidence||{};
+      return JSON.stringify([month,p79SchedulePreviewEpoch,p79ScheduleLocalMutationVersion,
+        state.rosterSignature,state.personnelSignature,state.leaveSignature,scheduleTaipeiTodayKey(),
+        Math.floor(Date.now()/900000),evidence]);
+    }
     function p79ScheduleRestLeaveDates(month,employeeId='') {
-      const dates=[];for(const emp of employees.filter(e=>!employeeId||e.id===employeeId))for(let d=1;d<=p79RestQuota(month).days;d++){const date=month+'-'+String(d).padStart(2,'0');if(approvedLeaveForEmployee(emp.id,date))dates.push(String(emp.id).toUpperCase()+'|'+date);}return dates;
+      const dates=[],totalDays=p79RestQuota(month).days;
+      const people=employees.filter(e=>!employeeId||e.id===employeeId);
+      // Normalize approved leave once per date, rather than scanning the entire
+      // leave table for every employee/date pair. Exact employee-ID matching only.
+      const days=Array.from({length:totalDays},(_,i)=>month+'-'+String(i+1).padStart(2,'0'));
+      const idsByDate=new Map(days.map(date=>[date,new Set(approvedLeaveRecordsOnDate(date).map(item=>String(item?.empId||item?.employeeId||'').trim().toUpperCase()).filter(Boolean))]));
+      for(const emp of people){
+        const id=String(emp.id||'').trim().toUpperCase();
+        if(id)for(const date of days)if(idsByDate.get(date).has(id))dates.push(String(emp.id).toUpperCase()+'|'+date);
+      }
+      return dates;
     }
     function p79ScheduleRestClient() {
       // Use the SAME authenticated official attendance source as the
@@ -8119,6 +8243,7 @@ async function p79SaveScheduleOvertimeDraft(draft){
       // snapshot while the save pipeline reads getAttendanceMainDirect.
       if(!p79ScheduleRestEvidenceClient)p79ScheduleRestEvidenceClient=window.P79ScheduleRestEvidence.create({
         token:currentPort79SsoToken,employees:()=>employees,
+        isCurrentMonth:month=>month===currentScheduleMonthKey(),
         dateEligible:(emp,date)=>p79EmployeeDateEligible(emp,date),
         schedules:()=>employees.map(e=>({empId:e.id,schedule:{...(monthlyScheduleData[e.id]||{}),__meta:monthlyScheduleMeta[e.id]||{}}})),
         buildShifts:rows=>window.P79SchedulePunchRestore.buildAttendanceShifts(rows,employees),timestamp:p79DirectAttendanceTimestamp,leaveDates:p79ScheduleRestLeaveDates,
@@ -8192,7 +8317,13 @@ async function p79SaveScheduleOvertimeDraft(draft){
           // A failed official read is unverified. Do not repaint a previously
           // checked roster with unverified fallback counts; display the error
           // without authorizing any write or treating stale evidence as fresh.
-          if(!state.error)renderRoleScheduleView();
+          if(state.error){p79ScheduleLastRenderedEvidence=null;}
+          else{
+            const key=p79ScheduleEvidenceRenderKey(month,state);
+            if(p79ScheduleLastRenderedEvidence!==key){
+              renderRoleScheduleView();p79ScheduleLastRenderedEvidence=key;
+            }
+          }
           // A completed official attendance refresh must also reconcile the
           // saved roster, not merely repaint a temporary attendance label.
           // The reconciliation itself rechecks edit lock, pending writes, month,
@@ -8324,7 +8455,7 @@ async function p79SaveScheduleOvertimeDraft(draft){
         attendanceEvidence,attendanceSnapshot:{attendanceEvidence},
         typhoonDays:new Set(p79TyphoonDates().filter(d=>d.startsWith(month+'-'))),
         electionDays:new Set(window.P79SpecialOvertime?.electionDates?.().filter(d=>d.startsWith(month+'-'))||[]),
-        typhoonToday:scheduleTaipeiTodayKey()
+        typhoonToday:scheduleTaipeiTodayKey(),monthQuota:typeof p79RestQuota==='function'?p79RestQuota(month):null
       };
     }
     // Standard roster windows are display-only, not substitute overtime conversion rules.
@@ -8602,8 +8733,8 @@ async function p79SaveScheduleOvertimeDraft(draft){
       // has priority over legacy automated 休/例/國 allocations in the day cell.
       // Legal leave and submitted overtime remain in the original metadata.
       const originalMeta=monthlyScheduleMeta[emp.id]?.[dayStr]||{};
-      const monthQuota=typeof p79RestQuota==='function'?
-        p79RestQuota(dayStr.slice(0,7)):null;
+      const monthQuota=ctx.monthQuota||(typeof p79RestQuota==='function'?
+        p79RestQuota(dayStr.slice(0,7)):null);
       const noNationalQuota=!!monthQuota&&
         (monthQuota.counts?.國??
           (monthQuota.slots||[]).filter(slot=>slot.category==='國').length)===0;
@@ -8791,7 +8922,8 @@ async function p79SaveScheduleOvertimeDraft(draft){
     function p79VisibleRestDayAudit(emp,month,allocation=null) {
       const dates={例:[],休:[],國:[]};
       const context=p79ScheduleDisplayContext(emp,month,allocation);
-      for(let n=1;n<=p79RestQuota(month).days;n++){
+      const totalDays=(context.monthQuota||p79RestQuota(month)).days;
+      for(let n=1;n<=totalDays;n++){
         const day=month+'-'+String(n).padStart(2,'0');
         const selected=p79ScheduleDisplayDay(emp,day,context);
         if(selected.eligible&&selected.visibleRestKind)dates[selected.visibleRestKind].push(day);
@@ -8996,8 +9128,9 @@ async function p79SaveScheduleOvertimeDraft(draft){
     function p79RefreshScheduleRestCounts(month) {
       if(currentScheduleMonthKey()!==month)return;
       const specialColumns=p79ScheduleSpecialSummaryColumns(month);
+      const employeesById=new Map(employees.map(employee=>[employee.id,employee]));
       document.querySelectorAll('tr[data-p79-drag-emp]').forEach(row=>{
-        const emp=employees.find(e=>e.id===row.dataset.p79DragEmp);if(!emp)return;
+        const emp=employeesById.get(row.dataset.p79DragEmp);if(!emp)return;
         const cells=row.querySelectorAll('[data-rest-category]');if(!cells.length)return;
         const restDates={例:[],休:[],國:[]},typhoonOff=[],typhoonWorked=[];
         // A cloud refresh must not overwrite the displayed numbers with hidden
@@ -9010,7 +9143,9 @@ async function p79SaveScheduleOvertimeDraft(draft){
         });
         const template=document.createElement('template');template.innerHTML='<table><tbody><tr>'+
           p79ScheduleRestCountCells(emp,month,p79AutomaticRestMetadata(emp.id,month),typhoonOff,typhoonWorked,restDates,specialColumns)+'</tr></tbody></table>';
-        [...template.content.querySelectorAll('[data-rest-category]')].forEach((cell,i)=>cells[i]?.replaceWith(cell));
+        [...template.content.querySelectorAll('[data-rest-category]')].forEach((cell,i)=>{
+          if(cells[i]&&!cells[i].isEqualNode(cell))cells[i].replaceWith(cell);
+        });
       });
     }
     // Never allocate an 例/休/國 slot to a day whose visible roster is replaced

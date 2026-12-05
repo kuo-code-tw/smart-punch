@@ -2,7 +2,7 @@
 const fs=require('node:fs'),vm=require('node:vm'),assert=require('node:assert/strict');
 const read=p=>fs.readFileSync(p,'utf8');
 const asset=read('assets/port79-rest-allocation.js'),html=read('schedule/index.html');
-const quota=Function(asset+';return {p79RestQuota,p79AllocateRestMonth,p79RestVisibleCategory};')();
+const quota=Function(asset+';return {p79RestQuota,p79AllocateRestMonth,p79RestVisibleCategory,p79RestElectionQuotaExcluded};')();
 const nov='2026-11',oct='2026-10',dec='2026-12',date=(month,n)=>month+'-'+String(n).padStart(2,'0');
 assert.equal(quota.p79RestQuota(nov).counts.國,0,'2026 November contains no ordinary national holiday');
 assert(quota.p79RestQuota(oct).counts.國>0,'October national quota must remain supported');
@@ -32,7 +32,7 @@ function extract(name){
  const start=html.indexOf('    function '+name+'('),end=html.indexOf('\n    }',start);
  assert(start>=0&&end>start,'missing function '+name);return html.slice(start,end+6);
 }
-const s={console,p79RestQuota:quota.p79RestQuota,p79EmployeeDateEligible:()=>true,
+const s={console,p79RestElectionQuotaExcluded:quota.p79RestElectionQuotaExcluded,p79RestQuota:quota.p79RestQuota,p79EmployeeDateEligible:()=>true,
  monthlyScheduleData:{E1:{...roster}},monthlyScheduleMeta:{E1:{...meta}},
  approvedLeaveForEmployee:()=>null,p79ScheduleHasVerifiedPunch:()=>false,
  p79LeaveCoverOnDay:()=>[],p79ConfirmedOvertimeReport:m=>!!m?.overtimeReport?.id,
@@ -42,12 +42,19 @@ const s={console,p79RestQuota:quota.p79RestQuota,p79EmployeeDateEligible:()=>tru
  p79DailyRestCount:()=>({dates:{例:[],休:['05'],國:[]}}),
  p79ScheduleRestBalance:()=>({quota:{例:5,休:4,國:0},remaining:{例:0,休:0,國:0},ledger:[]}),
  scheduleEscapeHtml:x=>String(x||''),p79ScheduleSpecialSummaryColumns:()=>({typhoon:false,election:false}),
- p79EmployeeDateEligible:()=>true,p79ScheduleHasOfficialData:()=>true,port79ScheduleDirty:false
+ p79EmployeeDateEligible:()=>true,p79ScheduleHasOfficialData:()=>true,port79ScheduleDirty:false,
+ employees:[{id:'E1'}],approvedLeaveRecordsOnDate:()=>[],p79ScheduleRestClient:()=>({status:()=>({evidence:{complete:false}})})
 };
 s.window=s;s.P79RestAttendance={state:()=> 'unknown'};
 s.P79ScheduleRestSummary={confirmedDates:(emp,month,cat)=>cat==='國'?[no5]:[]};
 vm.createContext(s);
-for(const name of ['p79VisibleRestKind','p79ScheduleDisplayDay','p79ScheduleRestCountCells'])
+for(const name of ['p79SpecialAttendanceDecision','p79SpecialCalendarAttendanceDecision','p79SpecialNightDisplayCode','p79AuditNationalPeriodLabel','p79ScheduleMixedRestPreview']){
+ const start=html.indexOf('    function '+name+'('),end=html.indexOf('\n    }',start);
+ assert(start>=0&&end>start);
+ vm.runInContext(html.slice(start,end+6),s);
+}
+
+for(const name of ['p79VisibleRestKind','p79ScheduleDisplayDay','p79ScheduleRestCountCells','p79ScheduleRestLeaveDates'])
  vm.runInContext(extract(name),s);
 const emp={id:'E1'},evidence={complete:true,actualShifts:{},actualWorkedMinutes:{}};
 const ctx=()=>({automaticRestMeta:{[no5]:{restCategory:'國'},[no6]:{restCategory:'國'}},

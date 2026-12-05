@@ -16,12 +16,17 @@ const pending=cell('待排班','__display__');apply(pending,true);assert.equal(p
 const edited=cell('中','休');apply(edited,true);assert.equal(edited.value,'中','after a redraw, saved middle shift remains selected even when evidence displays rest');
 assert(html.includes('data-p79-roster-value='));
 assert(html.includes('if(!personnelChange)p79ApplyRosterEditorValue(el,editable)'));
-assert(html.includes("const previewDifference=showRosterDifference?'預排'+editorRosterValue+'｜'+selected.visibleCode:'';"));
-assert(html.includes("const cellTitle = [previewDifference,"));
-assert(html.includes("[previewDifference,'同日有加班與休假，點此查看']"));
+assert(html.includes("const previewDifference=showRosterDifference?'原排：'+editorRosterValue+'｜目前：'+selected.visibleCode:'';"));
+assert(html.includes("const cellTitle=[p79ShortScheduleDayTitle(selected,"));
+assert(html.includes("[previewDifference,'加班／休假明細']"));
 const markerLine=html.split('\n').find(line=>line.includes('${showRosterDifference&&!combinedMarker?'));
 assert(markerLine,'all roster differences must use a hover marker');
 const renderMarker=vm.runInNewContext('(showRosterDifference,combinedMarker,cellTitle,scheduleEscapeHtml)=>`'+markerLine.trim()+'`');
+const titleStart=html.indexOf('    function p79ShortScheduleDayTitle(');
+const titleEnd=html.indexOf('    function scheduleEscapeHtml(',titleStart);
+assert(titleStart>=0&&titleEnd>titleStart);
+const title=vm.runInNewContext('('+html.slice(titleStart,titleEnd).trim()+')');
+assert.equal(title({rosterShift:'中',visibleCode:'休'}),'班別：休｜原排：中');
 const esc=s=>String(s).replace(/&/g,'&amp;').replace(/"/g,'&quot;').replace(/</g,'&lt;');
 for(const label of ['預排中｜休','預排中｜休16-24','預排早｜晚']){
  const marker=renderMarker(true,'',label,esc);
