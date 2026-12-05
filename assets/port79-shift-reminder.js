@@ -75,7 +75,8 @@
  }
  async function tick(){
   try{
-   if(doc.hidden||typeof currentEmp==='undefined'||!currentEmp||typeof p79IsPunchEntryMode!=='function'||!p79IsPunchEntryMode()){close();plan=null;owner='';acks.clear();return;}
+   if(doc.hidden){close();return;}
+   if(typeof currentEmp==='undefined'||!currentEmp||typeof p79IsPunchEntryMode!=='function'||!p79IsPunchEntryMode()){close();plan=null;owner='';acks.clear();return;}
    const emp=currentEmp,id=String(emp.empId||'').trim().toUpperCase(),token=String(sessionStorage.getItem('port79_user_token')||'');
    if(id!==owner||token!==sessionToken){close();plan=null;planAt=0;lastTry=0;acks.clear();owner=id;sessionToken=token;}
    if(!id||!token||root.p79PunchInProgress===true||!navigator.onLine){close();return;}
@@ -97,11 +98,15 @@
      plan=data;planAt=Date.now();
     }catch(e){plan=null;close();return;}finally{busy=false;}
    }
-   if(!plan||root.p79PunchInProgress===true||String(currentEmp?.empId||'').trim().toUpperCase()!==id||!p79MobileHasOfficial(emp)||Date.now()-p79MobileOfficial.verifiedAt>90000){close();return;}
+   if(doc.hidden||!plan||root.p79PunchInProgress===true||String(currentEmp?.empId||'').trim().toUpperCase()!==id||!p79MobileHasOfficial(emp)||Date.now()-p79MobileOfficial.verifiedAt>90000){close();return;}
    const c=api.config(plan.settings);
    if(!c.enabled){close();acks.clear();return;}
    // Any pending local punch for this employee means absence is not yet proven.
-   const pending=(root.p79V5ReadPendingQueue?.()||[]).some(q=>{const r=q?.payload?.record;return r&&String(r.empId||'').trim().toUpperCase()===id;});
+   const legacyQueue=typeof readCloudOutbox==='function'?readCloudOutbox():[];
+   const pending=[...(root.p79V5ReadPendingQueue?.()||[]),...legacyQueue].some(q=>{
+    const r=q?.payload?.record;
+    return r&&String(r.empId||'').trim().toUpperCase()===id;
+   });
    if(pending){close();return;}
    const records=[...plan.previousRecords,...p79MobileOfficial.rows].filter(r=>String(r.empId||'').trim().toUpperCase()===id||(!r.empId&&String(r.attNo||'')===String(emp.attNo||'')&&String(r.name||'').replace(/\s/g,'')===String(emp.name||'').replace(/\s/g,'')));
    const unique=[...new Map(records.filter(r=>r.id!=null&&String(r.id)!=='').map(r=>[String(r.id),r])).values()];
