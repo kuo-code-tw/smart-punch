@@ -1,22 +1,28 @@
 // Port79 GAS standalone read-only reminder endpoint. Add this file to the current GAS project.
 // Router insertion and deployment instructions: docs/shift-reminder-deployment.md
-function p79ReminderPlanPeriodsV1_(date,shift,meta,specialStart,leaves){
+function p79ReminderPlanPeriodsV1_(date,shift,meta,specialStart,leaves,shiftTimes){
  const H=3600000,M=60000,base=Date.parse(date+'T00:00:00+08:00');
  if(!Number.isFinite(base))return [];
  const min=v=>{if(v===null||v===undefined||v==='')return null;const m=/^(\d{1,2})(?::(\d{2}))?$/.exec(String(v));if(!m)return null;const h=Number(m[1]),n=Number(m[2]||0);return h<=48&&n<60?h*60+n:null;};
- const range=(a,b)=>{a=min(a);b=min(b);if(a===null||b===null)return null;while(b<=a)b+=1440;return b-a<=1440?[base+a*M,base+b*M]:null;};
+ const minuteRange=(a,b)=>{if(a===null||b===null)return null;while(b<=a)b+=1440;return b-a<=1440?[base+a*M,base+b*M]:null;};
+ const range=(a,b)=>minuteRange(min(a),min(b));
  const normal={早:[8,16],中:[16,24],晚:[24,32]}[shift];
  let standard=normal?[base+normal[0]*H,base+normal[1]*H]:null;
  const r=meta?.overtimeReport;
  const active=!!r?.id&&meta?.overtimeExcluded!==true&&r.deleted!==true&&r.revoked!==true&&!/取消|撤銷|刪除|作廢|cancel|revok/i.test(String(r.status||''))&&!(meta?.overtimeRevocations||[]).some(x=>x?.confirmed===true&&String(x.reportId)===String(r.id));
  if(['離','離職'].includes(shift))return [];
- // Special start can change only a known normal period; unknown end is not guessed.
- if(specialStart&&standard){
-  const a=min(specialStart);
-  if(a===null)return [];
-  let start=base+a*M;while(start<standard[0])start+=24*H;
-  if(start>=standard[1])return [];
-  standard=[start,standard[1]];
+ const configured=shiftTimes?.[shift]||{};
+ const isSpecial=!!specialStart||['選','颱'].includes(shift);
+ const hasShiftOverride=!!(meta?.shiftStart||meta?.shiftEnd||configured.start||configured.end);
+ if(isSpecial||hasShiftOverride){
+  const start=min(specialStart||meta?.shiftStart||configured.start);
+  const end=min(meta?.shiftEnd||configured.end);
+  if(start===null||end===null||start===end)return [];
+  // Match the roster day for overnight shifts even when settings say 00:00.
+  const span=minuteRange(start,end);
+  if(!span)return [];
+  if(shift==='晚'&&start<12*60){span[0]+=24*H;span[1]+=24*H;}
+  standard=span;
  }
  const result=[];
  const add=(span,label,channel,suffix)=>{if(span&&span[1]>span[0]&&span[1]-span[0]<=24*H)result.push({id:date+'|'+suffix,date,label,channel,start:span[0],end:span[1]});};
@@ -70,7 +76,7 @@ function p79ReadPunchReminderPlanV1_(params){
  const leaveSheet=ss.getSheetByName(SHEET_LEAVE);
  if(!leaveSheet)throw Error('請假資料未讀齊');
  const leaves=readLeaveRecords_(leaveSheet).filter(x=>normalizeEmpId_(x.empId)===empId&&String(x.status||'')==='已核准');
- const specialStarts=p79SpecialWorkStarts_(ss),months=new Map(),periods=[];
+ const specialStarts=p79SpecialWorkStarts_(ss),shiftTimes=p79ShiftTimes_(),months=new Map(),periods=[];
  const dates=[];
  // Current day + previous seven roster dates + next date for competing shift assignment.
  for(let offset=-7;offset<=1;offset++){
@@ -84,7 +90,9 @@ function p79ReadPunchReminderPlanV1_(params){
   }
   const roster=months.get(month);
   if(!Object.prototype.hasOwnProperty.call(roster,date))continue;
-  periods.push(...p79ReminderPlanPeriodsV1_(date,String(roster[date]||'').trim(),roster.__meta?.[date]||{},specialStarts[date],leaves));
+  const shift=String(roster[date]||'').trim(),meta=roster.__meta?.[date]||{};
+  const specialStart=p79SpecialWorkScheduled_(shift,meta)?specialStarts[date]:null;
+  periods.push(...p79ReminderPlanPeriodsV1_(date,shift,meta,specialStart,leaves,shiftTimes));
  }
  const previousRecords=[],current=attendanceCurrentMonthKey_(),deleted=Object.assign({},p79DeletedIdsFromSheet_(ss.getSheetByName(SHEET_DELETED_RECORDS)),p79DeletedIdsFromSheet_(ss.getSheetByName(SHEET_PERMANENT_DELETED_RECORDS)));
  // Cross-month evidence must come from official monthly archive, not local cache.
