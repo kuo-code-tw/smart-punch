@@ -77,12 +77,43 @@ function p79ReminderArchiveSheetV1_(month,kind){
  return book?book.getSheetByName(sheetName):null;
 }
 
+function p79ReminderIdentityRowsV1_(sheet,column,width,identity){
+ if(!sheet||sheet.getLastRow()<2)return [];
+ if(!identity)throw Error('提醒查詢身分無效');
+ const escaped=String(identity).replace(/[.*+?^${}()|[\]\\]/g,'\\$&');
+ const finder=sheet.getRange(2,column,sheet.getLastRow()-1,1).createTextFinder('^\\s*'+escaped+'\\s*$').useRegularExpression(true).matchCase(false).matchEntireCell(true);
+ const matches=finder.findAll().map(cell=>cell.getRow()).sort((a,b)=>a-b);
+ // Group consecutive matches to keep RPCs bounded; never read intervening employee rows.
+ const out=[];
+ for(let i=0;i<matches.length;){
+  let j=i+1;while(j<matches.length&&matches[j]===matches[j-1]+1)j++;
+  out.push(...sheet.getRange(matches[i],1,j-i,width).getDisplayValues());i=j;
+ }
+ return out;
+}
+
 function p79ReminderOwnRosterV1_(ss,month,empId){
  const current=scheduleCurrentMonthKey_();
  const archive=month<current?p79ReminderArchiveSheetV1_(month,'schedule'):null;
- const archived=archive?readSchedules_(archive).filter(row=>row.month===month):[];
- const live=archived.length?[]:readSchedules_(ss.getSheetByName(SHEET_SCHEDULE)||{getLastRow:()=>0});
- return (archived.length?archived:live).filter(row=>row.empId===empId&&row.month===month).pop()?.schedule||{};
+ const live=ss.getSheetByName(SHEET_SCHEDULE);
+ let sheet=live;
+ if(archive&&archive.getLastRow()>1){
+  // Preserve existing archive precedence: only a nonempty matching month is authoritative.
+  const year=month.slice(0,4),number=String(Number(month.slice(5,7)));
+  const pattern='^\\s*'+year+'[-/]?0?'+number+'\\s*$';
+  const found=archive.getRange(2,5,archive.getLastRow()-1,1).createTextFinder(pattern).useRegularExpression(true).matchEntireCell(true).findNext();
+  if(found)sheet=archive;
+ }
+ const rows=p79ReminderIdentityRowsV1_(sheet,1,SCHEDULE_HEADERS.length,empId);
+ const row=rows.filter(x=>normalizeEmpId_(x[0])===empId&&normalizeScheduleMonth_(x[4])===month).pop();
+ return row?safeJsonParse_(row[5],{}):{};
+}
+
+function p79ReminderOwnLeavesV1_(sheet,empId){
+ // Reuse the official leave parser but feed only exact employee rows.
+ const values=p79ReminderIdentityRowsV1_(sheet,3,LEAVE_HEADERS.length,empId);
+ const projection={getLastRow:()=>values.length+1,getRange:()=>({getDisplayValues:()=>values})};
+ return readLeaveRecords_(projection).filter(x=>normalizeEmpId_(x.empId)===empId&&String(x.status||'')==='已核准');
 }
 
 function p79ReadPunchReminderPlanV1_(params){
@@ -98,7 +129,7 @@ function p79ReadPunchReminderPlanV1_(params){
  const ss=getSpreadsheet_(true);
  const leaveSheet=ss.getSheetByName(SHEET_LEAVE);
  if(!leaveSheet)throw Error('請假資料未讀齊');
- const leaves=readLeaveRecords_(leaveSheet).filter(x=>normalizeEmpId_(x.empId)===empId&&String(x.status||'')==='已核准');
+ const leaves=p79ReminderOwnLeavesV1_(leaveSheet,empId);
  const specialStarts=p79SpecialWorkStarts_(ss),shiftTimes=p79ShiftTimes_(),months=new Map(),periods=[];
  const dates=[];
  // Current day + previous seven roster dates + next date for competing shift assignment.
