@@ -66,6 +66,25 @@ function p79ReminderPlanPeriodsV1_(date,shift,meta,specialStart,leaves,shiftTime
  }));
 }
 
+function p79ReminderArchiveSheetV1_(month,kind){
+ const isAttendance=kind==='attendance';
+ const props=PropertiesService.getScriptProperties();
+ const index=isAttendance?attendanceYearSpreadsheetPropertyKey_(month):scheduleYearSpreadsheetPropertyKey_(month);
+ const sheetName=isAttendance?attendanceMonthlySheetName_(month):scheduleMonthlySheetName_(month);
+ const officialBook=isAttendance?p79TryOfficialYearFile_(month):null;
+ const indexedId=String(props.getProperty(index)||'').trim();
+ const book=officialBook||(indexedId?SpreadsheetApp.openById(indexedId):null);
+ return book?book.getSheetByName(sheetName):null;
+}
+
+function p79ReminderOwnRosterV1_(ss,month,empId){
+ const current=scheduleCurrentMonthKey_();
+ const archive=month<current?p79ReminderArchiveSheetV1_(month,'schedule'):null;
+ const archived=archive?readSchedules_(archive).filter(row=>row.month===month):[];
+ const live=archived.length?[]:readSchedules_(ss.getSheetByName(SHEET_SCHEDULE)||{getLastRow:()=>0});
+ return (archived.length?archived:live).filter(row=>row.empId===empId&&row.month===month).pop()?.schedule||{};
+}
+
 function p79ReadPunchReminderPlanV1_(params){
  const token=String(params.token||params.gcToken||params.userToken||'').trim();
  const rawSession=token&&CacheService.getScriptCache().get(GC_TOKEN_PREFIX+token);
@@ -86,12 +105,7 @@ function p79ReadPunchReminderPlanV1_(params){
  for(let offset=-7;offset<=1;offset++){
   const date=new Date(base+offset*24*H+8*H).toISOString().slice(0,10);dates.push(date);
   const month=date.slice(0,7);
-  if(!months.has(month)){
-   const rows=readScheduleMonthOnly_(ss,month);
-   if(!Array.isArray(rows))throw Error('正式班表未讀齊');
-   const own=rows.find(x=>normalizeEmpId_(x.empId)===empId&&normalizeScheduleMonth_(x.month)===month);
-   months.set(month,own?.schedule||{});
-  }
+  if(!months.has(month))months.set(month,p79ReminderOwnRosterV1_(ss,month,empId));
   const roster=months.get(month);
   if(!Object.prototype.hasOwnProperty.call(roster,date))continue;
   const shift=String(roster[date]||'').trim(),meta=roster.__meta?.[date]||{};
@@ -103,7 +117,7 @@ function p79ReadPunchReminderPlanV1_(params){
  const deleted=pastMonths.length?p79PunchDeletedIdsFast_(ss):{};
  // Cross-month evidence must come from official monthly archive, not local cache.
  for(const month of pastMonths){
-  const sheet=getAttendanceMonthlySheet_(ss,month,false);
+  const sheet=p79ReminderArchiveSheetV1_(month,'attendance');
   if(!sheet)throw Error('相鄰月份正式考勤未讀齊');
   const rows=readRecords_(sheet);
   if(!Array.isArray(rows))throw Error('相鄰月份正式考勤未讀齊');
