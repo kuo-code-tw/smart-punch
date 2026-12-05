@@ -15550,6 +15550,8 @@ function getManualPairRecordAnchor(record) {
                         if(!current())return;
                         state.rows=data.schedules;
                         state.people=data.employees;
+                        // Same authenticated snapshot as the official schedule; never infer approval from local drafts.
+                        state.leaveRecords=Array.isArray(data.leaveRecords)?data.leaveRecords:null;
                         state.covers=Array.isArray(data.leaveCoverAssignments)?data.leaveCoverAssignments:[];
                         state.pending=false;state.ready=true;state.at=Date.now();
                         state.failures=0;state.errorLabel='';
@@ -15628,6 +15630,25 @@ function getManualPairRecordAnchor(record) {
         });
         // Read-only per-employee MONTHLY rest quota counters. These are not
         // individual-day shift names and never create leave or overtime claims.
+        function p79AttendanceApprovedLeaveDates(state,employee,required){
+            const id=String(employee?.empId||'').trim().toUpperCase();
+            const attNo=String(employee?.attNo||'').trim();
+            const name=String(employee?.name||'').replace(/\s+/g,'');
+            if(!id||!Array.isArray(state?.leaveRecords))return null;
+            const dates=new Set();
+            for(const leave of state.leaveRecords){
+                if(String(leave?.status||'').trim()!=='已核准')continue;
+                const leaveId=String(leave.empId||leave.employeeId||'').trim().toUpperCase();
+                const leaveNo=String(leave.attNo||'').trim();
+                const leaveName=String(leave.name||leave.employeeName||'').replace(/\s+/g,'');
+                if(leaveId?leaveId!==id:!(attNo&&name&&leaveNo===attNo&&leaveName===name))continue;
+                const start=normalizeScheduleDateKey(leave.startTime||leave.startDate);
+                const end=normalizeScheduleDateKey(leave.endTime||leave.endDate);
+                if(!start||!end||end<start)continue;
+                for(const date of required)if(date>=start&&date<=end)dates.add(date);
+            }
+            return dates;
+        }
         function p79AttendanceOfficialRestCategory(row,employee,view){
             const date=p79AttendanceOvertimeDate(row),month=date.slice(0,7);
             const id=String(employee?.empId||'').trim().toUpperCase();
@@ -15674,13 +15695,15 @@ function getManualPairRecordAnchor(record) {
                 const required=days.filter(eligible);
                 if(!required.length)
                     return {state:'missing',label:'本月無適用排班日期',detail:'本月無適用的在職排班日期；與當日考勤完整性無關'};
-                const missingDates=required.filter(d=>!String(saved[d]||'').trim());
+                const approvedLeaveDates=p79AttendanceApprovedLeaveDates(state,{...employee,empId:id,attNo:official.attNo||employee?.attNo,name:official.name||employee?.name},required);
+                if(!approvedLeaveDates)return {state:'missing',label:'請假資料待核對',detail:'正式請假資料未讀齊，暫不計算月統計；不代表缺卡。'};
+                const missingDates=required.filter(d=>!String(saved[d]||'').trim()&&!approvedLeaveDates.has(d));
                 if(missingDates.length){
                     // The quota column is monthly, not the attendance verdict.
                     // Keep incomplete official totals unavailable instead of
                     // inventing shift codes from punches or forcing a roster edit.
                     const result={state:'missing',month,missingDates,
-                        label:'月統計缺 '+missingDates.length+' 日',
+                        label:'班表未完整（'+missingDates.length+'日）',
                         detail:month+' 正式月班表缺少日期：'+missingDates.join('、')+'；僅影響例／休／國月統計，不代表當日缺卡。'};
                     view?.restSummary?.set(key,result);
                     return result;
@@ -15700,8 +15723,9 @@ function getManualPairRecordAnchor(record) {
                 // guesses, current-week defaults, or another employee's row.
                 // V141: use shared election quota exclusion in both allocation and visible counters.
                 const electionExcluded=new Set(required.filter(d=>p79RestElectionQuotaExcluded(d,saved,meta[d]||{})));
-                const allocation=p79AllocateRestMonth(saved,meta,month,[...electionExcluded],hire,end,
-                    [...new Set([...election,...typhoon])],[...typhoon],[],[...electionExcluded]);
+                const allocation=p79AllocateRestMonth(saved,meta,month,[...new Set([...electionExcluded,...approvedLeaveDates])],hire,end,
+                    [...new Set([...election,...typhoon])],[...typhoon],[],[...electionExcluded],
+                    window.P79MonthlyRest?.weeklyCycleAnchor?.(official)||'', [...approvedLeaveDates]);
                 const dates=Object.fromEntries(['例','休','國'].map(k=>[k,new Set()]));
                 const asKind=raw=>{
                     const value=String(raw||'').trim();
@@ -15713,8 +15737,11 @@ function getManualPairRecordAnchor(record) {
                     const code=String(saved[d]||'').trim();
                     const planned=allocation.meta?.[d]||{};
                     const initial=meta[d]||{};
-                    let category=asKind(code);
-                    if(code==='休'||['auto-v1','auto-excess-v1'].includes(planned.restAllocationSource)&&category)
+                    // Approved leave is not a statutory rest day; an independently confirmed
+                    // formal rest-day overtime report is checked below, not invented from leave.
+                    const onLeave=approvedLeaveDates.has(d);
+                    let category=onLeave?'':asKind(code);
+                    if(!onLeave&&(code==='休'||['auto-v1','auto-excess-v1'].includes(planned.restAllocationSource)&&category))
                         category=['例','休','國'].includes(planned.restCategory)?planned.restCategory:category;
                     if(category==='國'&&quota.counts.國===0)category='休';
                     if(category&&dates[category])dates[category].add(d);
@@ -15726,6 +15753,7 @@ function getManualPairRecordAnchor(record) {
                         !(initial.overtimeRevocations||[]).some(x=>x?.confirmed===true&&
                           String(x.reportId)===String(report.id));
                     if(confirmed&&dates[report.category]&&
+                        (!onLeave||window.P79Overtime?.formalSavedOvertimeReport?.(report,initial)===true)&&
                         !(report.category==='國'&&quota.counts.國===0))
                         dates[report.category].add(d);
                 }
@@ -16793,7 +16821,7 @@ function getManualPairRecordAnchor(record) {
                       (rosterRest.election?'<span data-rest-category="選" class="text-indigo-700">選 '+rosterRest.election+'</span>':'')+
                       '</div>'
                     : '<span class="text-[11px] '+(rosterRest.missingDates?'text-slate-500':'text-amber-700')+'" title="'+escapeHtml(rosterRestTitle)+'">'+
-                      escapeHtml(rosterRest.label)+(rosterRest.missingDates?'<span class="block text-[10px]">缺 '+escapeHtml(rosterRest.missingDates.slice(0,4).map(d=>d.slice(5).replace('-','/')).join('、'))+(rosterRest.missingDates.length>4?'…':'')+'</span>':'')+'</span>';
+                      escapeHtml(rosterRest.label)+'</span>';
 
                 const visibleAssessmentReasons=(row.attendanceAssessmentReasons||[]).filter(reason=>!String(reason).startsWith('上班時間與班表不符')&&!String(reason).startsWith('上班時間需核對：')&&!String(reason).startsWith('下班分鐘未在'));
                 const hiddenTimeOnly=row.attendanceStatus==='時間需核對'&&(row.attendanceAssessmentReasons||[]).length>0&&!visibleAssessmentReasons.length;
