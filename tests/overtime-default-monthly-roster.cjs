@@ -7,7 +7,9 @@ assert(start>=0&&end>start,'overtime picker default code not found');
 const snippet=src.slice(start,end);
 const evaluate=(meta,shift,target='',autoLabel='')=>{
  const scope={meta,target,monthlyScheduleData:{E001:{'2026-10-31':shift}},
-   worker:'E001',dayStr:'2026-10-31',p79SubstituteShiftLabel:()=>autoLabel};
+   worker:'E001',dayStr:'2026-10-31',p79SubstituteShiftLabel:()=>autoLabel,
+   p79ScheduleRestClient:()=>({status:()=>({evidence:{actualShiftDetails:{}}})}),
+   P79Overtime:{activeReportRows:(rows)=>rows},loaded:{rows:[],config:{}}};
  return vm.runInNewContext('(function(){'+snippet+' return {category,code,originalShift};})()',scope);
 };
 assert.equal(evaluate({},'早').category,'延','early shift should default to workday extension, not rest day');

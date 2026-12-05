@@ -3,9 +3,8 @@ const fs=require('node:fs'),vm=require('node:vm'),assert=require('node:assert/st
 const html=fs.readFileSync('schedule/index.html','utf8');
 const color=fs.readFileSync('assets/port79-attendance-overtime.js','utf8');
 const marker='function p79ScheduleOvertimeExportRows_(staff,month){';
-const a=html.indexOf(marker),b=html.indexOf('async function exportScheduleToExcel()',a);
+const a=html.indexOf(marker),b=html.indexOf('// One canonical roster export model',a);
 assert(a>=0&&b>a,'Roster export with overtime breakdown must exist');
-const fn=vm.runInNewContext('('+html.slice(a,b).trim()+')');
 const report=(id,status,hours=8)=>({id,code:'休08-16',status,declaredHours:hours,convertedHours:hours});
 const rows=[
  {id:'E001',name:'測試一',role:'AQC',group:'A組'},

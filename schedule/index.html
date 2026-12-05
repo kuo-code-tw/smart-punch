@@ -6503,15 +6503,24 @@ function p79EmployeeDateEligible(emp,date) {
       return '<span class="p79-person-checkin today-person-badge bg-sky-100 text-sky-800">已簽到</span>';
     }
 
+    let p79CoverIndexSource;
+    let p79CoverByEmployee=new Map();
     function p79LeaveCoverOnDay(empId, dayStr){
       const id=String(empId||'').trim().toUpperCase();
-      const list=[];
-      (leaveCoverAssignments||[]).forEach(a=>{
-        if(dayStr < a.startDate || dayStr > a.endDate)return;
-        if(String(a.leaveEmpId||'').trim().toUpperCase()===id)list.push({kind:'leave',data:a});
-        if((a.workerIds||[]).some(x=>String(x).trim().toUpperCase()===id))list.push({kind:'worker',data:a});
-      });
-      return list;
+      if(p79CoverIndexSource!==leaveCoverAssignments){
+        p79CoverByEmployee=new Map();
+        const add=(key,kind,data)=>{
+          if(!p79CoverByEmployee.has(key))p79CoverByEmployee.set(key,[]);
+          p79CoverByEmployee.get(key).push({kind,data});
+        };
+        for(const assignment of leaveCoverAssignments||[]){
+          add(String(assignment.leaveEmpId||'').trim().toUpperCase(),'leave',assignment);
+          const workers=new Set((assignment.workerIds||[]).map(worker=>String(worker).trim().toUpperCase()));
+          for(const worker of workers)add(worker,'worker',assignment);
+        }
+        p79CoverIndexSource=leaveCoverAssignments;
+      }
+      return (p79CoverByEmployee.get(id)||[]).filter(({data})=>!(dayStr<data.startDate||dayStr>data.endDate));
     }
     function p79CoverageShift(empId,dayStr){
       const entry=p79LeaveCoverOnDay(empId,dayStr).find(x=>x.kind==='worker');
@@ -6605,13 +6614,23 @@ function p79EmployeeDateEligible(emp,date) {
 
     function p79LeaveCoverBadge(empId,dayStr){return '';}
 
+    let p79ApprovedLeaveSource;
+    let p79ApprovedLeaveRanges=[];
+    const p79ApprovedLeaveByDate=new Map();
     function approvedLeaveRecordsOnDate(dayStr) {
-      return (leaveRecords || []).filter(item => {
-        if (String(item?.status || '') !== '已核准') return false;
-        const start = normalizeScheduleDate(item?.startTime || item?.startDate);
-        const end = normalizeScheduleDate(item?.endTime || item?.endDate);
-        return !!start && !!end && dayStr >= start && dayStr <= end;
-      });
+      if(p79ApprovedLeaveSource!==leaveRecords){
+        p79ApprovedLeaveRanges=(leaveRecords||[]).filter(item=>String(item?.status||'')==='已核准').map(item=>({
+          item,start:normalizeScheduleDate(item?.startTime||item?.startDate),end:normalizeScheduleDate(item?.endTime||item?.endDate)
+        }));
+        p79ApprovedLeaveByDate.clear();
+        p79ApprovedLeaveSource=leaveRecords;
+      }
+      if(!p79ApprovedLeaveByDate.has(dayStr)){
+        if(p79ApprovedLeaveByDate.size>=124)p79ApprovedLeaveByDate.clear();
+        p79ApprovedLeaveByDate.set(dayStr,p79ApprovedLeaveRanges
+          .filter(({start,end})=>start&&end&&dayStr>=start&&dayStr<=end).map(({item})=>item));
+      }
+      return p79ApprovedLeaveByDate.get(dayStr);
     }
 
     function approvedLeaveForEmployee(empId, dayStr, empName='') {
@@ -7268,6 +7287,7 @@ async function p79SaveScheduleOvertimeDraft(draft){
       }catch(error){if(status)status.textContent='拉取失敗：'+error.message;}
       finally{button.disabled=false;}
     }
+    const p79ScheduleRenderMetrics={renders:0,slowRenders:0,lastMs:0,maxMs:0};
     function renderRoleScheduleView() {
       p79DisposeRosterScroll();
       if(!p79ScheduleHasOfficialData()&&!(p79ScheduleSourceState.month===currentScheduleMonthKey()&&['cache','provisional'].includes(p79ScheduleSourceState.kind))){
@@ -7289,6 +7309,7 @@ async function p79SaveScheduleOvertimeDraft(draft){
         }
         return;
       }
+      const renderStarted=performance.now();
       const yearMonth = document.getElementById('month-picker').value;
       const [year, month] = yearMonth.split('-').map(Number);
       const totalDays = getDaysInMonth(year, month);
@@ -7628,9 +7649,10 @@ async function p79SaveScheduleOvertimeDraft(draft){
             (electionDays.has(dayStr)||/選舉|投票/.test(String(window.P79OfficialCalendar?.get(dayStr)?.name||'')))?'election':'';
           const specialIn=p79DirectAttendanceTimestamp({timeStr:pairedDetails?.[0]?.start});
           const specialOut=p79DirectAttendanceTimestamp({timeStr:pairedDetails?.[0]?.end});
-          const officialSpecialMeta={...(monthlyScheduleMeta[emp.id]||{}),[dayStr]:dayMeta};
-          const pendingSpecial=(selected.specialAttendanceParts||[]).filter(part=>
-            P79Overtime.specialPartReportState(part,officialSpecialMeta,part.workDate||dayStr,part.holidayDate||dayStr,part.punch)!=='reported');
+          const specialParts=selected.specialAttendanceParts||[];
+          const officialSpecialMeta=specialParts.length?{...(monthlyScheduleMeta[emp.id]||{}),[dayStr]:dayMeta}:null;
+          const pendingSpecial=specialParts.filter(part=>P79Overtime.specialPartReportState(
+            part,officialSpecialMeta,part.workDate||dayStr,part.holidayDate||dayStr,part.punch)!=='reported');
           const pendingSpecialText=pendingSpecial?.map?.(part=>p79OvertimePeriodLabel(P79Overtime.report(part.row))+' '+Math.floor(part.minutes/60)+'h'+
             (part.minutes%60?' '+part.minutes%60+'分':'')).join('／')||'';
           const cellTitle=[p79ShortScheduleDayTitle(selected,{pairedDetails,pendingDetails,subRec,coverHours}),
@@ -7721,6 +7743,15 @@ async function p79SaveScheduleOvertimeDraft(draft){
       if(Math.abs(window.scrollY-savedPageY)>2)window.scrollTo({top:savedPageY,behavior:'instant'});
       applyScheduleAccessUi();
       p79ScheduleLastRenderError='';
+      const elapsed=Math.round(performance.now()-renderStarted);
+      p79ScheduleRenderMetrics.renders++;
+      p79ScheduleRenderMetrics.lastMs=elapsed;
+      p79ScheduleRenderMetrics.maxMs=Math.max(elapsed,p79ScheduleRenderMetrics.maxMs);
+      if(elapsed>=1000){
+        p79ScheduleRenderMetrics.slowRenders++;
+        if(p79ScheduleRenderMetrics.slowRenders===1||p79ScheduleRenderMetrics.slowRenders%10===0)
+          console.warn('[PORT79 SCHEDULE] Slow roster render', {...p79ScheduleRenderMetrics});
+      }
     }
 
     let p79ManualScheduleSaveBusy=false;
@@ -9097,8 +9128,9 @@ async function p79SaveScheduleOvertimeDraft(draft){
     function p79RefreshScheduleRestCounts(month) {
       if(currentScheduleMonthKey()!==month)return;
       const specialColumns=p79ScheduleSpecialSummaryColumns(month);
+      const employeesById=new Map(employees.map(employee=>[employee.id,employee]));
       document.querySelectorAll('tr[data-p79-drag-emp]').forEach(row=>{
-        const emp=employees.find(e=>e.id===row.dataset.p79DragEmp);if(!emp)return;
+        const emp=employeesById.get(row.dataset.p79DragEmp);if(!emp)return;
         const cells=row.querySelectorAll('[data-rest-category]');if(!cells.length)return;
         const restDates={例:[],休:[],國:[]},typhoonOff=[],typhoonWorked=[];
         // A cloud refresh must not overwrite the displayed numbers with hidden
@@ -9111,7 +9143,9 @@ async function p79SaveScheduleOvertimeDraft(draft){
         });
         const template=document.createElement('template');template.innerHTML='<table><tbody><tr>'+
           p79ScheduleRestCountCells(emp,month,p79AutomaticRestMetadata(emp.id,month),typhoonOff,typhoonWorked,restDates,specialColumns)+'</tr></tbody></table>';
-        [...template.content.querySelectorAll('[data-rest-category]')].forEach((cell,i)=>cells[i]?.replaceWith(cell));
+        [...template.content.querySelectorAll('[data-rest-category]')].forEach((cell,i)=>{
+          if(cells[i]&&!cells[i].isEqualNode(cell))cells[i].replaceWith(cell);
+        });
       });
     }
     // Never allocate an 例/休/國 slot to a day whose visible roster is replaced

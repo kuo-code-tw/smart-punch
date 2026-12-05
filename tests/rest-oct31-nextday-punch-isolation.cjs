@@ -37,6 +37,12 @@ const mock={
  scheduleTaipeiTodayKey:()=> '2026-11-01'
 };
 vm.createContext(mock);
+for(const name of ['p79SpecialAttendanceDecision','p79SpecialCalendarAttendanceDecision','p79SpecialNightDisplayCode','p79AuditNationalPeriodLabel','p79ScheduleMixedRestPreview']){
+ const start=html.indexOf('    function '+name+'('),end=html.indexOf('\n    }',start);
+ assert(start>=0&&end>start);
+ vm.runInContext(html.slice(start,end+6),mock);
+}
+
 const helperStart=html.indexOf('function p79ScheduleNoPunchRest('),
  helperEnd=html.indexOf('// Rest totals',helperStart);
 assert(helperStart>=0&&helperEnd>helperStart);
@@ -55,11 +61,11 @@ function render(state,complete,shift,worked){
  electionDays:new Set(),typhoonToday:'2026-11-01'};
  return mock.p79ScheduleDisplayDay(emp,day,ctx);
 }
-assert.equal(render('missing',true,'休',false).visibleCode,'休','original rest survives an unrelated next-day single punch');
+assert.equal(render(build('休',[{start:ts('2026-11-01T07:31:00'),end:null}]).days[id+'|'+day].state,true,'休',false).visibleCode,'休','original rest survives an unrelated next-day single punch');
 assert.equal(render('unknown',false,'休',false).visibleCode,'休','a known scheduled rest survives historical read unavailability');
 assert.equal(render('missing',true,'早',false).visibleCode,'打卡待核','lone real scheduled-work punch still needs reconciliation');
 assert.equal(render('unknown',false,'早',false).visibleCode,'早','without any verified punch evidence, show the original early roster provisionally, not a fabricated pending punch or rest');
 assert.equal(render('rest',true,'早',false).visibleCode,'休','confirmed no-card workday becomes rest');
 assert.equal(render('worked',true,'休',true).visibleCode,'已出勤','complete punches override a scheduled rest');
-assert.match(html,/row\[String\(d\)\]=selected\.visibleCode/,'Excel must reuse same shown day code');
+assert.match(html,/row\[String\(d\)\]=p79ScheduleExportCellCode\(selected,showOvertime\)/,'Excel must reuse same shown day code');
 console.log('PASS October 31 false pending: real 11/1 07:31 scenario, REST precedence, true night shift, uncertain punches, and export');

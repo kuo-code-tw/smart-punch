@@ -149,3 +149,33 @@ async function poll(){
   assert.match(html,/else p79ScheduleRestClient\(\)\.refreshIfStale\(requestMonth\)/);
   console.log('Schedule responsive sync: syntax, cancelled month, passive backoff, manual read, hidden tabs, event coalescing and live-only rendering passed');
 })().catch(e=>{console.error(e);process.exitCode=1});
+
+// The cloud payload is replaced atomically. Repeated cell reads reuse the same immutable input.
+{
+  let normalized=0;
+  const employeeCount=250;
+  const leaves=Array.from({length:employeeCount},(_,i)=>({
+    empId:'T'+i,name:'同行',status:'已核准',startTime:'2026-11-29',endTime:'2026-12-03'
+  }));
+  const cover={leaveEmpId:'T0',workerIds:[' t1 ','T1'],startDate:'2026-12-01',endDate:'2026-12-03'};
+  const ctx=vm.createContext({
+    leaveRecords:leaves,leaveCoverAssignments:[cover],
+    normalizeScheduleDate:value=>{normalized++;return String(value).slice(0,10);}
+  });
+  vm.runInContext(section('    let p79ApprovedLeaveSource;', '    function scheduleLeaveTypeText(')+
+    section('    let p79CoverIndexSource;', '    function p79CoverageShift('),ctx);
+  for(let i=0;i<employeeCount;i++){
+    const result=ctx.approvedLeaveForEmployee('T'+i,'2026-12-02','同行');
+    assert.equal(result.empId,'T'+i);
+  }
+  assert.equal(normalized,employeeCount*2,'one date normalization pair per leave, not per cell');
+  assert.equal(ctx.approvedLeaveForEmployee('NOT-ON-LEAVE','2026-12-02','同行'),null);
+  assert.equal(ctx.p79LeaveCoverOnDay('T1','2026-12-02').length,1);
+  assert.equal(ctx.p79LeaveCoverOnDay('T1','2026-12-04').length,0);
+  assert.equal(ctx.p79LeaveCoverOnDay('T0','2026-12-02')[0].kind,'leave');
+  ctx.leaveRecords=[{...leaves[0],status:'已取消'}];
+  ctx.leaveCoverAssignments=[];
+  assert.equal(ctx.approvedLeaveForEmployee('T0','2026-12-02','同行'),null);
+  assert.equal(ctx.p79LeaveCoverOnDay('T1','2026-12-02').length,0);
+  console.log('PASS 250 staff: cross-month approved leave and cover indexes, exact identity, no duplicate covers, snapshot replacement');
+}
