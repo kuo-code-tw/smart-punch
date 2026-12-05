@@ -3257,6 +3257,7 @@ document.documentElement.dataset.p79SchedulePage=new URLSearchParams(location.se
     function p79StartSchedulePreview(month){
       const epoch=++p79SchedulePreviewEpoch;
       p79ScheduleOfficialMonth='';p79ScheduleOfficialToken='';p79ScheduleBaseDigest='';
+      p79ScheduleLastAppliedSnapshot=null;
       p79ScheduleSourceState={month,kind:'loading',savedAt:0,error:''};
       p79RenderScheduleDataSource();applyScheduleAccessUi();
       // Do not await the disk: a slow or disconnected folder must not delay cloud reads.
@@ -3461,6 +3462,22 @@ document.documentElement.dataset.p79SchedulePage=new URLSearchParams(location.se
     let p79ScheduleReadTask=null;
     let p79ScheduleBackgroundFailureCount=0;
     let p79ScheduleBackgroundRetryAt=0;
+    let p79ScheduleLastAppliedSnapshot=null;
+    function p79ScheduleSnapshotSignature(data){
+      // The server digest alone does not cover employee, leave or cover changes.
+      return JSON.stringify([data.scheduleBaseDigest||'',data.employees,data.schedules,
+        data.leaveRecords||[],data.leaveCoverAssignments||[],data.scheduleGroups||[]]);
+    }
+    function p79SchedulePassiveReason(reason){return ['auto','timer','focus','visible','online','login-background'].includes(reason);}
+    async function p79ScheduleWithPassiveReadLock(task){
+      // Same-origin tabs coordinate passive reads without sharing credentials or records.
+      if(typeof navigator==='undefined'||!navigator.locks?.request)return task();
+      let entered=false;
+      try{return await navigator.locks.request('port79-schedule-passive-read-v1',{ifAvailable:true},lock=>{
+        if(!lock)return false;
+        entered=true;return task();
+      });}catch(error){if(entered)throw error;return task();}
+    }
     let p79ScheduleCloudReadController=null;
     let p79ScheduleProtectedRefreshTimer=null;
     // A cloud response discarded during the post-save protection window is NOT a successful sync.
@@ -3478,16 +3495,18 @@ document.documentElement.dataset.p79SchedulePage=new URLSearchParams(location.se
     }
     async function loadScheduleCloudWithRetry(reason='auto',retryCount=3){
       const month=currentScheduleMonthKey(),epoch=p79SchedulePreviewEpoch,token=currentPort79SsoToken();
+      const passive=p79SchedulePassiveReason(reason);
       const current=()=>currentScheduleMonthKey()===month&&p79SchedulePreviewEpoch===epoch&&currentPort79SsoToken()===token;
       while(p79ScheduleReadTask){
         const task=p79ScheduleReadTask;
-        if(task.month===month&&task.epoch===epoch&&task.token===token)return task.promise;
+        if(task.month===month&&task.epoch===epoch&&task.token===token&&(passive||!task.passive))return task.promise;
         await task.promise.catch(()=>false);
         if(!current())return false;
       }
       if(!current())return false;
-      const promise=loadScheduleCloudWithRetryOnce(reason,reason==='month'?1:retryCount,current);
-      const task={month,epoch,token,promise};p79ScheduleReadTask=task;
+      const run=()=>loadScheduleCloudWithRetryOnce(reason,reason==='month'?1:retryCount,current);
+      const promise=passive?p79ScheduleWithPassiveReadLock(run):run();
+      const task={month,epoch,token,passive,promise};p79ScheduleReadTask=task;
       try{return await promise;}finally{if(p79ScheduleReadTask===task)p79ScheduleReadTask=null;}
     }
     async function loadScheduleCloudWithRetryOnce(reason='auto', retryCount=3, current=()=>true) {
@@ -3495,7 +3514,7 @@ document.documentElement.dataset.p79SchedulePage=new URLSearchParams(location.se
       if (port79ScheduleAutoSyncBusy) return false;
       // Only passive polling backs off. User reads, change notifications and
       // protected post-save verification keep their existing paths.
-      const passive=['auto','timer','focus','visible','online','login-background'].includes(reason);
+      const passive=p79SchedulePassiveReason(reason);
       if(passive&&Date.now()<p79ScheduleBackgroundRetryAt)return false;
 
       // 有任何尚未送出的修改時，先真正完成寫入；寫入失敗就禁止往回拉舊雲端資料。
@@ -3522,7 +3541,8 @@ document.documentElement.dataset.p79SchedulePage=new URLSearchParams(location.se
       try {
         for (let attempt=1; attempt<=retryCount; attempt++) {
           if(!current())return false;
-          const ok = await loadCloudData(false,['login','manual','manual-cloud-sync','month'].includes(reason));
+          const readResult={unchanged:false,allowUnchanged:passive};
+          const ok = await loadCloudData(false,['login','manual','manual-cloud-sync','month'].includes(reason),readResult);
           // A cancelled/old request must never retry or repaint the new view.
           if(!current())return false;
           if (ok) {
@@ -3532,8 +3552,10 @@ document.documentElement.dataset.p79SchedulePage=new URLSearchParams(location.se
             const yearMonth = document.getElementById('month-picker')?.value;
             // Official cloud roster is authoritative: never create default shifts during a read.
             // 先顯示已讀到的班表；整月考勤核對及寫入不阻擋首次顯示。
-            try { buildRoleTabsAndRender(); }
-            catch(error) { p79SchedulePreviewRenderError(error); }
+            if(!readResult.unchanged){
+              try { buildRoleTabsAndRender(); }
+              catch(error) { p79ScheduleLastAppliedSnapshot=null;p79SchedulePreviewRenderError(error); }
+            }
             // 雲端班表成功載入後也核對缺打卡；先前只在手動存檔觸發，畫面一直顯示舊班別。
             // 沒有排班編輯權、考勤資料不完整或月份已切換時不變更。
             if(yearMonth && scheduleEditLockState.mine && !port79ScheduleDirty){
@@ -4977,7 +4999,7 @@ function p79EmployeeDateEligible(emp,date) {
 
     }
 
-    async function loadCloudData(showAlert = false, forceFullRead = false) {
+    async function loadCloudData(showAlert = false, forceFullRead = false, readResult=null) {
       const requestMonth=currentScheduleMonthKey();
       const requestEpoch=p79SchedulePreviewEpoch;
       const requestToken=currentPort79SsoToken();
@@ -5072,6 +5094,24 @@ function p79EmployeeDateEligible(emp,date) {
           return false;
         }
 
+        const signature=p79ScheduleSnapshotSignature(data);
+        const context={month:requestMonth,epoch:requestEpoch,token,viewer:requestViewer,
+          mutation:requestMutationVersion,day:scheduleTaipeiTodayKey(),signature};
+        const previous=p79ScheduleLastAppliedSnapshot;
+        // Only identical, fully verified live snapshots bypass replacement.
+        if(readResult?.allowUnchanged&&!forceFullRead&&!data.provisional&&
+           data.schedules.length&&p79ScheduleHasOfficialData()&&p79ScheduleSourceState.kind==='live'&&
+           !p79ScheduleSourceState.error&&!p79ScheduleGroupHistoryUnverifiedMonth&&
+           /^[0-9a-f]{64}$/.test(String(data.scheduleBaseDigest||''))&&
+           p79ScheduleBaseDigest===data.scheduleBaseDigest&&previous&&
+           Object.keys(context).every(key=>context[key]===previous[key])){
+          p79ScheduleSourceState={month:requestMonth,kind:'live',savedAt:Date.now(),error:''};
+          p79RenderScheduleDataSource();applyScheduleAccessUi();
+          void p79RefreshScheduleRoleHistory(requestMonth,token,false);
+          void p79ScheduleRestClient().refreshIfStale(requestMonth);
+          cloudLoaded=true;readResult.unchanged=true;return true;
+        }
+        p79ScheduleLastAppliedSnapshot=null;
         p79ApplySchedulePayload(data,requestMonth);
         if(data.provisional===true){
           // 備援可看可匯出，但不取得正式雲端讀取回條，編輯／儲存一律封鎖。
@@ -5108,6 +5148,7 @@ function p79EmployeeDateEligible(emp,date) {
           p79ScheduleGroupHistoryUnverifiedMonth='';
         }
         p79ConfirmScheduleSource(data,requestMonth,requestStartedAt,requestViewer,token);
+        p79ScheduleLastAppliedSnapshot=context;
         void p79RefreshScheduleRoleHistory(requestMonth,token,forceFullRead);
         // Re-enable authorized controls as soon as the official receipt arrives.
         applyScheduleAccessUi();
