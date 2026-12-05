@@ -4165,7 +4165,7 @@ document.documentElement.dataset.p79SchedulePage=new URLSearchParams(location.se
           p79RefreshScheduleRestEvidence();
           loadScheduleCloudWithRetry('timer', 2);
         }
-      }, 60000);
+      }, 60000+Math.floor(Math.random()*10000));
 
       // 多個切換事件集中為一次同步，避免 focus/visibility/online 同時重複讀取。
       let scheduleResumeSyncTimer = null;
@@ -7302,6 +7302,7 @@ async function p79SaveScheduleOvertimeDraft(draft){
       if (rangeToEl) rangeToEl.value = monthTo;
       updateScheduleDateRangeSummary();
       const visibleDays = Array.from({length: totalDays}, (_, i) => i + 1);
+      const renderMonthQuota=p79RestQuota(yearMonth);
       const p79EditorLeaveKinds=p79ScheduleLeavePolicy.ready&&
         p79ScheduleLeavePolicy.token===currentPort79SsoToken()&&p79ScheduleLeavePolicy.empId===p79ScheduleLeaveActorId()&&p79ScheduleCanSelectLeave()
         ?p79ScheduleLeavePolicy.types:[];
@@ -7532,7 +7533,7 @@ async function p79SaveScheduleOvertimeDraft(draft){
         const typhoonWorkedDates=[];
         const visibleRestDates={例:[],休:[],國:[]};
         const displayContext={automaticRestMeta,restBalance,attendanceEvidence,attendanceSnapshot,
-          typhoonDays,electionDays,typhoonToday};
+          typhoonDays,electionDays,typhoonToday,monthQuota:renderMonthQuota};
 
         let cellsHtml = '';
         for(const d of visibleDays) {
@@ -8183,8 +8184,18 @@ async function p79SaveScheduleOvertimeDraft(draft){
     }
 
     let p79ScheduleRestEvidenceClient=null;
+    let p79ScheduleLastRenderedEvidence=null;
+    function p79ScheduleEvidenceRenderKey(month,state){
+      // Keep changes in classifications, paired punches and source coverage;
+      // the successful check time itself does not require recreating the table.
+      const {checkedAt,...evidence}=state.evidence||{};
+      return JSON.stringify([month,p79SchedulePreviewEpoch,p79ScheduleLocalMutationVersion,
+        state.rosterSignature,state.personnelSignature,scheduleTaipeiTodayKey(),
+        Math.floor(Date.now()/900000),evidence]);
+    }
     function p79ScheduleRestLeaveDates(month,employeeId='') {
-      const dates=[];for(const emp of employees.filter(e=>!employeeId||e.id===employeeId))for(let d=1;d<=p79RestQuota(month).days;d++){const date=month+'-'+String(d).padStart(2,'0');if(approvedLeaveForEmployee(emp.id,date))dates.push(String(emp.id).toUpperCase()+'|'+date);}return dates;
+      const dates=[],totalDays=p79RestQuota(month).days;
+      for(const emp of employees.filter(e=>!employeeId||e.id===employeeId))for(let d=1;d<=totalDays;d++){const date=month+'-'+String(d).padStart(2,'0');if(approvedLeaveForEmployee(emp.id,date))dates.push(String(emp.id).toUpperCase()+'|'+date);}return dates;
     }
     function p79ScheduleRestClient() {
       // Use the SAME authenticated official attendance source as the
@@ -8265,7 +8276,13 @@ async function p79SaveScheduleOvertimeDraft(draft){
           // A failed official read is unverified. Do not repaint a previously
           // checked roster with unverified fallback counts; display the error
           // without authorizing any write or treating stale evidence as fresh.
-          if(!state.error)renderRoleScheduleView();
+          if(state.error){p79ScheduleLastRenderedEvidence=null;}
+          else{
+            const key=p79ScheduleEvidenceRenderKey(month,state);
+            if(p79ScheduleLastRenderedEvidence!==key){
+              renderRoleScheduleView();p79ScheduleLastRenderedEvidence=key;
+            }
+          }
           // A completed official attendance refresh must also reconcile the
           // saved roster, not merely repaint a temporary attendance label.
           // The reconciliation itself rechecks edit lock, pending writes, month,
@@ -8397,7 +8414,7 @@ async function p79SaveScheduleOvertimeDraft(draft){
         attendanceEvidence,attendanceSnapshot:{attendanceEvidence},
         typhoonDays:new Set(p79TyphoonDates().filter(d=>d.startsWith(month+'-'))),
         electionDays:new Set(window.P79SpecialOvertime?.electionDates?.().filter(d=>d.startsWith(month+'-'))||[]),
-        typhoonToday:scheduleTaipeiTodayKey()
+        typhoonToday:scheduleTaipeiTodayKey(),monthQuota:typeof p79RestQuota==='function'?p79RestQuota(month):null
       };
     }
     // Standard roster windows are display-only, not substitute overtime conversion rules.
@@ -8675,8 +8692,8 @@ async function p79SaveScheduleOvertimeDraft(draft){
       // has priority over legacy automated 休/例/國 allocations in the day cell.
       // Legal leave and submitted overtime remain in the original metadata.
       const originalMeta=monthlyScheduleMeta[emp.id]?.[dayStr]||{};
-      const monthQuota=typeof p79RestQuota==='function'?
-        p79RestQuota(dayStr.slice(0,7)):null;
+      const monthQuota=ctx.monthQuota||(typeof p79RestQuota==='function'?
+        p79RestQuota(dayStr.slice(0,7)):null);
       const noNationalQuota=!!monthQuota&&
         (monthQuota.counts?.國??
           (monthQuota.slots||[]).filter(slot=>slot.category==='國').length)===0;
@@ -8864,7 +8881,8 @@ async function p79SaveScheduleOvertimeDraft(draft){
     function p79VisibleRestDayAudit(emp,month,allocation=null) {
       const dates={例:[],休:[],國:[]};
       const context=p79ScheduleDisplayContext(emp,month,allocation);
-      for(let n=1;n<=p79RestQuota(month).days;n++){
+      const totalDays=(context.monthQuota||p79RestQuota(month)).days;
+      for(let n=1;n<=totalDays;n++){
         const day=month+'-'+String(n).padStart(2,'0');
         const selected=p79ScheduleDisplayDay(emp,day,context);
         if(selected.eligible&&selected.visibleRestKind)dates[selected.visibleRestKind].push(day);
