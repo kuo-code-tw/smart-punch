@@ -285,7 +285,7 @@ html.p79-leave-simple #globalStatus:not(.error):not(.warn){display:none}
 #employeeLeaveReauth[hidden]{display:none!important}
 </style>
 <link rel="stylesheet" href="../assets/port79-org-context.css?v=20261112-unified-v1">
-<script src="../assets/port79-org-context.js?v=20261206-hr-catalog-v1"></script>
+<script src="../assets/port79-org-context.js?v=20261206-hr-hidden-v2"></script>
 <script defer src="../assets/port79-hover-notes.js?v=20261125-hover-v1"></script>
 </head>
 <!-- v2026.09.28.8.0：五大系統統一介面／重新整理／編輯模式同步／篩選樣式一致化；保留原系統資料與核心邏輯。 -->
@@ -1944,7 +1944,7 @@ function p79RenderDailyCreateCover(){
  const target=employees.find(e=>String(e.empId)===String($('adminCreateLeaveEmployee').value)),dept=String(target?.dept||'').trim();
  const available=leaveCreatePeople().filter(e=>String(e.empId)!==String(target?.empId)&&dept&&String(e.dept||'').trim()===dept);
  const options=(people,selected,prompt)=>'<option value="">'+prompt+'</option>'+people.map(e=>'<option value="'+esc(e.empId)+'"'+(String(e.empId)===selected?' selected':'')+'>'+esc(e.name+'｜'+leavePersonJob(e))+'</option>').join('');
- const jobs=(selected)=>'<option value="">全部職稱</option>'+[...new Set(available.map(leavePersonJob))].map(j=>'<option value="'+esc(j)+'"'+(j===selected?' selected':'')+'>'+esc(j)+'</option>').join('');
+ const jobs=(selected)=>'<option value="">全部職稱</option>'+(window.p79OrgScope?.jobTitleChoices?.([...new Set(available.map(leavePersonJob))])||[...new Set(available.map(leavePersonJob))]).map(j=>'<option value="'+esc(j)+'"'+(j===selected?' selected':'')+'>'+esc(j)+'</option>').join('');
  box.innerHTML=p79DailyCreateDates().map(date=>{let row=p79CreateDailyPlan.get(date);if(!row){row={first:$('adminCreateLeaveWorker').value,second:$('adminCreateLeaveWorkerSecond').value,firstJob:$('adminCreateLeaveWorkerJob').value,secondJob:$('adminCreateLeaveWorkerSecondJob').value};p79CreateDailyPlan.set(date,row);}
   const chosen=available.filter(e=>!row.firstJob||leavePersonJob(e)===row.firstJob),others=available.filter(e=>String(e.empId)!==row.first&&(!row.secondJob||leavePersonJob(e)===row.secondJob));
   if(!chosen.some(e=>String(e.empId)===row.first))row.first='';if(!others.some(e=>String(e.empId)===row.second))row.second='';
@@ -1970,7 +1970,7 @@ function leavePersonJob(e){return String(e.jobTitle||e.deptDetail||'').trim()||'
 function leaveCreatePeople(){return leavePeopleStrokeOrder(employees.filter(e=>e.empId&&String(e.empId).toUpperCase()!=='ADMIN'&&leaveEmployeeIsActive(e)));}
 function leavePersonOption(e){return '<option value="'+esc(e.empId)+'">'+esc(e.name+'（'+e.empId+'）｜'+leavePersonJob(e))+'</option>';}
 function leaveFillJobFilter(select,people){
- const previous=select.value,titles=[...new Set(people.map(leavePersonJob))].sort(new Intl.Collator('zh-TW-u-co-stroke',{numeric:true}).compare);
+ const previous=select.value,raw=[...new Set(people.map(leavePersonJob))],titles=(window.p79OrgScope?.jobTitleChoices?.(raw)||raw).sort(new Intl.Collator('zh-TW-u-co-stroke',{numeric:true}).compare);
  select.innerHTML='<option value="">全部職稱</option>'+titles.map(title=>'<option value="'+esc(title)+'">'+esc(title)+'</option>').join('');
  if(titles.includes(previous))select.value=previous;
 }
