@@ -178,13 +178,26 @@ await test('actual page hydrators keep previews pending, deduplicate calculation
   p79WorkOvertimeMonths:states,employees:[],records:[],schedules:[],leaveRecords:[],sysConfig:{},
   mergeCloudEmployees:x=>x,normalizeEmployeeIdentifiers:x=>x,normalizeAttendanceRecordIdentifiers:x=>x,
   isLocallyDeletedAttendanceRecord:()=>false,attendanceRecordMonthKey:r=>r.month,
-  mergeAttendanceRecordCollections:(a,b)=>[...a,...b],applyPendingOperationsToCloudData:x=>x,
+  getAttendanceRecordType:r=>r.status||'OTHER',normalizeImportedAttendanceTime:x=>String(x||''),getAttendanceImportEventKey:()=>'',stripManualPairSuffixFromEventKey:x=>x,
+  p79AttendancePreciseVersion:()=>null,isManuallyEditedAttendanceRecord:r=>!!r.manuallyEditedAt,
+  applyPendingOperationsToCloudData:x=>x,
   p79BuildWorkRestAttendance:()=>{calculations++;return {attendanceEvidence:{complete:true}}},
   lastAttendanceCloudRevision:'',lastCloudLoadSuccessAt:0,p79DeferredOvertimeDisplay:false,
   p79OvertimeCalculationCache:null,p79WorkOvertimeRenderTimer:null,initDropdowns(){},renderOvertimeStats(){},
   setTimeout:()=>1,clearTimeout(){}
  };
- vm.createContext(page);vm.runInContext(html.slice(start,end),page);const c=page.window.P79WorkhoursCacheContext;
+ // The page hydrator uses a real page-global version map and lossless merge helpers.
+ // Load the shipped declarations/functions, not a permissive fake version guard.
+ const mapDeclaration=html.match(/const p79VerifiedPunchMonthVersions=new Map\(\);/);
+ assert(mapDeclaration,'production punch-month version map is initialized');
+ const mergeStart=html.indexOf('  function p79WorkhoursStableAliasKeys(');
+ const mergeEnd=html.indexOf('        // 純陣列版本',mergeStart);
+ const monthStart=html.indexOf('        function p79WorkRestMonths(');
+ const monthEnd=html.indexOf('        function p79WorkRestLeaveDates(',monthStart);
+ assert(mergeStart>=0&&mergeEnd>mergeStart&&monthStart>=0&&monthEnd>monthStart);
+ vm.createContext(page);
+ vm.runInContext(mapDeclaration[0]+'\n'+html.slice(mergeStart,mergeEnd)+'\n'+html.slice(monthStart,monthEnd),page);
+ vm.runInContext(html.slice(start,end),page);const c=page.window.P79WorkhoursCacheContext;
  const bundle={month,version:'v1',roster:{employees:[],schedules:[{empId:'A1',month,schedule:{}}],overtimeLinkedDelete:true},raw:{[month]:{month,records:[]}},config:{config:{}},meta:{revisions:{attendance:'A1'}}};
  c.applyBundle({...bundle,preview:true});const state=states.get(month);
  assert.equal(state.pending,true);assert.equal(state.canDelete,false);
@@ -198,6 +211,22 @@ await test('actual page hydrators keep previews pending, deduplicate calculation
  assert.equal(state.cachePreview,true);assert.equal(state.canDelete,false);assert.equal(state.pending,true);
  state.cacheBundleLoad=true;state.promise=new Promise(()=>{});state.cacheMutationStamp='';
  assert.equal(await c.recentRoster(month,'TOKEN',''),null,'bundle-backed table never awaits its own promise');
+ // A confirmed physical-month version cannot be overwritten by a stale preview
+ // or an older formal revision/delta. Exercise actual page hydrator and map.
+ state.cacheBundleLoad=false;state.pending=false;state.promise=null;
+ const record=(id)=>({id,month,empId:'A1',timeStr:month+'-01 08:00:00',status:'IN'});
+ const payload=(version,revision,deltaSeq,id,preview)=>({...bundle,version,preview,meta:{revisions:{attendance:String(revision)}},raw:{[month]:{month,revision,deltaSeq,records:[record(id)]}}});
+ c.applyBundle(payload('v3',10,5,'formal',false));
+ assert.equal(page.records[0].id,'formal');
+ assert.equal(vm.runInContext('p79VerifiedPunchMonthVersions.get('+JSON.stringify(month)+').revision',page),10);
+ c.applyBundle(payload('v4',10,6,'preview',true));
+ assert.equal(page.records[0].id,'formal','preview must not overwrite verified physical month');
+ c.applyBundle(payload('v5',9,9,'old-revision',false));
+ assert.equal(page.records[0].id,'formal','older formal revision cannot replace verified punches');
+ c.applyBundle(payload('v6',10,4,'old-delta',false));
+ assert.equal(page.records[0].id,'formal','older delta in same revision cannot replace verified punches');
+ c.applyBundle(payload('v7',10,7,'new-formal',false));
+ assert.equal(page.records[0].id,'new-formal','newer formal delta replaces stale rows');
 });
 await test('integration cache mirror stays aligned with the production disk-read behavior',async()=>{
  assert.equal(fs.readFileSync('integration-test/data-cache.js','utf8').trimEnd(),fs.readFileSync('assets/port79-data-cache.js','utf8').trimEnd());
