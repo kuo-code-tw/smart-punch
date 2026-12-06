@@ -78,9 +78,12 @@ function create(ctx){
  const states=new Map(),reads=new Map(),now=()=>ctx.now?ctx.now():Date.now();
  function months(month){const d=new Date(month+'-01T00:00:00Z'),current=new Intl.DateTimeFormat('sv-SE',{timeZone:'Asia/Taipei',year:'numeric',month:'2-digit'}).format(new Date(now()));const adjacent=n=>new Date(Date.UTC(d.getUTCFullYear(),d.getUTCMonth()+n,1)).toISOString().slice(0,7);return[adjacent(-1),month,...(adjacent(1)<=current?[adjacent(1)]:[])];}
  function read(month,token){
-  const key=token+'|'+month,prior=reads.get(key);if(prior&&now()-prior.at<30000)return prior.promise;
-  const entry={at:now()};entry.promise=Promise.resolve().then(()=>ctx.read(month,token)).then(data=>{if(data?.ok!==true||!Array.isArray(data.records)||data.records.some(r=>!r||typeof r!=='object'||Array.isArray(r))||data.month!=null&&String(data.month)!==month)throw Error('正式考勤未讀齊或月份不符');
+  const time=now(),key=token+'|'+month;
+  for(const [oldKey,entry] of reads)if(entry.at!==null&&time-entry.at>=30000)reads.delete(oldKey);
+  const prior=reads.get(key);if(prior)return prior.promise;
+  const entry={at:null};entry.promise=Promise.resolve().then(()=>ctx.read(month,token)).then(data=>{if(data?.ok!==true||!Array.isArray(data.records)||data.records.some(r=>!r||typeof r!=='object'||Array.isArray(r))||data.month!=null&&String(data.month)!==month)throw Error('正式考勤未讀齊或月份不符');
     const reference=data.absenceReferenceRecords;
+    entry.at=now();
     return {official:data.records,reference:Array.isArray(reference)&&reference.every(r=>r&&typeof r==='object'&&!Array.isArray(r))?reference:null,referenceError:data.absenceReferenceError||''};}).catch(e=>{if(reads.get(key)===entry)reads.delete(key);throw e;});reads.set(key,entry);return entry.promise;
  }
  function status(month){const s=states.get(month);return s?.token===ctx.token()?s:{pending:false,error:'',evidence:{complete:false,days:{}}};}
@@ -206,11 +209,11 @@ function create(ctx){
    // high-coverage authenticated official feed if the raw endpoint is missing.
    // Never treat a partially loaded/empty month as a blanket rest day.
    const confirmed={},confirmationModes={};let discrepancies=0;
-   let referenceEvidence=null;
+   let referenceEvidence=null,referenceSessions=null;
    if(referenceAvailable){
-     const pairedReference=ctx.buildShifts([...referenceRecords.values()]);
+     referenceSessions=mapSessions(ctx.buildShifts([...referenceRecords.values()]));
      referenceEvidence=g.P79RestAttendance.build({complete:true,month,now:now(),schedules,
-       sessions:mapSessions(pairedReference),leaveDates});
+       sessions:referenceSessions,leaveDates});
    }
    const officialRows=[...records.values()];
    const activeDateIds=new Map(),distinctMonthIds=new Set(),activeMonthDates=new Set();
@@ -236,7 +239,6 @@ function create(ctx){
      set.add(person);activeDateIds.set(date,set);
      if(date.startsWith(month+'-')){distinctMonthIds.add(person);activeMonthDates.add(date);}
    }
-   const referenceSessions=referenceAvailable?mapSessions(ctx.buildShifts([...referenceRecords.values()])):null;
    state.evidence.nightSplitRestConfirmed=detectNightSplitRest({
      month,schedules,people,sessions,referenceSessions,
      officialRecords:[...records.values()],referenceRecords:[...referenceRecords.values()],
