@@ -12,6 +12,24 @@ for(const groups of [[[damaged],[full]],[[full],[damaged]]]){
  let rows=c.losslessMerge(groups);assert.equal(rows.length,1);assert.equal(rows[0].timeStr,full.timeStr);
  for(let i=0;i<3;i++){rows=c.losslessMerge([[damaged],rows]);assert.equal(rows[0].timeStr,full.timeStr);}
 }
+// Run actual merge on BOTH pages, including ambiguity, identity and direction.
+const work=fs.readFileSync('work-hours/index.html','utf8');
+const ws=work.indexOf('  function p79WorkhoursStableAliasKeys('),we=work.indexOf('        // 純陣列版本',ws);
+assert(ws>=0&&we>ws);vm.runInContext(work.slice(ws,we),c);
+for(const merge of [c.losslessMerge,c.p79WorkhoursLosslessMerge]){
+ const original=JSON.stringify([full,damaged]);
+ for(const groups of [[[damaged],[full]],[[full],[damaged]]]){
+  const result=merge(groups);assert.equal(result.length,1);assert.equal(result[0].timeStr,full.timeStr);
+ }
+ assert.equal(JSON.stringify([full,damaged]),original,'never mutate the original records');
+ const second={...full,timeStr:'2026/10/10 15:35'};
+ assert.equal(merge([[full,second],[damaged]]).length,3,'ambiguous reused ID stays visible');
+ for(const other of [{...full,timeStr:'2026/10/11 23:35'},{...full,empId:'DIFFERENT'},{...full,status:'OUT'},{...full,attNo:'different'}])
+  assert.equal(merge([[other],[damaged]]).length,2,'different date, identity or direction cannot supply precision');
+ assert.equal(merge([[full],[{...damaged,sourceEventKey:'A'}],[{...full,sourceEventKey:'B'}]]).some(r=>r.timeStr===damaged.timeStr),false,'matching untagged exact event still recoverable');
+ assert.equal(merge([[{...full,sourceEventKey:'B'}],[{...damaged,sourceEventKey:'A'}]]).length,2,'conflicting provenance remains unresolved');
+ assert.equal(merge([[full],[{...full,timeStr:'2026/10/10 25:00'}]]).length,2,'invalid timed row is not a date-only correction');
+}
 assert.equal(c.preferCanonicalAttendanceRecord(full,damaged),true);
 assert.equal(c.preferCanonicalAttendanceRecord(damaged,full),false);
 const midnight={...full,timeStr:'2026/10/10 00:00',manuallyEditedAt:damaged.manuallyEditedAt};

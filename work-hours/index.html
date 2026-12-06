@@ -5787,11 +5787,69 @@ const now = new Date();
     ].reduce((n,k)=>n+(String(r?.[k]??'').trim()?1:0),0);
     return score(candidate)>score(current)?candidate:current;
   }
+  function p79BoundaryArchiveSupplement(official,archive){
+    const eventKey=r=>{
+      const id=String(r.id??'').trim(),source=String(r.sourceEventKey||'').trim();
+      const emp=String(r.empId||'').trim().toUpperCase(),att=String(r.attNo||'').trim().toUpperCase();
+      const day=String(r.timeStr||'').trim().match(/^\d{4}[-/]\d{2}[-/]\d{2}/)?.[0]?.replaceAll('/','-');
+      const type=getAttendanceRecordType(r);
+      return id&&source&&(emp||att)&&day&&type!=='OTHER'?JSON.stringify([id,source,emp,att,day,type]):'';
+    };
+    const confirmed=new Map();
+    for(const r of official){
+      if(!normalizeImportedAttendanceTime(r.timeStr))continue;
+      const k=eventKey(r);if(!k)continue;
+      if(!confirmed.has(k))confirmed.set(k,new Set());
+      confirmed.get(k).add(String(r.timeStr||'').trim());
+    }
+    return archive.filter(r=>{
+      const k=eventKey(r);
+      return !k||confirmed.get(k)?.size!==1;
+    });
+  }
+
   function p79WorkhoursLosslessMerge(groups){
+    const normalizedGroups=groups.map(group=>(Array.isArray(group)?group:[]).filter(Boolean).map(r=>normalizeAttendanceRecordIdentifiers({...r})).filter(r=>!isLocallyDeletedAttendanceRecord(r)));
+    // Match a damaged DATE-ONLY version to exactly one valid timed event.
+    // Imported IDs can repeat even within a day: never collapse timed versions
+    // by ID alone, and do not infer a time from an ambiguous candidate set.
+    const rows=normalizedGroups.flat();
+    const identity=r=>JSON.stringify([String(r.empId||'').trim().toUpperCase(),String(r.attNo||'').trim().toUpperCase()]);
+    const dateTime=r=>{
+      const match=String(r.timeStr||'').trim().match(/^(\d{4})[-/](\d{1,2})[-/](\d{1,2})(?:[ T](\d{1,2}):(\d{2})(?::(\d{2}))?)?$/);
+      if(!match)return null;
+      const [y,m,d,h,min,sec]=match.slice(1).map(Number);
+      const day=new Date(Date.UTC(y,m-1,d));
+      if(day.getUTCFullYear()!==y||day.getUTCMonth()!==m-1||day.getUTCDate()!==d)return null;
+      if(match[4]!==undefined&&(h>23||min>59||(sec||0)>59))return null;
+      return {day:day.toISOString().slice(0,10),time:match[4]===undefined?null:h*3600+min*60+(sec||0)};
+    };
+    const key=(r,v)=>{
+      const id=String(r.id??'').trim(),type=getAttendanceRecordType(r);
+      if(!id||!v||type==='OTHER'||!String(r.empId||r.attNo||'').trim())return '';
+      return JSON.stringify([identity(r),type,id,v.day]);
+    };
+    const candidates=new Map(),parsed=new Map();
+    for(const r of rows){
+      const v=dateTime(r);parsed.set(r,v);const k=key(r,v);
+      if(!k||v.time===null)continue;
+      if(!candidates.has(k))candidates.set(k,new Map());
+      const times=candidates.get(k);if(!times.has(v.time))times.set(v.time,r);
+    }
+    const redundant=r=>{
+      const v=parsed.get(r);if(!v||v.time!==null)return false;
+      const k=key(r,v),times=k&&candidates.get(k);
+      if(!times||times.size!==1)return false;
+      const timed=times.values().next().value;
+      // A reused ID with conflicting explicit source provenance is not proof.
+      const x=String(r.sourceEventKey||'').trim(),y=String(timed.sourceEventKey||'').trim();
+      return !(x&&y&&x!==y);
+    };
     const result=[];
     const aliasToIndex=new Map();
-    for(const group of groups){
-      for(const raw of (Array.isArray(group)?group:[]).filter(Boolean).map(r=>normalizeAttendanceRecordIdentifiers({...r})).filter(r=>!isLocallyDeletedAttendanceRecord(r))){
+    for(const group of normalizedGroups){
+      for(const raw of group){
+        if(redundant(raw))continue;
         const keys=p79WorkhoursStableAliasKeys(raw);
         let idx=-1;
         for(const k of keys){if(aliasToIndex.has(k)){idx=aliasToIndex.get(k);break;}}
@@ -13434,7 +13492,8 @@ async function loadAttendanceCoreSyncData(showMessage = false) {
                         const history=await readSupplement('historyGetMonthData',{type:'attendance'}).catch(()=>readSupplement('getAttendanceMonthData'));
                         extra=history.filter(r=>days.has(String(getAttendanceDateKey(r.timeStr||r.time||r.dateTime||'')).replaceAll('/','-')));
                     }
-                    return {...data,records:p79WorkhoursLosslessMerge([data.records,direct,extra])};
+                    const official=p79WorkhoursLosslessMerge([data.records,direct]);
+                    return {...data,records:p79WorkhoursLosslessMerge([official,p79BoundaryArchiveSupplement(official,extra)])};
                 }finally{clearTimeout(timer);}
             })();
             p79WorkRestMonthReads.set(key,promise);promise.then(()=>{if(p79WorkRestMonthReads.get(key)===promise)p79WorkRestMonthReads.delete(key);},()=>{if(p79WorkRestMonthReads.get(key)===promise)p79WorkRestMonthReads.delete(key);});return promise;

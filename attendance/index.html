@@ -24265,10 +24265,47 @@ window.p79AttendanceRecordCounts = function(){
     return score(candidate)>score(current)?candidate:current;
   }
   function losslessMerge(groups){
+    const normalizedGroups=groups.map(group=>normRows(group));
+    // Match a damaged DATE-ONLY version to exactly one valid timed event.
+    // Imported IDs can repeat even within a day: never collapse timed versions
+    // by ID alone, and do not infer a time from an ambiguous candidate set.
+    const rows=normalizedGroups.flat();
+    const identity=r=>JSON.stringify([String(r.empId||'').trim().toUpperCase(),String(r.attNo||'').trim().toUpperCase()]);
+    const dateTime=r=>{
+      const match=String(r.timeStr||'').trim().match(/^(\d{4})[-/](\d{1,2})[-/](\d{1,2})(?:[ T](\d{1,2}):(\d{2})(?::(\d{2}))?)?$/);
+      if(!match)return null;
+      const [y,m,d,h,min,sec]=match.slice(1).map(Number);
+      const day=new Date(Date.UTC(y,m-1,d));
+      if(day.getUTCFullYear()!==y||day.getUTCMonth()!==m-1||day.getUTCDate()!==d)return null;
+      if(match[4]!==undefined&&(h>23||min>59||(sec||0)>59))return null;
+      return {day:day.toISOString().slice(0,10),time:match[4]===undefined?null:h*3600+min*60+(sec||0)};
+    };
+    const key=(r,v)=>{
+      const id=String(r.id??'').trim(),type=getAttendanceRecordType(r);
+      if(!id||!v||type==='OTHER'||!String(r.empId||r.attNo||'').trim())return '';
+      return JSON.stringify([identity(r),type,id,v.day]);
+    };
+    const candidates=new Map(),parsed=new Map();
+    for(const r of rows){
+      const v=dateTime(r);parsed.set(r,v);const k=key(r,v);
+      if(!k||v.time===null)continue;
+      if(!candidates.has(k))candidates.set(k,new Map());
+      const times=candidates.get(k);if(!times.has(v.time))times.set(v.time,r);
+    }
+    const redundant=r=>{
+      const v=parsed.get(r);if(!v||v.time!==null)return false;
+      const k=key(r,v),times=k&&candidates.get(k);
+      if(!times||times.size!==1)return false;
+      const timed=times.values().next().value;
+      // A reused ID with conflicting explicit source provenance is not proof.
+      const x=String(r.sourceEventKey||'').trim(),y=String(timed.sourceEventKey||'').trim();
+      return !(x&&y&&x!==y);
+    };
     const result=[];
     const aliasToIndex=new Map();
-    for(const group of groups){
-      for(const raw of normRows(group)){
+    for(const group of normalizedGroups){
+      for(const raw of group){
+        if(redundant(raw))continue;
         const keys=stableAliasKeys(raw);
         let idx=-1;
         for(const k of keys){if(aliasToIndex.has(k)){idx=aliasToIndex.get(k);break;}}
@@ -24442,7 +24479,8 @@ window.p79AttendanceRecordCounts = function(){
       const days=new Set([1,2,last-1,last].map(d=>month+'-'+String(d).padStart(2,'0')));
       historyRows=normRows(h.records).filter(r=>days.has(String(getAttendanceDateKey(r.timeStr||r.time||r.dateTime||'')).replaceAll('/','-')));
     }catch(error){console.warn('[PORT79] 當月歷史邊界補讀未完成，保留其他正式來源',error);}
-    const rows=losslessMerge([rawRows,directRows,monthRows,coreRows,historyRows]);
+    const official=losslessMerge([rawRows,directRows,monthRows,coreRows]);
+    const rows=losslessMerge([official,p79BoundaryArchiveSupplement(official,historyRows)]);
     return {
       rows,
       counts:{
@@ -24457,6 +24495,27 @@ window.p79AttendanceRecordCounts = function(){
       revision:String(data.raw?.revision||data.month?.revision||data.core?.revision||data.direct?.revision||'').trim(),
       rawSourceCounts:data.raw?.sourceCounts||{}
     };
+  }
+
+  function p79BoundaryArchiveSupplement(official,archive){
+    const eventKey=r=>{
+      const id=String(r.id??'').trim(),source=String(r.sourceEventKey||'').trim();
+      const emp=String(r.empId||'').trim().toUpperCase(),att=String(r.attNo||'').trim().toUpperCase();
+      const day=String(r.timeStr||'').trim().match(/^\d{4}[-/]\d{2}[-/]\d{2}/)?.[0]?.replaceAll('/','-');
+      const type=getAttendanceRecordType(r);
+      return id&&source&&(emp||att)&&day&&type!=='OTHER'?JSON.stringify([id,source,emp,att,day,type]):'';
+    };
+    const confirmed=new Map();
+    for(const r of official){
+      if(!normalizeImportedAttendanceTime(r.timeStr))continue;
+      const k=eventKey(r);if(!k)continue;
+      if(!confirmed.has(k))confirmed.set(k,new Set());
+      confirmed.get(k).add(String(r.timeStr||'').trim());
+    }
+    return archive.filter(r=>{
+      const k=eventKey(r);
+      return !k||confirmed.get(k)?.size!==1;
+    });
   }
 
   async function fetchBoundaryMonth(month, center){
@@ -24481,7 +24540,9 @@ window.p79AttendanceRecordCounts = function(){
       fallback.forEach(r=>{if(r.status==='fulfilled')groups.push(normRows(r.value.records));});
       if(fallback.every(r=>r.status==='rejected')&&replies.some(r=>r.status==='rejected'))throw new Error('跨月邊界尚未完整讀取');
     }
-    return losslessMerge(groups.map(rows=>rows.filter(atEdge)));
+    const [raw,archive,...fallback]=groups.map(rows=>rows.filter(atEdge));
+    const official=losslessMerge([raw,...fallback]);
+    return losslessMerge([official,p79BoundaryArchiveSupplement(official,archive)]);
   }
 
   async function syncMonth(month, options={}){
