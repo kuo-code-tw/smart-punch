@@ -7,7 +7,7 @@ const c=html.indexOf('async function p79QuickScheduleMonth('),d=html.indexOf('\n
 assert(a>=0&&b>a&&c>=0&&d>c);
 function harness(){
  const picker={value:'2026-12'},workspace={innerHTML:'',setAttribute(){}},status={textContent:''},note={textContent:''},range={from:{},to:{}};
- const state={role:'',group:'ALL',dirty:false,saveOK:false,reads:[],syncs:0,aborts:0,scope:0,renders:0};
+ const state={role:'',group:'ALL',dirty:false,saveOK:false,reads:[],syncs:0,aborts:0,scope:0,renders:0,disposed:0};
  const dataset={p79SchedulePage:'daily'},storage=new Map(),map={ALL:true,AQC:true};
  const source={month:'2026-12',kind:'live'};
  const location={href:'https://example.test/schedule/?view=daily',search:'?view=daily',hash:''};
@@ -23,7 +23,7 @@ function harness(){
  scheduleTaipeiTodayKey:()=> '2026-12-01',currentScheduleMonthKey:()=>picker.value,
  flushSchedulePendingWrites:async()=>{if(state.saveOK)state.dirty=false;return state.saveOK},
  showScheduleNotice:()=>{},applyScheduleAttendanceMonthScope(){state.scope++},scheduleMonthBounds:m=>[m+'-01',m+(m==='2026-11'?'-30':'-31')],
- applySchedulePersonnelOverrides(){},p79StartSchedulePreview(m){source.month=m;source.kind='loading'},
+ applySchedulePersonnelOverrides(){},p79DisposeRosterScroll(){state.disposed++},p79ScheduleLastRenderedEvidence:'old',p79StartSchedulePreview(m){source.month=m;source.kind='loading'},
  p79ScheduleReadCanonicalTitlePolicy:async()=>true,
  loadScheduleCloudWithRetry:async()=>{state.reads.push(picker.value);source.kind='live';return true},
  scheduleCanShowLiveAttendance:()=>picker.value==='2026-12',refreshScheduleAttendanceState(){},renderTodaySchedulePanel(){state.renders++},buildRoleTabsAndRender(){},renderRoleScheduleView(){state.renders++},
@@ -32,7 +32,7 @@ function harness(){
  return {api,state,picker,dataset,location,workspace,range,map};
 }
 async function run(){
- let x=harness();await x.api.p79QuickScheduleMonth(-1);assert.equal(x.picker.value,'2026-11');assert.equal(x.dataset.p79SchedulePage,'month');assert.equal(x.state.role,'ALL');assert.equal(x.map.ALL,false);assert.equal(x.range.to.value,'2026-11-30');assert.deepEqual(x.state.reads,['2026-11']);assert.equal(x.location.search,'?view=month');
+ let x=harness();await x.api.p79QuickScheduleMonth(-1);assert.equal(x.picker.value,'2026-11');assert.equal(x.dataset.p79SchedulePage,'month');assert.equal(x.state.role,'ALL');assert.equal(x.state.disposed,1);assert.equal(x.map.ALL,false);assert.equal(x.range.to.value,'2026-11-30');assert.deepEqual(x.state.reads,['2026-11']);assert.equal(x.location.search,'?view=month');
  x.state.role='AQC';x.state.group='B組';await x.api.p79QuickScheduleMonth(-1);assert.equal(x.state.role,'AQC');assert.equal(x.state.group,'B組');assert.equal(x.map.AQC,false);assert.equal(x.picker.value,'2026-10');
  await x.api.p79SelectSchedulePage('daily');assert.equal(x.picker.value,'2026-12');assert.equal(x.dataset.p79SchedulePage,'daily');assert.equal(x.location.search,'?view=daily');assert.equal(x.state.reads.at(-1),'2026-12');
  await x.api.p79QuickScheduleMonth(0);assert.equal(x.dataset.p79SchedulePage,'month','same-month button must still open roster');
