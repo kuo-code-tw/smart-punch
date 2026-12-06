@@ -5804,7 +5804,9 @@ const now = new Date();
         keys.forEach(k=>aliasToIndex.set(k,idx));
       }
     }
-    return result.filter(r=>!isLocallyDeletedAttendanceRecord(r));
+    const safe=result.filter(r=>!isLocallyDeletedAttendanceRecord(r));
+    return typeof window!=='undefined'&&window.P79AttendanceV6?.suppressDateOnlyVersions
+      ?window.P79AttendanceV6.suppressDateOnlyVersions(safe):safe;
   }
 
         function mergeAttendanceRecordCollections(primaryRecords,secondaryRecords){return p79WorkhoursLosslessMerge([primaryRecords,secondaryRecords]);}
@@ -18809,7 +18811,7 @@ document.addEventListener('DOMContentLoaded',()=>{
   void p79OpenLeaveOvertimeHandoff();
 });
 </script>
-<script src="../attendance/v6-engine.js?v=20261101-ship-workday-tooltip&overlap=20261102&punchTime=20261126-v1&correctionLineage=20261201-v3"></script>
+<script src="../attendance/v6-engine.js?v=20261101-ship-workday-tooltip&overlap=20261102&punchTime=20261126-v1&correctionLineage=20261201-v3&precisionMerge=20261206-b01-v1"></script>
 <script src="../assets/port79-schedule-punch-restore.js?v=20261129-shared-rest-audit"></script>
 <script src="../assets/port79-schedule-rest-evidence.js?v=20261129-shared-rest-audit"></script>
 

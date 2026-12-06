@@ -597,6 +597,28 @@
     });
     return snapshots.filter(r=>!superseded.has(r));
   }
+  // An incomplete date-only import can be superseded only by one precise
+  // event with the same ID, worker, direction and calendar date. Reused IDs
+  // and ambiguous multiple times must remain available for review.
+  function suppressDateOnlyVersions(rows){
+    const key=r=>{
+      const recordId=s(r?.id),type=recordType(r),worker=identity(r);
+      const employee=normEmp(r?.empId||r?.['自定義編號']);
+      const time=normalizeTime(r?.timeStr||r?.['出勤時間']);
+      if(!recordId||!worker||type==='OTHER'||!(/^\d{4}\/\d{2}\/\d{2}(?: |$)/.test(time)))return '';
+      return JSON.stringify([recordId,worker,employee,type,time.slice(0,10)]);
+    };
+    const times=new Map();
+    for(const row of rows){
+      const k=key(row);if(!k||!Number.isFinite(ts(row)))continue;
+      if(!times.has(k))times.set(k,new Set());
+      times.get(k).add(normalizeTime(row.timeStr||row['出勤時間']));
+    }
+    return rows.filter(row=>{
+      const time=normalizeTime(row?.timeStr||row?.['出勤時間']);
+      return !/^\d{4}\/\d{2}\/\d{2}$/.test(time)||times.get(key(row))?.size!==1;
+    });
+  }
   function buildShifts(rawRecords){
     const snapshots=(Array.isArray(rawRecords)?rawRecords:[]).map(normalizedRecord);
     // Legacy imports reuse IDs across dates and even across shifts. IDs alone
@@ -741,7 +763,7 @@
     console.info('[PORT79] Attendance V6.0.18 shared corrected-event lineage installed');
     return true;
   }
-  return {MAX_SHIFT_MS,NEAR_DUPLICATE_SIDE_MS,normalizeTime,recordType,identity,isManual,dedupe,accountingDateForSession,shiftWorkdayNote,markOverlappingCompletedSessions,selectNearestShiftOverlaps,buildShifts,install};
+  return {MAX_SHIFT_MS,NEAR_DUPLICATE_SIDE_MS,suppressDateOnlyVersions,normalizeTime,recordType,identity,isManual,dedupe,accountingDateForSession,shiftWorkdayNote,markOverlappingCompletedSessions,selectNearestShiftOverlaps,buildShifts,install};
 });
 if(typeof window!=='undefined'&&window.P79AttendanceV6){window.P79AttendanceV6.install();}
 
