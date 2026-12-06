@@ -18,16 +18,17 @@ assert.equal(next.overtimeDate,day,'second split worker still credits original l
 const start=source.indexOf('   let submissionBusy=false;'),end=source.indexOf('\n   };',start);
 assert(start>=0&&end>start,'production Save handler exists');
 const handler=source.slice(start,end)+'\n   };';
+const dateGuardStart=source.indexOf(' function manualPlanDateIssue('),dateGuardEnd=source.indexOf('\n }',dateGuardStart);assert(dateGuardStart>=0&&dateGuardEnd>dateGuardStart);const dateGuard=source.slice(dateGuardStart,dateGuardEnd+3);
 async function simulate({code='延16-04',mode='success'}={}){
  const bad=['延','延20-24',4,6.02,'24','08','20','24','before','平日延時加班'];
  const good=['延','延16-04',4,6.02,'16','24','24','04','after','平日延時加班'];
  const chosen=code==='延20-24'?bad:good;
  const nodes=new Map(),node=x=>{if(!nodes.has(x))nodes.set(x,{value:'',textContent:'',disabled:false});return nodes.get(x);};
- const el={isConnected:true,open:true,querySelector:node},drafts=[];let validationCalls=0,postCalls=0,posts=[];
+ const el={isConnected:true,open:true,querySelector:node},drafts=[];let validationCalls=0,postCalls=0,leaveReads=0,posts=[];
  const credentials={url:'https://fixture.invalid'};
  const ctx={Promise,Error,JSON,Math,Date,Number,String,Boolean,Object,console,
   crypto:{randomUUID:()=> 'SAME-ID'},setTimeout:callback=>{callback();return 0;},clearTimeout:()=>{},
-  el,editingOriginal:false,prefill:{leaveHandoffId:'L1',date:day,workDate:day,coverDate:day,overtimeDate:day,empId:'FIRST',forEmpId:'LEAVER',expectedSplitRule:split.expectedSplitRule},
+  el,editingOriginal:false,calendarRange:null,planToday:()=> '2026-11-16',isElectionRule:api.isElectionRule,officialOvertimeMonthData:async()=>{leaveReads++;throw Error('unexpected redundant leave read')},prefill:{leaveHandoffId:'L1',date:day,workDate:day,coverDate:day,overtimeDate:day,empId:'FIRST',forEmpId:'LEAVER',expectedSplitRule:split.expectedSplitRule},
   dateInput:node('#p79OtDate'),empSelect:node('#p79OtEmp'),kind:node('#p79OtKind'),select:node('#p79OtCode'),forSelect:node('#p79OtForEmp'),
   selectedRow:()=>chosen,chosenMatchesLeaveSplit:api.chosenMatchesLeaveSplit,independentShiftOvertimeIssue:api.independentShiftOvertimeIssue,verifyPlannedReviewSelection:()=>{},approvedDates:[day],people:[{empId:'FIRST'},{empId:'LEAVER'}],
   prepareSaveValidation:async()=>{validationCalls++;return{cloud:{revision:'rev1',capabilities:{nightCoverOvertimeAccountingV1:true},schedules:[{empId:'FIRST',schedule:{[day]:'中',__meta:{}}}]},rules:{rows:[chosen],config:{}}}},
@@ -47,25 +48,25 @@ async function simulate({code='延16-04',mode='success'}={}){
   }},dispatchEvent:()=>{}}
  };
  ctx.dateInput.value=day;ctx.empSelect.value='FIRST';ctx.forSelect.value='LEAVER';ctx.kind.value='平日延時加班';ctx.select.value='0';node('#p79OtNote').value='';
- vm.createContext(ctx);vm.runInContext(handler,ctx);await node('#p79OtStage').onclick();
- return{ctx,el,status:node('#p79OtStatus').textContent,postCalls,validationCalls,posts,drafts};
+ vm.createContext(ctx);vm.runInContext(dateGuard,ctx);vm.runInContext(handler,ctx);await node('#p79OtStage').onclick();
+ return{ctx,el,status:node('#p79OtStatus').textContent,postCalls,validationCalls,leaveReads,posts,drafts};
 }
 (async()=>{
  let t=await simulate({code:'延20-24'});
  assert.equal(t.postCalls,0);assert.equal(t.validationCalls,1,'a different selected period must undergo fresh official roster checks');
- assert.match(t.status,/正式班表為「中」班/);
+ assert.match(t.status,/正式班表為「中」班/);assert.equal(t.leaveReads,0,'already approved linked date must not trigger redundant month read');
  t=await simulate({mode:'lock-then-ok'});
  assert.equal(t.postCalls,3,'only explicit no-write GAS edit lock triggers bounded retry');
  assert.deepEqual(t.posts,['SAME-ID','SAME-ID','SAME-ID'],'all safe retries preserve the idempotent report identity');
  assert.equal(t.el.open,false,'confirmed save closes after lock release');
  t=await simulate({mode:'lock-forever'});
- assert.equal(t.postCalls,3,'bounded lock retry never loops indefinitely');
- assert.equal(t.el.open,true);assert.match(t.status,/排班編輯鎖仍被占用/);
+ assert.equal(t.postCalls,5,'four retries after initial explicit pre-write refusal, never an infinite loop');assert.deepEqual(t.posts,Array(5).fill('SAME-ID'),'all five attempts preserve the original report identity');
+ assert.equal(t.el.open,true);assert.match(t.status,/本次尚未寫入加班/);assert.match(t.status,/已保留原申報資料與 ID/);
  assert.equal(t.drafts.length,1,'draft survives lock refusal');
  t=await simulate({mode:'unknown'});
  assert.equal(t.postCalls,1,'unknown write results must NEVER be submitted twice');
  assert.equal(t.el.open,true);assert.match(t.status,/結果尚未確認/);
- assert(source.includes('if(prefill.leaveHandoffId){\n     const approvedDate='),'linked handoff skips optional stale 16-second monthly lookup');
+ assert.equal(t.leaveReads,0,'approved linked handoff does not perform redundant leave lookup');
  new vm.Script(source);
  console.log('PASS linked leave handoff: correct 24–04 four-hour slot, 04–08 next-day credit, skip redundant leave abort; pre-write edit lock retry only, never unknown writes');
 })().catch(e=>{console.error(e);process.exitCode=1});

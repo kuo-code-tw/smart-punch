@@ -10,7 +10,7 @@ function functionSource(name,next){
   return html.slice(start,end);
 }
 const getNoPunch=functionSource('p79ScheduleNoPunchRest','    // Rest totals must');
-const getResolver=functionSource('p79ScheduleDisplayDay','    // On-demand full staff check');
+const getResolver=require('./helpers/schedule-functions.cjs').displayDependencies(html)+'\n'+functionSource('p79ScheduleDisplayDay','    // On-demand full staff check');
 const original={E1:{'2026-10-01':'早','2026-10-30':'晚'}};
 const meta={E1:{}};
 const env={

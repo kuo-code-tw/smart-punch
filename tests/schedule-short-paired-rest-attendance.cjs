@@ -44,6 +44,7 @@ c.p79ScheduleRestBalance=()=>({ledger:[]});
 c.p79TyphoonDates=()=>[];c.scheduleTaipeiTodayKey=()=>day(27);
 c.p79ScheduleNoPunchRest=()=>false;c.p79CoverageShift=()=>'';c.p79SubstituteShiftLabel=()=>'';c.p79ScheduleSpecialNoPunchCode=()=>'';c.p79ScheduleLeaveExportCode=()=>'';c.scheduleLeaveTypeText=()=>'';c.P79SpecialOvertime={electionDates:()=>[]};
 c.p79EmploymentStartDate=()=>'';c.p79MonthlyRestContext={employmentStart:()=>''};
+vm.runInContext(require('./helpers/schedule-functions.cjs').displayDependencies(html),c);
 for(const name of ['p79ScheduleHasVerifiedPunch','p79VisibleRestKind','p79ScheduleDisplayContext','p79ScheduleDisplayDay','p79RestAutomaticExcludedDates'])
  vm.runInContext(extract(name),c);
 (async()=>{
@@ -63,7 +64,10 @@ for(const name of ['p79ScheduleHasVerifiedPunch','p79VisibleRestKind','p79Schedu
  }
  const unpaired=c.p79ScheduleDisplayDay(people[2],day(11));
  assert.equal(unpaired.verifiedRestAttendance,false);
- assert.equal(unpaired.shownShift,'例','one IN cannot overwrite original rest category');
+ assert.equal(unpaired.shownShift,'打卡待核','a single verified IN remains pending, never confirmed work or rest');
+ assert.equal(unpaired.punchPending,true);
+ assert.equal(rosters.E3[day(11)],'休','single punch cannot overwrite original roster');
+ assert.equal(rosters.E3.__meta[day(11)].restCategory,'例','original statutory allocation is preserved for review');
  const attendancePairs=[
   {empId:'E1',date:day(11),start:ts(recs[0]),end:ts(recs[1])},
   {empId:'E2',date:day(27),start:ts(recs[2]),end:ts(recs[3])}

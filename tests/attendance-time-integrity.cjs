@@ -12,22 +12,48 @@ for(const groups of [[[damaged],[full]],[[full],[damaged]]]){
  let rows=c.losslessMerge(groups);assert.equal(rows.length,1);assert.equal(rows[0].timeStr,full.timeStr);
  for(let i=0;i<3;i++){rows=c.losslessMerge([[damaged],rows]);assert.equal(rows[0].timeStr,full.timeStr);}
 }
+// Run actual merge on BOTH pages, including ambiguity, identity and direction.
+const work=fs.readFileSync('work-hours/index.html','utf8');
+const ws=work.indexOf('  function p79WorkhoursStableAliasKeys('),we=work.indexOf('        // 純陣列版本',ws);
+assert(ws>=0&&we>ws);vm.runInContext(work.slice(ws,we),c);
+for(const merge of [c.losslessMerge,c.p79WorkhoursLosslessMerge]){
+ const original=JSON.stringify([full,damaged]);
+ for(const groups of [[[damaged],[full]],[[full],[damaged]]]){
+  const result=merge(groups);assert.equal(result.length,1);assert.equal(result[0].timeStr,full.timeStr);
+ }
+ assert.equal(JSON.stringify([full,damaged]),original,'never mutate the original records');
+ const second={...full,timeStr:'2026/10/10 15:35'};
+ assert.equal(merge([[full,second],[damaged]]).length,3,'ambiguous reused ID stays visible');
+ for(const other of [{...full,timeStr:'2026/10/11 23:35'},{...full,empId:'DIFFERENT'},{...full,status:'OUT'},{...full,attNo:'different'}])
+  assert.equal(merge([[other],[damaged]]).length,2,'different date, identity or direction cannot supply precision');
+ assert.equal(merge([[full],[{...damaged,sourceEventKey:'A'}],[{...full,sourceEventKey:'B'}]]).some(r=>r.timeStr===damaged.timeStr),true,'untagged duplicate must not conceal conflicting source provenance');
+ assert.equal(merge([[{...full,sourceEventKey:'B'}],[{...damaged,sourceEventKey:'A'}]]).length,2,'conflicting provenance remains unresolved');
+ assert.equal(merge([[full],[{...full,timeStr:'2026/10/10 25:00'}]]).length,2,'invalid timed row is not a date-only correction');
+}
 assert.equal(c.preferCanonicalAttendanceRecord(full,damaged),true);
 assert.equal(c.preferCanonicalAttendanceRecord(damaged,full),false);
 const midnight={...full,timeStr:'2026/10/10 00:00',manuallyEditedAt:damaged.manuallyEditedAt};
 assert.equal(c.chooseBetter(full,midnight).timeStr,midnight.timeStr,'genuine explicitly timed newer edit wins');
-for(const other of [{...damaged,attNo:'other'},{...damaged,status:'OUT'},{...damaged,id:'other'}])assert.equal(c.p79AttendancePreciseVersion(full,other),null,'cannot infer from another event');
+for(const other of [{...damaged,attNo:'other'},{...damaged,status:'OUT'},{...damaged,id:'other'},{...damaged,timeStr:'2026/10/11'},{...damaged,empId:'E2',attNo:'292',sourceEventKey:'other'}])assert.equal(c.p79AttendancePreciseVersion({...full,empId:'E1'},other),null,'cannot infer from another event');
 const core=fs.readFileSync('assets/port79-attendance-core.js','utf8');
 const ds=core.indexOf('function mergeDeltaEvent(event){'),de=core.indexOf('\nasync function pollDelta(',ds);
 Object.assign(c,{records:[full],confirmCloudRecord:()=>{},pendingForId:()=>false});vm.runInContext(core.slice(ds,de),c);
-assert.equal(c.mergeDeltaEvent({kind:'upsert',record:damaged}),true);assert.equal(c.records[0].timeStr,full.timeStr);
+assert.equal(c.mergeDeltaEvent({kind:'upsert',record:damaged}),false,'inferior duplicate must not trigger a changed-data refresh');assert.deepEqual(c.records,[full]);assert.equal(c.records[0].timeStr,full.timeStr);
 c.mergeDeltaEvent({kind:'upsert',record:midnight});assert.equal(c.records[0].timeStr,midnight.timeStr);
+const first={...full,empId:'E1'},foreign={...first,empId:'E2',attNo:'293'},nextDay={...first,timeStr:'2026/10/11 23:35'};
+c.records=[first];c.mergeDeltaEvent({kind:'upsert',record:foreign});c.mergeDeltaEvent({kind:'upsert',record:nextDay});
+assert.equal(c.records.length,3,'same ID on another day or employee must not overwrite history');
+assert(c.records.some(r=>r.empId==='E1'&&r.timeStr===first.timeStr));
+const splitFirst={...first,timeStr:'2026/10/10 07:35'},splitSecond={...first,timeStr:'2026/10/10 15:35'};
+c.records=[splitFirst,splitSecond];c.mergeDeltaEvent({kind:'upsert',record:{...splitSecond,note:'verified delta'}});
+assert.equal(c.records[0].timeStr,splitFirst.timeStr);assert.equal(c.records[1].note,'verified delta','unique exact time chooses correct reused-ID shift');
+
 const engine=require('../attendance/v6-engine.js');
 assert.equal(engine.normalizeTime('2026/10/10'),'2026/10/10');
 let rows=engine.buildShifts([damaged,{...full,id:'out',status:'OUT',timeStr:'2026/10/11 07:51'}]);
 assert.equal(rows.length,2);assert(rows.some(r=>r.timePrecisionIssue&&r.clockIn.timeStr==='2026/10/10'));assert(!rows.some(r=>r.clockIn&&r.clockOut));
 rows=engine.buildShifts([full,{...full,id:'out',status:'OUT',timeStr:'2026/10/11 07:51'}]);assert.equal(rows.length,1);assert(rows[0].clockIn&&rows[0].clockOut);
-rows=engine.buildShifts([{...full,timeStr:'2026/10/11 00:00'},{...full,id:'out',status:'OUT',timeStr:'2026/10/11 07:51'}]);assert.equal(rows.length,1);assert.equal(rows[0].dateKey,'2026-10-11');
+rows=engine.buildShifts([{...full,timeStr:'2026/10/11 00:00'},{...full,id:'out',status:'OUT',timeStr:'2026/10/11 07:51'}]);assert.equal(rows.length,1);assert.equal(rows[0].dateKey,'2026-10-10','completed 00:00–07:51 shift follows the existing all-staff pre-08:00 previous-workday rule');assert.equal(rows[0].accountingDateKey,'2026-10-10');assert.equal(rows[0].actualDateKey,'2026-10-11','physical punch date must remain unchanged');assert.equal(rows[0].clockIn.timeStr,'2026/10/11 00:00:00');assert.equal(rows[0].clockOut.timeStr,'2026/10/11 07:51:00');assert.equal(rows[0].workDateAdjusted,true);
 for(const bad of ['2026/02/30 07:51','2026/10/10 25:00'])assert(engine.buildShifts([{...full,timeStr:bad}])[0].timePrecisionIssue);
 console.log('PASS precise source preserved through month/canonical/delta merges and repeated pulls; newer genuine midnight edit, cross-day pairing and damaged-row visibility; no cloud writes');
 

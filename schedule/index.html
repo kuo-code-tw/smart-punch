@@ -1536,7 +1536,7 @@ html.dark #app-main-container .p79-month-schedule-table .p79-shift-select.p79-su
 @media(max-width:1050px){#p79ScheduleQuickBar{grid-template-columns:minmax(0,1fr)!important}#p79ScheduleQuickBar .p79-quick-month,#p79ScheduleQuickBar .p79-quick-actions{grid-column:1!important;justify-content:flex-start!important}#p79ScheduleQuickBar .p79-quick-actions{grid-row:2!important}#p79ScheduleQuickBar .p79-official-message{grid-row:3!important}#p79ScheduleQuickBar .p79-quick-guide{grid-row:4!important}}
 @media(max-width:600px){#p79ScheduleQuickBar{padding:8px!important}#p79ScheduleQuickBar .p79-quick-actions>button{font-size:11px!important;padding:5px 8px!important}#p79ScheduleQuickBar .p79-quick-legend>div{right:auto!important;left:0!important}}
 </style><link rel="stylesheet" href="../assets/port79-org-context.css?v=20261112-unified-v1">
-<script src="../assets/port79-org-context.js?v=20261206-hr-catalog-v1"></script>
+<script src="../assets/port79-org-context.js?v=20261206-hr-hidden-v2"></script>
 <style id="p79-schedule-two-page-design-v1">
 /* Two URLs, one live scheduler: only presentation changes. Do not duplicate
    schedule state, IndexedDB, cloud save, attendance or editor-lock handlers. */
@@ -10043,6 +10043,23 @@ async function p79SaveScheduleOvertimeDraft(draft){
         throw Error('正式雲端班表未完成核對，不可匯出備援或快取');
       if(p79ScheduleGroupHistoryUnverifiedMonth===requestedMonth)throw Error('班表組別歷史尚未核對');
       if(!configured)throw Error('正式排班設定未完成核對');
+      // The export model merges rows for display. Refuse ambiguous official
+      // versions before exporting: never let last-row-wins silently replace a
+      // person's roster, group, or overtime metadata in a financial report.
+      const verifyRosterVersions=()=>{
+        const canonical=value=>Array.isArray(value)?value.map(canonical):
+          value&&typeof value==='object'?Object.fromEntries(Object.keys(value).sort().map(key=>[key,canonical(value[key])])):value;
+        const versions=new Map();
+        for(const row of p79ScheduleCloudRows){
+          const id=String(row.empId||'').trim().toUpperCase();
+          if(!id)continue;
+          if(String(row.month||requestedMonth)!==requestedMonth)throw Error('正式排班包含其他月份，已停止匯出');
+          const signature=JSON.stringify(canonical([row.role||'',row.group||'',row.order??null,row.schedule||{}]));
+          if(versions.has(id)&&versions.get(id)!==signature)throw Error('員工 '+id+' 的正式排班有不同版本，已停止匯出');
+          versions.set(id,signature);
+        }
+      };
+      verifyRosterVersions();
       const hasSpecial=p79TyphoonDates().some(d=>d.startsWith(requestedMonth+'-'))||
         (window.P79SpecialOvertime?.electionDates?.()||[]).some(d=>d.startsWith(requestedMonth+'-'));
       if(!p79SpecialOvertimeRulesReady)throw Error('正式加班規則未完成核對');
@@ -10053,7 +10070,8 @@ async function p79SaveScheduleOvertimeDraft(draft){
       if(token!==currentPort79SsoToken()||requestedMonth!==currentScheduleMonthKey()||!p79ScheduleHasOfficialData())
         throw Error('排班登入或月份已變更');
       return {month:requestedMonth,token,build(allowedIds){
-        if(token!==currentPort79SsoToken()||!p79ScheduleHasOfficialData())throw Error('排班登入已變更');
+        if(token!==currentPort79SsoToken()||requestedMonth!==currentScheduleMonthKey()||!p79ScheduleHasOfficialData()||p79ScheduleSourceState.month!==requestedMonth||p79ScheduleSourceState.kind!=='live'||p79ScheduleSourceState.error)throw Error('排班登入、月份或正式資料狀態已變更，請重新匯出');
+        verifyRosterVersions();
         if(!Array.isArray(allowedIds))throw Error('缺少考勤匯出人員範圍');
         const ids=new Set(allowedIds.map(id=>String(id).trim().toUpperCase()));
         const selected=employees.filter(emp=>ids.has(String(emp.id).trim().toUpperCase()));

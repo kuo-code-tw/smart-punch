@@ -1114,7 +1114,7 @@ html.dark body[data-p79-system="attendance"] #adminRecordsTableBody tr td[data-p
 }
 </style>
 <link rel="stylesheet" href="../assets/port79-org-context.css?v=20261112-unified-v1">
-<script src="../assets/port79-org-context.js?v=20261206-hr-catalog-v1"></script>
+<script src="../assets/port79-org-context.js?v=20261206-hr-hidden-v2"></script>
 <script defer src="../assets/port79-hover-notes.js?v=20261125-hover-v1"></script>
 <script src="../assets/port79-session-audit.js?v=1"></script>
 </head>
@@ -2204,7 +2204,7 @@ html.dark body[data-p79-system="attendance"] #adminRecordsTableBody tr td[data-p
                 <p class="text-[11px] text-slate-500 mt-2">日期範圍套用考勤紀錄；排班表使用與排班系統相同的整月欄位（工號、姓名、職稱、組別、排班屬性及當月每日班別）。跨月班次保留原始打卡時間。</p>
             </div>
 
-            <label class="flex items-center gap-3 rounded-xl border border-indigo-100 p-3 text-sm"><input id="exportPreferCache" type="checkbox" checked class="w-4 h-4">優先使用本機快取（含已連接的電腦資料夾）</label>
+            <label class="flex items-center gap-3 rounded-xl border border-indigo-100 p-3 text-sm"><input id="exportPreferCache" type="checkbox" checked class="w-4 h-4">優先使用本機快取（單獨匯出考勤；合併正式排班使用最新雲端資料）</label>
             <p class="text-[11px] text-slate-500">勾選後考勤優先使用通過完整性及異動檢查的本機快取，缺少才向雲端讀取。若同時匯出排班，正式班表仍讀取最新雲端資料；考勤快取時間將另列於工作表。若需兩者皆為最新資料，請取消勾選。</p>
             <label class="flex items-center gap-3 rounded-xl border border-indigo-100 p-3 text-sm"><input id="exportIncludeSchedule" type="checkbox" class="w-4 h-4">一併匯出正式排班表（直接採用排班系統完整時段班表）</label>
             <div class="flex flex-wrap items-center justify-between gap-2">
@@ -9442,12 +9442,17 @@ async function loadAttendanceCoreSyncData(showMessage = false) {
             const jobTitleEl = document.getElementById('leaveBalanceJobTitleFilter');
             if (!jobTitleEl) return;
             const currentJobTitle = jobTitleEl.value || 'ALL';
-            const jobTitles = [...new Set(getAdminVisibleEmployees()
+            const jobTitles = (typeof window!=='undefined'&&window.p79OrgScope?.jobTitleChoices?window.p79OrgScope.jobTitleChoices([...new Set(getAdminVisibleEmployees()
                 .filter(emp => emp.leaveBalance && Number.isFinite(Number(emp.leaveBalance.remaining)))
                 .filter(emp => company === 'ALL' || getLeaveBalanceCompany(emp) === company)
                 .filter(emp => dept === 'ALL' || String(emp.dept || emp.leaveBalance.sourceDept || '') === dept)
                 .map(emp => String(emp.jobTitle || emp.deptDetail || '')).filter(Boolean))]
-                .sort((a, b) => a.localeCompare(b, 'zh-Hant'));
+                .sort((a, b) => a.localeCompare(b, 'zh-Hant'))):([...new Set(getAdminVisibleEmployees()
+                .filter(emp => emp.leaveBalance && Number.isFinite(Number(emp.leaveBalance.remaining)))
+                .filter(emp => company === 'ALL' || getLeaveBalanceCompany(emp) === company)
+                .filter(emp => dept === 'ALL' || String(emp.dept || emp.leaveBalance.sourceDept || '') === dept)
+                .map(emp => String(emp.jobTitle || emp.deptDetail || '')).filter(Boolean))]
+                .sort((a, b) => a.localeCompare(b, 'zh-Hant'))));
             jobTitleEl.innerHTML = '<option value="ALL">全部職稱</option>' + jobTitles.map(v => `<option value="${v}">${v}</option>`).join('');
             jobTitleEl.value = jobTitles.includes(currentJobTitle) ? currentJobTitle : 'ALL';
             if (shouldRender) renderAdminLeaveBalanceTable();
@@ -12063,12 +12068,17 @@ async function loadAttendanceCoreSyncData(showMessage = false) {
             const jobSelect = document.getElementById('manualLeaveJobTitle');
             if (!jobSelect) return;
             const currentJob = jobSelect.value || 'ALL';
-            const jobTitles = [...new Set(getManualLeaveVisibleEmployees()
+            const jobTitles = (typeof window!=='undefined'&&window.p79OrgScope?.jobTitleChoices?window.p79OrgScope.jobTitleChoices([...new Set(getManualLeaveVisibleEmployees()
                 .filter(emp => company === 'ALL' || getManualLeaveEmployeeCompany(emp) === company)
                 .filter(emp => dept === 'ALL' || String(emp.dept || '一般') === dept)
                 .map(emp => String(emp.jobTitle || emp.deptDetail || '未設定').trim())
                 .filter(Boolean))]
-                .sort((a, b) => a.localeCompare(b, 'zh-Hant', { numeric: true }));
+                .sort((a, b) => a.localeCompare(b, 'zh-Hant', { numeric: true }))):([...new Set(getManualLeaveVisibleEmployees()
+                .filter(emp => company === 'ALL' || getManualLeaveEmployeeCompany(emp) === company)
+                .filter(emp => dept === 'ALL' || String(emp.dept || '一般') === dept)
+                .map(emp => String(emp.jobTitle || emp.deptDetail || '未設定').trim())
+                .filter(Boolean))]
+                .sort((a, b) => a.localeCompare(b, 'zh-Hant', { numeric: true }))));
             jobSelect.innerHTML = '<option value="ALL">全部職稱</option>' + jobTitles.map(job => `<option value="${escapeHtml(job)}">${escapeHtml(job)}</option>`).join('');
             jobSelect.value = jobTitles.includes(currentJob) ? currentJob : 'ALL';
             refreshManualLeaveEmployees();
@@ -13106,7 +13116,7 @@ async function loadAttendanceCoreSyncData(showMessage = false) {
             if (deptFilter !== 'ALL') {
                 filteredEmps = filteredEmps.filter(e => (e.dept || '一般') === deptFilter);
             }
-            const jobTitles = [...new Set(filteredEmps.map(e => String(e.jobTitle || e.deptDetail || '未設定')).filter(Boolean))].sort((a, b) => a.localeCompare(b, 'zh-Hant'));
+            const jobTitles = (typeof window!=='undefined'&&window.p79OrgScope?.jobTitleChoices?window.p79OrgScope.jobTitleChoices([...new Set(filteredEmps.map(e => String(e.jobTitle || e.deptDetail || '未設定')).filter(Boolean))].sort((a, b) => a.localeCompare(b, 'zh-Hant')),deptFilter==='ALL'):([...new Set(filteredEmps.map(e => String(e.jobTitle || e.deptDetail || '未設定')).filter(Boolean))].sort((a, b) => a.localeCompare(b, 'zh-Hant'))));
             jobTitleSelect.innerHTML = '<option value="ALL">全部職稱</option>' + jobTitles.map(value => `<option value="${escapeHtml(value)}">${escapeHtml(value)}</option>`).join('');
             jobTitleSelect.value = jobTitles.includes(currentJobTitle) ? currentJobTitle : 'ALL';
             const jobTitleFilter = jobTitleSelect.value || 'ALL';
@@ -13657,6 +13667,18 @@ function getManualPairRecordAnchor(record) {
             const sameId = String(current.id || '').trim() && String(current.id) === String(candidate.id);
             const sameSource = String(current.sourceEventKey || '').trim() && String(current.sourceEventKey) === String(candidate.sourceEventKey);
             if (!sameId && !sameSource) return null;
+            const emp=r=>String(r.empId||'').trim().toUpperCase(),att=r=>String(r.attNo||'').trim().toUpperCase();
+            if(emp(current)&&emp(candidate)&&emp(current)!==emp(candidate))return null;
+            if(att(current)&&att(candidate)&&att(current)!==att(candidate))return null;
+            if(current.sourceEventKey&&candidate.sourceEventKey&&!sameSource)return null;
+            const day=r=>{
+                const m=String(r.timeStr||'').trim().match(/^(\d{3,4})[-/](\d{1,2})[-/](\d{1,2})/);
+                if(!m)return '';
+                const y=Number(m[1])+(Number(m[1])<1911?1911:0),month=Number(m[2]),d=Number(m[3]);
+                const v=new Date(Date.UTC(y,month-1,d));
+                return v.getUTCFullYear()===y&&v.getUTCMonth()===month-1&&v.getUTCDate()===d?v.toISOString().slice(0,10):'';
+            };
+            if(!day(current)||day(current)!==day(candidate))return null;
             const precise = r => /(?:\s|T)\d{1,2}:\d{2}(?::\d{2}(?:\.\d+)?)?(?:Z|[+-]\d{2}:?\d{2})?$/.test(String(r.timeStr || '').trim());
             const a = precise(current), b = precise(candidate);
             if (a === b) return null;
@@ -17779,7 +17801,8 @@ function getManualPairRecordAnchor(record) {
             const select=document.getElementById('addModalJobSelect');if(!select)return;
             const selected=preferred||select.value;
             // 不再受部門限制；由全部可操作員工統一建立職稱清單。
-            const jobs=[...new Set(getAdminAttendanceEmployees().map(p79AddJob))].sort(p79AddStrokeSorter.compare);
+            const rawJobs=[...new Set(getAdminAttendanceEmployees().map(p79AddJob))];
+            const jobs=(typeof window!=='undefined'&&window.p79OrgScope?.jobTitleChoices?window.p79OrgScope.jobTitleChoices(rawJobs):rawJobs).sort(p79AddStrokeSorter.compare);
             select.innerHTML='<option value="">全部職稱</option>'+jobs.map(v=>'<option value="'+escapeHtml(v)+'">'+escapeHtml(v)+'</option>').join('');
             if(jobs.includes(selected))select.value=selected;
         }
@@ -18658,7 +18681,8 @@ function getManualPairRecordAnchor(record) {
             replaceOvertimeOptions(deptEl, '全部部門', scopedRows.map(row => row.dept).sort((a, b) => a.localeCompare(b, 'zh-Hant')));
             if (deptEl.value !== 'ALL') scopedRows = scopedRows.filter(row => row.dept === deptEl.value);
             const rosterJobs=(typeof getAdminVisibleEmployees==='function'?getAdminVisibleEmployees():[]).filter(e=>deptEl.value==='ALL'||String(e.dept||'一般')===deptEl.value).map(e=>String(e.jobTitle||e.deptDetail||'').trim()).filter(Boolean);
-            replaceOvertimeOptions(jobEl, '全部職稱', [...new Set([...scopedRows.map(row=>row.jobTitle),...rosterJobs].filter(Boolean))].sort((a,b)=>a.localeCompare(b,'zh-Hant')));
+            const rawJobOptions=[...new Set([...scopedRows.map(row=>row.jobTitle),...rosterJobs].filter(Boolean))].sort((a,b)=>a.localeCompare(b,'zh-Hant'));
+            replaceOvertimeOptions(jobEl, '全部職稱', typeof window!=='undefined'&&window.p79OrgScope?.jobTitleChoices?window.p79OrgScope.jobTitleChoices(rawJobOptions,deptEl.value==='ALL'):rawJobOptions);
             if (jobEl.value !== 'ALL') scopedRows = scopedRows.filter(row => row.jobTitle === jobEl.value);
             const nameMap = new Map();
             scopedRows.forEach(row => nameMap.set(String(row.empId), row.name));
@@ -18788,6 +18812,7 @@ function getManualPairRecordAnchor(record) {
                 items.forEach(item => {
                     const value = String(valueGetter(item) || '').trim();
                     if (!value || seen.has(value)) return;
+                    if(element===jobEl&&typeof window!=='undefined'&&window.p79OrgScope?.isJobTitleVisible&&!window.p79OrgScope.isJobTitleVisible(value))return;
                     seen.add(value);
                     unique.push({ value, label: String(labelGetter(item) || value) });
                 });
@@ -19047,7 +19072,8 @@ function p79EmployeeDateEligible(emp,date) {
             setOptions(deptEl, '全部部門', visibleEmployees.map(e => String(e.dept || '一般')));
             const selectedDept = deptEl.value || 'ALL';
             const departmentEmployees = visibleEmployees.filter(e => selectedDept === 'ALL' || String(e.dept || '一般') === selectedDept);
-            setOptions(jobTitleEl, '全部職稱', departmentEmployees.map(e => String(e.jobTitle || e.deptDetail || '')).filter(Boolean));
+            const rawJobTitles=departmentEmployees.map(e => String(e.jobTitle || e.deptDetail || '')).filter(Boolean);
+            setOptions(jobTitleEl, '全部職稱', typeof window!=='undefined'&&window.p79OrgScope?.jobTitleChoices?window.p79OrgScope.jobTitleChoices(rawJobTitles,selectedDept==='ALL'):rawJobTitles);
             const selectedJobTitle = jobTitleEl.value || 'ALL';
             const jobEmployees = departmentEmployees.filter(e => selectedJobTitle === 'ALL' || String(e.jobTitle || e.deptDetail || '') === selectedJobTitle);
             setOptions(nameEl, '全部姓名', jobEmployees.map(e => String(e.name || '')).filter(Boolean));
@@ -23015,7 +23041,12 @@ function p79EmployeeDateEligible(emp,date) {
                 const allowed=new Set(allowedIds.map(id=>String(id).trim().toUpperCase()));
                 const days=new Date(Number(month.slice(0,4)),Number(month.slice(5)),0).getDate();
                 const headers=['工號','姓名','職稱','組別','排班屬性',...Array.from({length:days},(_,i)=>String(i+1))];
-                if(JSON.stringify(report.headers)!==JSON.stringify(headers)||report.rows.some(row=>!allowed.has(String(row['工號']).trim().toUpperCase())||headers.some(h=>!Object.prototype.hasOwnProperty.call(row,h))))throw Error('正式排班匯出欄位或人員範圍不符');
+                const seen=new Set();
+                if(JSON.stringify(report.headers)!==JSON.stringify(headers)||report.rows.some(row=>{
+                    const id=String(row?.['工號']||'').trim().toUpperCase();
+                    if(!id||!allowed.has(id)||seen.has(id)||headers.some(h=>!Object.prototype.hasOwnProperty.call(row,h)))return true;
+                    seen.add(id);return false;
+                }))throw Error('正式排班匯出欄位或人員範圍不符');
                 return report;
             }finally{
                 clearTimeout(timer);clearInterval(poll);frame.remove();
@@ -23126,9 +23157,27 @@ function p79EmployeeDateEligible(emp,date) {
             const dateLabel=start+'_'+end;
             const includeSchedule=document.getElementById('exportIncludeSchedule')?.checked===true;
             if(includeSchedule&&!p79RequireScheduleExport())return;
-            const preferCache=document.getElementById('exportPreferCache')?.checked!==false,sources=[];
+            // A combined workbook must use the same current official source
+            // for attendance and roster, not a stale cached punch snapshot.
+            const cacheRequested=document.getElementById('exportPreferCache')?.checked!==false;
+            const preferCache=!includeSchedule&&cacheRequested,sources=[];
+            const rosterIds=()=>[...new Set(getAdminAttendanceEmployees()
+                .filter(emp=>canCurrentAdminViewDataRow(emp))
+                .map(emp=>String(emp.empId||'').trim().toUpperCase())
+                .filter(id=>id&&id!=='ADMIN'&&(companyFilter==='ALL'||(id.match(/^([A-Z]+)/)?.[1]||'')===companyFilter)))].sort();
+            const requestedRosterIds=includeSchedule?rosterIds():[];
+            const selectionKey=()=>JSON.stringify([
+                document.getElementById('exportCompanyFilter')?.value||'ALL',
+                document.getElementById('exportAttendanceMonth')?.value||'',
+                document.getElementById('exportAttendanceStart')?.value||'',
+                document.getElementById('exportAttendanceEnd')?.value||'',
+                document.getElementById('exportIncludeSchedule')?.checked===true,
+                document.getElementById('exportPreferCache')?.checked!==false,
+                Array.from(document.querySelectorAll('.export-field-checkbox')).filter(cb=>cb.checked).map(cb=>[cb.value,cb.getAttribute('data-label')])
+            ]);
+            const requestedSelection=selectionKey();
             const exportCredential=getAttendanceEmployeeMasterToken(),exportViewer=window.Port79DataCache?.viewerKey?.(),exportScopeKey=JSON.stringify(window.p79OrgScope?.selection?.()||{}),exportSuper=isCurrentViewerSuperAdmin(),exportLoggedIn=isAdminLoggedIn;
-            const guard=()=>{if(exportCredential!==getAttendanceEmployeeMasterToken()||exportViewer!==window.Port79DataCache?.viewerKey?.()||exportScopeKey!==JSON.stringify(window.p79OrgScope?.selection?.()||{})||exportSuper!==isCurrentViewerSuperAdmin()||exportLoggedIn!==isAdminLoggedIn||!requireAdminAction('attendanceExport','匯出考勤')||(includeSchedule&&!p79RequireScheduleExport()))throw Error('登入、權限或篩選條件已變更，請重新匯出');};
+            const guard=()=>{if(exportCredential!==getAttendanceEmployeeMasterToken()||exportViewer!==window.Port79DataCache?.viewerKey?.()||exportScopeKey!==JSON.stringify(window.p79OrgScope?.selection?.()||{})||exportSuper!==isCurrentViewerSuperAdmin()||exportLoggedIn!==isAdminLoggedIn||requestedSelection!==selectionKey()||!requireAdminAction('attendanceExport','匯出考勤')||(includeSchedule&&(!p79RequireScheduleExport()||JSON.stringify(requestedRosterIds)!==JSON.stringify(rosterIds()))))throw Error('登入、權限或篩選條件已變更，請重新匯出');};
             const readOptions={preferCache,sources,start,end,onMonth:(key,count)=>update('已讀取 '+key+'：'+count+' 筆（'+(sources.find(item=>item.month===key)?.source||'考勤')+'），正在準備其餘資料…'),onPairing:count=>update('正在建立跨日考勤配對：'+count+' 筆原始打卡…'),onFallback:(key,reason)=>update(key+' '+reason+'…')};
             update((preferCache?'正在優先讀取本機快取，缺少資料才讀取雲端：':'正在讀取雲端最新資料：')+exportMonth+' 考勤'+(includeSchedule?'與排班':'')+'（連線逾時會顯示錯誤，不會無限等待）…');
             let [exportScope]=await Promise.all([
@@ -23148,7 +23197,7 @@ function p79EmployeeDateEligible(emp,date) {
             }
             if(!exportScope.records.length&&!includeSchedule){
                 const detail='未產生檔案：'+start+' 至 '+end+'｜當月原始考勤 '+exportScope.centerCount+' 筆（含跨月邊界共 '+exportScope.source.length+' 筆）｜所選日期配對後 0 筆。'+(exportScope.centerCount?'請核對日期範圍及原始打卡的身分、狀態與配對。':'雲端未回傳當月考勤，請核對月份及考勤來源。');
-                update(detail);showToast('所選日期無可匯出考勤，請查看視窗內的資料核對說明','warning');return;
+                update(detail);showToast(exportMonth+' 所選日期無可匯出考勤，請查看視窗內的資料核對說明','warning');return;
             }
             update('正在建立員工身分索引…');
             await new Promise(resolve=>setTimeout(resolve,0));guard();
@@ -23168,10 +23217,9 @@ function p79EmployeeDateEligible(emp,date) {
             XLSX.utils.book_append_sheet(workbook, worksheet, '考勤紀錄');
             if(includeSchedule){
                 update('正在讀取排班系統最新正式班表（整月、完整加班時段）…');
-                const people=getAdminAttendanceEmployees().filter(emp=>companyFilter==='ALL'||String(emp.empId||'').toUpperCase().startsWith(companyFilter));
-                if(!requireAdminAction('attendanceExport','匯出考勤')||!p79RequireScheduleExport())return;
-                const report=await p79ReadOfficialRosterExport(exportMonth,people.map(emp=>emp.empId));
-                if(!requireAdminAction('attendanceExport','匯出考勤')||!p79RequireScheduleExport())return;
+                guard();
+                const report=await p79ReadOfficialRosterExport(exportMonth,requestedRosterIds);
+                guard();
                 const scheduleSheet=XLSX.utils.json_to_sheet(report.rows,{header:report.headers,skipHeader:false});
                 scheduleSheet['!cols']=[16,12,12,10,14,...Array(report.headers.length-5).fill(6)].map(wch=>({wch}));
                 for(const note of report.notes){
@@ -24251,10 +24299,48 @@ window.p79AttendanceRecordCounts = function(){
     return score(candidate)>score(current)?candidate:current;
   }
   function losslessMerge(groups){
+    const normalizedGroups=groups.map(group=>normRows(group));
+    // Match a damaged DATE-ONLY version to exactly one valid timed event.
+    // Imported IDs can repeat even within a day: never collapse timed versions
+    // by ID alone, and do not infer a time from an ambiguous candidate set.
+    const rows=normalizedGroups.flat();
+    const identity=r=>JSON.stringify([String(r.empId||'').trim().toUpperCase(),String(r.attNo||'').trim().toUpperCase()]);
+    const dateTime=r=>{
+      const match=String(r.timeStr||'').trim().match(/^(\d{4})[-/](\d{1,2})[-/](\d{1,2})(?:[ T](\d{1,2}):(\d{2})(?::(\d{2}))?)?$/);
+      if(!match)return null;
+      const [y,m,d,h,min,sec]=match.slice(1).map(Number);
+      const day=new Date(Date.UTC(y,m-1,d));
+      if(day.getUTCFullYear()!==y||day.getUTCMonth()!==m-1||day.getUTCDate()!==d)return null;
+      if(match[4]!==undefined&&(h>23||min>59||(sec||0)>59))return null;
+      return {day:day.toISOString().slice(0,10),time:match[4]===undefined?null:h*3600+min*60+(sec||0)};
+    };
+    const key=(r,v)=>{
+      const id=String(r.id??'').trim(),type=getAttendanceRecordType(r);
+      if(!id||!v||type==='OTHER'||!String(r.empId||r.attNo||'').trim())return '';
+      return JSON.stringify([identity(r),type,id,v.day]);
+    };
+    const candidates=new Map(),parsed=new Map();
+    for(const r of rows){
+      const v=dateTime(r);parsed.set(r,v);const k=key(r,v);
+      if(!k||v.time===null)continue;
+      if(!candidates.has(k))candidates.set(k,new Map());
+      const times=candidates.get(k);if(!times.has(v.time))times.set(v.time,new Set());
+      const provenance=String(r.sourceEventKey||'').trim();if(provenance)times.get(v.time).add(provenance);
+    }
+    const redundant=r=>{
+      const v=parsed.get(r);if(!v||v.time!==null)return false;
+      const k=key(r,v),times=k&&candidates.get(k);
+      if(!times||times.size!==1)return false;
+      const sources=times.values().next().value;
+      // Do not let an untagged duplicate hide a conflicting explicit provenance.
+      const x=String(r.sourceEventKey||'').trim();
+      return sources.size<=1&&(!x||!sources.size||sources.has(x));
+    };
     const result=[];
     const aliasToIndex=new Map();
-    for(const group of groups){
-      for(const raw of normRows(group)){
+    for(const group of normalizedGroups){
+      for(const raw of group){
+        if(redundant(raw))continue;
         const keys=stableAliasKeys(raw);
         let idx=-1;
         for(const k of keys){if(aliasToIndex.has(k)){idx=aliasToIndex.get(k);break;}}
@@ -24428,7 +24514,8 @@ window.p79AttendanceRecordCounts = function(){
       const days=new Set([1,2,last-1,last].map(d=>month+'-'+String(d).padStart(2,'0')));
       historyRows=normRows(h.records).filter(r=>days.has(String(getAttendanceDateKey(r.timeStr||r.time||r.dateTime||'')).replaceAll('/','-')));
     }catch(error){console.warn('[PORT79] 當月歷史邊界補讀未完成，保留其他正式來源',error);}
-    const rows=losslessMerge([rawRows,directRows,monthRows,coreRows,historyRows]);
+    const official=losslessMerge([rawRows,directRows,monthRows,coreRows]);
+    const rows=losslessMerge([official,p79BoundaryArchiveSupplement(official,historyRows)]);
     return {
       rows,
       counts:{
@@ -24443,6 +24530,28 @@ window.p79AttendanceRecordCounts = function(){
       revision:String(data.raw?.revision||data.month?.revision||data.core?.revision||data.direct?.revision||'').trim(),
       rawSourceCounts:data.raw?.sourceCounts||{}
     };
+  }
+
+  function p79BoundaryArchiveSupplement(official,archive){
+    const eventKey=r=>{
+      const id=String(r.id??'').trim(),source=String(r.sourceEventKey||'').trim();
+      const emp=String(r.empId||'').trim().toUpperCase(),att=String(r.attNo||'').trim().toUpperCase();
+      const day=String(r.timeStr||'').trim().match(/^\d{4}[-/]\d{2}[-/]\d{2}/)?.[0]?.replaceAll('/','-');
+      if(!id||!source||!(emp||att)||!day)return '';
+      const type=getAttendanceRecordType(r);
+      return type!=='OTHER'?JSON.stringify([id,source,emp,att,day,type]):'';
+    };
+    const confirmed=new Map();
+    for(const r of official){
+      if(!normalizeImportedAttendanceTime(r.timeStr))continue;
+      const k=eventKey(r);if(!k)continue;
+      if(!confirmed.has(k))confirmed.set(k,new Set());
+      confirmed.get(k).add(String(r.timeStr||'').trim());
+    }
+    return archive.filter(r=>{
+      const k=eventKey(r);
+      return !k||confirmed.get(k)?.size!==1;
+    });
   }
 
   async function fetchBoundaryMonth(month, center){
@@ -24467,7 +24576,9 @@ window.p79AttendanceRecordCounts = function(){
       fallback.forEach(r=>{if(r.status==='fulfilled')groups.push(normRows(r.value.records));});
       if(fallback.every(r=>r.status==='rejected')&&replies.some(r=>r.status==='rejected'))throw new Error('跨月邊界尚未完整讀取');
     }
-    return losslessMerge(groups.map(rows=>rows.filter(atEdge)));
+    const [raw,archive,...fallback]=groups.map(rows=>rows.filter(atEdge));
+    const official=losslessMerge([raw,...fallback]);
+    return losslessMerge([official,p79BoundaryArchiveSupplement(official,archive)]);
   }
 
   async function syncMonth(month, options={}){
@@ -24604,7 +24715,7 @@ window.p79AttendanceRecordCounts = function(){
   try{loadAttendanceBoundaryMonthsFromCloud=async (month)=>{
     const m=validMonth(month)?month:selectedMonth();
     const prev=shiftAttendanceMonthKey(m,-1),next=shiftAttendanceMonthKey(m,1);
-    const [a,b]=await Promise.all([fetchBoundaryMonth(prev),fetchBoundaryMonth(next)]);
+    const [a,b]=await Promise.all([fetchBoundaryMonth(prev,m),fetchBoundaryMonth(next,m)]);
     if(a.length)applyMonth(prev,a,{boundary:a.length},null);
     if(b.length)applyMonth(next,b,{boundary:b.length},null);
     return true;

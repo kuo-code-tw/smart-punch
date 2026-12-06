@@ -20,18 +20,25 @@ assert.equal(fpContext.fingerprint([rowA,rowB]),fpContext.fingerprint([rowB,rowA
  'reordered identical cloud records must have the same content signature');
 assert.notEqual(fpContext.fingerprint([rowA,rowB]),fpContext.fingerprint([rowA,{...rowB,timeStr:'2026-11-18 18:00'}]),
  'actual time changes must invalidate the signature');
-const monthState={revision:'rev-1',appliedCacheBundle:'v1',at:100,pending:false};
+const monthState={revision:'rev-1',appliedCacheBundle:'v1',at:100,pending:false,rows:[{empId:'A01',schedule:{'2026-11-18':'早'}}]};
 const sigContext={
  id:()=>({value:'2026-11-01'}),p79WorkOvertimeMonths:new Map([['2026-11',monthState]]),
  currentPort79SsoToken:()=> 'token',lastAttendanceCloudRevision:'rev-1',
  window:{sessionStorage:{getItem:()=>''},Port79JobTitleVisibility:{status:()=> 'ready',revision:()=>1}},
- rawCloud:{readAt:123, fingerprint:'same',error:''},JSON
+ rawCloud:{readAt:123, fingerprint:'same',error:''},JSON,Math
 };
-vm.createContext(sigContext);vm.runInContext(sigSource+'\nthis.signature=autoSignature;',sigContext);
+const localDeclaration=ui.match(/const localDisplay=\{[^\n]+\};/);assert(localDeclaration,'load the shipped local display revision state');
+vm.createContext(sigContext);vm.runInContext(localDeclaration[0]+'\n'+fpSource+'\n'+sigSource+'\nthis.signature=autoSignature;',sigContext);
 const unchanged=sigContext.signature();
 monthState.at=99999;sigContext.rawCloud.readAt=876543;
 assert.equal(sigContext.signature(),unchanged,
  'new fetch timestamps alone must not redraw the dashboard');
+monthState.rows=[{empId:'A01',schedule:{'2026-11-18':'早'}}];
+assert.equal(sigContext.signature(),unchanged,'identical new roster snapshot does not repaint');
+monthState.rows=[{empId:'A01',schedule:{'2026-11-18':'晚'}}];
+assert.notEqual(sigContext.signature(),unchanged,'changed roster content repaints even with same revision');
+monthState.rows=[{empId:'A01',schedule:{'2026-11-18':'早'}}];
+assert.equal(sigContext.signature(),unchanged);
 sigContext.rawCloud.fingerprint='new-verified-records';
 assert.notEqual(sigContext.signature(),unchanged,'changed verified records must repaint');
 sigContext.rawCloud.fingerprint='same';

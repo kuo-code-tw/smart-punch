@@ -18,6 +18,7 @@ function harness(){
   readApi:async(action,params,label,timeout)=>{state.calls.push({action,timeout});const data=state.responses[action];if(data instanceof Error)throw data;return data||{ok:true,records:[]}},
   normRows:r=>(r||[]).filter(x=>!state.deleted.includes(x.id)),attendanceRecordMonthKey:r=>r.month,
   losslessMerge:groups=>[...new Map(groups.flat().map(r=>[r.id,r])).values()],normalizeImportedAttendanceTime:r=>r,
+  getAttendanceRecordType:r=>r.status||'OTHER',getAttendanceDateKey:r=>String(r||'').slice(0,10),
   applyMonth:(m,r)=>{state.applied++;V2.lastSourceCounts.totalMonth=r.length;rows.splice(0,rows.length,...r)},
   setCloudSyncStatus:(...x)=>state.notices.push(x),showToast:(...x)=>state.notices.push(x)
  };

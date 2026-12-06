@@ -3,7 +3,7 @@ const assert=require('node:assert/strict'),fs=require('node:fs'),vm=require('nod
 const html=fs.readFileSync('work-hours/index.html','utf8');
 const ui=fs.readFileSync('assets/port79-workhours-hidden-job-ui.js','utf8');
 const policy=fs.readFileSync('assets/port79-hidden-job-titles.js','utf8');
-for(const asset of ['port79-hidden-job-titles.js?v=20261117-hr-hidden-v1','port79-workhours-hidden-job-ui.js?v=20261117-hr-filter-v1'])
+for(const asset of ['port79-hidden-job-titles.js?v=20261206-hr-hidden-v2','port79-workhours-hidden-job-ui.js?v=20261206-hr-hidden-v2','port79-org-context.js?v=20261206-hr-hidden-v2'])
  assert(html.includes(asset),'work-hours must load production HR hidden-title UI policy');
 assert(html.indexOf('port79-hidden-job-titles.js')<html.indexOf('port79-workhours-hidden-job-ui.js'),'HR policy first');
 assert(html.includes('p79WorkhoursRosterForVisibility'),'read only original HR employee roster');
@@ -63,6 +63,17 @@ assert.equal(api.eligiblePersonOption({value:'UNKNOWN',label:'未核對的紀錄
  'never infer hidden status of unrelated historical record');
 root.Port79JobTitleVisibility.managementFilters=()=>true;
 assert.deepEqual(JSON.parse(JSON.stringify(api.desiredOptions('person',employeeOptions,people))),employeeOptions);
+// Shared HR policy must hide only title choices, even in management mode.
+root.p79OrgScope={jobTitlePolicyReady:()=>true};
+root.Port79JobTitleVisibility.ready=()=>status==='ready';
+assert.deepEqual(JSON.parse(JSON.stringify(api.desiredOptions('job',options,people))).map(x=>x.value),['ALL','司機']);
+assert.deepEqual(JSON.parse(JSON.stringify(api.desiredOptions('person',employeeOptions,people))),employeeOptions,'shared policy preserves all authorized personnel');
+status='loading';
+assert.deepEqual(JSON.parse(JSON.stringify(api.desiredOptions('job',options,people))).map(x=>x.value),['ALL']);
+assert.deepEqual(JSON.parse(JSON.stringify(api.desiredOptions('person',employeeOptions,people))),employeeOptions);
+status='ready';hidden=[];
+assert.deepEqual(JSON.parse(JSON.stringify(api.desiredOptions('job',options,people))),options,'restored titles return');
+delete root.p79OrgScope;
 assert(html.includes('window.p79AuthorizedManagementFilters=')&&html.includes('canReadAdminCloudData()&&hasValidHomepageAdminSession()'));
 assert(html.includes('adminFilters=20261130-v1'));
 assert(html.includes('id="overtimeDeptFilter"'),'unit filter remains');
@@ -72,3 +83,24 @@ assert(!/(?:postCloud|saveData|updateEmployee|addOvertime|deleteOvertime)\s*\(/i
  'visual adaptation never writes or alters calculations');
 new vm.Script(ui);
 console.log('PASS HR V2 hidden job titles: 7 work-hours/overtime selectors, matching names, fail-closed, source safety');
+
+// Exercise the actual dashboard helpers, keeping hidden-title employees in the authorized scope.
+const dashboard=fs.readFileSync('assets/port79-workhours-reference-dashboard.js','utf8');
+const ds=dashboard.indexOf(' const verifiedPolicy=');const de=dashboard.indexOf(' const currentFilter=',ds);
+assert(ds>=0&&de>ds);
+let policyReady=true,hiddenTitles=['F/L','領班'];
+const dashboardRoot={p79OrgScope:{jobTitlePolicyReady:()=>policyReady},Port79JobTitleVisibility:{ready:()=>policyReady,isVisible:x=>!hiddenTitles.includes(x)}};
+const dashboardContext={window:dashboardRoot,empId:e=>String(e.empId||'').toUpperCase(),job:e=>e.jobTitle};
+const helpers=vm.runInNewContext(dashboard.slice(ds,de)+'\n({dashboardRoster,dashboardJobChoices})',dashboardContext);
+const scopedPeople=[...people,{empId:'ADMIN',jobTitle:'管理'}];
+assert.deepEqual(Array.from(helpers.dashboardRoster(scopedPeople),e=>e.empId),['001','002','003']);
+assert.deepEqual(Array.from(helpers.dashboardJobChoices(people.map(e=>e.jobTitle))),['司機']);
+policyReady=false;assert.equal(helpers.dashboardRoster(scopedPeople).length,3);assert.equal(helpers.dashboardJobChoices(people.map(e=>e.jobTitle)).length,0);
+policyReady=true;hiddenTitles=[];assert.equal(helpers.dashboardJobChoices(people.map(e=>e.jobTitle)).length,3);
+assert(dashboard.includes('const roster=dashboardRoster(p79WorkhoursEligibleEmployees())'));
+assert(dashboard.includes('choices(dashboardJobChoices(rows.filter'));
+assert(dashboard.includes("window.addEventListener('p79:org-filter',refreshOnChange)"));
+const sharedPolicyWindow={p79OrgScope:{jobTitlePolicyReady:()=>true,jobTitleRevision:()=>27}};
+vm.runInNewContext(policy,{window:sharedPolicyWindow});assert.equal(sharedPolicyWindow.Port79JobTitleVisibility.revision(),27);
+// Exercise the real shared HR catalog state machine in the existing CI job.
+require('./hr-hidden-title-sync.cjs');

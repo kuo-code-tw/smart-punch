@@ -36,7 +36,11 @@ function visibleCells(raw,meta,allocated){
  };
  ctx.window=ctx;ctx.P79RestAttendance={state:()=> 'unknown'};
  ctx.P79ScheduleRestSummary={confirmedDates:()=>[]};
+ ctx.p79ScheduleRestClient=()=>({status:()=>({evidence:{complete:false,days:{}}})});
+ ctx.p79ScheduleRestLeaveDates=()=>[]; // this fixture has no approved leave
  vm.createContext(ctx);
+ const shared=require('./helpers/schedule-functions.cjs');
+ vm.runInContext(shared.displayDependencies(html)+'\n'+shared.quotaDependencies(asset),ctx);
  for(const name of ['p79VisibleRestKind','p79ScheduleDisplayDay','p79ScheduleRestCountCells'])
   vm.runInContext(extract(name),ctx);
  const view={

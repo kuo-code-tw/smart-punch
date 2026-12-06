@@ -27,6 +27,10 @@ const c={window:null,Map,Set,Array,Number,Object,Date,Math,JSON,String,console,
 c.window=c;c.P79RestAttendance={state:()=> 'unknown'};
 c.P79SpecialOvertime={electionDates:()=>[]};
 vm.createContext(c);
+const shared=require('./helpers/schedule-functions.cjs');
+vm.runInContext(shared.displayDependencies(html)+'\n'+shared.quotaDependencies(fs.readFileSync('assets/port79-rest-allocation.js','utf8')),c);
+for(const name of ['p79ScheduleSpecialSummaryColumns','p79ScheduleEmploymentDate','p79EmploymentEndDate'])vm.runInContext(shared.productionFunction(html,name),c);
+c.p79ScheduleRestLeaveDates=(month,id)=>employees.filter(e=>!id||e.id===id).flatMap(e=>Array.from({length:c.p79RestQuota(month).days},(_,i)=>month+'-'+String(i+1).padStart(2,'0')).filter(d=>c.approvedLeaveForEmployee(e.id,d)).map(d=>e.id+'|'+d));
 for(const n of ['p79ScheduleHasVerifiedPunch','p79VisibleRestKind','p79ScheduleDisplayContext','p79ScheduleDisplayDay','p79VisibleRestDayAudit','p79DailyRestCount','p79RestAutomaticExcludedDates','p79RestAutomaticPlan','p79RestQuotaAuditSnapshot','p79ScheduleRestCountCells'])vm.runInContext(extract(n),c);
 let raw=c.p79DailyRestCount(employees[0],month,monthlyScheduleMeta.E0);
 a.equal(raw.counts.例,3,'daily counter must follow the displayed typhoon-leave override, not four hidden markers');

@@ -13,9 +13,17 @@ assert(!overtimeSource.includes('rowVisibility.has(rowId)'),'records must use wo
 assert(overtimeSource.includes('p79WorkOvertimeScopedPunches(records.filter(record=>'),'overtime uses shared scoped punch resolver');
 const scopeStart=html.indexOf('        function p79WorkOvertimeScopedPunches('),scopeEnd=html.indexOf('\n        }',scopeStart)+10;
 const sc=html.slice(scopeStart,scopeEnd);
-assert(sc.includes('p79WorkhoursDisplayPairingRows(raw)')&&sc.includes('!record.__p79PairIdentity&&visibleIds.has('),'resolve HR identity before filtering, deny conflicts and out-of-scope IDs');
-const scCtx={p79WorkhoursDisplayPairingRows:raw=>raw};vm.createContext(scCtx);vm.runInContext(sc,scCtx);
-assert.deepEqual(Array.from(scCtx.p79WorkOvertimeScopedPunches([{empId:'LEADER-ADMIN'},{empId:'DENIED'},{empId:'LEADER-ADMIN',__p79PairIdentity:'conflict'}],new Set(['LEADER-ADMIN'])),x=>x.empId),['LEADER-ADMIN']);
+assert(sc.includes('p79WorkhoursDisplayPairingRows(candidates)')&&sc.includes('!record.__p79PairIdentity&&visibleIds.has('),'resolve eligible candidates using full HR master, deny conflicts and out-of-scope IDs');
+const resolverStart=html.indexOf('        function p79WorkhoursDisplayPairingRows('),resolverEnd=html.indexOf('\n        }',resolverStart)+10;
+assert(resolverStart>=0&&resolverEnd>resolverStart);
+const scCtx={employees:[{empId:'LEADER-ADMIN',attNo:'101'},{empId:'DENIED',attNo:'102'}]};
+vm.createContext(scCtx);vm.runInContext(html.slice(resolverStart,resolverEnd)+'\n'+sc,scCtx);
+const scopeRows=[{id:'allowed',empId:'LEADER-ADMIN',attNo:'101'},{id:'denied',empId:'DENIED',attNo:'101'},{id:'unknown',empId:'UNKNOWN',attNo:'999'},{id:'legacy-id',empId:'FORMER-LEADER',attNo:'101'},{id:'conflict',empId:'LEADER-ADMIN',attNo:'102'},{id:'legacy',attNo:'101'},{id:'marked',empId:'LEADER-ADMIN',__p79PairIdentity:'conflict'}];
+const scopeBefore=JSON.stringify(scopeRows);
+assert.deepEqual(Array.from(scCtx.p79WorkOvertimeScopedPunches(scopeRows,new Set(['LEADER-ADMIN'])),x=>x.id),['allowed','legacy-id','legacy']);
+assert.equal(JSON.stringify(scopeRows),scopeBefore,'scope resolution never modifies source attendance');
+scCtx.employees.push({empId:'DUPLICATE',attNo:'101'});
+assert.equal(scCtx.p79WorkOvertimeScopedPunches([{empId:'FORMER-LEADER',attNo:'101'}],new Set(['LEADER-ADMIN'])).length,0,'ambiguous legacy IDs must never inherit scope');
 const people=[
  {empId:'LEADER-ADMIN',name:'領班(管理員)',jobTitle:'領班',dept:'第二事業處',adminRole:'admin',attNo:'101'},
  {empId:'LEADER-STAFF',name:'領班(員工)',jobTitle:'領班',dept:'第三事業處',adminRole:'employee',attNo:'102'},

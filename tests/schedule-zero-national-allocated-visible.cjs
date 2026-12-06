@@ -51,12 +51,16 @@ function makeRenderer(raw,meta,workDate='') {
  scope.window=scope;
  scope.P79RestAttendance={state:()=> 'unknown',verifiedNoWork:()=>false};
  scope.P79ScheduleRestSummary={confirmedDates:()=>[]};
+ scope.p79ScheduleRestClient=()=>({status:()=>({evidence:{complete:!!workDate,days:{},actualShifts:workDate?{[empId+'|'+workDate]:'早'}:{}}})});
+ scope.p79ScheduleRestLeaveDates=()=>[]; // no approved leave in this fixture
  vm.createContext(scope);
+ const shared=require('./helpers/schedule-functions.cjs');
+ vm.runInContext(shared.displayDependencies(html)+'\n'+shared.quotaDependencies(allocScript),scope);
  for(const n of ['p79VisibleRestKind','p79ScheduleDisplayDay','p79ScheduleExportDay','p79ScheduleRestCountCells'])
   vm.runInContext(extract(n),scope);
  const emp={id:empId},view={
   automaticRestMeta:allocated.meta,restBalance:{ledger:[]},
-  attendanceEvidence:{complete:false,actualShifts:workDate?{[empId+'|'+workDate]:'早'}:{},actualWorkedMinutes:{}},
+  attendanceEvidence:{complete:!!workDate,actualShifts:workDate?{[empId+'|'+workDate]:'早'}:{},actualWorkedMinutes:{}},
   attendanceSnapshot:{attendanceEvidence:{complete:false,actualShifts:{},actualWorkedMinutes:{}}},
   typhoonDays:new Set(),electionDays:new Set(),typhoonToday:day(16)
  };
