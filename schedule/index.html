@@ -4508,42 +4508,55 @@ document.documentElement.dataset.p79SchedulePage=new URLSearchParams(location.se
 
     function normalizeScheduleEmploymentStatus(v) {
       const s=String(v||'active').trim().toLowerCase();
-      if(['resigned','resign','離職','已離職','離職人員','terminated','inactive'].includes(s))return 'resigned';
+      if(['resigned','resign','離職','已離職','離職人員','terminated','inactive','已退職','退職'].includes(s))return 'resigned';
       if(['leave','留職停薪','留停','loa'].includes(s))return 'leave';
       return 'active';
     }
-
-function p79EmploymentStartDate(emp) {
-  const dates=[emp?.startDate,emp?.reportingDate].map(value=>{
-    const m=String(value||'').trim().match(/^(\d{2,4})[\/-](\d{1,2})[\/-](\d{1,2})/);
-    if(!m)return '';
-    let y=Number(m[1]);if(y<1911)y+=1911;
-    const month=Number(m[2]),day=Number(m[3]),check=new Date(y,month-1,day);
-    if(check.getFullYear()!==y||check.getMonth()!==month-1||check.getDate()!==day)return '';
-    return String(y).padStart(4,'0')+'-'+String(month).padStart(2,'0')+'-'+String(day).padStart(2,'0');
-  }).filter(Boolean).sort();
-  return dates.at(-1)||'';
-}
-function p79EmployeeDateEligible(emp,date) {
-  const start=p79EmploymentStartDate(emp);
-  return !start||String(date||'').replaceAll('/','-').slice(0,10)>=start;
-}
-
+    function p79ScheduleEmploymentStatus(emp) {
+      const explicit=String(emp?.employmentStatus||'').trim();
+      if(explicit)return normalizeScheduleEmploymentStatus(explicit);
+      // Older personnel payloads may expose a descriptive status instead.
+      const fallback=String(emp?.employeeStatus||emp?.status||'').trim().toLowerCase();
+      if(['resigned','resign','離職','已離職','離職人員','terminated','已退職','退職'].includes(fallback))return 'resigned';
+      if(['leave','留職停薪','留停','loa'].includes(fallback))return 'leave';
+      return 'active';
+    }
+    function p79ScheduleEmploymentDate(value) {
+      const m=String(value||'').trim().match(/^(?:民國\s*)?(\d{2,4})[\/\.\-年](\d{1,2})[\/\.\-月](\d{1,2})(?:日)?(?=$|[T\s])/);
+      if(!m)return '';
+      let y=Number(m[1]);if(y<1911)y+=1911;
+      const month=Number(m[2]),day=Number(m[3]),check=new Date(y,month-1,day);
+      if(check.getFullYear()!==y||check.getMonth()!==month-1||check.getDate()!==day)return '';
+      return String(y).padStart(4,'0')+'-'+String(month).padStart(2,'0')+'-'+String(day).padStart(2,'0');
+    }
+    function p79EmploymentStartDate(emp) {
+      return [emp?.startDate,emp?.reportingDate].map(p79ScheduleEmploymentDate).filter(Boolean).sort().at(-1)||'';
+    }
+    function p79EmploymentEndDate(emp) {
+      // Last working day is inclusive. A blank or malformed field must not
+      // mask the other valid personnel-master end date.
+      return p79ScheduleEmploymentDate(emp?.lastWorkDate)||
+        p79ScheduleEmploymentDate(emp?.terminationDate)||p79ScheduleEmploymentDate(emp?.resignationDate);
+    }
+    function p79EmployeeDateEligible(emp,date) {
+      const day=p79ScheduleEmploymentDate(date),start=p79EmploymentStartDate(emp),end=p79EmploymentEndDate(emp);
+      return !!day&&(!start||day>=start)&&(!end||day<=end);
+    }
     function scheduleEmployeeEligibleForMonth(emp, yearMonth) {
       const month=String(yearMonth||'').slice(0,7);
-      const start=p79EmploymentStartDate(emp);
+      const start=p79EmploymentStartDate(emp),end=p79EmploymentEndDate(emp);
       if(start&&month<start.slice(0,7))return false;
-      const end=String(emp?.lastWorkDate||emp?.terminationDate||'').replaceAll('/','-').slice(0,10);
-      const endIsValid=/^\d{4}-\d{2}-\d{2}$/.test(end);
-      // A past month's confirmed roster remains visible after a later resignation
-      // or personnel-master change. This is read-only history, not reactivation.
-      const historical=month<scheduleTaipeiTodayKey().slice(0,7);
+      if(end&&end<month+'-01')return false;
+      const today=scheduleTaipeiTodayKey();
+      // Confirmed historical rows remain visible; never reactivate them for
+      // the current or a future month and never delete their stored roster.
+      const historical=month<today.slice(0,7);
       const hadOfficialRow=historical&&(p79ScheduleCloudRows||[]).some(row=>
         String(row.month||'')===month&&
         String(row.empId||'').trim().toUpperCase()===String(emp?.id||'').trim().toUpperCase());
-      if(hadOfficialRow)return !endIsValid||end>=month+'-01';
-      if(endIsValid&&end<scheduleTaipeiTodayKey())return false;
-      return normalizeScheduleEmploymentStatus(emp?.employmentStatus)==='active';
+      if(hadOfficialRow)return true;
+      if(end&&end<today)return false;
+      return p79ScheduleEmploymentStatus(emp)==='active';
     }
     function cloneScheduleEmployee(emp) {
       return {
@@ -4555,7 +4568,7 @@ function p79EmployeeDateEligible(emp,date) {
         group: String(emp?.group || '不分組'),
         lockType: String(emp?.lockType || 'ROTATION'),
         order: scheduleOrderNumber(emp?.order),
-        employmentStatus: normalizeScheduleEmploymentStatus(emp?.employmentStatus),
+        employmentStatus: p79ScheduleEmploymentStatus(emp),
         startDate:String(emp?.startDate||''),reportingDate:String(emp?.reportingDate||''),
         terminationDate: String(emp?.terminationDate||''),
         lastWorkDate: String(emp?.lastWorkDate||'')
@@ -4897,7 +4910,7 @@ function p79EmployeeDateEligible(emp,date) {
             group: emp.group || '不分組',
             lockType: emp.lockType || 'ROTATION',
             order: scheduleOrderNumber(emp.order),
-            employmentStatus: emp.employmentStatus || 'active',
+            employmentStatus: p79ScheduleEmploymentStatus(emp),
             startDate:emp.startDate||'',reportingDate:emp.reportingDate||'',
             terminationDate: emp.terminationDate || '',
             lastWorkDate: emp.lastWorkDate || '',
@@ -7563,7 +7576,7 @@ async function p79SaveScheduleOvertimeDraft(draft){
         let cellsHtml = '';
         for(const d of visibleDays) {
           const dayStr = `${yearMonth}-${String(d).padStart(2, '0')}`;
-          if(!p79EmployeeDateEligible(emp,dayStr)){cellsHtml+='<td class="p79-before-reporting text-center text-slate-400 border-r" title="未報到｜不計">—</td>';continue;}
+          if(!p79EmployeeDateEligible(emp,dayStr)){cellsHtml+='<td class="p79-before-reporting text-center text-slate-400 border-r" title="'+(p79EmploymentEndDate(emp)&&dayStr>p79EmploymentEndDate(emp)?'已離職':'未報到')+'｜不計">—</td>';continue;}
           const selected=p79ScheduleDisplayDay(emp,dayStr,displayContext);
           const {rosterShift,ownApprovedLeave,attendanceState,actualShift,noPunchRest,manualNoPunch,
             shiftVal,dayMeta,coverageShift,displayShift,substituteLabel,
@@ -9177,7 +9190,7 @@ async function p79SaveScheduleOvertimeDraft(draft){
     }
     function p79RestAutomaticPlan(emp,month,metadata=null) {
       const schedule=monthlyScheduleData[emp.id]||{};
-      const end=String(emp.lastWorkDate||emp.terminationDate||'').replaceAll('/','-').slice(0,10);
+      const end=p79EmploymentEndDate(emp);
       const typhoonProtected=[...new Set([
         ...p79TyphoonDates().filter(d=>d.startsWith(month+'-')),
         ...Object.keys(schedule).filter(d=>d.startsWith(month+'-')&&String(schedule[d]).trim()==='颱')
