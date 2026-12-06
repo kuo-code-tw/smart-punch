@@ -1781,6 +1781,7 @@ document.documentElement.dataset.p79SchedulePage=new URLSearchParams(location.se
     </header>
 
     <section id="p79ScheduleQuickBar" aria-label="排班常用操作">
+      <div id="p79ScheduleCommandStrip" role="group" aria-label="月份與排班操作，可左右捲動" tabindex="0">
       <div class="p79-quick-month">
         <button type="button" onclick="p79QuickScheduleMonth(-1)" aria-label="上個月">‹ 上月</button>
         <div id="p79QuickMonthHost"></div>
@@ -1805,6 +1806,7 @@ document.documentElement.dataset.p79SchedulePage=new URLSearchParams(location.se
           </div>
         </div></details>
 
+      </div>
       </div>
       <span id="p79OfficialHolidayStatus" hidden aria-hidden="true"></span>
       <span id="p79QuickMonthStatus" hidden aria-hidden="true"></span>
@@ -11120,5 +11122,5 @@ body[data-p79-system="schedule"] #schedule-cloud-sync-btn{display:inline-flex!im
 <link rel="stylesheet" href="../assets/port79-schedule-approved-compact-layout.css?v=20261116-1">
 
 <!-- Compact schedule toolbar presentation only: existing controls and data unchanged. -->
-<link rel="stylesheet" href="../assets/port79-schedule-two-line-toolbar.css?v=20261206-compact-row-v2">
+<link rel="stylesheet" href="../assets/port79-schedule-two-line-toolbar.css?v=20261206-single-row-v3">
 <script src="../assets/port79-schedule-two-line-toolbar.js?v=20261206-compact-row-v1"></script>
