@@ -83,3 +83,6 @@ assert(!/(?:postCloud|saveData|updateEmployee|addOvertime|deleteOvertime)\s*\(/i
  'visual adaptation never writes or alters calculations');
 new vm.Script(ui);
 console.log('PASS HR V2 hidden job titles: 7 work-hours/overtime selectors, matching names, fail-closed, source safety');
+
+// Exercise the real shared HR catalog state machine in the existing CI job.
+require('./hr-hidden-title-sync.cjs');

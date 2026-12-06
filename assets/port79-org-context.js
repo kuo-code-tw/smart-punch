@@ -90,7 +90,7 @@ function configure(config){
  const win=window,doc=document;
  const selection=Object.fromEntries(filterLevels.map(([kind])=>[kind,'']));
  const getPeople=()=>{try{const rows=config.people?.();return Array.isArray(rows)?rows:[]}catch(e){return []}};
- let lookup=index([]),signature='',viewer='',bar=null,catalog=[],hiddenTitles=[],catalogVerified=false,catalogTask=null,catalogAttempted=false,catalogAt=0,catalogEpoch=0,catalogDirty=false;
+ let lookup=index([]),signature='',viewer='',bar=null,catalog=[],hiddenTitles=[],catalogVerified=false,catalogTask=null,catalogAttempted=false,catalogAt=0,catalogEpoch=0,catalogDirty=false,catalogScopeKey='';
  function session(){
   try{
    const u=JSON.parse(sessionStorage.getItem('port79_user_session')||'null'),a=JSON.parse(sessionStorage.getItem('admin_session')||'null');
@@ -104,7 +104,17 @@ function configure(config){
   const s=session();return !!s&&norm(s.adminRole||s.role).toLowerCase()==='superadmin'&&!config.historical;
  }
  function hasOrgRestriction(){return filterLevels.some(([kind])=>kind!=='jobTitles'&&selection[kind]);}
- function jobTitlePolicyReady(){return !config.catalogRequest||catalogVerified;}
+ function catalogCredentials(){
+  const s=session();if(!s||!config.catalogRequest)return null;
+  try{
+   const request=config.catalogRequest();if(!request?.gasUrl||!request?.token)return null;
+   return {request,scope:JSON.stringify([key(s.empId||s.employeeId||s.id),norm(s.adminRole||s.role).toLowerCase(),String(request.gasUrl),String(request.token)])};
+  }catch(_){return null;}
+ }
+ function resetCatalog(scope=''){
+  catalogScopeKey=scope;catalog=[];hiddenTitles=[];catalogVerified=false;catalogAttempted=false;catalogAt=0;catalogEpoch++;catalogTask=null;catalogDirty=false;signature='';
+ }
+ function jobTitlePolicyReady(){return !config.catalogRequest||(catalogVerified&&!!catalogScopeKey&&catalogCredentials()?.scope===catalogScopeKey);}
  function isJobTitleVisible(v){
   return jobTitlePolicyReady()&&!hiddenTitles.includes(titleKey(v))&&(!config.visibleChoice||config.visibleChoice('jobTitles',v));
  }
@@ -112,13 +122,14 @@ function configure(config){
   return jobTitleOptions(values,includeCatalog&&fullCatalogAllowed()&&!hasOrgRestriction()?catalog:[]).filter(isJobTitleVisible);
  }
  async function refreshCatalog(force=false){
-  if(!config.catalogRequest||!session())return false;
+  const credentials=catalogCredentials();
+  if(!credentials){if(catalogScopeKey)resetCatalog();return false;}
+  const {request,scope}=credentials;
+  if(catalogScopeKey!==scope)resetCatalog(scope);
   if(force)catalogDirty=true;
   if(doc.visibilityState==='hidden')return false;
   if(catalogTask)return catalogTask;
-  if(!catalogDirty&&catalogAttempted&&Date.now()-catalogAt<60000)return catalogVerified;
-  let request;try{request=config.catalogRequest()}catch(_){return}
-  if(!request?.gasUrl||!request?.token)return;
+  if(!catalogDirty&&catalogAttempted&&Date.now()-catalogAt<60000)return jobTitlePolicyReady();
   catalogAttempted=true;catalogDirty=false;catalogAt=Date.now();
   const epoch=catalogEpoch,identity=request.token,controller=new AbortController(),timeout=setTimeout(()=>controller.abort(),12000);
   const task=(async()=>{
@@ -131,7 +142,7 @@ function configure(config){
     const data=await response.json();
     if(data?.ok!==true||data.fromCache===true||data.retryable)throw Error('人資清單未核對');
     const next=catalogJobTitles(data.config),nextHidden=catalogHiddenJobTitles(data.config);
-    if(epoch!==catalogEpoch||!session()||config.catalogRequest()?.token!==identity||config.catalogRequest()?.gasUrl!==request.gasUrl)return false;
+    if(epoch!==catalogEpoch||catalogCredentials()?.scope!==scope||catalogScopeKey!==scope)return false;
     const changed=!catalogVerified||JSON.stringify(next)!==JSON.stringify(catalog)||JSON.stringify(nextHidden)!==JSON.stringify(hiddenTitles);
     catalog=next;hiddenTitles=nextHidden;catalogVerified=true;
     if(changed){signature='';sync();render();}
@@ -167,7 +178,8 @@ function configure(config){
   const people=getPeople(),s=session();
   lookup=index(people);
   const who=s?key(s.empId)+'|'+norm(s.adminRole||s.role)+'|'+String(sessionStorage.getItem('port79_user_token')||sessionStorage.getItem('port79_admin_token')||''):'';
-  if(viewer!==who){viewer=who;clear();catalog=[];hiddenTitles=[];catalogVerified=false;catalogAttempted=false;catalogAt=0;catalogEpoch++;catalogTask=null;catalogDirty=false}
+  if(viewer!==who){viewer=who;clear();resetCatalog()}
+  if(config.catalogRequest&&catalogScopeKey&&(catalogCredentials()?.scope||'')!==catalogScopeKey)resetCatalog();
   if(!s){if(bar){bar.hidden=true;for(const el of bar.querySelectorAll('[data-org-level]'))el.replaceChildren();bar.querySelector('[data-org-summary]').textContent=''}return}
   mount();if(!bar)return;bar.hidden=false;
   const supplied=config.choices?.()||{};
