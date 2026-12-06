@@ -6,6 +6,7 @@ const sha=b=>crypto.createHash('sha256').update(b).digest('hex');
 async function main(){
  requireOfflineNamespace();
  require('../tests/cross-system-accounting-month.cjs');
+ await require('../tests/b00-schedule-sync.cjs').verifyScheduleSync();
  let dev,uat,browser;
  try{
   dev=await start('dev');uat=await start('uat');

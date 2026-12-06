@@ -30,7 +30,7 @@ const id=x=>String(x||'').trim().toUpperCase(),att=x=>String(x||'').trim().repla
    }
    const paired=(rows,who,date,start,end)=>{
      const matches=(rows||[]).filter(s=>{
-       if(id(s.empId)!==who||!Number.isFinite(s.start)||!Number.isFinite(s.end)||s.end<=s.start)return false;
+       if(s.unresolved||id(s.empId)!==who||!Number.isFinite(s.start)||!Number.isFinite(s.end)||s.end<=s.start)return false;
        if(new Date(s.start+28800000).toISOString().slice(0,10)!==date||
          s.workDate&&s.workDate!==date)return false;
        return Math.abs(s.start-start)<=900000&&Math.abs(s.end-end)<=900000&&
@@ -152,7 +152,7 @@ function create(ctx){
    // the monthly roster. This does not rewrite statutory roster history.
    const actualShifts={},actualWorkedMinutes={},actualShiftDetails={},calendarPairedDetails={},ambiguousShifts={},aggregates=new Map();
    for(const row of pairedRows){
-    if(!row.clockIn||!row.clockOut||row.timePrecisionIssue)continue;
+    if(!row.clockIn||!row.clockOut||row.timePrecisionIssue||row.overlapIssue||row.pairingIssue)continue;
     const rec=row.clockIn,claimed=id(row.empId||rec.empId);
     const matchedById=claimed?people.find(e=>id(e.id)===claimed):null;
     const candidates=att(rec.attNo)?people.filter(e=>att(e.attNo||e.attendanceNo)===att(rec.attNo)):[];
@@ -198,23 +198,33 @@ function create(ctx){
     const emp=matchedById||(candidates.length===1?candidates[0]:null);
     return emp?{empId:emp.id,start:row.clockIn?ctx.timestamp(row.clockIn):null,
       end:row.clockOut?ctx.timestamp(row.clockOut):null,time:ctx.timestamp(record),
+      unresolved:row.overlapIssue?'同人班次重疊待核':row.pairingIssue?'班次配對異常':'',
       workDate:row.clockIn&&row.clockOut&&!row.timePrecisionIssue?row.accountingDateKey||row.dateKey||'':''}:null;
    }).filter(Boolean);
    const sessions=mapSessions(pairedRows);
    if(JSON.stringify(ctx.schedules())!==rosterSignature||JSON.stringify(ctx.employees())!==personnelSignature||JSON.stringify(ctx.leaveDates(month))!==leaveSignature)
      throw Error('核對期間人員、班表或請假已更新，需重新讀取考勤');
    state.evidence=g.P79RestAttendance.build({complete:true,month,now:now(),schedules,sessions,leaveDates});
+   // A flagged pair cannot establish a verified shift or worked-minute total.
+   sessions.forEach((session,index)=>{
+     if(!session.unresolved)return;
+     const date=state.evidence.sessionDates?.[index];
+     const key=id(session.empId)+'|'+date;
+     if(!date?.startsWith(month+'-'))return;
+     delete actualShifts[key];delete actualWorkedMinutes[key];delete actualShiftDetails[key];
+     ambiguousShifts[key]=session.unresolved;
+   });
    // Explain each single-sided attendance exception directly from its
    // source timestamp. This is read-only diagnostic proof, not a shift change.
    const pendingPunchDetails={};
    const localTime=ts=>Number.isFinite(ts)?new Date(ts+8*3600000).toISOString().replace('T',' ').slice(0,16):'';
    sessions.forEach((session,index)=>{
-     if(Number.isFinite(session.start)&&Number.isFinite(session.end)&&session.end>session.start)return;
+     if(!session.unresolved&&Number.isFinite(session.start)&&Number.isFinite(session.end)&&session.end>session.start)return;
      const workday=state.evidence.sessionDates?.[index];
      const key=id(session.empId)+'|'+workday;
      if(!workday?.startsWith(month+'-')||state.evidence.days?.[key]?.state!=='missing')return;
      (pendingPunchDetails[key] ||= []).push({
-       type:Number.isFinite(session.start)?'只有上班卡':'只有下班卡',
+       type:session.unresolved||(Number.isFinite(session.start)?'只有上班卡':'只有下班卡'),
        time:localTime(Number.isFinite(session.start)?session.start:session.end),
        workday
      });

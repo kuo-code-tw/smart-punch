@@ -28,3 +28,6 @@ docker run --rm --network none --read-only --cap-drop ALL --security-opt no-new-
 
 ## 跨頁正式函式驗收
 `tests/cross-system-accounting-month.cjs` 從實際考勤、工時、排班 HTML 擷取正式函式，使用真實 V6 引擎及同一組合成跨月資料，驗證工日月份、重疊、員工識別、範圍、畫面班別及匯出一致性。修正工時月份判斷優先採正式 accountingMonthKey 及重疊／配對異常狀態。此為正式函式整合測試，尚非三頁完整真人 UI 驗收。
+
+## B-00-05 正式考勤核對引擎回歸
+`tests/b00-schedule-sync.cjs` 使用真實 V6、排班核對及自動班別規劃引擎，透過合成資料讀取邊界測試兩公司人員、重疊待核、正常出勤、修正打卡後刷新、統計及原始班表與秒數保護。此項為正式引擎回歸，尚非正式候選排班頁面完整瀏覽器驗收。

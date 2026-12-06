@@ -28,7 +28,7 @@ function build(input){
   const emp=id(session.empId),roster=rosters.get(emp);if(!roster)continue;
   const start=Number(session.start),end=Number(session.end),hasIn=session.start!=null&&Number.isFinite(start),hasOut=session.end!=null&&Number.isFinite(end);
   const at=hasIn?start:hasOut?end:Number(session.time);if(!Number.isFinite(at))continue;
-  const date=new Date(at+8*HOUR).toISOString().slice(0,10),candidates=[],paired=hasIn&&hasOut&&end>start;
+  const date=new Date(at+8*HOUR).toISOString().slice(0,10),candidates=[],hasPair=hasIn&&hasOut&&end>start,paired=hasPair&&!session.unresolved;
   // Calendar-date evidence for typhoon-day statistics. Roster attendance
   // accounting still belongs to the shift start date, but actual night-shift
   // hours after midnight must be attributed to the next calendar day too.
@@ -54,7 +54,7 @@ function build(input){
   // 只有明確落在跨日班別時段才可歸屬前一日；隔天清晨單卡不能憑時鐘推測前日有上班。
   // The paired attendance engine owns the accounting workday. Never assign
   // a complete shift back to the punch calendar date using roster heuristics.
-  const officialDay=paired&&/^\d{4}-\d{2}-\d{2}$/.test(String(session.workDate||''))?session.workDate:'';
+  const officialDay=hasPair&&/^\d{4}-\d{2}-\d{2}$/.test(String(session.workDate||''))?session.workDate:'';
   const target=officialDay||(candidates[0]?.date||date);
   sessionDates[index]=target;
   mark(emp,target,paired?'worked':'missing');

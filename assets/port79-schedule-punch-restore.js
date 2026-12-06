@@ -86,6 +86,7 @@ function plan({records=[],employees=[],schedules={},metadata={},month='',today='
   const pair=shiftFromClockIn(row.clockIn,row.clockOut);
   if(!pair||!pair.date.startsWith(month+'-')||pair.date>=today)continue;
   const key=upper(person.id||person.empId)+'|'+pair.date;
+  if(row.overlapIssue||row.pairingIssue){ambiguous.add(key);continue;}
   if(byDate.has(key)){ambiguous.add(key);continue;}
   byDate.set(key,{empId:upper(person.id||person.empId),...pair});
  }

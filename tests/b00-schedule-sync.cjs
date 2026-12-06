@@ -1,0 +1,38 @@
+'use strict';
+const assert=require('node:assert/strict'),fs=require('node:fs'),vm=require('node:vm');
+async function verifyScheduleSync(){
+ const w={console};w.window=w;vm.createContext(w);
+ for(const path of ['attendance/v6-engine.js','assets/port79-schedule-punch-restore.js','assets/port79-rest-attendance.js','assets/port79-schedule-rest-evidence.js'])vm.runInContext(fs.readFileSync(path,'utf8'),w,{filename:path});
+ const people=[{id:'QA-A',empId:'QA-A',attNo:'9001',name:'測試甲',company:'AP',dept:'QA-A',group:'A'},{id:'QA-B',empId:'QA-B',attNo:'9002',name:'測試乙',company:'AN',dept:'QA-B',group:'B'}];
+ const punch=(id,p,status,timeStr)=>({id,empId:p.id,attNo:p.attNo,name:p.name,status,timeStr});
+ const pair=(id,p,a,b)=>{const x=punch(id+'-I',p,'上班簽到',a),y=punch(id+'-O',p,'下班簽退',b);x.v5PairTargetId=y.id;y.v5PairTargetId=x.id;return[x,y]};
+ const day='2026-10-01',month='2026-10',keyA='QA-A|'+day,keyB='QA-B|'+day;
+ const schedules=people.map(p=>({empId:p.id,schedule:{[day]:'休'}}));
+ const before=JSON.stringify(schedules),timestamp=r=>Date.parse(r.timeStr.replaceAll('/','-').replace(' ','T')+'+08:00');
+ const normal=pair('Z',people[1],'2026/10/01 08:00:17','2026/10/01 15:51:23');
+ let rows=[...pair('X',people[0],'2026/10/01 23:40:00','2026/10/02 01:00:00'),...pair('Y',people[0],'2026/10/01 23:36:00','2026/10/02 02:00:00'),...normal];
+ const engine=w.P79SchedulePunchRestore;
+ assert.equal(engine.buildAttendanceShifts(rows,people).filter(r=>r.overlapIssue).length,2,'real V6 detects overlap');
+ const client=w.P79ScheduleRestEvidence.create({token:()=>'QA-ISOLATED',employees:()=>people,schedules:()=>schedules,leaveDates:()=>[],now:()=>Date.parse('2026-11-04T12:00:00+08:00'),buildShifts:r=>engine.buildAttendanceShifts(r,people),timestamp,shiftForSession:r=>engine.displayShiftFromClockIn(r.clockIn,r.clockOut),read:async m=>({ok:true,month:m,records:m===month?rows:[],absenceReferenceRecords:m===month?rows:[]})});
+ const originalRows=JSON.stringify(rows);
+ let e=await client.refresh(month);assert(e,client.status(month).error);
+ assert.equal(e.days[keyA].state,'missing','overlapping paired attendance must remain pending');
+ assert.equal(e.actualShifts[keyA],undefined);assert.equal(e.actualWorkedMinutes[keyA],undefined);
+ assert.equal(e.calendarPairedDetails[keyA],undefined);assert.equal(e.workCalendarDays[keyA],undefined);
+ assert.equal(e.absenceConfirmedDays[keyA],undefined);
+ assert.equal(e.pendingPunchDetails[keyA][0].type,'同人班次重疊待核');
+ assert.equal(e.days[keyB].state,'worked');assert.equal(e.actualShifts[keyB],'早');
+ assert.equal(e.auditSummary.employees,2);assert.equal(e.auditSummary.missingDays,1);assert.equal(e.auditSummary.restDayWorked,1);
+ assert.equal(JSON.stringify(rows),originalRows,'raw seconds and identity unchanged');
+ const plan=engine.plan({records:rows,employees:people,schedules:{'QA-A':{[day]:'休'},'QA-B':{[day]:'休'}},metadata:{},month,today:'2026-11-04',allowUnmarked:true});
+ assert(!plan.corrections.some(r=>r.empId==='QA-A'),'never write an overlap-derived roster shift');
+ assert(plan.corrections.some(r=>r.empId==='QA-B'));
+ rows=[...pair('R',people[0],'2026/10/02 00:00:17','2026/10/02 07:51:23'),...normal];
+ e=await client.refreshAfterWrite(month);assert(e,client.status(month).error);
+ assert.equal(e.days[keyA].state,'worked');assert.equal(e.actualShifts[keyA],'晚');
+ assert.equal(e.auditSummary.missingDays,0);assert.equal(e.auditSummary.restDayWorked,2);
+ assert.equal(JSON.stringify(schedules),before,'refresh does not mutate saved roster');
+ assert.equal(rows[0].timeStr,'2026/10/02 00:00:17');assert.equal(rows[1].timeStr,'2026/10/02 07:51:23');
+ console.log('PASS B-00-05 real schedule evidence refresh: cross-company overlap pending, normal attendance retained, corrected punches automatically refresh shift and counts, saved roster and seconds unchanged.');
+}
+module.exports={verifyScheduleSync};
