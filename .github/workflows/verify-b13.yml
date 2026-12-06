@@ -1,0 +1,36 @@
+name: Verify B13 management workspace and settings
+on:
+  pull_request:
+    paths:
+      - 'settings/**'
+      - 'assets/**'
+      - 'integration-test/**'
+      - 'tests/**'
+      - '**/*.html'
+      - '.github/workflows/verify-b13.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  b13:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Run six B13 acceptance tests
+        shell: bash
+        run: |
+          failed=0
+          for test in management-compact-no-duplicate-header management-production-wiring management-stage-navigation management-workflow management-workspace-isolation system-settings-center; do
+            echo "=== ${test} ==="
+            if node "tests/${test}.cjs"; then
+              echo "B13 PASS: ${test}"
+            else
+              echo "B13 FAIL: ${test}"
+              failed=$((failed + 1))
+            fi
+          done
+          echo "B13 FAILED COUNT: ${failed}"
+          test "$failed" -eq 0
