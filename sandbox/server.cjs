@@ -40,7 +40,7 @@ function start(mode){
    if(!rel||rel.endsWith('/'))rel+='index.html';
    if(rel.split('/').some(p=>p==='.'||p==='..'||p.startsWith('.'))||rel.includes('\\'))return error(res,403,'Invalid path');
    const ext=path.extname(rel).toLowerCase();
-   if(!PAGES.has(rel)&&!(rel.startsWith('assets/')&&TYPES[ext]&&ext!=='.html')&&!['port79-attendance-core.js','attendance/v6-engine.js'].includes(rel))return error(res,404,'Not an allowed source asset');
+   if(!PAGES.has(rel)&&!(rel.startsWith('assets/')&&TYPES[ext]&&ext!=='.html')&&!['port79-attendance-core.js','attendance/v6-engine.js','hr/port79-hr-verified-metrics.js','hr/port79-hr-reference-dashboard.js','hr/port79-hr-live-statistics.js'].includes(rel))return error(res,404,'Not an allowed source asset');
    const target=path.resolve(root,rel);
    if(!fs.existsSync(target)||!fs.statSync(target).isFile()||!fs.realpathSync(target).startsWith(root+path.sep))return error(res,404,'Source asset unavailable');
    return send(res,200,req.method==='HEAD'?'':fs.readFileSync(target),TYPES[ext]||'application/octet-stream');

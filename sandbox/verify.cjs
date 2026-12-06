@@ -92,6 +92,7 @@ async function main(){
   assert.equal((await read(uat)).records.length,2);assert.equal((await read(uat)).leave.length,0);assert.equal((await read(uat)).overtime.length,0);
   console.log('PASS B-00 workspace: seven synthetic views, company scope, employee add, real V6 midnight attribution/seconds, protected roster, workhours, leave conflict, planned overtime, stale revision and independent UAT.');
   await w.close();
+  await require('./verify-hr.cjs').verifyHr(browser,dev,await read(dev));
   const checks=await d.evaluate(async({uatOrigin})=>{
    const blocked=async url=>{try{await fetch(url);return false}catch(_){return true}};
    const xhr=await new Promise(resolve=>{const x=new XMLHttpRequest();x.open('POST','https://script.google.com/macros/s/production-probe/exec');x.onerror=()=>resolve(true);x.onload=()=>resolve(false);x.send('{}');});
