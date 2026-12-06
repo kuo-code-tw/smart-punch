@@ -2251,6 +2251,16 @@ document.documentElement.dataset.p79SchedulePage=new URLSearchParams(location.se
       catch(e){ return ''; }
     }
 
+    function p79CompactScheduleLockLabel(state,owner,myLabel,error,intent,lock){
+      if(state==='mine')return error?'編輯中｜連線待確認':'編輯中';
+      if(state==='other')return scheduleEscapeHtml(owner)+' 編輯中｜唯讀';
+      if(state==='busy')return error?'鎖定待確認｜暫停修改':'確認編輯權中';
+      if(state==='free')return '查看模式｜無人編輯';
+      if(lock.mine&&!intent)return '查看模式｜舊鎖未解除';
+      if(lock.locked)return scheduleEscapeHtml(owner)+' 編輯中｜唯讀';
+      return '查看模式｜唯讀';
+    }
+
     function updateScheduleActiveEditorBanner() {
       const banner=document.getElementById('scheduleActiveEditorBanner');
       if(!banner)return;
@@ -2311,6 +2321,10 @@ document.documentElement.dataset.p79SchedulePage=new URLSearchParams(location.se
         i='<i class="fa-solid fa-circle-check"></i>';
       }
 
+      // Keep the full explanation for accessibility and hover, but show one concise status.
+      const compactTitle=p79CompactScheduleLockLabel(state,owner,myLabel,scheduleLockLastError,scheduleManualEditIntent,scheduleEditLockState);
+      banner.title=t.replace(/<[^>]*>/g,'')+'｜'+s;
+      t=compactTitle;
       if(banner.dataset.state!==state)banner.dataset.state=state;
       const setHtmlIfChanged=(el,html)=>{ if(el && el.innerHTML!==html) el.innerHTML=html; };
       setHtmlIfChanged(title,t);
@@ -2988,9 +3002,11 @@ document.documentElement.dataset.p79SchedulePage=new URLSearchParams(location.se
     function p79SchedulePaintTitlePolicy(){
       const node=document.getElementById('p79ScheduleTitlePolicyStatus');
       if(!node)return;
-      node.textContent=p79ScheduleTitleReadError?'人資職稱同步未確認｜'+p79ScheduleTitleReadError+'｜匯入／匯出前將重新核對':
+      const detail=p79ScheduleTitleReadError?'人資職稱同步未確認｜'+p79ScheduleTitleReadError+'｜匯入／匯出前將重新核對':
         p79ScheduleTitleVerifiedAt?'人資職稱已同步｜'+new Date(p79ScheduleTitleVerifiedAt).toLocaleString('zh-TW',{timeZone:'Asia/Taipei',hour12:false})+'｜隱藏 '+p79ScheduleHiddenJobTitles.size+' 個職稱':
         '正在核對人資雲端職稱設定…';
+      node.title=detail;
+      node.textContent=p79ScheduleTitleReadError?'人資同步待確認':p79ScheduleTitleVerifiedAt?'人資已同步':'人資核對中';
     }
     async function p79ScheduleReadCanonicalTitlePolicy(){
       const auth=currentPort79SsoToken();
@@ -3245,10 +3261,15 @@ document.documentElement.dataset.p79SchedulePage=new URLSearchParams(location.se
       const el=document.getElementById('p79ScheduleDataSource'),s=p79ScheduleSourceState;
       if(!el||s.month!==currentScheduleMonthKey())return;
       const time=s.savedAt?new Date(s.savedAt).toLocaleString('zh-TW',{timeZone:'Asia/Taipei',hour12:false}):'';
-      el.textContent=s.kind==='cache'?'本機快取｜'+time+'｜'+(s.error?'雲端更新未完成，暫供查看；請按重新讀取':'先供查看，正在核對雲端最新班表…'):
+      const detail=s.kind==='cache'?'本機快取｜'+time+'｜'+(s.error?'雲端更新未完成，暫供查看；請按重新讀取':'先供查看，正在核對雲端最新班表…'):
         s.kind==='live'?'雲端班表已更新｜'+time+(s.error?'｜重新核對未完成，保留上次確認內容':''):
         s.kind==='provisional'?'⚠️ 10/28 備援班表（未核對月底／唯讀，可匯出）':
         s.error?'班表尚未載入：'+s.error:s.kind==='missing'?'本機沒有此月份可用快取，正在讀取雲端…':'正在讀取本機快取與雲端班表…';
+      const clock=s.savedAt?new Date(s.savedAt).toLocaleTimeString('zh-TW',{timeZone:'Asia/Taipei',hour12:false,hour:'2-digit',minute:'2-digit'}):'';
+      el.title=detail;
+      el.textContent=s.kind==='live'?(s.error?'雲端待確認':'班表已更新')+(clock?' '+clock:''):
+        s.kind==='cache'?'本機快取｜'+(s.error?'唯讀，請重讀':'核對中'):
+        s.kind==='provisional'?'備援班表｜唯讀':s.error?'班表載入失敗':'班表讀取中';
     }
     function p79ConfirmScheduleSource(data,month,readAt=Date.now(),viewer=window.Port79DataCache?.viewerKey?.(),token=currentPort79SsoToken()){
       if(month!==currentScheduleMonthKey()||token!==currentPort79SsoToken()||!token)return;
@@ -6353,7 +6374,7 @@ document.documentElement.dataset.p79SchedulePage=new URLSearchParams(location.se
       // 預設只顯示上方單位選單，不先建立 67 人 × 31 天的大型月表。
       // 使用者點選「全部人員／領班／指揮手／AQC／ARMG／F/L」後才真正渲染。
       if(!activeRoleTab) {
-        if (summaryBadge) summaryBadge.innerText = '目前檢視：請先選擇上方單位';
+        if (summaryBadge) { summaryBadge.innerText = '尚未選擇單位'; summaryBadge.title='請先選擇上方單位'; }
         const mainContainer = document.getElementById('app-main-container');
         if (mainContainer) {
           mainContainer.innerHTML = `
@@ -6369,7 +6390,8 @@ document.documentElement.dataset.p79SchedulePage=new URLSearchParams(location.se
       }
 
       if (summaryBadge) {
-        summaryBadge.innerText = `目前檢視：${activeRoleTab==='ALL'?'全部人員': activeRoleTab==='EMP_MGMT'?'👥 人員與固定班別鎖定':'【'+activeRoleTab+'】單位專屬區'}`;
+        summaryBadge.innerText = `檢視：${activeRoleTab==='ALL'?'全部': activeRoleTab==='EMP_MGMT'?'人員管理':activeRoleTab}`;
+        summaryBadge.title = `目前檢視：${activeRoleTab==='ALL'?'全部人員': activeRoleTab==='EMP_MGMT'?'人員與固定班別鎖定':'【'+activeRoleTab+'】單位專屬區'}`;
       }
 
       if(activeRoleTab === 'EMP_MGMT') {
@@ -11123,5 +11145,5 @@ body[data-p79-system="schedule"] #schedule-cloud-sync-btn{display:inline-flex!im
 <link rel="stylesheet" href="../assets/port79-schedule-approved-compact-layout.css?v=20261116-1">
 
 <!-- Compact schedule toolbar presentation only: existing controls and data unchanged. -->
-<link rel="stylesheet" href="../assets/port79-schedule-two-line-toolbar.css?v=20261206-single-row-v4">
+<link rel="stylesheet" href="../assets/port79-schedule-two-line-toolbar.css?v=20261206-short-status-v5">
 <script src="../assets/port79-schedule-two-line-toolbar.js?v=20261206-compact-row-v1"></script>
