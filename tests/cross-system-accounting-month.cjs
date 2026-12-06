@@ -69,6 +69,28 @@ a.renderAttendanceMonthTabs=(months,selected)=>{
 a.updateAttendanceMonthOptionsFromCloud([otherMonth]);
 assert.equal(monthSelect.value,historicalMonth);
 assert(monthSelect.innerHTML.includes('value="'+calendarMonth+'"'));
+ // Exercise the actual local redraw immediately following the cloud response.
+ // A valid selected historical month can contain zero records.
+const monthTabs={innerHTML:''};
+a.document={getElementById:id=>id==='filterMonthSelect'?monthSelect:id==='attendanceMonthTabs'?monthTabs:null};
+a.repairAttendanceNamesInMemory=()=>({changed:0,unresolved:0});
+a.getAdminVisibleEmployees=()=>[];
+a.updateRecordEmployeeFilterOptions=()=>{};
+a.updateLiveEmpOptions=()=>{};
+load(a,attendance,['initDropdowns','renderAttendanceMonthTabs']);
+a.initDropdowns();
+assert.equal(monthSelect.value,historicalMonth,'local redraw after empty historical response must retain selected month');
+assert(monthSelect.innerHTML.includes('value="'+historicalMonth+'"'));
+assert(monthSelect.innerHTML.includes('value="'+calendarMonth+'"'));
+assert(monthTabs.innerHTML.includes("selectAttendanceMonth('"+historicalMonth+"')"),'selected month tab remains available');
+monthSelect.value='ALL';
+a.initDropdowns();
+assert.equal(monthSelect.value,'ALL','explicit all-month selection is retained');
+monthSelect.value=historicalMonth;
+monthSelect.dataset={};
+a.initDropdowns();
+assert.equal(monthSelect.value,calendarMonth,'uninitialized selector starts at current calendar month');
+
 const wr=w.p79WorkhoursListAttendanceShifts(records);
 const night=ar.find(r=>r.empId===A.empId),whNight=wr.find(r=>r.empId===A.empId);
 assert.equal(night.accountingDateKey,'2026-10-31');assert.equal(night.actualDateKey,'2026-11-01');

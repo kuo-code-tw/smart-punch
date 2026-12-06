@@ -12937,12 +12937,14 @@ async function loadAttendanceCoreSyncData(showMessage = false) {
 
             const today = new Date();
             const currentYearMonth = `${today.getFullYear()}-${String(today.getMonth() + 1).padStart(2, '0')}`;
-            const months = p79AttendanceAvailableMonths(currentYearMonth, [], records);
-
             const monthSelect = document.getElementById('filterMonthSelect');
             if (monthSelect) {
                 const initialized = monthSelect.dataset.p79MonthInitialized === '1';
                 const curMonth = initialized ? (monthSelect.value || currentYearMonth) : currentYearMonth;
+                // An empty historical response still represents the user's selected
+                // query. A subsequent local redraw must not silently switch it.
+                // Keep only that explicit selection, not stale out-of-scope cloud months.
+                const months = p79AttendanceAvailableMonths(currentYearMonth, [curMonth], records);
                 monthSelect.innerHTML = months.map(m => `<option value="${m}">${m === 'ALL' ? '全部月份（較慢）' : m}</option>`).join('');
                 monthSelect.value = months.includes(curMonth) ? curMonth : currentYearMonth;
                 monthSelect.dataset.p79MonthInitialized = '1';
