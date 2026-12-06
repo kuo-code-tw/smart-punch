@@ -5,12 +5,17 @@ function groupCode(v){const m=String(v||'').trim().toUpperCase().match(/^([ABCD]
 function isCurrentEmployee(e){
  if(!e)return false;
  const state=String(e.employmentStatus||e.employeeStatus||e.employment_status||e['在職狀態']||e['員工狀態']||e.status||'').trim().normalize('NFKC').toLowerCase();
- return !/^(?:resigned|terminated|retired|inactive|quit|leave|loa|離職|已離職|退休|退職|資遣|解雇|解僱|留職停薪|留停)$/.test(state);
+ if(/^(?:resigned|terminated|retired|inactive|quit|leave|loa|離職|已離職|退休|退職|資遣|解雇|解僱|留職停薪|留停)$/.test(state)||e.active===false||e.isActive===false)return false;
+ // Match the HR effective-date rule. A verified HR rehire clears the old termination date.
+ const date=v=>{const m=String(v||'').trim().replace(/^民國\s*/,'').replace(/年/g,'/').replace(/月/g,'/').replace(/日/g,'').replace(/\./g,'/').match(/^(\d{2,4})[-/](\d{1,2})[-/](\d{1,2})(?:$|[T\s])/);if(!m)return '';let y=Number(m[1]);if(y<1911)y+=1911;const mo=Number(m[2]),d=Number(m[3]),dt=new Date(Date.UTC(y,mo-1,d));if(dt.getUTCFullYear()!==y||dt.getUTCMonth()!==mo-1||dt.getUTCDate()!==d)return '';return y+'-'+m[2].padStart(2,'0')+'-'+m[3].padStart(2,'0');};
+ const today=new Intl.DateTimeFormat('sv-SE',{timeZone:'Asia/Taipei',year:'numeric',month:'2-digit',day:'2-digit'}).format(new Date());
+ const end=date(e.terminationDate||e['離職日期']),last=date(e.lastWorkDate||e['最後工作日']);
+ return !(end&&end<=today||last&&last<today);
 }
 function buildMonth({month,records=[],roster=[],employees=null,metrics,normalize=v=>String(v||'').replace(/\s+/g,'')}){
  if(!/^20\d{2}-(0[1-9]|1[0-2])$/.test(month))return [];
  const employmentById=new Map(),employmentByName=new Map();
- // 判定以最新人資狀態為準；曾離職但已恢復在職者不可僅因舊離職日被排除。
+ // 判定以最新人資狀態及生效日期為準；正式復職由人資清除離職日期。
  if(Array.isArray(employees))for(const e of employees){const id=String(e.empId||e.employeeId||e.id||'').trim().toUpperCase(),name=normalize(e.name||e.employeeName||'');if(id)employmentById.set(id,e);if(name){if(!employmentByName.has(name))employmentByName.set(name,[]);employmentByName.get(name).push(e);}}
  const allowed=r=>{if(!Array.isArray(employees))return isCurrentEmployee(r);const id=String(r.empId||r.employeeId||(r.source?'':r.id)||'').trim().toUpperCase(),matches=employmentByName.get(normalize(r.name||''))||[];const e=id&&!id.startsWith('NAME:')?employmentById.get(id):matches.length===1?matches[0]:null;return !!e&&isCurrentEmployee(e);};
  const persons=new Map(),names=new Map();
