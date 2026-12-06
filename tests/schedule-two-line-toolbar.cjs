@@ -63,7 +63,7 @@ const nodes=new Map(),make=(id,tag='DIV')=>{
 };
 const shell=make('schedule-control-shell'),
  header=make('original-header','HEADER'),quick=make('p79ScheduleQuickBar','SECTION'),
- source=make('p79ScheduleDataSource'),editor=make('p79ReferenceEditorHost'),
+ source=make('p79ScheduleDataSource'),titlePolicy=make('p79ScheduleTitlePolicyStatus'),editor=make('p79ReferenceEditorHost'),
  lock=make('scheduleEditLockStatus'),banner=make('scheduleActiveEditorBanner'),
  legendWrap=make('legacy-legend-wrap'),legend=make('schedule-legend-row'),
  badge=make('overall-summary-badge'),tabsWrap=make('legacy-tabs-wrap'),
@@ -72,7 +72,7 @@ const shell=make('schedule-control-shell'),
  legendMenu=make('original-legend','DETAILS');
 shell.append(header);shell.append(quick);shell.append(editor);
 shell.append(legendWrap);shell.append(tabsWrap);
-quick.append(month);quick.append(actions);quick.append(source);
+quick.append(month);quick.append(actions);quick.append(source);quick.append(titlePolicy);
 actions.append(more);actions.append(legendMenu);
 editor.append(lock);editor.append(banner);
 legendWrap.append(legend);legend.append(badge);
@@ -98,6 +98,7 @@ assert.equal(roles.parentElement,filter,'real role buttons moved, not copied');
 assert.equal(editor.parentElement,status,'real editor action moves, not cloned');
 assert.equal(legend.parentElement,status,'original summary kept');
 assert.equal(source.parentElement,status,'cloud source moves into status strip');
+assert.equal(titlePolicy.parentElement,status,'HR status moves out of command row without replacement');
 assert.equal(lock.parentElement,editor,'lock status remains in its original host');
 assert.equal(banner.parentElement,editor,'real edit-lock actions remain with editor host');
 assert.equal(month.parentElement,quick,'real month input stays live');
@@ -116,4 +117,9 @@ assert(css.includes('flex-wrap:nowrap!important'),'toolbar buttons do not form e
 assert(css.includes('overflow-x:auto!important'),'narrow screens can scroll to ALL controls');
 assert(css.includes('#scheduleActiveEditorBanner .schedule-editor-title'),
  'primary edit-lock status remains visible');
+const desktop=css.slice(css.indexOf('/* 2026-12-06: compact desktop'));
+assert(desktop.includes('@media (min-width: 900px)'));
+assert(desktop.includes('grid-column:2!important;grid-row:1!important'));
+assert(desktop.includes('grid-column:3!important;grid-row:1!important'));
+assert(desktop.includes('height:32px!important'));
 console.log('PASS real month row + real role/status row; original selectors, edit buttons, cloud source, locks and business data untouched');
