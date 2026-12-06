@@ -10682,7 +10682,7 @@ async function loadAttendanceCoreSyncData(showMessage = false) {
         // v2026.10.03.16.60：班次月份一律以上班簽到日歸屬。
         // 例：09/30 23:35 -> 10/01 07:48，整班必須顯示在 2026-09 / 09-30。
         function attendanceRowAccountingMonthKey(row) {
-            const source = row?.clockIn?.timeStr || row?.dateKey || row?.clockOut?.timeStr || '';
+            const source = row?.accountingMonthKey || row?.accountingDateKey || row?.dateKey || row?.clockIn?.timeStr || row?.clockOut?.timeStr || '';
             const m = String(source).match(/^(\d{4})[\/-](\d{1,2})/);
             return m ? `${m[1]}-${String(m[2]).padStart(2,'0')}` : '';
         }
@@ -10737,6 +10737,10 @@ async function loadAttendanceCoreSyncData(showMessage = false) {
             const input=!!row.clockIn,output=!!row.clockOut;
             if((row.records||[]).some(r=>r.__p79PairIdentity))return {...row,attendanceAssessment:'ABNORMAL',attendanceStatus:'員工身分待核對'};
             if(row.timePrecisionIssue)return {...row,attendanceAssessment:'ABNORMAL',attendanceStatus:'原始打卡時間不完整'};
+            // Keep unresolved completed overlaps visible for review, never label
+            // either interval normal merely because both timestamps are present.
+            if(row.overlapIssue===true)return {...row,attendanceAssessment:'ABNORMAL',attendanceStatus:'同人班次重疊待核'};
+            if(row.pairingIssue===true)return {...row,attendanceAssessment:'ABNORMAL',attendanceStatus:'班次配對異常'};
             const time=record=>{const str=String(record?.timeStr||'').replaceAll('/','-').replace(' ','T');const n=Date.parse(str);return Number.isFinite(n)?n:NaN;};
             if(input&&output){
                 const a=time(row.clockIn),b=time(row.clockOut);
@@ -12217,7 +12221,7 @@ async function loadAttendanceCoreSyncData(showMessage = false) {
             // 同一員工、同一天的上班與下班紀錄合併為一列。
             let dailyRows = p79WorkhoursListAttendanceShifts(filtered);
             // 先完成跨日／跨月班次配對。
-            // 指定日期與月份都以「上班簽到日」歸屬；跨月下班仍留在原上班日。
+            // 指定日期與月份以正式配對工日歸屬；凌晨班次可歸前一日／月。
             if (dateFrom || dateTo) {
                 dailyRows = dailyRows.filter(row => {const d=attendanceRowDateIso(row);return !!d&&(!dateFrom||d>=dateFrom)&&(!dateTo||d<=dateTo);});
             } else if (monthFilter !== 'ALL') {

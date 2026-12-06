@@ -25,3 +25,6 @@ docker run --rm --network none --read-only --cap-drop ALL --security-opt no-new-
 
 ## 正式頁面首項驗收（人資）
 `verify-hr.cjs` 在相同離線容器內載入候選版原始人資頁面，僅於瀏覽器 fetch 邊界提供 getSessionMeta、hrGetEmployees、hrGetOrgOptions 的合成回應。所有非 GET 及未知端點明確拒絕；使用一次性合成帳號，測試管理、查看、無權限三種頁面行為及隱藏職稱保留原員工。其餘正式頁面端點逐項建立，不得把這項驗收當成全部七大系統正式功能驗收。
+
+## 跨頁正式函式驗收
+`tests/cross-system-accounting-month.cjs` 從實際考勤、工時、排班 HTML 擷取正式函式，使用真實 V6 引擎及同一組合成跨月資料，驗證工日月份、重疊、員工識別、範圍、畫面班別及匯出一致性。修正工時月份判斷優先採正式 accountingMonthKey 及重疊／配對異常狀態。此為正式函式整合測試，尚非三頁完整真人 UI 驗收。
