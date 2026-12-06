@@ -4,25 +4,27 @@ const fs=require('node:fs');
 const css=fs.readFileSync('assets/port79-schedule-two-line-toolbar.css','utf8');
 const html=fs.readFileSync('schedule/index.html','utf8');
 const js=fs.readFileSync('assets/port79-schedule-two-line-toolbar.js','utf8');
-const marker='readability correction after direct desktop screenshot review';
+const marker='/* One actual command strip';
 const start=css.lastIndexOf(marker);
-assert(start>0,'readability overrides must be after previous fixed-height styles');
+assert(start>0,'single row overrides must be after earlier responsive styles');
 const fix=css.slice(start);
-assert(html.includes('port79-schedule-two-line-toolbar.css?v=20261116-readable-v2'),'updated cache-safe stylesheet used');
-for(const id of ['p79ScheduleQuickBar','p79ScheduleCompactSecondRow',
- 'p79ScheduleCompactFilter','main-role-tabs-container',
- 'p79ScheduleCompactStatus','scheduleActiveEditorBanner','scheduleEditLockStatus',
- 'p79ScheduleDataSource','p79ScheduleCompactDropdowns','month-picker']){
- assert(fix.includes('#'+id),'all live, unchanged toolbar groups have readable override: '+id);
+assert(html.includes('port79-schedule-two-line-toolbar.css?v=20261206-single-row-v4'),'updated cache-safe stylesheet used');
+const command=fix.slice(0,fix.indexOf('/* A single native year/month control'));
+for(const id of ['p79ScheduleQuickBar','p79ScheduleCommandStrip','p79ScheduleCompactDropdowns','month-picker']){
+ assert(fix.includes('#'+id),'live control has final override: '+id);
 }
-for(const pattern of [/font-size:14px!important/,/font-size:16px!important/,
- /min-height:42px!important/,/flex-wrap:wrap!important/,
- /max-height:none!important/,/overflow:visible!important/,
- /grid-template-rows:none!important/,/white-space:normal!important/]){
- assert(pattern.test(fix),'readability setting present: '+pattern);
+for(const id of ['p79ScheduleCompactSecondRow','p79ScheduleCompactFilter','main-role-tabs-container','p79ScheduleCompactStatus','scheduleActiveEditorBanner','scheduleEditLockStatus','p79ScheduleDataSource']){
+ assert(css.includes('#'+id),'existing status/role group preserved: '+id);
 }
-assert(!/font-size:(?:9|10|11)px!important/.test(fix),'no tiny 9–11px font sizes in final overrides');
-assert(!/max-height:(?:3\d|4\d)px!important/.test(fix),'no forced tiny toolbar height in final overrides');
+for(const pattern of [/flex-flow:row nowrap!important/,/overflow-x:auto!important/,/width:max-content!important/,/overflow:visible!important/]){
+ assert(pattern.test(command),'single-row behavior present: '+pattern);
+}
+assert(/font-size:13px!important/.test(fix),'readable month selector');
+assert(/min-height:34px!important/.test(fix),'consistent control height');
+assert(!/font-size:(?:9|10|11)px!important/.test(fix),'no tiny control text in final overrides');
+assert(!/flex-(?:flow|wrap):[^;]*\bwrap!important/.test(command),'commands never wrap');
+assert(!/@media\s*\(max-width:/.test(command),'no responsive command-row splitting');
+assert(css.includes('display:block!important; /* keep the full warning accessible'));
 for(const businessWrite of ['saveCurrentTabSchedule(', 'manualRefreshSchedule(',
  'cloudPost(', 'localStorage.', 'sessionStorage.', 'innerHTML=', 'fetch(']){
  assert(!fix.includes(businessWrite),'only CSS, no business logic: '+businessWrite);
@@ -34,4 +36,4 @@ for(const marker of ['appendChild(roles)','status.appendChild(editor)',
 }
 assert(html.includes('id="p79MonthlyPageLink"') && html.includes('排班表編輯'),
  'original page editor remains available');
-console.log('PASS readable toolbar: 14–16px controls, natural wrapping, status untruncated, live DOM/edit locks retained');
+console.log('PASS readable single row, direct month selector, status accessible, live DOM/edit locks retained');
