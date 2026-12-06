@@ -62,16 +62,16 @@ async function readCurrent(reader,archive,ym='2026-11'){
  const nodes=new Map();
  function node(id){
   if(!nodes.has(id))nodes.set(id,{id,innerHTML:'',textContent:'',value:id==='p79DashMonth'?'2026-11':'',
-   classList:{add(){}},style:{setProperty(){}},addEventListener(type,fn){this[type]=fn;}});
+   classList:{add(){}},style:{setProperty(){}},firstChild:{textContent:''},insertAdjacentHTML(){},addEventListener(type,fn){this[type]=fn;}});
   return nodes.get(id);
  }
  const listeners={};const document={readyState:'loading',getElementById:id=>nodes.get(id)||null,addEventListener:(type,fn)=>{listeners[type]=fn},body:{classList:{contains:()=>false}},querySelectorAll:()=>[]};
  for(const id of ['p79DashMonth','p79DashAttendanceBars','p79DashAttendanceChartTitle','p79DashChartPage','p79DashChartPrevious','p79DashChartNext'])node(id);
  const window={document};
- vm.runInNewContext(uiSrc,{window});
+ vm.runInNewContext(uiSrc,{window,MutationObserver:class{observe(){}}});
  window.P79ReferenceDashboard.reset();
  // Main deliberately moved overtime to page two. Exercise actual pager.
- node('p79Dashboard');listeners.DOMContentLoaded();node('p79DashChartNext').click();
+ node('p79Dashboard');node('p79dShipHeading');node('p79dAttendanceHeading');listeners.DOMContentLoaded();node('p79DashChartNext').click();
  window.P79ReferenceDashboard.setOvertimeReport({month:'2026-11',count:2,hours:6,rows:[{title:'未設定職稱',count:2,hours:6}]});
  assert.match(node('p79DashAttendanceBars').innerHTML,/已讀取 2 筆加班申報/,'known reports must not be labeled missing');
  window.P79ReferenceDashboard.setOvertimeReport({month:'2026-11',count:0,hours:0,rows:[],sourceWarning:'live unavailable'});
