@@ -15,15 +15,14 @@ for(const id of ['p79GateDay','p79GateWeek','p79GateMonth','p79GateYear','p79Gat
  assert(card.includes('id="'+id+'"'),id+' still present');
 }
 assert(card.includes('id="p79GateDay"')&&card.includes('id="p79GateWeek"'),'daily and weekly tabs also visible');
-assert(!card.includes('href=')&&!card.includes('gateSave'),'homepage read-only');
-const patch=css.slice(css.lastIndexOf('/* 2026-11-07 | Gate same height as the vessel efficiency trend.'));
-assert(patch.includes('grid-auto-rows:260px!important'),'desktop Gate matches trend height');
-assert(patch.includes('grid-auto-rows:275px!important'),'mobile Gate matches trend height');
-assert(patch.includes('max-height:260px!important')&&patch.includes('max-height:275px!important'),'same bounded height');
-assert(patch.includes('overflow:hidden!important'),'no nested scrolling');
+assert([...card.matchAll(/href="([^"]+)"/g)].every(m=>m[1]==='./gate-dashboard/')&&!card.includes('gateSave'),'only read-only dashboard link permitted');
+const patch=css.slice(css.lastIndexOf('/* 2026-11-07 Gate desktop six-metric visibility fix.'));
+assert(patch.includes('grid-auto-rows:auto!important'),'grid grows to avoid clipping metrics');
+assert(patch.includes('min-height:260px!important')&&patch.includes('min-height:275px!important'),'minimum shared card heights retained');
+assert(patch.includes('max-height:none!important')&&patch.includes('overflow:visible!important'),'no nested scrolling or clipped KPI values');
 assert(patch.includes('grid-template-columns:repeat(3,minmax(0,1fr))!important'),'desktop 3 columns, exactly 2 rows');
 assert(patch.includes('grid-template-columns:repeat(2,minmax(0,1fr))!important'),'narrow phones 2 columns');
-assert(patch.includes('min-height:0!important'),'KPI grid is flexible inside the shared panel row');
+assert(patch.includes('min-height:140px!important')&&patch.includes('min-height:208px!important'),'KPI grid has real content height on desktop and mobile');
 function style(){
  const map=new Map();return {setProperty(k,v,priority){map.set(k,{v,priority})},removeProperty:k=>map.delete(k),getPropertyValue:k=>map.get(k)?.v||'',getPropertyPriority:k=>map.get(k)?.priority||''};
 }
