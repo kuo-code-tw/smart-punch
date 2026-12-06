@@ -16285,14 +16285,14 @@ function p79OvertimePeriodLabel(report){
             if(Object.prototype.hasOwnProperty.call(fine,'overtime.view')&&fine['overtime.view']!==true)return false;
             const scope=String(principal.dataScope?.workhours||'department').toLowerCase();
             const viewerId=String(principal.empId||'').trim().toUpperCase();
-            const title=String(emp.jobTitle||emp.deptDetail||'').trim().toUpperCase();
+            const title=String(emp.jobTitle||emp['職稱']||emp['職務']||emp.title||emp.position||emp.deptDetail||emp.role||'').trim().normalize('NFKC').toUpperCase();
             if(scope==='all')return true;
             if(scope==='self')return String(emp.empId).trim().toUpperCase()===viewerId;
             if(scope==='department')return !!String(principal.dept||'').trim()&&
                 String(emp.dept||'').trim().toUpperCase()===String(principal.dept).trim().toUpperCase();
             if(scope==='assigned'){
                 const jobs=principal.dataScopeJobs?.workhours;
-                return Array.isArray(jobs)&&jobs.some(v=>String(v||'').trim().toUpperCase()===title);
+                return Array.isArray(jobs)&&jobs.some(v=>String(v||'').trim().normalize('NFKC').toUpperCase()===title);
             }
             return false;
         }
@@ -16302,7 +16302,7 @@ function p79OvertimePeriodLabel(report){
             const supervisorTitle = /主任|副主任|課長|副課長|襄理|副理|經理|協理|處長|副處長|部長|副部長|總監|副總|總經理|董事長|執行長|廠長|副廠長/;
             const principal=p79WorkhoursScopePrincipal();
             return employees.filter(emp =>
-                !supervisorTitle.test(String(emp.jobTitle||emp.deptDetail||'').replace(/\s+/g,''))&&
+                !supervisorTitle.test(String(emp.jobTitle||emp['職稱']||emp['職務']||emp.title||emp.position||emp.deptDetail||emp.role||'').normalize('NFKC').replace(/\s+/g,''))&&
                 p79WorkhoursScopeAllowsEmployee(emp,principal)
             );
         }

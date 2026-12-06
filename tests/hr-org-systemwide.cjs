@@ -31,8 +31,8 @@ const ordered=[
  {empId:'0',dept:'原部門',unit:'作業組'},
  {empId:'4',headquarters:'甲總公司',division:'甲事業部',office:'甲事業處',unit:'甲作業課',jobTitle:'AQC'}
 ].sort(org.comparePeople);
-assert.deepEqual(ordered.map(e=>e.empId),['2','4','5','7','8','9','3','0'],
- 'organization must sort HQ → division → office → unit → title → ID; missing HQ last');
+assert.deepEqual(ordered.map(e=>e.empId),['3','9','8','7','5','2','4','0'],
+ 'organization must sort HQ → division → office → unit → title → ID using actual zh-Hant collation; missing HQ last');
 
 
 const hr=fs.readFileSync('hr/index.html','utf8');

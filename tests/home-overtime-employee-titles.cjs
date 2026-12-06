@@ -17,6 +17,6 @@ for(const title of workers)assert.equal(funcs.p79IsEmployeeOvertimeTitle(title),
 const rows=[...titles,...workers].map((title,i)=>({title,hours:i+1,count:1}));
 assert.deepEqual(funcs.p79EmployeeOvertimeRows(rows).map(r=>r.title),workers,'only frontline jobs remain in overtime graph');
 assert(ui.includes('report.actualRows||report.rows')&&ui.includes('report.convertedRows||report.rows'),'both overtime modes keep the employee-only title filter, not the leave chart');
-assert(page.includes('本月員工職稱加班時數統計'),'static title describes filtered chart');
+assert(page.includes('本月各職稱核准請假天數'),'initial card now shows approved leave; overtime remains on page two');
 assert(ui.includes('本月員工職稱加班時數統計'),'dynamic page title describes filtered chart');
 console.log('PASS homepage overtime chart: frontline positions only; management and system admin excluded; approved-leave chart unchanged');

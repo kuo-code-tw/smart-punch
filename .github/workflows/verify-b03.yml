@@ -1,0 +1,34 @@
+name: Verify B03 HR roster and system permission repairs
+on:
+  pull_request:
+    paths:
+      - '**/*.html'
+      - 'assets/**'
+      - 'tests/**'
+      - '.github/workflows/verify-b03.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  b03:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Run all nineteen B03 tests
+        shell: bash
+        run: |
+          failed=0
+          for test in schedule-group-presentation schedule-hidden-roster-preservation schedule-roster-full-render schedule-transfer-roles hr-org-systemwide org-label-settings-close leave-cover-worker-job-first overtime-job-prefill-menu-hover overtime-roster-reconciliation-all-staff workhours-leader-authorized-scope monthly-rest-job-filter-local aqc-dashboard-live-headcount aqc-resigned-staff-exclusion personnel-group-week history-permission-dashboard home-overtime-employee-titles home-overtime-title-donut home-people-efficiency-group permissions-chinese-messages; do
+            echo "=== ${test} ==="
+            if node "tests/${test}.cjs"; then
+              echo "B03 PASS: ${test}"
+            else
+              echo "B03 FAIL: ${test}"
+              failed=$((failed + 1))
+            fi
+          done
+          echo "B03 FAILED COUNT: ${failed}"
+          test "$failed" -eq 0

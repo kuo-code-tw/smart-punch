@@ -2198,7 +2198,7 @@ function isAqcEmployee(e){
   const employmentState=String(e.employmentStatus||e.employeeStatus||e.employment_status||e['在職狀態']||e['員工狀態']||e.status||'').trim().normalize('NFKC').toLowerCase();
   if(/^(?:resigned|terminated|retired|inactive|quit|leave|loa|離職|已離職|退休|退職|資遣|解雇|解僱|留職停薪|留停)$/.test(employmentState))return false;
 
-  const date=v=>{const m=String(v||'').trim().replace(/^民國\s*/,'').replace(/年/g,'/').replace(/月/g,'/').replace(/日/g,'').replace(/\./g,'/').match(/^(\d{2,4})[-/](\d{1,2})[-/](\d{1,2})(?:$|[T\s])/);if(!m)return '';let y=Number(m[1]);if(y<1911)y+=1911;return y+'-'+m[2].padStart(2,'0')+'-'+m[3].padStart(2,'0');};
+  const date=v=>{const m=String(v||'').trim().replace(/^民國\s*/,'').replace(/年/g,'/').replace(/月/g,'/').replace(/日/g,'').replace(/\./g,'/').match(/^(\d{2,4})[-/](\d{1,2})[-/](\d{1,2})(?:$|[T\s])/);if(!m)return '';let y=Number(m[1]);if(y<1911)y+=1911;const mo=Number(m[2]),d=Number(m[3]),dt=new Date(Date.UTC(y,mo-1,d));if(dt.getUTCFullYear()!==y||dt.getUTCMonth()!==mo-1||dt.getUTCDate()!==d)return '';return y+'-'+m[2].padStart(2,'0')+'-'+m[3].padStart(2,'0');};
   const today=new Intl.DateTimeFormat('sv-SE',{timeZone:'Asia/Taipei',year:'numeric',month:'2-digit',day:'2-digit'}).format(new Date());
   const end=date(e.terminationDate||e['離職日期']),last=date(e.lastWorkDate||e['最後工作日']);
   if(e.active===false||e.isActive===false||end&&end<=today||last&&last<today)return false;
@@ -17228,7 +17228,7 @@ body[data-p79-system="efficiency"] #summaryDashboardTable :is(th,td):nth-child(1
 </style>
 <script src="/smart-punch/assets/port79-management-link.js?v=20261105.1-20261017.official1&rev=20261022-workflow&sync=20261104-leave-roster-v1&syncfix=20261114-no-loop-v1"></script><script src="../assets/port79-personnel-ranking.js?v=20261117-active-hr-v1&leader=20261202-v3"></script>
 <link rel="stylesheet" href="../assets/port79-vessel-theme.css?v=20261018-unified-design">
-<script src="../assets/port79-personnel-dispatch.js?v=20261111-current-roster-v6&trim=20261126-v1"></script>
+<script src="../assets/port79-personnel-dispatch.js?v=20261206-b03-effective-hr-roster-v1"></script>
 <script src="../assets/port79-full-refresh.js?v=20261105.1"></script>
 <style id="p79-vessel-desktop-fullwidth-v20261019">
 @media(min-width:1000px){
