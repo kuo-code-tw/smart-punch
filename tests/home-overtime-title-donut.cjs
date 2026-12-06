@@ -19,6 +19,7 @@ vm.runInNewContext(source.replace(expose,'g.__chartPageTest=function(page){chart
 const front=[{title:'ARMG',hours:44,count:1},{title:'F/L',hours:36,count:1},
  {title:'領班',hours:32,count:1},{title:'指揮手',hours:8,count:1}];
 window.P79ReferenceDashboard.reset();
+window.__chartPageTest(1);
 window.P79ReferenceDashboard.setOvertimeReport({month:'2026-11',count:4,hours:120,rows:front});
 let markup=get('p79DashAttendanceBars').innerHTML;
 assert(markup.includes('p79r-ot-donut-layout'),'first page uses the specified donut layout');
@@ -35,8 +36,8 @@ assert(markup.includes('stroke="#147dff"')&&markup.includes('stroke="#19b9eb"')&
  markup.includes('stroke="#36c638"')&&markup.includes('stroke="#ff9900"'),'four approved colors');
 assert(markup.includes('<title>ARMG：44 小時（36.7%）</title>'),'per-sector hover title');
 assert(markup.includes('含待審核')&&markup.includes('非薪資結算工時'),'formal statistical rules remain visible');
-assert.equal(get('p79DashChartPage').textContent,'第1頁／共2頁');
-assert.equal(get('p79DashChartNext').disabled,false);
+assert.equal(get('p79DashChartPage').textContent,'第2頁／共2頁');
+assert.equal(get('p79DashChartPrevious').disabled,false);
 
 const many=[...front,{title:'AQC',hours:6,count:1},{title:'倉庫員',hours:4,count:1},
  {title:'技術員',hours:2,count:1},{title:'主任',hours:999,count:1}];
@@ -64,7 +65,7 @@ window.P79ReferenceDashboard.setOvertimeReport({month:'2026-11',count:2,hours:6,
 assert(get('p79DashAttendanceBars').innerHTML.includes('已讀取 2 筆加班申報'),'management/unmapped-only source not disguised as zero');
 
 window.P79ReferenceDashboard.setLeaveReport({month:'2026-11',rows:[{title:'ARMG',days:1.5},{title:'F/L',days:0.5}],issues:[]});
-window.__chartPageTest(1);
+window.__chartPageTest(0);
 markup=get('p79DashAttendanceBars').innerHTML;
 assert(markup.includes('p79r-ot-donut')&&markup.includes('p79r-ot-donut-layout'),'second page also uses the same donut layout');
 assert(markup.includes('本月核准')&&markup.includes('請假天數')&&markup.includes('<strong>2</strong>'),'leave donut shows summed approved days');
@@ -79,8 +80,8 @@ assert(!markup.includes('p79r-ot-donut')&&markup.includes('待核對'),'unverifi
 window.P79ReferenceDashboard.setLeaveReport({month:'2026-11',rows:[{title:'<img src=x onerror=alert(1)>',days:2}],issues:[]});
 markup=get('p79DashAttendanceBars').innerHTML;
 assert(!markup.includes('<img')&&markup.includes('&lt;img'),'leave donut escapes malicious titles');
-assert.equal(get('p79DashChartPage').textContent,'第2頁／共2頁');
-window.__chartPageTest(0);
+assert.equal(get('p79DashChartPage').textContent,'第1頁／共2頁');
+window.__chartPageTest(1);
 assert(get('p79DashAttendanceChartTitle').innerHTML.includes('本月員工職稱加班時數統計'),'back to overtime page');
 
 assert(style.includes('#p79DashAttendancePages .p79r-ot-donut'),'only target card is styled');
