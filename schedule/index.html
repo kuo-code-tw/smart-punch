@@ -33,7 +33,7 @@
 <script src="../assets/port79-overtime-reason.js?v=20261030-readonly-audit-v4"></script>
 <script src="../assets/port79-monthly-rest-overtime.js?v=20261123-true-simple-official-v2&fullRoster=20261124-v21&reconcile=20261028-shared-v2&exempt=20261028-typhoon-v3&tdz=20261030-options-v1&noWork=20261106&result=20261125-confirmed-popup-v1&electionGuard=20261127-v1&leaveQuota=20261127-v139&actualElection=20261129-v140b&electionQuota=20261129-v141&absenceAudit=20261129-v1&manualDateRange=20261130-v2&manualFormalDate=20261130-v1&approvedLeave=20261202-v1"></script>
 <script src="../assets/port79-schedule-rest-summary.js?v=20261030-confirmed-rest-count&leaveQuota=20261127-v139"></script>
-<script src="../assets/port79-schedule-rest-evidence.js?v=20261206-responsive-sync-v1"></script>
+<script src="../assets/port79-schedule-rest-evidence.js?v=20261206-responsive-sync-v2"></script>
 <script src="../assets/port79-schedule-transfer-roles.js?v=20261125-export-overtime-option-v1"></script>
 <script id="p79-default-light-v20261001">
 (function(){
@@ -5042,6 +5042,7 @@ function p79EmployeeDateEligible(emp,date) {
         // 10 月正式歷史表遺失時：只在原月份顯示備援，不能賦予寫入權。
         if(requestMonth==='2026-10'&&!data.schedules.length){
           const ctl=new AbortController(),tm=setTimeout(()=>ctl.abort(),15000);
+          p79ScheduleCloudReadController=ctl;
           let backup;
           try{
             const url=new URL(GAS_URL);
@@ -5052,7 +5053,10 @@ function p79EmployeeDateEligible(emp,date) {
             const res=await fetch(url.toString(),{cache:'no-store',redirect:'follow',signal:ctl.signal});
             if(!res.ok)throw Error('備援班表讀取 HTTP '+res.status);
             backup=await res.json();
-          }finally{clearTimeout(tm);}
+          }finally{
+            clearTimeout(tm);
+            if(p79ScheduleCloudReadController===ctl)p79ScheduleCloudReadController=null;
+          }
           if(requestMonth!==currentScheduleMonthKey()||requestEpoch!==p79SchedulePreviewEpoch||token!==currentPort79SsoToken())return false;
           if(backup?.ok!==true||backup.provisional!==true||backup.month!==requestMonth||
             !Array.isArray(backup.schedules)||backup.schedules.length===0||
