@@ -480,6 +480,12 @@
  function autoSignature(){
   const month=String(id('prStart')?.value||'').slice(0,7);
   const official=typeof p79WorkOvertimeMonths!=='undefined'?p79WorkOvertimeMonths.get(month):null;
+  // Fetch timestamps are not content changes. Recompute a roster fingerprint only
+  // on a new snapshot/reference, official read completion or revision change.
+  const previous=autoSignature.rosterMemo;
+  const source=official?.rows,at=official?.at,revision=official?.revision;
+  if(!previous||previous.source!==source||previous.at!==at||previous.revision!==revision)
+   autoSignature.rosterMemo={source,at,revision,fingerprint:Array.isArray(source)?recordFingerprint(source):''};
   return JSON.stringify([typeof currentPort79SsoToken==='function'?currentPort79SsoToken():'',
    id('prStart')?.value||'',id('prEnd')?.value||'',official?.revision||'',
    official?.appliedCacheBundle||'',official?.pending||false,official?.ready||false,
@@ -487,7 +493,7 @@
    typeof lastAttendanceCloudRevision==='undefined'?'':lastAttendanceCloudRevision,
    window.sessionStorage?.getItem?.('port79_cache_mutated_at')||'',
    window.Port79JobTitleVisibility?.status?.()||'',window.Port79JobTitleVisibility?.revision?.()||0,
-    official?.at||0,official?.previewInvalidated||false,localDisplay.revision,
+    autoSignature.rosterMemo.fingerprint,official?.previewInvalidated||false,localDisplay.revision,
    typeof records!=='undefined'&&Array.isArray(records)?records.length:0,rawCloud.fingerprint,rawCloud.error]);
  }
  let lastAutoSignature='';
