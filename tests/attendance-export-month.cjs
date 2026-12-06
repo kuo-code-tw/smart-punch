@@ -6,10 +6,17 @@ const fields=[{checked:true,value:'time',getAttribute:()=> '打卡時間'},{chec
 const rows=[{empId:'AP1',timeStr:'2026/09/30 23:50'},{empId:'AP1',timeStr:'2026/10/01 00:10'},{empId:'AN2',timeStr:'115/10/12 07:30'},{empId:'AN2',timeStr:'2026/11/01 00:00'},{empId:'HIDDEN',timeStr:'2026/10/12 07:31'}];
 let saved,toasts=[];
 const c={console,p79LoadXlsxLibrary:async()=>true,getActiveGasUrl:()=> 'https://test.invalid/',p79ReadAttendanceExportMonth:async()=>rows,p79ReadAttendanceExportScope:async month=>({records:rows.filter(r=>c.p79AttendanceExportMatchesMonth(r,month)),source:rows}),p79AuditAttendanceExportPairs:()=>[],records:rows,employees:[],document:{getElementById:id=>elements[id],querySelectorAll:()=>fields},requireAdminAction:()=>true,canCurrentAdminViewDataRow:r=>r.empId!=='HIDDEN',getTodayAttendanceIso:()=> '2026-10-12',updateExportFieldCount(){},normalizeAttendanceStatsAttNo:v=>String(v),ensureExcelLibrary:()=>true,findEmployeeForAttendanceIdentity:()=>null,getAttendanceIdentityEmployeePool:()=>[],formatDateTime:v=>v,formatAttendanceLocationDisplay:v=>v,sysConfig:{companyName:'測試'},defaultConfig:{},showToast:(...x)=>toasts.push(x),XLSX:{utils:{aoa_to_sheet:rows=>({rows}),book_new:()=>({}),book_append_sheet:(w,s)=>w.sheet=s},writeFile:(w,name)=>saved={w,name}}};
-c.window=c;vm.createContext(c);for(const name of ['getAttendanceDateKey','p79AttendanceExportMatchesMonth','p79ResetExportDateRange','openExportRecordsModal','closeExportRecordsModal','exportSelectedRecordsExcel'])vm.runInContext(fn(name),c);
+let exportToken='test-export-session';
+Object.assign(c,{setTimeout,Intl,getAttendanceEmployeeMasterToken:()=>exportToken,isCurrentViewerSuperAdmin:()=>false,isAdminLoggedIn:true,getAttendanceEmployeeLookupIndex:()=>new Map(),normalizeAdminIds:()=>[]});
+c.window=c;vm.createContext(c);for(const name of ['getAttendanceDateKey','p79AttendanceExportMatchesMonth','p79ResetExportDateRange','openExportRecordsModal','closeExportRecordsModal','p79PrepareAttendanceExportRows','exportSelectedRecordsExcel'])vm.runInContext(fn(name),c);
 c.p79SelectAttendanceExportShifts=(source,month,start,end)=>source.filter(r=>{const day=c.getAttendanceDateKey(r.timeStr).replaceAll('/','-');return day.slice(0,7)===month&&day>=start&&day<=end;});
 (async()=>{
 c.p79ResetExportDateRange();await c.exportSelectedRecordsExcel();assert.equal(saved.w.sheet.rows.length,3);assert(saved.name.includes('2026-10'));assert.deepEqual(Array.from(saved.w.sheet.rows.slice(1),r=>r[1]),['AP1','AN2']);
+// Verify a credential change while reading blocks file generation, without disabling the production guard.
+const initialScopeReader=c.p79ReadAttendanceExportScope;
+saved=null;c.p79ReadAttendanceExportScope=async(...args)=>{const data=await initialScopeReader(...args);exportToken='changed-test-session';return data;};
+await c.exportSelectedRecordsExcel();assert.equal(saved,null,'changed credential must not generate workbook');assert(toasts.at(-1)[0].includes('登入、權限或篩選條件已變更'));
+c.p79ReadAttendanceExportScope=initialScopeReader;exportToken='test-export-session';
 elements.exportCompanyFilter.value='AP';c.p79ResetExportDateRange();await c.exportSelectedRecordsExcel();assert.equal(saved.w.sheet.rows.length,2);
 elements.exportAttendanceMonth.value='2026-09';elements.exportCompanyFilter.value='ALL';c.p79ResetExportDateRange();await c.exportSelectedRecordsExcel();assert.equal(saved.w.sheet.rows.length,2);assert.equal(saved.w.sheet.rows[1][0],'2026/09/30 23:50');
 saved=null;elements.exportAttendanceMonth.value='';c.p79ResetExportDateRange();await c.exportSelectedRecordsExcel();assert.equal(saved,null);
