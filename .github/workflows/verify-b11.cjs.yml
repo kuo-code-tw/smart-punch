@@ -1,0 +1,43 @@
+name: Verify B11 dispatch, vessel and route repairs
+on:
+  pull_request:
+    paths:
+      - 'aqc-efficiency/**'
+      - 'assets/port79-home-analytics.js'
+      - 'assets/port79-personnel-dispatch.js'
+      - 'assets/port79-google-sheet-schedule.js'
+      - 'assets/port79-home-drop-import.js'
+      - 'gate-import/**'
+      - 'index.html'
+      - 'tests/*vessel*.cjs'
+      - 'tests/*route*.cjs'
+      - 'tests/dispatch-efficiency-optimize.cjs'
+      - 'tests/driver-workstation-dashboard.cjs'
+      - 'tests/home-gate-view-only-vessel-admin.cjs'
+      - '.github/workflows/verify-b11.cjs.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  b11:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Run all nine B11 checks and report every failure
+        shell: bash
+        run: |
+          failed=0
+          for test in dispatch-efficiency-optimize driver-workstation-dashboard home-gate-view-only-vessel-admin home-integrated-vessel home-vessel-confirmed-close vessel-persistent-chinese-names vessel-service-routes route-month-cards route-original-main-tabs; do
+            echo "=== ${test} ==="
+            if node "tests/${test}.cjs"; then
+              echo "B11 PASS: ${test}"
+            else
+              echo "B11 FAIL: ${test}"
+              failed=$((failed + 1))
+            fi
+          done
+          echo "B11 FAILED COUNT: ${failed}"
+          test "$failed" -eq 0

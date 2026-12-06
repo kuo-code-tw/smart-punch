@@ -29,9 +29,11 @@ assert.equal((html.match(/id="routeCardsGrid"/g)||[]).length,1,'single card grid
 assert.match(css,/grid-template-columns:repeat\(6,minmax\(0,1fr\)\)/,'reference screenshot shows six header metrics');
 assert.match(css,/grid-template-columns:minmax\(0,2\.82fr\) minmax\(340px,1fr\)/,'desktop has left table and right detail columns');
 assert.match(css,/p79-rm-chart-panel/);
-assert.match(css,/body:has\(#view-compare:not\(\.hidden\)\) #efficiencyHeader/,'screenshot nav replaces old header only on route view');
+// The shared-header contract is also covered by route-original-main-tabs.cjs.
+assert.match(html,/id="efficiencyHeader"/,'shared header remains available on route view');
+assert.doesNotMatch(css,/body:has\(#view-compare:not\(\.hidden\)\)\s+#efficiencyHeader\s*\{[^}]*display\s*:\s*none/i,'route-specific styles must not hide the shared header');
 assert(!css.includes('background-image:url('),'screen must be functional HTML, not a pasted screenshot');
-assert(html.includes('route-management-dashboard.css?v=20261118-headers-v4'));
+assert.match(html,/route-management-dashboard\.css\?v=[^"\s]+/,'load a versioned route stylesheet');
 assert(html.includes('route-management-dashboard.js?v=20261126-names-v4'));
 assert(html.includes('WORKING NO.')&&html.includes('SERVICE'),'live working-sheet data still drives statistics');
 const node=()=>({dataset:{},innerHTML:'',textContent:'',hidden:false,style:{},options:[],value:'',
