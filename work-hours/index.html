@@ -14244,7 +14244,11 @@ async function p79ExportOvertimeComparison(printMode){
             // Resolve with the FULL HR master before applying the authorized
             // work-hours scope, so a known out-of-scope ID or conflict never
             // becomes visible through another employee's attendance number.
-            return p79WorkhoursDisplayPairingRows(raw).filter(record=>record&&
+            const candidates=(Array.isArray(raw)?raw:[]).filter(record=>{
+                const explicitId=String(record?.empId||'').trim().toUpperCase();
+                return record&&(!explicitId||visibleIds.has(explicitId));
+            });
+            return p79WorkhoursDisplayPairingRows(candidates).filter(record=>record&&
                 !record.__p79PairIdentity&&visibleIds.has(String(record.empId||'').trim().toUpperCase()));
         }
         function p79OvertimeMainLedgerRows(formalRows,plannedRows){
