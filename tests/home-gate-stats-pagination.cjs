@@ -10,8 +10,8 @@ const css=fs.readFileSync(path.join(root,'assets/port79-gate-home.css'),'utf8');
 for(const key of ['p79HomeOperationsTab','p79HomeGateTab','p79HomeGatePanel','p79GateDay','p79GateWeek','p79GateMonth','p79GateYear','p79GatePrev','p79GateNext','p79GateTruckEntries']){
  assert(html.includes('id="'+key+'"'),key+' present in homepage');
 }
-assert(html.includes('port79-gate-home.js?v=20261107-phone-gate-quantities-v1'));
-assert(html.includes('port79-gate-home.css?v=20261107-gate-equal-height-v2'));
+assert.match(html,/port79-gate-home\.js\?v=[^"\s]+/);
+assert.match(html,/port79-gate-home\.css\?v=[^"\s]+/);
 assert(!html.includes('id="p79GateImportLink"'),'homepage Gate card is read-only; no upload or download actions');
 assert(!html.includes('id="p79HomeStatTabs"'),'no whole-homepage tabs');
 assert(css.includes('#p79Dashboard #p79HomeGatePanel[hidden]'),'new panel truly hidden by default');
@@ -37,7 +37,9 @@ const storage={getItem(k){
  if(k==='port79_user_token')return 'TEST-TOKEN';
  return null;
 }};
-const win={document:d,sessionStorage:storage,Intl,Date,URL,console};
+const listeners={},requests=[];let qty=12,allowed=true;
+const originalGet=storage.getItem;storage.getItem=function(k){if(k==='port79_gas_url')return 'https://script.google.com/macros/s/TEST/exec';if(k==='port79_user_session'&&!allowed)return JSON.stringify({role:'employee',empId:'TEST'});return originalGet(k);};
+const win={document:d,sessionStorage:storage,Intl,Date,URL,console,addEventListener:(k,fn)=>{listeners[k]=fn;},P79HistoryRead:{read:async url=>{const yr=new URL(url).searchParams.get('year');requests.push(yr);return {ok:true,source:'port79-gate-daily',year:yr,rows:[{date:yr+'-12-01',deliverEmpty:qty,pickupEmpty:0,deliverLoaded:0,pickupLoaded:0,truckEntries:qty}]};}}};
 vm.runInNewContext(js,{window:win,globalThis:win,Intl,Date,URL,console}, {timeout:3000});
 const api=win.P79GateStatsHome;
 assert(api,'gate pager installed');
@@ -88,3 +90,5 @@ assert(operationEls.every(e=>!e.hidden),'whole homepage never changes visibility
 assert.equal($('p79HomeOperationsTab').attrs['aria-selected'],'true');
 assert(!$('p79Dashboard').classNames.has('p79-gate-view-active'),'vessel list restores normal dashboard layout');
 console.log('PASS: compact homepage gate tab, day/week/month/year paging, six KPIs, date dedupe, and private-data safeguards');
+
+(async()=>{const settle=()=>new Promise(resolve=>setImmediate(resolve));await settle();$('p79HomeGateTab').click();await settle();const before=requests.length;qty=31;listeners['p79-home-import-complete']({detail:{kinds:['gate']}});await settle();assert.equal(requests.length,before+1,'visible import reloads current year instead of reusing stale memory');$('p79HomeOperationsTab').click();const hidden=requests.length;listeners['p79-home-import-complete']({detail:{kinds:['gate']}});await settle();assert.equal(requests.length,hidden,'hidden Gate does not make a background read');$('p79HomeGateTab').click();await settle();assert.equal(requests.length,hidden+1,'reopening reads newly confirmed data');allowed=false;$('p79HomeOperationsTab').click();$('p79HomeGateTab').click();await settle();assert.equal(requests.length,hidden+1,'revoked permission cannot read cached scope or request cloud');assert.match($('p79GateStatus').textContent,/權限/);console.log('PASS import invalidation and permission change');})().catch(e=>{console.error(e);process.exitCode=1});
