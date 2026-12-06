@@ -1309,7 +1309,7 @@ body.p79-work-hours-page #attendanceStatsCompactTable{
 }
 </style>
 <link rel="stylesheet" href="../assets/port79-org-context.css?v=20261112-unified-v1">
-<script src="../assets/port79-org-context.js?v=20261206-hr-catalog-v1"></script>
+<script src="../assets/port79-org-context.js?v=20261206-hr-hidden-v2"></script>
 <script defer src="../assets/port79-hover-notes.js?v=20261125-hover-v1"></script>
 <style id="p79-overtime-remove-redundant-labels-20261127">
 #adminContentOvertime .p79-overtime-compact-first{grid-template-areas:"actions actions" "filters filters"!important}
@@ -8216,12 +8216,17 @@ async function loadAttendanceCoreSyncData(showMessage = false) {
             const jobTitleEl = document.getElementById('leaveBalanceJobTitleFilter');
             if (!jobTitleEl) return;
             const currentJobTitle = jobTitleEl.value || 'ALL';
-            const jobTitles = [...new Set(getAdminVisibleEmployees()
+            const jobTitles = (typeof window!=='undefined'&&window.p79OrgScope?.jobTitleChoices?window.p79OrgScope.jobTitleChoices([...new Set(getAdminVisibleEmployees()
                 .filter(emp => emp.leaveBalance && Number.isFinite(Number(emp.leaveBalance.remaining)))
                 .filter(emp => company === 'ALL' || getLeaveBalanceCompany(emp) === company)
                 .filter(emp => dept === 'ALL' || String(emp.dept || emp.leaveBalance.sourceDept || '') === dept)
                 .map(emp => String(emp.jobTitle || emp.deptDetail || '')).filter(Boolean))]
-                .sort((a, b) => a.localeCompare(b, 'zh-Hant'));
+                .sort((a, b) => a.localeCompare(b, 'zh-Hant'))):([...new Set(getAdminVisibleEmployees()
+                .filter(emp => emp.leaveBalance && Number.isFinite(Number(emp.leaveBalance.remaining)))
+                .filter(emp => company === 'ALL' || getLeaveBalanceCompany(emp) === company)
+                .filter(emp => dept === 'ALL' || String(emp.dept || emp.leaveBalance.sourceDept || '') === dept)
+                .map(emp => String(emp.jobTitle || emp.deptDetail || '')).filter(Boolean))]
+                .sort((a, b) => a.localeCompare(b, 'zh-Hant'))));
             jobTitleEl.innerHTML = '<option value="ALL">全部職稱</option>' + jobTitles.map(v => `<option value="${v}">${v}</option>`).join('');
             jobTitleEl.value = jobTitles.includes(currentJobTitle) ? currentJobTitle : 'ALL';
             if (shouldRender) renderAdminLeaveBalanceTable();
@@ -10116,12 +10121,17 @@ async function loadAttendanceCoreSyncData(showMessage = false) {
             const jobSelect = document.getElementById('manualLeaveJobTitle');
             if (!jobSelect) return;
             const currentJob = jobSelect.value || 'ALL';
-            const jobTitles = [...new Set(getManualLeaveVisibleEmployees()
+            const jobTitles = (typeof window!=='undefined'&&window.p79OrgScope?.jobTitleChoices?window.p79OrgScope.jobTitleChoices([...new Set(getManualLeaveVisibleEmployees()
                 .filter(emp => company === 'ALL' || getManualLeaveEmployeeCompany(emp) === company)
                 .filter(emp => dept === 'ALL' || String(emp.dept || '一般') === dept)
                 .map(emp => String(emp.jobTitle || emp.deptDetail || '未設定').trim())
                 .filter(Boolean))]
-                .sort((a, b) => a.localeCompare(b, 'zh-Hant', { numeric: true }));
+                .sort((a, b) => a.localeCompare(b, 'zh-Hant', { numeric: true }))):([...new Set(getManualLeaveVisibleEmployees()
+                .filter(emp => company === 'ALL' || getManualLeaveEmployeeCompany(emp) === company)
+                .filter(emp => dept === 'ALL' || String(emp.dept || '一般') === dept)
+                .map(emp => String(emp.jobTitle || emp.deptDetail || '未設定').trim())
+                .filter(Boolean))]
+                .sort((a, b) => a.localeCompare(b, 'zh-Hant', { numeric: true }))));
             jobSelect.innerHTML = '<option value="ALL">全部職稱</option>' + jobTitles.map(job => `<option value="${escapeHtml(job)}">${escapeHtml(job)}</option>`).join('');
             jobSelect.value = jobTitles.includes(currentJob) ? currentJob : 'ALL';
             refreshManualLeaveEmployees();
@@ -10867,7 +10877,7 @@ async function loadAttendanceCoreSyncData(showMessage = false) {
             if (deptFilter !== 'ALL') {
                 filteredEmps = filteredEmps.filter(e => (e.dept || '一般') === deptFilter);
             }
-            const jobTitles = [...new Set(filteredEmps.map(e => String(e.jobTitle || e.deptDetail || '未設定')).filter(Boolean))].sort((a, b) => a.localeCompare(b, 'zh-Hant'));
+            const jobTitles = (typeof window!=='undefined'&&window.p79OrgScope?.jobTitleChoices?window.p79OrgScope.jobTitleChoices([...new Set(filteredEmps.map(e => String(e.jobTitle || e.deptDetail || '未設定')).filter(Boolean))].sort((a, b) => a.localeCompare(b, 'zh-Hant')),deptFilter==='ALL'):([...new Set(filteredEmps.map(e => String(e.jobTitle || e.deptDetail || '未設定')).filter(Boolean))].sort((a, b) => a.localeCompare(b, 'zh-Hant'))));
             jobTitleSelect.innerHTML = '<option value="ALL">全部職稱</option>' + jobTitles.map(value => `<option value="${escapeHtml(value)}">${escapeHtml(value)}</option>`).join('');
             jobTitleSelect.value = jobTitles.includes(currentJobTitle) ? currentJobTitle : 'ALL';
             const jobTitleFilter = jobTitleSelect.value || 'ALL';
@@ -16738,7 +16748,8 @@ window.p79AttendanceRoleOrderDefault=['領班','AQC','ARMG','F/L','指揮手'];
             setOptions(deptEl, '全部部門', visibleEmployees.map(e => String(e.dept || '一般')));
             const selectedDept = deptEl.value || 'ALL';
             const departmentEmployees = visibleEmployees.filter(e => selectedDept === 'ALL' || String(e.dept || '一般') === selectedDept);
-            setOptions(jobTitleEl, '全部職稱', departmentEmployees.map(e => String(e.jobTitle || e.deptDetail || '')).filter(Boolean));
+            const rawJobTitles=departmentEmployees.map(e => String(e.jobTitle || e.deptDetail || '')).filter(Boolean);
+            setOptions(jobTitleEl, '全部職稱', typeof window!=='undefined'&&window.p79OrgScope?.jobTitleChoices?window.p79OrgScope.jobTitleChoices(rawJobTitles,selectedDept==='ALL'):rawJobTitles);
             const selectedJobTitle = jobTitleEl.value || 'ALL';
             const jobEmployees = departmentEmployees.filter(e => selectedJobTitle === 'ALL' || String(e.jobTitle || e.deptDetail || '') === selectedJobTitle);
             setOptions(nameEl, '全部姓名', jobEmployees.map(e => String(e.name || '')).filter(Boolean));
