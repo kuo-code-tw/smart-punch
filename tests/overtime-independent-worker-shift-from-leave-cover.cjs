@@ -35,6 +35,7 @@ assert(api.chosenMatchesLeaveSplit(linkedPeriod,linked.expectedSplitRule)===true
 const begin=source.indexOf('   let submissionBusy=false;'),finish=source.indexOf('\n   };',begin);
 assert(begin>=0&&finish>begin);
 const handler=source.slice(begin,finish)+'\n   };';
+const guardStart=source.indexOf(' function manualPlanDateIssue('),guardEnd=source.indexOf('\n }',guardStart);assert(guardStart>=0&&guardEnd>guardStart);const dateGuard=source.slice(guardStart,guardEnd+3);
 const nextStart=source.indexOf(' function advanceLeaveHandoff(draft,sourcePrefill={})');
 const nextEnd=source.indexOf(' // Match the currently selected overtime TYPE',nextStart);
 assert(nextStart>=0&&nextEnd>nextStart,'production queue handoff helper exists');
@@ -50,7 +51,7 @@ async function submit({officialShift='早',selected=valid}={}){
  const jumps=[];
  const ctx={Error,Promise,Date,Math,Number,String,Boolean,Object,JSON,
   console:{warn(){}},crypto:{randomUUID:()=> 'UNIQUE-INDEPENDENT'},
-  el,editingOriginal:false,prefill:{date,empId:'WORKER',workDate:date,coverDate:date,overtimeDate:date,forEmpId:'LEAVER',leaveHandoffId:'L-14',workdayShiftMismatch:true,expectedSplitRule:linked.expectedSplitRule},
+  el,editingOriginal:false,calendarRange:null,planToday:()=> '2026-11-16',isElectionRule:api.isElectionRule,CustomEvent:class{constructor(type,options){this.type=type;this.detail=options?.detail;}},prefill:{date,empId:'WORKER',workDate:date,coverDate:date,overtimeDate:date,forEmpId:'LEAVER',leaveHandoffId:'L-14',workdayShiftMismatch:true,expectedSplitRule:linked.expectedSplitRule},
   dateInput:node('#p79OtDate'),empSelect:node('#p79OtEmp'),kind:node('#p79OtKind'),select:node('#p79OtCode'),forSelect:node('#p79OtForEmp'),
   selectedRow:()=>selected,verifyPlannedReviewSelection:()=>{},
   prepareSaveValidation:async request=>{validated++;assert.equal(request.leaveHandoffId,'');assert.equal(request.overtimeDate,date);
@@ -63,7 +64,7 @@ async function submit({officialShift='早',selected=valid}={}){
    normalStart:row[4],normalEnd:row[5],overtimeStart:row[6],overtimeEnd:row[7],position:row[8],typeName:row[9]}),
   validateLeaveLinkedOvertimeDate:()=>{},ruleAttendanceIssue:()=>null,
   reportPair:(cat,emp,forEmp)=>{throw Error('Independently filed period must not call reportPair');},
-  people:[{empId:'WORKER'}],approvedDates:[],
+  people:[{empId:'WORKER'}],approvedDates:[date],officialOvertimeMonthData:async()=>{throw Error('already approved original leave date must not trigger redundant read');},
   auth:()=>({url:'test'}),sessionStorage:{
     getItem:key=>storage.get(key)||null,
     setItem:(key,value)=>{storage.set(key,value);if(key==='independent-overtime')resultDraft=JSON.parse(value);},
@@ -85,7 +86,7 @@ async function submit({officialShift='早',selected=valid}={}){
  };
  node('#p79OtDate').value=date;node('#p79OtEmp').value='WORKER';node('#p79OtForEmp').value='LEAVER';
  node('#p79OtNote').value='依本人正式班別延時加班';node('#p79OtKind').value='平日延時加班';node('#p79OtCode').value='0';
- vm.createContext(ctx);vm.runInContext(nextHelper+'\n'+handler,ctx);
+ vm.createContext(ctx);vm.runInContext(dateGuard+'\n'+nextHelper+'\n'+handler,ctx);
  await node('#p79OtStage').onclick();
  return {writes,validated,resultDraft,status:node('#p79OtStatus').textContent,el,jumps,
    handoff:JSON.parse(storage.get(queueKey)||'null')};
@@ -109,7 +110,7 @@ async function submit({officialShift='早',selected=valid}={}){
  result=await submit({selected:other});
  assert.equal(result.writes,0,'24–04 is not an extension from an early shift');
  assert.match(result.status,/08-16/);
- assert(source.includes('const pair=independentFiling?{forEmpId:'),'automatic branch clears original leave person even though shown in the modal');
+ assert(source.includes("independentFiling?{forEmpId:'',forName:''}"),'automatic branch clears original leave person even though shown in the modal');
  assert(source.includes("leaveHandoffId:independentFiling?'':"),'no leave handoff in preflight for unrelated chosen period');
  assert(source.includes("leaveHandoffId:validationRequest.leaveHandoffId"),'draft cannot reattach prior leave');
  assert(source.includes('chosenMatchesLeaveSplit(chosen,expected)'),'system automatically separates original cover from chosen actual period');
