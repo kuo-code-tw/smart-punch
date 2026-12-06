@@ -4,13 +4,18 @@ const from=html.indexOf('        function p79WorkhoursScopePrincipal()');
 const end=html.indexOf('        function initAttendanceStatsFilters()',from);
 assert(from>=0&&end>from,'workhours scope functions are present');
 const functions=html.slice(from,end);
-const sourceStart=html.indexOf('        function buildOvertimeStatisticsRows()');
+const sourceStart=html.indexOf('        function buildOvertimeStatisticsRows(');
 const sourceEnd=html.indexOf('        function replaceOvertimeOptions(',sourceStart);
 assert(sourceStart>=0&&sourceEnd>sourceStart);
 const overtimeSource=html.slice(sourceStart,sourceEnd);
 assert(!overtimeSource.includes('canCurrentAdminViewEmployee(employee)'),'overtime must not apply unrelated admin/employee account visibility rule');
 assert(!overtimeSource.includes('rowVisibility.has(rowId)'),'records must use workhours scoped employee set');
-assert(overtimeSource.includes('return rowId ? visibleEmployeeIds.has(rowId)'),'known disallowed IDs are blocked even with matching attendance numbers');
+assert(overtimeSource.includes('p79WorkOvertimeScopedPunches(records.filter(record=>'),'overtime uses shared scoped punch resolver');
+const scopeStart=html.indexOf('        function p79WorkOvertimeScopedPunches('),scopeEnd=html.indexOf('\n        }',scopeStart)+10;
+const sc=html.slice(scopeStart,scopeEnd);
+assert(sc.includes('p79WorkhoursDisplayPairingRows(raw)')&&sc.includes('!record.__p79PairIdentity&&visibleIds.has('),'resolve HR identity before filtering, deny conflicts and out-of-scope IDs');
+const scCtx={p79WorkhoursDisplayPairingRows:raw=>raw};vm.createContext(scCtx);vm.runInContext(sc,scCtx);
+assert.deepEqual(Array.from(scCtx.p79WorkOvertimeScopedPunches([{empId:'LEADER-ADMIN'},{empId:'DENIED'},{empId:'LEADER-ADMIN',__p79PairIdentity:'conflict'}],new Set(['LEADER-ADMIN'])),x=>x.empId),['LEADER-ADMIN']);
 const people=[
  {empId:'LEADER-ADMIN',name:'領班(管理員)',jobTitle:'領班',dept:'第二事業處',adminRole:'admin',attNo:'101'},
  {empId:'LEADER-STAFF',name:'領班(員工)',jobTitle:'領班',dept:'第三事業處',adminRole:'employee',attNo:'102'},
@@ -30,6 +35,8 @@ const c={Map,Set,String,Array,JSON,Object,Number,console,
 vm.createContext(c);vm.runInContext(functions,c);
 const ids=()=>c.p79WorkhoursEligibleEmployees().map(x=>x.empId).sort();
 assert.deepEqual(ids(),['LEADER-ADMIN','LEADER-STAFF'],'assigned 領班 is visible irrespective of target account being admin');
+assert.equal(c.p79WorkhoursScopeAllowsEmployee({empId:'ALIAS','職稱':'領班'}),true,'legacy title alias obeys same assigned authorization');
+assert.equal(c.p79WorkhoursScopeAllowsEmployee({empId:'DENIED','職稱':'主任'}),false,'legacy supervisor title does not gain assigned permission');
 const allowed=c.p79WorkhoursScopePrincipal();
 assert.equal(allowed.dataScope.workhours,'assigned');
 assert.deepEqual(Array.from(allowed.dataScopeJobs.workhours),['領班']);
