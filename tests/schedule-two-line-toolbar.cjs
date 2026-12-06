@@ -125,7 +125,7 @@ assert(single.includes('overflow-x:auto!important'));
 assert(single.includes('width:max-content!important'));
 assert(!css.includes('@media(max-width:1500px)'));
 assert(!css.includes('@media(max-width:780px)'));
-assert(html.includes('port79-schedule-two-line-toolbar.css?v=20261206-single-row-v4'));
+assert(html.includes('port79-schedule-two-line-toolbar.css?v=20261206-short-status-v5'));
 const quickMarkup=html.slice(html.indexOf('<section id="p79ScheduleQuickBar"'),html.indexOf('</section>',html.indexOf('<section id="p79ScheduleQuickBar"')));
 assert(quickMarkup.includes('id="p79ScheduleCommandStrip"'));
 assert(!/onclick="p79QuickScheduleMonth\(/.test(quickMarkup),'no redundant month navigation controls');
