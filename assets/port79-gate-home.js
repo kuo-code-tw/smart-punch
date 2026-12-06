@@ -95,7 +95,7 @@
  function status(message,detail){
   var el=$('p79GateStatus');if(el){el.textContent=message;el.title=detail||'';}
  }
- function render(){
+ function renderNavigation(){
   var range=rangeFor(mode,day),period=$('p79GatePeriod');
   if(period)period.textContent=range.label;
   for(var kind of ['day','week','month','year']){
@@ -105,6 +105,10 @@
   var captions={day:['前一天','後一天'],week:['上一週','下一週'],month:['上一個月','下一個月'],year:['上一年','下一年']};
   $('p79GatePrev')?.setAttribute('aria-label',captions[mode][0]);
   $('p79GateNext')?.setAttribute('aria-label',captions[mode][1]);
+  return range;
+ }
+ function render(){
+  var range=renderNavigation();
   if(!periodYears(range).every(yr=>memory.has(yr))){setStats(null);return;}
   var rows=periodYears(range).flatMap(yr=>memory.get(yr));
   var result=sumRows(rows,range);
@@ -118,7 +122,7 @@
  }
  async function loadPeriod(){
   var current=updateAuth(),requestId=++generation,range=rangeFor(mode,day);
-  if(!current.allowed||!current.token){setStats(null);status('請登入有權限的帳號查看');return;}
+  if(!current.allowed||!current.token){renderNavigation();setStats(null);status('請登入有權限的帳號查看');return;}
   render();
   var missing=periodYears(range).filter(yr=>!memory.has(yr));
   if(!missing.length){render();return;}
