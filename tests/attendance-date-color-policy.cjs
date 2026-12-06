@@ -26,7 +26,7 @@ vm.runInContext(code,c);
 const ui=c.P79AttendanceOvertimeDayStatus;
 ui.decorateOvertimeDateStrip(dates,dates[3]);
 const expected=[
- ['reported','#dcfce7'],['amended','#fef3c7'],['revoked','#fee2e2'],
+ ['reported','#dcfce7'],['amended','#fef3c7'],['none','#ffffff'],
  ['none','#ffffff'],['unknown','#f1f5f9']
 ];
 expected.forEach(([audit,color],i)=>{
@@ -34,8 +34,9 @@ expected.forEach(([audit,color],i)=>{
  assert.equal(buttons[i].style['background-color'],color,dates[i]+' background');
 });
 assert.match(buttons[3].style['box-shadow'],/#4f46e5/,'未申報選取日保持白底、紫框');
-assert.match(buttons[3].title,/沒有正式加班申報/);
+assert.match(buttons[3].title,/沒有有效加班申報/);
 assert.match(buttons[4].title,/尚未確認/,'雲端沒載入不能假裝無申報');
-assert.equal(strip.legend.textContent,'白：未見申報｜綠：備援有申報｜黃：修改待核｜紅：取消｜灰：尚未確認；10月備援非最終核薪');
+assert.equal(strip.legend.textContent,'白：未見申報｜綠：有效正式申報｜黃：預排／修改待核｜灰：尚未確認；10月備援非最終核薪');
 assert.match(strip.legend.textContent,/備援非最終核薪/,'10月備援日期不得宣稱已完成核薪');
-console.log('PASS: 日期顏色保留申報/取消/修改狀態，10月備援明確標示非核薪定稿');
+assert.equal(state.rows[1].schedule.__meta[dates[2]].overtimeRevocations[0].reportId,'R3','cancelled history retained even when date chip is white');
+console.log('PASS: 有效申報、修改待核、取消歷史保留、未確認及備援提示');
