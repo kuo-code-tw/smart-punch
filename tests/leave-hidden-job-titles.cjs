@@ -7,7 +7,7 @@ const policy=require('../assets/port79-hidden-job-titles.js');
 assert.equal(policy.key(' F / L '),'FL');
 assert.deepEqual(policy.hiddenFromConfig({hrOrgOptionsV1:{jobTitles:['F/L','領班']},hrOrgOptionsV2:{hiddenJobTitles:[' F / L ','領班','領班']}}),['FL','領班']);
 assert.throws(()=>policy.hiddenFromConfig({}),/正式人資職稱設定/);
-assert(html.includes('port79-hidden-job-titles.js?v=20261117-hr-hidden-v1'));
+assert(html.includes('port79-hidden-job-titles.js?v=20261206-hr-hidden-v2'));
 assert(html.indexOf('port79-hidden-job-titles.js')<html.indexOf('port79-leave-reference-visual.js'));
 assert(html.includes('window.p79AuthorizedManagementFilters=')&&html.includes("['view','manage'].includes(leaveAccess)"));
 assert(html.includes('filter(job=>verified&&visibility.isVisible(job))'),'original leave filter uses shared presentation policy');
@@ -16,6 +16,15 @@ vm.runInNewContext(script,{window:adminWindow});
 assert.equal(adminWindow.Port79JobTitleVisibility.ready(),true);
 assert.equal(adminWindow.Port79JobTitleVisibility.isVisible('領班'),true);
 assert.equal(adminWindow.Port79JobTitleVisibility.isVisible('F/L'),true);
+assert(html.includes('port79-org-context.js?v=20261206-hr-hidden-v2'));
+const sharedWindow={p79AuthorizedManagementFilters:()=>true,p79OrgScope:{
+ jobTitlePolicyReady:()=>true,isJobTitleVisible:title=>title!=='領班',
+ refreshJobTitles:async force=>force
+}};
+vm.runInNewContext(script,{window:sharedWindow});
+assert.equal(sharedWindow.Port79JobTitleVisibility.ready(),true);
+assert.equal(sharedWindow.Port79JobTitleVisibility.isVisible('領班'),false);
+assert.equal(sharedWindow.Port79JobTitleVisibility.isVisible('司機'),true);
 const requests=[];
 global.fetch=async url=>{
  requests.push(url);
