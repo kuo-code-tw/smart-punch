@@ -76,14 +76,29 @@ const id=x=>String(x||'').trim().toUpperCase(),att=x=>String(x||'').trim().repla
  }
 function create(ctx){
  const states=new Map(),reads=new Map(),now=()=>ctx.now?ctx.now():Date.now();
+ const MAX_MONTH_STATES=3,MAX_COMPLETED_READS=3;
+ function pruneStates(month,token){
+  for(const [key,state] of states)if(state.token!==token)states.delete(key);
+  while(states.size>MAX_MONTH_STATES){
+   const key=[...states.keys()].find(key=>key!==month&&ctx.isCurrentMonth?.(key)!==true);
+   if(key===undefined)break;states.delete(key);
+  }
+ }
+ function pruneReads(token){
+  const time=now();
+  for(const [key,entry] of reads)if(entry.token!==token||(entry.at!==null&&time-entry.at>=30000))reads.delete(key);
+  const completed=[...reads].filter(([,entry])=>entry.at!==null);
+  while(completed.length>MAX_COMPLETED_READS)reads.delete(completed.shift()[0]);
+ }
  function months(month){const d=new Date(month+'-01T00:00:00Z'),current=new Intl.DateTimeFormat('sv-SE',{timeZone:'Asia/Taipei',year:'numeric',month:'2-digit'}).format(new Date(now()));const adjacent=n=>new Date(Date.UTC(d.getUTCFullYear(),d.getUTCMonth()+n,1)).toISOString().slice(0,7);return[adjacent(-1),month,...(adjacent(1)<=current?[adjacent(1)]:[])];}
  function read(month,token){
-  const time=now(),key=token+'|'+month;
-  for(const [oldKey,entry] of reads)if(entry.at!==null&&time-entry.at>=30000)reads.delete(oldKey);
+  const key=token+'|'+month;
+  pruneReads(token);
   const prior=reads.get(key);if(prior)return prior.promise;
-  const entry={at:null};entry.promise=Promise.resolve().then(()=>ctx.read(month,token)).then(data=>{if(data?.ok!==true||!Array.isArray(data.records)||data.records.some(r=>!r||typeof r!=='object'||Array.isArray(r))||data.month!=null&&String(data.month)!==month)throw Error('正式考勤未讀齊或月份不符');
+  const entry={at:null,token};entry.promise=Promise.resolve().then(()=>ctx.read(month,token)).then(data=>{if(data?.ok!==true||!Array.isArray(data.records)||data.records.some(r=>!r||typeof r!=='object'||Array.isArray(r))||data.month!=null&&String(data.month)!==month)throw Error('正式考勤未讀齊或月份不符');
     const reference=data.absenceReferenceRecords;
     entry.at=now();
+    if(ctx.token()===token&&reads.get(key)===entry)pruneReads(token);
     return {official:data.records,reference:Array.isArray(reference)&&reference.every(r=>r&&typeof r==='object'&&!Array.isArray(r))?reference:null,referenceError:data.absenceReferenceError||''};}).catch(e=>{if(reads.get(key)===entry)reads.delete(key);throw e;});reads.set(key,entry);return entry.promise;
  }
  function status(month){const s=states.get(month);return s?.token===ctx.token()?s:{pending:false,error:'',evidence:{complete:false,days:{}}};}
@@ -96,7 +111,7 @@ function create(ctx){
   const leaveDates=ctx.leaveDates(month),leaveSignature=JSON.stringify(leaveDates);
   const retained=prior?.token===token&&prior.rosterSignature===rosterSignature&&
     prior.personnelSignature===personnelSignature&&prior.leaveSignature===leaveSignature&&prior.evidence?.complete===true?prior.evidence:null;
-  const state={token,rosterSignature,personnelSignature,leaveSignature,pending:true,error:'',evidence:retained||{complete:false,days:{}}};states.set(month,state);ctx.update?.(month,state);
+  const state={token,rosterSignature,personnelSignature,leaveSignature,pending:true,error:'',evidence:retained||{complete:false,days:{}}};states.delete(month);states.set(month,state);pruneStates(month,token);ctx.update?.(month,state);
   state.promise=(async()=>{try{
    const requestedMonths=months(month);
    const fetched=await Promise.allSettled(requestedMonths.map(m=>read(m,token)));
@@ -354,7 +369,7 @@ function create(ctx){
      punchMissing:audit.filter(row=>row.kind==='punch-missing').length};
    return state.evidence;
   }catch(e){state.error=e?.name==='AbortError'?'出勤核對逾時':String(e.message||e);state.evidence={complete:false,days:{}};return null;}
-  finally{state.pending=false;if(ctx.token()===token&&states.get(month)===state)ctx.update?.(month,state);}})();return state.promise;
+  finally{state.pending=false;if(ctx.token()===token&&states.get(month)===state){state.promise=null;ctx.update?.(month,state);}}})();return state.promise;
  }
  function refreshIfStale(month){
    const token=ctx.token(),s=status(month);

@@ -36,6 +36,8 @@ const MANAGEMENT_MEMORY_MAX_PAYLOAD_BYTES=8*1024*1024;
 const memoryWeights=new Map();
 let memoryPayloadBytes=0;
 function boundedManagementMemory(){
+ // Schedule view-only and manager sessions share a bounded RAM cache; IndexedDB is unchanged.
+ if(window.P79ScheduleMemoryBudget===true)return true;
  if(window.P79ManagementTestMode!==true&&window.P79ManagementOptimizationMode!==true)return false;
  try{
   const s=JSON.parse(sessionStorage.getItem('port79_user_session')||sessionStorage.getItem('admin_session')||'null');
@@ -284,6 +286,16 @@ async function getFolderSyncStatus(){
 // 電腦資料夾是 IndexedDB 的備份鏡像：瀏覽器資料即時保存，硬碟寫入則按鍵合併。
 const FOLDER_QUIET_MS=30000,FOLDER_MAX_MS=120000;
 const folderQueue=new Map(),folderKnownPayload=new Map();
+function rememberFolderPayload(key,entry){
+ folderKnownPayload.delete(key);
+ if(window.P79ScheduleMemoryBudget===true){
+  const limit=2*1024*1024;
+  if(entry.data.length*2>limit)return;
+  folderKnownPayload.set(key,entry);
+  let bytes=0;for(const value of folderKnownPayload.values())bytes+=value.data.length*2;
+  while(folderKnownPayload.size>6||bytes>limit){const oldest=folderKnownPayload.keys().next().value;bytes-=folderKnownPayload.get(oldest).data.length*2;folderKnownPayload.delete(oldest);}
+ }else folderKnownPayload.set(key,entry);
+}
 let folderQueueTimer=null,folderQueueSince=0;
 function scheduleFolderFlush(){
  if(folderQueueTimer!==null)clearTimeout(folderQueueTimer);
@@ -347,7 +359,7 @@ function writeFolderSnapshot(row){
     if(old?.format!=='port79-cache'||old.version!==1||old.row?.key!==row.key)continue;
     if(Number(old.row.savedAt)>Number(row.savedAt))return true;
     if(existingName===name&&old.row.kind===row.kind&&old.row.system===row.system&&JSON.stringify(old.row.data)===payload){
-     folderKnownPayload.set(row.key,{handle,data:payload,savedAt:Math.max(Number(old.row.savedAt||0),Number(row.savedAt||0))});
+     rememberFolderPayload(row.key,{handle,data:payload,savedAt:Math.max(Number(old.row.savedAt||0),Number(row.savedAt||0))});
      return true;
     }
    }catch(_){}
@@ -355,7 +367,7 @@ function writeFolderSnapshot(row){
   const file=await dir.getFileHandle(name,{create:true}),writer=await file.createWritable();
   try{await writer.write(JSON.stringify({format:'port79-cache',version:1,row}));await writer.close()}
   catch(error){try{await writer.abort()}catch(_){}throw error}
-  folderKnownPayload.set(row.key,{handle,data:payload,savedAt:Number(row.savedAt)||0});
+  rememberFolderPayload(row.key,{handle,data:payload,savedAt:Number(row.savedAt)||0});
   await recordFolderResult(handle,viewer,row.key);
   folderMessage='已連接：'+handle.name+'；已自動保存至電腦';
   // 成功記錄只更新「電腦」燈號，不再顯示阻擋畫面的綠色通知。

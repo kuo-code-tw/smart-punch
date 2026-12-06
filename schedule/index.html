@@ -1,7 +1,7 @@
 <!DOCTYPE html>
 <!-- PORT79 2026.12.01: authenticated cross-device schedule title catalog and month inheritance. -->
 <html data-p79-design="vessel" lang="zh-TW">
-<head><script src="../assets/port79-official-calendar.js?v=20261023-1"></script><script>window.P79ManagementOptimizationMode=true;</script>
+<head><script src="../assets/port79-official-calendar.js?v=20261023-1"></script><script>window.P79ManagementOptimizationMode=true;window.P79ScheduleMemoryBudget=true;</script>
 <script src="../assets/port79-special-overtime.js?v=20261023-date-editor&election=20261129-v140b"></script><script src="../assets/port79-special-days-editor.js?v=20261027-cloud-v60"></script><script src="../assets/port79-typhoon-leave-sync.js?v=20261025-1"></script>
 <script src="../assets/port79-messages.js?v=20261018-chinese"></script>
 <script src="../assets/port79-overtime-report.js?v=20261108-config-authority-v2&recovery=20261113-r3&monthlyPlan=20261124-v4&punchTime=20261126-v1&deletedLeave=20261126-v1&electionPunch=20261129-v146&specialColors=20261129-v1&configGuard=v147&specialPriority=v164&mixedShared=v171&manualDateRange=20261130-v2&manualPreplanShift=20261130-v1&manualFormalDate=20261130-v1&sharedSpecialState=20261130-v2"></script>
@@ -33,7 +33,7 @@
 <script src="../assets/port79-overtime-reason.js?v=20261030-readonly-audit-v4"></script>
 <script src="../assets/port79-monthly-rest-overtime.js?v=20261123-true-simple-official-v2&fullRoster=20261124-v21&reconcile=20261028-shared-v2&exempt=20261028-typhoon-v3&tdz=20261030-options-v1&noWork=20261106&result=20261125-confirmed-popup-v1&electionGuard=20261127-v1&leaveQuota=20261127-v139&actualElection=20261129-v140b&electionQuota=20261129-v141&absenceAudit=20261129-v1&manualDateRange=20261130-v2&manualFormalDate=20261130-v1&approvedLeave=20261202-v1"></script>
 <script src="../assets/port79-schedule-rest-summary.js?v=20261030-confirmed-rest-count&leaveQuota=20261127-v139"></script>
-<script src="../assets/port79-schedule-rest-evidence.js?v=20261206-responsive-sync-v2"></script>
+<script src="../assets/port79-schedule-rest-evidence.js?v=20261206-responsive-sync-v2&memory=20261206-v1"></script>
 <script src="../assets/port79-schedule-transfer-roles.js?v=20261125-export-overtime-option-v1"></script>
 <script id="p79-default-light-v20261001">
 (function(){
@@ -879,7 +879,7 @@ html.dark #todayScheduleLeaveSummary .today-leave-title{color:#fdba74}
 }
 </style>
 
-<script src="/smart-punch/assets/port79-data-cache.js?v=20261123-quick-preload-shared-v1&bg=20261123-progress-v1&rowDelta=20261127-v1&toolbarBell=20261127-v1"></script>
+<script src="/smart-punch/assets/port79-data-cache.js?v=20261123-quick-preload-shared-v1&bg=20261123-progress-v1&rowDelta=20261127-v1&toolbarBell=20261127-v1&scheduleMemory=20261206-v1"></script>
 <script src="../assets/port79-ui-trim.js?v=20261025-zh-import-export"></script>
 <link rel="stylesheet" href="../assets/port79-seven-top.css?v=20261024-unified-status-icons&menuhover=20261026a&menu=20261112-clean-v1">
 
@@ -1199,7 +1199,7 @@ body.p79-schedule-saving #main-role-tabs-container,body.p79-schedule-saving #sch
 #app-main-container .p79-person-name-line{padding-right:36px!important;overflow:visible!important}
 #app-main-container .p79-person-name{max-width:none!important;overflow:visible!important;text-overflow:clip!important;white-space:nowrap!important;flex:0 0 auto!important;font-size:15px!important}
 #app-main-container .p79-person-name-line>.p79-person-id{font-size:8px!important}
-#app-main-container #p79RosterScroll .p79-person-cell{position:sticky!important;left:0!important;z-index:85!important;will-change:transform}
+#app-main-container #p79RosterScroll .p79-person-cell{position:sticky!important;left:0!important;z-index:85!important;will-change:auto!important}
 #app-main-container #p79RosterScroll{overflow-anchor:none!important}
 #app-main-container .p79-person-controls{padding-right:35px!important}
 </style>
@@ -1210,8 +1210,8 @@ body.p79-schedule-saving #main-role-tabs-container,body.p79-schedule-saving #sch
  position:sticky!important;left:0!important;transform:none!important;
  z-index:80!important;background:#fff!important;
 }
-#app-main-container #p79RosterScroll{scroll-behavior:auto!important;overflow-anchor:none!important;scroll-snap-type:y proximity}
-#app-main-container #p79RosterScroll tbody tr[data-p79-drag-emp]{scroll-snap-align:start;scroll-snap-stop:normal}
+#app-main-container #p79RosterScroll{scroll-behavior:auto!important;overflow-anchor:none!important;scroll-snap-type:none}
+#app-main-container #p79RosterScroll tbody tr[data-p79-drag-emp]{scroll-snap-align:none;scroll-snap-stop:normal}
 #app-main-container #p79RosterScroll tbody .p79-person-name{overflow:visible!important;text-overflow:clip!important;max-width:none!important}
 </style>
 <style id="p79-schedule-structural-frozen-people-20261011">
@@ -1959,11 +1959,12 @@ document.documentElement.dataset.p79SchedulePage=new URLSearchParams(location.se
       return !p79ScheduleExportBridgeMode && scheduleAccessLevel === 'manage';
     }
 
-    const SCHEDULE_LOCK_HEARTBEAT_MS = 20000; // 自己持有鎖：30秒續租
-    const SCHEDULE_LOCK_WATCH_OTHER_MS = 2000; // 別人編輯中：1秒確認是否已離開
-    const SCHEDULE_LOCK_FREE_POLL_MS = 2000; // 無人鎖定：4秒低頻確認
+    const SCHEDULE_LOCK_HEARTBEAT_MS = 20000; // Own lease: retain the existing renewal interval.
+    const SCHEDULE_LOCK_WATCH_OTHER_MS = 10000;
+    const SCHEDULE_LOCK_FREE_POLL_MS = 30000;
     const SCHEDULE_LOCK_HIDDEN_POLL_MS = 30000;
     const SCHEDULE_LOCK_FETCH_TIMEOUT_MS = 5000;
+    const SCHEDULE_LOCK_STATUS_TIMEOUT_MS = 12000;
     const SCHEDULE_LOCK_ACQUIRE_TIMEOUT_MS = 8000;
     const SCHEDULE_LOCK_BACKGROUND_TIMEOUT_MS = 5000;
     const SCHEDULE_LOCK_INITIAL_RETRIES = 0;
@@ -2366,6 +2367,8 @@ document.documentElement.dataset.p79SchedulePage=new URLSearchParams(location.se
       const previousMine = !!scheduleEditLockState.mine;
       const previousLocked = !!scheduleEditLockState.locked;
       const previousOwnerEmpId = String(scheduleEditLockState.ownerEmpId || '');
+      const previousOwnerName = String(scheduleEditLockState.ownerName || '');
+      const firstCheck = !scheduleEditLockState.lastCheckedAt;
       scheduleLockLastSuccessAt = Date.now();
       scheduleEditLockState = {
         locked: !!data?.locked,
@@ -2378,7 +2381,8 @@ document.documentElement.dataset.p79SchedulePage=new URLSearchParams(location.se
       };
       if(!scheduleEditLockState.mine)scheduleManualEditIntent=false;
       updateScheduleLockBadge();
-      applyScheduleAccessUi();
+      // Access controls only change with the lock identity/state; new DOM is gated by its own render path.
+      if(firstCheck||previousMine!==!!scheduleEditLockState.mine||previousLocked!==!!scheduleEditLockState.locked||previousOwnerEmpId!==scheduleEditLockState.ownerEmpId||previousOwnerName!==scheduleEditLockState.ownerName)applyScheduleAccessUi();
       if (previousMine && !scheduleEditLockState.mine) {
         try { closeSubstituteAssignment(); } catch(e) {}
       }
@@ -2413,7 +2417,7 @@ document.documentElement.dataset.p79SchedulePage=new URLSearchParams(location.se
     async function scheduleLockGet() {
       const token = currentPort79SsoToken();
       const url = GAS_URL + '?action=scheduleGetEditLock&gcToken=' + encodeURIComponent(token) + '&scheduleClientId=' + encodeURIComponent(getScheduleClientId()) + '&t=' + Date.now();
-      const res = await scheduleLockFetch(url, { cache:'no-store', redirect:'follow' });
+      const res = await scheduleLockFetch(url, { cache:'no-store', redirect:'follow' }, SCHEDULE_LOCK_STATUS_TIMEOUT_MS);
       return await readScheduleSsoJson(res);
     }
 
@@ -2528,14 +2532,16 @@ document.documentElement.dataset.p79SchedulePage=new URLSearchParams(location.se
         // v10.8 穩定租約：單次/短暫連線失敗不能立刻取消自己的編輯權。
         // 只有租約已真正到期，才切回唯讀；伺服器若成功回覆「已非本人」則 setScheduleEditLockState() 會立即處理。
         const leaseExpires=Number(scheduleEditLockState.expiresAt||0);
-        const leaseStillValid=!!scheduleEditLockState.mine && leaseExpires>Date.now();
+        const wasMine=!!scheduleEditLockState.mine;
+        const leaseStillValid=wasMine && leaseExpires>Date.now();
         if(!leaseStillValid && scheduleEditLockState.mine){
           scheduleEditLockState.mine=false;
           scheduleEditLockState.locked=false;
           scheduleManualEditIntent=false;
         }
         updateScheduleLockBadge();
-        applyScheduleAccessUi();
+        // A network retry with unchanged permissions must not rescan thousands of cells.
+        if(scheduleLockFailureCount===1||(wasMine&&!leaseStillValid))applyScheduleAccessUi();
         return leaseStillValid;
       } finally {
         scheduleEditLockRefreshBusy = false;
@@ -2543,10 +2549,10 @@ document.documentElement.dataset.p79SchedulePage=new URLSearchParams(location.se
     }
 
     function scheduleEditLockNextDelay() {
-      if (document.visibilityState !== 'visible') return SCHEDULE_LOCK_HIDDEN_POLL_MS;
       if (scheduleEditLockState.mine && scheduleManualEditIntent) return SCHEDULE_LOCK_HEARTBEAT_MS;
-      if (scheduleEditLockState.locked) return SCHEDULE_LOCK_WATCH_OTHER_MS;
-      return SCHEDULE_LOCK_FREE_POLL_MS;
+      const base=document.visibilityState !== 'visible'?SCHEDULE_LOCK_HIDDEN_POLL_MS:
+        scheduleEditLockState.locked?SCHEDULE_LOCK_WATCH_OTHER_MS:SCHEDULE_LOCK_FREE_POLL_MS;
+      return scheduleLockFailureCount?Math.max(base,Math.min(120000,15000*2**Math.min(3,scheduleLockFailureCount-1))):base;
     }
 
     function scheduleNextEditLockPoll(delayMs = scheduleEditLockNextDelay()) {
@@ -2575,7 +2581,7 @@ document.documentElement.dataset.p79SchedulePage=new URLSearchParams(location.se
           refreshOrAcquireScheduleEditLock()
             .finally(() => scheduleNextEditLockPoll(scheduleEditLockNextDelay()));
         } else {
-          scheduleNextEditLockPoll(SCHEDULE_LOCK_HIDDEN_POLL_MS);
+          scheduleNextEditLockPoll(scheduleEditLockNextDelay());
         }
       });
     }
@@ -4726,6 +4732,7 @@ document.documentElement.dataset.p79SchedulePage=new URLSearchParams(location.se
         const previous=p79ScheduleGroupPreviousMonth(month,distance);
         if(!previous)break;
         let snapshot=p79ScheduleGroupHistoryCache.get(previous);
+        if(snapshot){p79ScheduleGroupHistoryCache.delete(previous);p79ScheduleGroupHistoryCache.set(previous,snapshot);}
         if(!snapshot){
           const controller=typeof AbortController!=='undefined'?new AbortController():null;
           const timer=controller?setTimeout(()=>controller.abort(),8000):null;
@@ -4739,6 +4746,7 @@ document.documentElement.dataset.p79SchedulePage=new URLSearchParams(location.se
             snapshot=p79ScheduleGroupHistorySnapshot(await res.json(),previous);
             if(!snapshot)throw new Error('歷史月份 '+previous+' 回傳資料不完整');
             p79ScheduleGroupHistoryCache.set(previous,snapshot);
+            while(p79ScheduleGroupHistoryCache.size>6)p79ScheduleGroupHistoryCache.delete(p79ScheduleGroupHistoryCache.keys().next().value);
           }catch(error){
             console.warn('歷史分組核對失敗：'+previous,error);
             return {history,verified:false};
@@ -6210,6 +6218,8 @@ document.documentElement.dataset.p79SchedulePage=new URLSearchParams(location.se
       const status=document.getElementById('p79QuickMonthStatus');
       if(status)status.textContent='正在讀取 '+month+' 班表…';
       const workspace=document.getElementById('app-main-container');
+      p79DisposeRosterScroll();
+      p79ScheduleLastRenderedEvidence=null;
       if(workspace){workspace.setAttribute('aria-busy','true');workspace.innerHTML='<div role="status" class="p-6 text-slate-600">正在讀取 '+month+' 班表…</div>';}
       p79StartSchedulePreview(month);
       if(openMonthView)p79ActivateSelectedMonthPage();
@@ -7096,64 +7106,79 @@ async function p79SaveScheduleOvertimeDraft(draft){
         pairs.push({row,source,clone});
       });
       fixedInner.replaceChildren(fragments);
+      let geometryFrame=0,scrollFrame=0,lastY=null,disposed=false;
+      const setStyle=(node,property,value,priority='')=>{
+        if(node.style.getPropertyValue(property)!==value||node.style.getPropertyPriority(property)!==priority)
+          node.style.setProperty(property,value,priority);
+      };
+      const syncViewport=()=>{
+        if(disposed||!main.isConnected)return;
+        const x=main.scrollLeft,y=main.scrollTop;
+        if(header.scrollLeft!==x)header.scrollLeft=x;
+        if(Math.abs(bar.scrollLeft-x)>1)bar.scrollLeft=x;
+        if(y!==lastY){lastY=y;fixedInner.style.transform='translate3d(0,'+(-y)+'px,0)';}
+      };
+      const queueViewport=()=>{
+        if(disposed||scrollFrame)return;
+        scrollFrame=requestAnimationFrame(()=>{scrollFrame=0;syncViewport();});
+      };
       const updateGeometry=()=>{
-        if(!main.isConnected)return;
-        const origin=main.getBoundingClientRect().top + main.clientTop;
-        const personWidth=Math.ceil(pairs[0]?.source.getBoundingClientRect().width || 144);
-        fixed.style.width=personWidth+'px';
-        fixedLabel.style.width=personWidth+'px';
-        pairs.forEach(item=>{
-          const rect=item.row.getBoundingClientRect();
-          const y=rect.top-origin+main.scrollTop;
-          item.clone.style.top=Math.round(y)+'px';
-          item.clone.style.height=Math.ceil(rect.height)+'px';
-        });
-        fixedInner.style.height=Math.ceil(table.getBoundingClientRect().height)+'px';
-        spacer.style.width=table.scrollWidth+'px';
+        if(disposed||!main.isConnected)return;
+        // Read all layout values first; never alternate DOM measurements and writes for each row.
+        const origin=main.getBoundingClientRect().top+main.clientTop,scrollTop=main.scrollTop;
+        const personWidth=Math.ceil(pairs[0]?.source.getBoundingClientRect().width||144);
+        const measurements=pairs.map(item=>{const rect=item.row.getBoundingClientRect();return {top:Math.round(rect.top-origin+scrollTop),height:Math.ceil(rect.height)};});
+        const tableHeight=Math.ceil(table.getBoundingClientRect().height),tableWidth=table.scrollWidth,viewportWidth=main.clientWidth;
         const headTable=header.querySelector('table');
+        const sourceCells=pairs[0]?.row.cells;
+        const headCells=headTable?.querySelectorAll('thead tr:first-child th')||[];
+        const widths=sourceCells?.length===headCells.length?Array.from(sourceCells,cell=>cell.getBoundingClientRect().width):null;
+        setStyle(fixed,'width',personWidth+'px');
+        setStyle(fixedLabel,'width',personWidth+'px');
+        pairs.forEach((item,index)=>{
+          setStyle(item.clone,'top',measurements[index].top+'px');
+          setStyle(item.clone,'height',measurements[index].height+'px');
+        });
+        setStyle(fixedInner,'height',tableHeight+'px');
+        setStyle(spacer,'width',tableWidth+'px');
         if(headTable){
-          // The detached header must use the body's actual columns. Quota warnings can
-          // expand 例/休/國 cells beyond their nominal 64px minimum.
-          const sourceCells=pairs[0]?.row.cells;
-          const headCells=headTable.querySelectorAll('thead tr:first-child th');
-          if(sourceCells?.length===headCells.length){
-            const widths=Array.from(sourceCells,cell=>cell.getBoundingClientRect().width);
+          if(widths){
             headCells.forEach((cell,index)=>{
-              for(const property of ['width','min-width','max-width'])cell.style.setProperty(property,widths[index]+'px','important');
-              cell.style.setProperty('box-sizing','border-box','important');
+              for(const property of ['width','min-width','max-width'])setStyle(cell,property,widths[index]+'px','important');
+              setStyle(cell,'box-sizing','border-box','important');
             });
-            headTable.style.setProperty('width',widths.reduce((a,b)=>a+b,0)+'px','important');
-            headTable.style.setProperty('min-width','0','important');
-            headTable.style.setProperty('max-width','none','important');
+            setStyle(headTable,'width',widths.reduce((a,b)=>a+b,0)+'px','important');
+            setStyle(headTable,'min-width','0','important');
+            setStyle(headTable,'max-width','none','important');
           }
-          // Reserve the body's vertical scrollbar so both horizontal scroll limits match.
-          header.style.setProperty('width',main.clientWidth+'px','important');
+          setStyle(header,'width',viewportWidth+'px','important');
         }
         syncViewport();
       };
-      const syncViewport=()=>{
-        if(!main.isConnected)return;
-        if(header.scrollLeft!==main.scrollLeft)header.scrollLeft=main.scrollLeft;
-        if(Math.abs(bar.scrollLeft-main.scrollLeft)>1)bar.scrollLeft=main.scrollLeft;
-        fixedInner.style.transform='translate3d(0,'+(-main.scrollTop)+'px,0)';
+      const queueGeometry=()=>{
+        if(disposed||geometryFrame)return;
+        geometryFrame=requestAnimationFrame(()=>{geometryFrame=0;updateGeometry();});
       };
       updateGeometry();
       shell.classList.add('p79-has-frozen-people');
-      main.addEventListener('scroll',syncViewport,{passive:true});
+      main.addEventListener('scroll',queueViewport,{passive:true});
       const syncFromBar=()=>{
         if(Math.abs(main.scrollLeft-bar.scrollLeft)>1)main.scrollLeft=bar.scrollLeft;
       };
       bar.addEventListener('scroll',syncFromBar,{passive:true});
       let observer=null;
       if(typeof ResizeObserver!=='undefined'){
-        observer=new ResizeObserver(updateGeometry);
+        observer=new ResizeObserver(queueGeometry);
         observer.observe(main);
         observer.observe(table);
         main.p79ScrollObserver=observer;
       }
       p79RosterScrollCleanup=()=>{
+        disposed=true;
+        if(geometryFrame)cancelAnimationFrame(geometryFrame);
+        if(scrollFrame)cancelAnimationFrame(scrollFrame);
         observer?.disconnect();
-        main.removeEventListener('scroll',syncViewport);
+        main.removeEventListener('scroll',queueViewport);
         bar.removeEventListener('scroll',syncFromBar);
         delete main.p79ScrollObserver;
         pairs.length=0;
