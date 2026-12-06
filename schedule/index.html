@@ -1693,9 +1693,9 @@ document.documentElement.dataset.p79SchedulePage=new URLSearchParams(location.se
 
           <div class="schedule-action-middle">
             <div id="scheduleRangeControl" class="schedule-top-action relative flex items-center gap-2 px-3 py-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900">
-              <label for="month-picker" class="text-xs font-black text-slate-600 dark:text-slate-300 whitespace-nowrap"><i class="fa-regular fa-calendar-days text-indigo-500 mr-1"></i>月份</label>
+              <label for="month-picker" class="sr-only">選擇年份及月份</label>
               
-              <input type="month" id="month-picker" value="" onchange="onScheduleMonthPickerChange()" class="bg-transparent border-0 outline-none text-sm font-black text-slate-800 dark:text-slate-100 min-w-[125px] cursor-pointer">
+              <input type="month" id="month-picker" value="" lang="zh-TW" aria-label="選擇年份及月份" onchange="onScheduleMonthPickerChange()" class="bg-transparent border-0 outline-none text-sm font-black text-slate-800 dark:text-slate-100 min-w-[125px] cursor-pointer">
               <input type="hidden" id="scheduleDateFrom">
               <input type="hidden" id="scheduleDateTo">
             </div>
@@ -1781,11 +1781,9 @@ document.documentElement.dataset.p79SchedulePage=new URLSearchParams(location.se
     </header>
 
     <section id="p79ScheduleQuickBar" aria-label="排班常用操作">
+      <div id="p79ScheduleCommandStrip" role="group" aria-label="月份與排班操作，可左右捲動" tabindex="0">
       <div class="p79-quick-month">
-        <button type="button" onclick="p79QuickScheduleMonth(-1)" aria-label="上個月">‹ 上月</button>
         <div id="p79QuickMonthHost"></div>
-        <button type="button" onclick="p79QuickScheduleMonth(1)" aria-label="下個月">下月 ›</button>
-        <button type="button" onclick="p79QuickScheduleMonth(0)">本月</button>
       </div>
       <div class="p79-quick-actions">
         <button type="button" data-schedule-edit="1" onclick="saveCurrentTabSchedule()" class="primary">儲存排班</button>
@@ -1805,6 +1803,7 @@ document.documentElement.dataset.p79SchedulePage=new URLSearchParams(location.se
           </div>
         </div></details>
 
+      </div>
       </div>
       <span id="p79OfficialHolidayStatus" hidden aria-hidden="true"></span>
       <span id="p79QuickMonthStatus" hidden aria-hidden="true"></span>
@@ -10650,8 +10649,12 @@ document.addEventListener('click',function(e){
 <script>
 document.addEventListener("DOMContentLoaded",()=>{
 
-const C=window.Port79CalendarRange;if(!C)return;
-C.mountMonth({inputId:'month-picker',onShift:step=>p79QuickScheduleMonth(step)});
+const picker=document.getElementById('month-picker');
+if(!picker)return;
+// Use the original native month control, not the extra previous/next arrows.
+picker.addEventListener('click',()=>{
+  try{if(typeof picker.showPicker==='function')picker.showPicker();}catch(_){}
+});
 
 });
 </script>
@@ -11120,5 +11123,5 @@ body[data-p79-system="schedule"] #schedule-cloud-sync-btn{display:inline-flex!im
 <link rel="stylesheet" href="../assets/port79-schedule-approved-compact-layout.css?v=20261116-1">
 
 <!-- Compact schedule toolbar presentation only: existing controls and data unchanged. -->
-<link rel="stylesheet" href="../assets/port79-schedule-two-line-toolbar.css?v=20261116-readable-v2">
-<script src="../assets/port79-schedule-two-line-toolbar.js?v=20261116-two-rows-v1"></script>
+<link rel="stylesheet" href="../assets/port79-schedule-two-line-toolbar.css?v=20261206-single-row-v4">
+<script src="../assets/port79-schedule-two-line-toolbar.js?v=20261206-compact-row-v1"></script>

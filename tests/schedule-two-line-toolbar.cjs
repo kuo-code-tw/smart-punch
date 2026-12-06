@@ -38,7 +38,7 @@ class Node{
  setAttribute(k,v){this.attributes[k]=v;}
  querySelector(selector){
   if(selector!=='.p79-quick-actions')throw Error('unexpected query '+selector);
-  return this.children.find(x=>x.id==='original-actions')||null;
+  return this.children.flatMap(x=>[x,...x.children]).find(x=>x.id==='original-actions')||null;
  }
  querySelectorAll(selector){
   if(selector!==':scope > details')throw Error('unexpected query '+selector);
@@ -63,16 +63,16 @@ const nodes=new Map(),make=(id,tag='DIV')=>{
 };
 const shell=make('schedule-control-shell'),
  header=make('original-header','HEADER'),quick=make('p79ScheduleQuickBar','SECTION'),
- source=make('p79ScheduleDataSource'),editor=make('p79ReferenceEditorHost'),
+ source=make('p79ScheduleDataSource'),titlePolicy=make('p79ScheduleTitlePolicyStatus'),editor=make('p79ReferenceEditorHost'),
  lock=make('scheduleEditLockStatus'),banner=make('scheduleActiveEditorBanner'),
  legendWrap=make('legacy-legend-wrap'),legend=make('schedule-legend-row'),
  badge=make('overall-summary-badge'),tabsWrap=make('legacy-tabs-wrap'),
  roles=make('main-role-tabs-container'),month=make('p79QuickMonthHost'),
- actions=make('original-actions'),more=make('original-more','DETAILS'),
+ strip=make('p79ScheduleCommandStrip'),actions=make('original-actions'),more=make('original-more','DETAILS'),
  legendMenu=make('original-legend','DETAILS');
 shell.append(header);shell.append(quick);shell.append(editor);
 shell.append(legendWrap);shell.append(tabsWrap);
-quick.append(month);quick.append(actions);quick.append(source);
+quick.append(strip);strip.append(month);strip.append(actions);quick.append(source);quick.append(titlePolicy);
 actions.append(more);actions.append(legendMenu);
 editor.append(lock);editor.append(banner);
 legendWrap.append(legend);legend.append(badge);
@@ -98,10 +98,12 @@ assert.equal(roles.parentElement,filter,'real role buttons moved, not copied');
 assert.equal(editor.parentElement,status,'real editor action moves, not cloned');
 assert.equal(legend.parentElement,status,'original summary kept');
 assert.equal(source.parentElement,status,'cloud source moves into status strip');
+assert.equal(titlePolicy.parentElement,status,'HR status moves out of command row without replacement');
 assert.equal(lock.parentElement,editor,'lock status remains in its original host');
 assert.equal(banner.parentElement,editor,'real edit-lock actions remain with editor host');
-assert.equal(month.parentElement,quick,'real month input stays live');
-assert.equal(actions.parentElement,quick,'real action controls stay live');
+assert.equal(month.parentElement,strip,'real month input stays live in shared strip');
+assert.equal(actions.parentElement,strip,'real actions remain in same strip');
+assert.equal(strip.parentElement,quick);
 const dropdowns=quick.children.find(x=>x.id==='p79ScheduleCompactDropdowns');
 assert(dropdowns,'dropdowns remain outside the scroll-clipped action strip');
 assert.equal(more.parentElement,dropdowns,'original More menu and handlers preserved');
@@ -116,4 +118,22 @@ assert(css.includes('flex-wrap:nowrap!important'),'toolbar buttons do not form e
 assert(css.includes('overflow-x:auto!important'),'narrow screens can scroll to ALL controls');
 assert(css.includes('#scheduleActiveEditorBanner .schedule-editor-title'),
  'primary edit-lock status remains visible');
-console.log('PASS real month row + real role/status row; original selectors, edit buttons, cloud source, locks and business data untouched');
+const single=css.slice(css.indexOf('/* One actual command strip'));
+assert(single.includes('flex-flow:row nowrap!important'));
+assert(single.includes('#p79ScheduleCommandStrip'));
+assert(single.includes('overflow-x:auto!important'));
+assert(single.includes('width:max-content!important'));
+assert(!css.includes('@media(max-width:1500px)'));
+assert(!css.includes('@media(max-width:780px)'));
+assert(html.includes('port79-schedule-two-line-toolbar.css?v=20261206-single-row-v4'));
+const quickMarkup=html.slice(html.indexOf('<section id="p79ScheduleQuickBar"'),html.indexOf('</section>',html.indexOf('<section id="p79ScheduleQuickBar"')));
+assert(quickMarkup.includes('id="p79ScheduleCommandStrip"'));
+assert(!/onclick="p79QuickScheduleMonth\(/.test(quickMarkup),'no redundant month navigation controls');
+assert(html.includes('type="month" id="month-picker"'));
+assert(html.includes('onchange="onScheduleMonthPickerChange()"'));
+assert(!html.includes("C.mountMonth({inputId:'month-picker'"));
+const clickSource=html.match(/const picker=document\.getElementById\('month-picker'\);\s*if\(!picker\)return;\s*\/\/ Use the original native month control[^\n]*\n[\s\S]*?\n\}\);/)[0];
+let handler,opened=0;
+const picker={addEventListener:(name,fn)=>{assert.equal(name,'click');handler=fn;},showPicker:()=>opened++};
+new Function('document',clickSource)({getElementById:()=>picker});handler();assert.equal(opened,1);
+console.log('PASS single command row, original month picker and safe original nodes');

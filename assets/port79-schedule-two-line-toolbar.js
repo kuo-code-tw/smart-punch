@@ -11,6 +11,7 @@
    const legend=document.getElementById('schedule-legend-row');
    const editor=document.getElementById('p79ReferenceEditorHost');
    const source=document.getElementById('p79ScheduleDataSource');
+   const titlePolicy=document.getElementById('p79ScheduleTitlePolicyStatus');
    if(!shell||!quick||!roles||!legend||!editor||!source||
       document.getElementById('p79ScheduleCompactSecondRow'))return;
    const row=document.createElement('div');
@@ -38,6 +39,7 @@
    status.appendChild(editor);
    status.appendChild(legend);
    status.appendChild(source);
+   if(titlePolicy)status.appendChild(titlePolicy);
    row.append(filter,status);
    quick.insertAdjacentElement('afterend',row);
    for(const parent of previousParents){
