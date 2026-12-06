@@ -48,13 +48,19 @@ function jobTitle(e){
 function jobTitleOptions(...lists){
  return [...new Set(lists.flatMap(list=>Array.isArray(list)?list:[]).map(v=>typeof v==='string'?norm(v):jobTitle(v)).filter(v=>v&&!/^(ALL|EMP_MGMT|ADMIN|SUPERADMIN|EMPLOYEE)$/i.test(v)))].sort((a,b)=>a.localeCompare(b,'zh-Hant',{numeric:true}));
 }
+const titleKey=v=>norm(v).normalize('NFKC').replace(/[\s\/_-]+/g,'').toUpperCase();
+function catalogHiddenJobTitles(config){
+ const legacy=config?.hrOrgOptionsV1,extended=config?.hrOrgOptionsV2;
+ if(!legacy||!Array.isArray(legacy.jobTitles))throw Error('未取得正式人資職稱清單');
+ if(extended?.hiddenJobTitles!==undefined&&!Array.isArray(extended.hiddenJobTitles))throw Error('人資職稱設定格式錯誤');
+ return [...new Set((extended?.hiddenJobTitles||[]).map(titleKey).filter(Boolean))].sort();
+}
+function visibleJobTitles(values,hidden){const keys=new Set(hidden.map(titleKey));return jobTitleOptions(values).filter(v=>!keys.has(titleKey(v)));}
 function catalogJobTitles(config){
  const legacy=config?.hrOrgOptionsV1,extended=config?.hrOrgOptionsV2;
  if(!legacy||!Array.isArray(legacy.jobTitles))throw Error('未取得正式人資職稱清單');
  if(extended?.hiddenJobTitles!==undefined&&!Array.isArray(extended.hiddenJobTitles))throw Error('人資職稱設定格式錯誤');
- const titleKey=v=>norm(v).normalize('NFKC').replace(/[\s\/_-]+/g,'').toUpperCase();
- const hidden=new Set((extended?.hiddenJobTitles||[]).map(titleKey));
- return jobTitleOptions(legacy.jobTitles).filter(v=>!hidden.has(titleKey(v)));
+ return visibleJobTitles(legacy.jobTitles,catalogHiddenJobTitles(config));
 }
 function filterValue(e,kind){
  if(kind==='person')return key(e?.empId||e?.employeeId||e?.id);
@@ -84,7 +90,7 @@ function configure(config){
  const win=window,doc=document;
  const selection=Object.fromEntries(filterLevels.map(([kind])=>[kind,'']));
  const getPeople=()=>{try{const rows=config.people?.();return Array.isArray(rows)?rows:[]}catch(e){return []}};
- let lookup=index([]),signature='',viewer='',bar=null,catalog=[],catalogTask=null,catalogAttempted=false,catalogAt=0,catalogEpoch=0,catalogDirty=false;
+ let lookup=index([]),signature='',viewer='',bar=null,catalog=[],hiddenTitles=[],catalogVerified=false,catalogTask=null,catalogAttempted=false,catalogAt=0,catalogEpoch=0,catalogDirty=false;
  function session(){
   try{
    const u=JSON.parse(sessionStorage.getItem('port79_user_session')||'null'),a=JSON.parse(sessionStorage.getItem('admin_session')||'null');
@@ -98,14 +104,19 @@ function configure(config){
   const s=session();return !!s&&norm(s.adminRole||s.role).toLowerCase()==='superadmin'&&!config.historical;
  }
  function hasOrgRestriction(){return filterLevels.some(([kind])=>kind!=='jobTitles'&&selection[kind]);}
+ function jobTitlePolicyReady(){return !config.catalogRequest||catalogVerified;}
+ function isJobTitleVisible(v){
+  return jobTitlePolicyReady()&&!hiddenTitles.includes(titleKey(v))&&(!config.visibleChoice||config.visibleChoice('jobTitles',v));
+ }
  function choicesForJobs(values,includeCatalog=false){
-  return jobTitleOptions(values,includeCatalog&&fullCatalogAllowed()&&!hasOrgRestriction()?catalog:[]);
+  return jobTitleOptions(values,includeCatalog&&fullCatalogAllowed()&&!hasOrgRestriction()?catalog:[]).filter(isJobTitleVisible);
  }
  async function refreshCatalog(force=false){
-  if(!config.catalogRequest||!fullCatalogAllowed())return;
+  if(!config.catalogRequest||!session())return false;
   if(force)catalogDirty=true;
-  if(doc.visibilityState==='hidden'||catalogTask)return;
-  if(!catalogDirty&&catalogAttempted)return;
+  if(doc.visibilityState==='hidden')return false;
+  if(catalogTask)return catalogTask;
+  if(!catalogDirty&&catalogAttempted&&Date.now()-catalogAt<60000)return catalogVerified;
   let request;try{request=config.catalogRequest()}catch(_){return}
   if(!request?.gasUrl||!request?.token)return;
   catalogAttempted=true;catalogDirty=false;catalogAt=Date.now();
@@ -119,12 +130,15 @@ function configure(config){
     if(!response.ok)throw Error('人資讀取失敗');
     const data=await response.json();
     if(data?.ok!==true||data.fromCache===true||data.retryable)throw Error('人資清單未核對');
-    const next=catalogJobTitles(data.config);
-    if(epoch!==catalogEpoch||!fullCatalogAllowed()||config.catalogRequest()?.token!==identity)return;
-    if(JSON.stringify(next)!==JSON.stringify(catalog)){catalog=next;signature='';sync();render();}
-   }catch(_){/* Retain the last same-session catalog; actual authorized roster stays usable. */}
+    const next=catalogJobTitles(data.config),nextHidden=catalogHiddenJobTitles(data.config);
+    if(epoch!==catalogEpoch||!session()||config.catalogRequest()?.token!==identity||config.catalogRequest()?.gasUrl!==request.gasUrl)return false;
+    const changed=!catalogVerified||JSON.stringify(next)!==JSON.stringify(catalog)||JSON.stringify(nextHidden)!==JSON.stringify(hiddenTitles);
+    catalog=next;hiddenTitles=nextHidden;catalogVerified=true;
+    if(changed){signature='';sync();render();}
+    return true;
+   }catch(_){/* Keep the last verified same-session policy; unverified title menus remain empty, not the roster. */return false;}
    finally{clearTimeout(timeout);}
-  })();catalogTask=task;try{await task}finally{if(catalogTask===task){catalogTask=null;if(catalogDirty&&doc.visibilityState!=='hidden')void refreshCatalog();}}
+  })();catalogTask=task;try{return await task}finally{if(catalogTask===task){catalogTask=null;if(catalogDirty&&doc.visibilityState!=='hidden')void refreshCatalog();}}
  }
  function render(){config.render?.();win.dispatchEvent(new CustomEvent('p79:org-filter',{detail:{system:config.system,selection:{...selection}}}))}
  function mount(){
@@ -153,13 +167,14 @@ function configure(config){
   const people=getPeople(),s=session();
   lookup=index(people);
   const who=s?key(s.empId)+'|'+norm(s.adminRole||s.role)+'|'+String(sessionStorage.getItem('port79_user_token')||sessionStorage.getItem('port79_admin_token')||''):'';
-  if(viewer!==who){viewer=who;clear();catalog=[];catalogAttempted=false;catalogAt=0;catalogEpoch++;catalogTask=null;catalogDirty=false}
+  if(viewer!==who){viewer=who;clear();catalog=[];hiddenTitles=[];catalogVerified=false;catalogAttempted=false;catalogAt=0;catalogEpoch++;catalogTask=null;catalogDirty=false}
   if(!s){if(bar){bar.hidden=true;for(const el of bar.querySelectorAll('[data-org-level]'))el.replaceChildren();bar.querySelector('[data-org-summary]').textContent=''}return}
   mount();if(!bar)return;bar.hidden=false;
   const supplied=config.choices?.()||{};
   const choices={...supplied,jobTitles:jobTitleOptions(supplied.jobTitles,fullCatalogAllowed()?catalog:[])};
-  if(!catalogAttempted||catalogDirty)void refreshCatalog();
-  const next=JSON.stringify([selection,choices,people.map(e=>[norm(e.name||e.employeeName||e.empName),...filterLevels.map(([k])=>filterValue(e,k))])]);
+  if(!catalogAttempted||catalogDirty||Date.now()-catalogAt>=60000)void refreshCatalog();
+  if(selection.jobTitles&&!isJobTitleVisible(selection.jobTitles)){selection.jobTitles='';selection.person='';signature='';}
+  const next=JSON.stringify([selection,choices,hiddenTitles,catalogVerified,people.map(e=>[norm(e.name||e.employeeName||e.empName),...filterLevels.map(([k])=>filterValue(e,k))])]);
   if(next===signature)return;signature=next;
   for(const [kind,label]of filterLevels){
    const select=bar.querySelector('[data-org-level="'+kind+'"]');
@@ -170,9 +185,9 @@ function configure(config){
    if(!filterLevels.slice(0,at).some(([k])=>selection[k])&&Array.isArray(choices[kind])){
     for(const v of choices[kind])if(typeof v==='string'&&v.trim()&&!options.some(o=>o.value===v))options.push({value:v,label:v});
    }
-   if(config.visibleChoice)for(let i=options.length-1;i>=0;i--)if(!config.visibleChoice(kind,options[i].value))options.splice(i,1);
+   for(let i=options.length-1;i>=0;i--)if(kind==='jobTitles'?!isJobTitleVisible(options[i].value):config.visibleChoice&&!config.visibleChoice(kind,options[i].value))options.splice(i,1);
    options.sort((a,b)=>a.label.localeCompare(b.label,'zh-Hant',{numeric:true}));
-   const all=doc.createElement('option');all.value='';all.textContent='全部'+label;
+   const all=doc.createElement('option');all.value='';all.textContent=kind==='jobTitles'&&!jobTitlePolicyReady()?'全部職稱（人資設定待核對）':'全部'+label;
    const nodes=[all];
    for(const item of options){const el=doc.createElement('option');el.value=item.value;el.textContent=item.label;nodes.push(el)}
    if(selection[kind]&&!options.some(o=>o.value===selection[kind])){const el=doc.createElement('option');el.value=selection[kind];el.textContent=selection[kind]+'（目前無符合資料）';nodes.push(el)}
@@ -181,7 +196,7 @@ function configure(config){
   const authorized=people.filter(e=>filterValue(e,'person')&&filterValue(e,'person')!=='ADMIN');
   bar.querySelector('[data-org-summary]').textContent=(config.historical?'依歷史快照':'依已載入人員主檔')+'｜符合篩選 '+authorized.filter(e=>matches(e,selection,lookup)).length+' / '+authorized.length+' 位';
  }
- const context={jobTitleChoices:choicesForJobs,refreshJobTitles:refreshCatalog,matches:row=>matches(row,selection,lookup),person:row=>resolve(row,lookup),value:(row,kind)=>value(resolve(row,lookup)||row,kind),filter:rows=>(rows||[]).filter(row=>matches(row,selection,lookup)),sync,selection:()=>({...selection}),organization:row=>organization(resolve(row,lookup)||row)};
+ const context={jobTitleChoices:choicesForJobs,jobTitlePolicyReady,isJobTitleVisible,refreshJobTitles:refreshCatalog,matches:row=>matches(row,selection,lookup),person:row=>resolve(row,lookup),value:(row,kind)=>value(resolve(row,lookup)||row,kind),filter:rows=>(rows||[]).filter(row=>matches(row,selection,lookup)),sync,selection:()=>({...selection}),organization:row=>organization(resolve(row,lookup)||row)};
  win.p79OrgScope=context;
  sync();
  if(doc.readyState==='loading')doc.addEventListener('DOMContentLoaded',sync,{once:true});
@@ -193,5 +208,5 @@ function configure(config){
  }
  return context;
 }
-return{levels,filterLevels,filterValue,filterOptions,fields,value,index,resolve,matches,organization,jobTitle,jobTitleOptions,catalogJobTitles,configure};
+return{levels,filterLevels,filterValue,filterOptions,fields,value,index,resolve,matches,organization,jobTitle,jobTitleOptions,catalogJobTitles,catalogHiddenJobTitles,visibleJobTitles,configure};
 });
