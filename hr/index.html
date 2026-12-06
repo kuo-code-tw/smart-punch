@@ -188,7 +188,7 @@ body[data-p79-system="hr"]>header.top{display:none!important}
 <style id="hr-org-hierarchy-filters-20261112">.filters{grid-template-columns:repeat(5,minmax(0,1fr));}.filters .wide-search{grid-column:span 2;}@media(max-width:950px){.filters{grid-template-columns:repeat(2,minmax(0,1fr));}.filters .wide-search{grid-column:span 2;}}@media(max-width:550px){.filters{grid-template-columns:1fr;}.filters .wide-search{grid-column:span 1;}}</style>
 
 <link rel="stylesheet" href="../assets/port79-org-context.css?v=20261112-unified-v1">
-<script src="../assets/port79-org-context.js?v=20261206-hr-catalog-v1"></script>
+<script src="../assets/port79-org-context.js?v=20261206-hr-hidden-v2"></script>
 <script defer src="../assets/port79-hover-notes.js?v=20261125-hover-v1"></script>
 </head>
 <!-- v2026.09.28.8.1：人員異動紀錄可安全清除＋GAS 舊網址自動回退；保留目前人員主檔與既有修正結果。 -->
@@ -1277,6 +1277,7 @@ function populatePermissionFilters(){
   const options=new Map();
   for(const e of pool){const v=get(e);if(v)options.set(v,id==='permPerson'?String(e.name||'')+'｜'+v:v)}
   if(id==='permJob'&&!fields.slice(0,i).some(([parent])=>$(parent).value))for(const title of p79AvailableJobScopes())options.set(title,title);
+  if(id==='permJob')for(const title of options.keys())if(p79IsJobTitleHidden(title))options.delete(title);
   el.replaceChildren(new Option('全部'+label,''),...[...options].sort((a,b)=>a[1].localeCompare(b[1],'zh-Hant',{numeric:true})).map(([v,text])=>new Option(text,v)));
   el.value=options.has(current)?current:'';
  });
