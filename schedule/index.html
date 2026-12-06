@@ -10053,7 +10053,7 @@ async function p79SaveScheduleOvertimeDraft(draft){
       if(token!==currentPort79SsoToken()||requestedMonth!==currentScheduleMonthKey()||!p79ScheduleHasOfficialData())
         throw Error('排班登入或月份已變更');
       return {month:requestedMonth,token,build(allowedIds){
-        if(token!==currentPort79SsoToken()||!p79ScheduleHasOfficialData())throw Error('排班登入已變更');
+        if(token!==currentPort79SsoToken()||requestedMonth!==currentScheduleMonthKey()||!p79ScheduleHasOfficialData()||p79ScheduleSourceState.month!==requestedMonth||p79ScheduleSourceState.kind!=='live'||p79ScheduleSourceState.error)throw Error('排班登入、月份或正式資料狀態已變更，請重新匯出');
         if(!Array.isArray(allowedIds))throw Error('缺少考勤匯出人員範圍');
         const ids=new Set(allowedIds.map(id=>String(id).trim().toUpperCase()));
         const selected=employees.filter(emp=>ids.has(String(emp.id).trim().toUpperCase()));
