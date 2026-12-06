@@ -20,7 +20,7 @@ const window={
  P79RestAttendance:{state:()=> 'rest'}
 };
 const c={
- window,Date,Set,Math,String,Object,Array,Number,
+ window,Date,Set,Math,String,Object,Array,Number,performance:{now:()=>0},p79ScheduleRenderMetrics:{renders:0,lastMs:0,maxMs:0,slowRenders:0},p79ScheduleLastRenderError:'',p79SpecialWorkTimes:{typhoon:{},election:{}},p79SpecialAttendanceDecision:()=>({label:'',parts:[]}),p79ScheduleRestLeaveDates:()=>[],p79RestElectionQuotaExcluded:()=>false,p79DirectAttendanceTimestamp:()=>NaN,p79SpecialDayLate:()=>false,
  document:{getElementById:id=>id==='app-main-container'?main:id==='month-picker'?picker:null},
  activeRoleTab:'ARMG',activeGroupFilter:'ALL',
  employees:[{id:'E',name:'測試員工',role:'ARMG',group:'A組',lockType:'ROTATION'}],
@@ -53,14 +53,14 @@ function extract(name){
  const a=html.indexOf('    function '+name+'('),b=html.indexOf('\n    }',a);
  assert(a>=0&&b>a,name+' missing');return html.slice(a,b+6);
 }
-for(const name of ['p79ScheduleHasVerifiedPunch','p79VisibleRestKind','p79ScheduleDisplayDay','p79ScheduleRestCountCells'])vm.runInContext(extract(name),c);
+for(const name of ['p79ScheduleHasVerifiedPunch','p79VisibleRestKind','p79SpecialNightDisplayCode','p79ScheduleSpecialSummaryColumns','p79ScheduleElectionSummaryDates','p79ShortScheduleDayTitle','p79ScheduleDisplayDay','p79ScheduleRestCountCells'])vm.runInContext(extract(name),c);
 vm.runInContext(source,c);
 c.renderRoleScheduleView();
 assert(main.innerHTML.includes('測試員工'),'a populated roster must render, not just its header');
 assert(main.innerHTML.includes('data-display-shift="颱"'),'typhoon no-punch cell must render');
 assert(main.innerHTML.includes('data-display-shift="選"'),'election no-punch cell must render');
-assert(main.innerHTML.includes('颱風停班日：已核對整班無上下班紀錄'),'typhoon tooltip should not raise ReferenceError');
-assert(main.innerHTML.includes('選舉日：已核對整班無上下班紀錄'),'election tooltip should not raise ReferenceError');
+assert(main.innerHTML.includes('颱風日｜無出勤'),'typhoon tooltip should not raise ReferenceError');
+assert(main.innerHTML.includes('選舉日｜無出勤'),'election tooltip should not raise ReferenceError');
 assert(main.innerHTML.includes('<span>3/1</span>'),'visible 3 例 must show 3/1 even if metadata claims 4');
 assert(main.innerHTML.includes('data-rest-date="2026-10-01" data-rest-visible="" data-typhoon-count="off"'),'an originally scheduled 休 still counts as a typhoon event');
 assert(main.innerHTML.includes('data-display-shift="颱" data-rest-date="2026-10-01"'),'scheduled rest on a typhoon day displays 颱');
