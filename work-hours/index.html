@@ -14640,7 +14640,8 @@ async function p79ExportOvertimeComparison(printMode){
             replaceOvertimeOptions(deptEl, '全部單位', scopedRows.map(row => p79OvertimeUnitForRow(row)).filter(Boolean).sort((a, b) => a.localeCompare(b, 'zh-Hant')));
             if (deptEl.value !== 'ALL') scopedRows = scopedRows.filter(row => p79OvertimeUnitForRow(row) === deptEl.value);
             const rosterJobs=(typeof p79WorkhoursEligibleEmployees==='function'?p79WorkhoursEligibleEmployees():[]).filter(e=>deptEl.value==='ALL'||p79OvertimeUnitOfPerson(e)===deptEl.value).map(e=>String(e.jobTitle||e.deptDetail||'').trim()).filter(Boolean);
-            replaceOvertimeOptions(jobEl, '全部職稱', [...new Set([...scopedRows.map(row=>row.jobTitle),...rosterJobs].filter(Boolean))].sort((a,b)=>a.localeCompare(b,'zh-Hant')));
+            const rawJobOptions=[...new Set([...scopedRows.map(row=>row.jobTitle),...rosterJobs].filter(Boolean))].sort((a,b)=>a.localeCompare(b,'zh-Hant'));
+            replaceOvertimeOptions(jobEl, '全部職稱', typeof window!=='undefined'&&window.p79OrgScope?.jobTitleChoices?window.p79OrgScope.jobTitleChoices(rawJobOptions,deptEl.value==='ALL'):rawJobOptions);
             if (jobEl.value !== 'ALL') scopedRows = scopedRows.filter(row => row.jobTitle === jobEl.value);
             const nameMap = new Map();
             scopedRows.forEach(row => nameMap.set(String(row.empId), row.name));
@@ -16335,6 +16336,7 @@ function p79OvertimePeriodLabel(report){
                 items.forEach(item => {
                     const value = String(valueGetter(item) || '').trim();
                     if (!value || seen.has(value)) return;
+                    if(element===jobEl&&typeof window!=='undefined'&&window.p79OrgScope?.isJobTitleVisible&&!window.p79OrgScope.isJobTitleVisible(value))return;
                     seen.add(value);
                     unique.push({ value, label: String(labelGetter(item) || value) });
                 });
