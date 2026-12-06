@@ -186,9 +186,11 @@ function configure(config){
  sync();
  if(doc.readyState==='loading')doc.addEventListener('DOMContentLoaded',sync,{once:true});
  const timer=setInterval(()=>{if(doc.visibilityState!=='hidden')sync()},1500);
- win.addEventListener('focus',()=>{if(catalogDirty||!catalogAttempted||Date.now()-catalogAt>=60000)void refreshCatalog(true)});
- win.addEventListener('storage',event=>{if(event.key==='p79_hr_org_options_changed_v1')void refreshCatalog(true)});
  win.addEventListener('pagehide',()=>clearInterval(timer),{once:true});
+ if(config.catalogRequest){
+  win.addEventListener('focus',()=>{if(catalogDirty||!catalogAttempted||Date.now()-catalogAt>=60000)void refreshCatalog(true)});
+  win.addEventListener('storage',event=>{if(event.key==='p79_hr_org_options_changed_v1')void refreshCatalog(true)});
+ }
  return context;
 }
 return{levels,filterLevels,filterValue,filterOptions,fields,value,index,resolve,matches,organization,jobTitle,jobTitleOptions,catalogJobTitles,configure};
