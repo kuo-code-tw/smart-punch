@@ -1,0 +1,21 @@
+# PORT79 B-00 DEV / UAT 隔離驗收
+
+- PROD：main 與正式 GitHub Pages，本次不改、不部署、不使用正式 GAS 或 Google 試算表。
+- DEV：dev/b00-isolated-20261206，保留 B-03 候選版本；先驗證隔離與共用功能。
+- UAT：uat/b00-isolated-20261206，獨立分支；目前為隔離驗收候選，不代表完整使用者驗收通過。
+- 舊 /integration-test/ 與正式網站共用來源、正式 GAS URL 及部分儲存空間，不可當作可寫入的隔離測試環境。
+
+## 第一階段：安全沙箱
+Docker 執行期間強制 --network none，只允許 loopback；測試檔案唯讀掛載，不傳入憑證、正式帳號或正式資料。DEV 與 UAT 以不同 loopback IP、port、獨立非持久化瀏覽器 context、記憶體資料集合執行。只接受 QA 合成資料，未知端點拒絕。CSP 及瀏覽器攔截是額外保護，不能取代網路隔離。
+安全驗收涵蓋來源檔案一致性、localStorage、sessionStorage、IndexedDB、Cookie、跨環境寫入、外部請求及正式來源寫入阻擋。
+
+## 執行（Docker Desktop / Linux）
+在本分支工作目錄：
+```sh
+docker build -t p79-b00-sandbox sandbox
+docker run --rm --network none --read-only --cap-drop ALL --security-opt no-new-privileges --tmpfs /tmp:rw,exec,nosuid,size=512m --shm-size=1g --user pwuser --mount type=bind,source="$PWD",target=/repo,readonly p79-b00-sandbox node sandbox/verify.cjs
+```
+禁止移除 --network none 或使用正式瀏覽器 profile。GitHub Actions 自動在兩個隔離分支執行，無 Pages 部署步驟。
+
+## 未完成事項
+此版只提供合成資料沙箱、候選頁面來源預覽及隔離驗證。尚未完成正式人資、考勤、排班、請假、加班等端點的完整模擬、外部 UI 相依套件離線化或真人操作 UAT 網站。不得以隔離測試通過代替完整系統功能驗收。逐項對照實際端點合約後才增加模擬，未支援操作保持拒絕，不得連正式 GAS。全套回歸及資料安全驗收通過後才可部署；GAS 仍不修改。

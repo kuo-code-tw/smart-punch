@@ -1,0 +1,25 @@
+name: B00 isolated DEV UAT safety gate
+on:
+  push:
+    branches:
+      - 'dev/b00-*'
+      - 'uat/b00-*'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  isolation:
+    if: startsWith(github.ref, 'refs/heads/dev/b00-') || startsWith(github.ref, 'refs/heads/uat/b00-')
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Build isolated browser tooling (no application execution)
+        run: docker build -t p79-b00-sandbox sandbox
+      - name: Execute without external networking, credentials or write access to checkout
+        shell: bash
+        run: |
+          set -euo pipefail
+          docker run --rm --network none --read-only --cap-drop ALL --security-opt no-new-privileges --tmpfs /tmp:rw,exec,nosuid,size=512m --shm-size=1g --user pwuser --mount type=bind,source="$GITHUB_WORKSPACE",target=/repo,readonly p79-b00-sandbox node sandbox/verify.cjs
