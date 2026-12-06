@@ -188,7 +188,7 @@ body[data-p79-system="hr"]>header.top{display:none!important}
 <style id="hr-org-hierarchy-filters-20261112">.filters{grid-template-columns:repeat(5,minmax(0,1fr));}.filters .wide-search{grid-column:span 2;}@media(max-width:950px){.filters{grid-template-columns:repeat(2,minmax(0,1fr));}.filters .wide-search{grid-column:span 2;}}@media(max-width:550px){.filters{grid-template-columns:1fr;}.filters .wide-search{grid-column:span 1;}}</style>
 
 <link rel="stylesheet" href="../assets/port79-org-context.css?v=20261112-unified-v1">
-<script src="../assets/port79-org-context.js?v=20261112-remove-scope-ui-v3"></script>
+<script src="../assets/port79-org-context.js?v=20261206-hr-catalog-v1"></script>
 <script defer src="../assets/port79-hover-notes.js?v=20261125-hover-v1"></script>
 </head>
 <!-- v2026.09.28.8.1：人員異動紀錄可安全清除＋GAS 舊網址自動回退；保留目前人員主檔與既有修正結果。 -->
@@ -878,7 +878,7 @@ function populateFilters(){
   fill('fDivision','事業部',[...mergedOrgValues('divisions'),...employees.map(e=>p79HrOrgValue(e,'divisions'))]);
   fill('fOffice','事業處',[...mergedOrgValues('offices'),...employees.map(e=>p79HrOrgValue(e,'offices'))]);
   fill('fUnit','單位',[...mergedOrgValues('sections'),...mergedOrgValues('sections'),...employees.map(e=>p79HrOrgValue(e,'sections'))]);
-  fill('fJob','職稱',mergedOrgValues('jobTitles'));
+  fill('fJob','職稱',[...mergedOrgValues('jobTitles'),...employees.map(e=>p79HrOrgValue(e,'jobTitles')).filter(v=>!p79IsJobTitleHidden(v))]);
   const dl=(id,vals)=>{const el=$(id);if(el)el.innerHTML=uniqSorted(vals).map(v=>`<option value="${esc(v)}"></option>`).join('')};
   dl('unitOptions',mergedOrgValues('sections'));
   dl('jobTitleOptions',mergedOrgValues('jobTitles'));
@@ -1047,6 +1047,8 @@ async function saveOrgSettings(keepOpen=false){if(!canHr('org.manage'))return al
     const confirmed=p79ParseCanonicalOrgOptions(confirmedConfig);
     if(JSON.stringify(confirmed)!==JSON.stringify(draft))throw new Error('組織選項讀回不一致，請保留視窗並重試');
     p79RememberOrgOptions(confirmed);
+    // Signal only a verified save; other tabs reread their own authorized cloud source.
+    try{localStorage.setItem('p79_hr_org_options_changed_v1',String(Date.now()));}catch(ignore){}
     orgSettings=draft;
     populateFilters();if(!keepOpen)orgDialog.close();
     window.p79HrDashRender?.(); // A new title appears immediately, even if headcount is zero.
@@ -1274,6 +1276,7 @@ function populatePermissionFilters(){
   const pool=employees.filter(e=>fields.slice(0,i).every(([parent,,read])=>!$(parent).value||read(e)===$(parent).value));
   const options=new Map();
   for(const e of pool){const v=get(e);if(v)options.set(v,id==='permPerson'?String(e.name||'')+'｜'+v:v)}
+  if(id==='permJob'&&!fields.slice(0,i).some(([parent])=>$(parent).value))for(const title of p79AvailableJobScopes())options.set(title,title);
   el.replaceChildren(new Option('全部'+label,''),...[...options].sort((a,b)=>a[1].localeCompare(b[1],'zh-Hant',{numeric:true})).map(([v,text])=>new Option(text,v)));
   el.value=options.has(current)?current:'';
  });

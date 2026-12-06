@@ -1,0 +1,35 @@
+const assert=require('node:assert/strict'),fs=require('node:fs'),path=require('node:path'),vm=require('node:vm');
+const read=p=>fs.readFileSync(path.join(__dirname,'..',p),'utf8');
+const source=read('assets/port79-org-context.js');
+const mod={exports:{}};new Function('module',source)(mod);
+const api=mod.exports;
+const titles=['領班','組長','新職稱'];
+const people=[{empId:'E1',jobTitle:'領班',section:'甲單位',group:'A組'},{empId:'E2',jobTitle:'組長',section:'乙單位',group:'B組'},{empId:'E3',jobTitle:'  ',deptDetail:'新職稱',section:'甲單位',group:'A組'},{empId:'E4',role:'admin',section:'甲單位'}];
+assert.equal(api.jobTitle(people[2]),'新職稱');
+assert.equal(api.jobTitle({職稱:'副組長'}),'副組長');
+assert.equal(api.jobTitle({role:'superadmin'}),'');
+assert.deepEqual(new Set(api.jobTitleOptions(people,['領班','組長','ALL','ADMIN'])),new Set(titles));
+assert.deepEqual(new Set(api.catalogJobTitles({hrOrgOptionsV1:{jobTitles:['領班','組長','新職稱','F/L']},hrOrgOptionsV2:{hiddenJobTitles:['Ｆ／Ｌ']}})),new Set(titles));
+assert.throws(()=>api.catalogJobTitles({jobTitles:titles}));
+assert.throws(()=>api.catalogJobTitles({hrOrgOptionsV1:{jobTitles:titles},hrOrgOptionsV2:{hiddenJobTitles:'組長'}}));
+assert.deepEqual(new Set(api.filterOptions(people,'jobTitles',{}).map(x=>x.value)),new Set(titles));
+assert.deepEqual(new Set(api.filterOptions(people,'jobTitles',{sections:'甲單位'}).map(x=>x.value)),new Set(['領班','新職稱']));
+assert.equal(api.matches({empId:'E1'},{jobTitles:'組長'},api.index(people)),false);
+assert.equal(api.matches({empId:'E2'},{jobTitles:'組長'},api.index(people)),true);
+assert.equal(api.matches({empId:'OUTSIDE'},{jobTitles:'組長'},api.index(people)),false);
+assert.equal(api.matches({empId:'E2'},{sections:'甲單位',jobTitles:'組長'},api.index(people)),false);
+for(const page of ['attendance','work-hours','leave','aqc-efficiency','schedule','hr','history-data']){
+ const html=read(page+'/index.html');assert.ok(html.includes('port79-org-context.js?v=20261206-hr-catalog-v1'),page);
+}
+for(const page of ['attendance','work-hours','leave','aqc-efficiency'])assert.match(read(page+'/index.html'),/catalogRequest:\(\)=>\(\{gasUrl:/);
+assert.match(read('hr/index.html'),/localStorage\.setItem\('p79_hr_org_options_changed_v1'/);
+assert.match(read('schedule/index.html'),/p79_hr_org_options_changed_v1.*p79ScheduleReadCanonicalTitlePolicy/);
+assert.match(read('history-data/index.html'),/historical:true,people:\(\)=>historyOrgPeople/);
+assert.match(read('attendance/index.html'),/\[\.\.\.scopedRows\.map\(row=>row\.jobTitle\),\.\.\.rosterJobs\]/);
+assert.match(read('work-hours/index.html'),/p79WorkhoursEligibleEmployees\(\):\[\]/);
+assert.match(read('leave/index.html'),/jobTitleChoices\?\.\(rawJobs,!dept\)/);
+assert.match(source,/if\(doc\.visibilityState==='hidden'\|\|catalogTask\)return/);
+assert.match(source,/!config\.historical/);
+assert.match(source,/if\(epoch!==catalogEpoch/);
+assert.match(source,/catalogDirty&&doc\.visibilityState/);
+console.log('PASS shared HR job titles, hidden catalog policy, authorized scope, historical snapshots and seven module wiring');

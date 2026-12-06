@@ -1114,7 +1114,7 @@ html.dark body[data-p79-system="attendance"] #adminRecordsTableBody tr td[data-p
 }
 </style>
 <link rel="stylesheet" href="../assets/port79-org-context.css?v=20261112-unified-v1">
-<script src="../assets/port79-org-context.js?v=20261112-unified-v1"></script>
+<script src="../assets/port79-org-context.js?v=20261206-hr-catalog-v1"></script>
 <script defer src="../assets/port79-hover-notes.js?v=20261125-hover-v1"></script>
 <script src="../assets/port79-session-audit.js?v=1"></script>
 </head>
@@ -12287,7 +12287,9 @@ async function loadAttendanceCoreSyncData(showMessage = false) {
             const currentJobTitle = jobTitleSelect.value || 'ALL';
             const currentEmp = empSelect.value || 'ALL';
             const departmentRows = getVisibleLeaveFilterRows().filter(row => dept === 'ALL' || row.dept === dept);
-            const jobTitles = [...new Set(departmentRows.map(row => row.jobTitle).filter(Boolean))].sort((a, b) => a.localeCompare(b, 'zh-Hant'));
+            const rosterJobs=typeof getAdminVisibleEmployees==='function'?getAdminVisibleEmployees().filter(e=>dept==='ALL'||String(e.dept||'一般')===dept).map(e=>String(e.jobTitle||e.deptDetail||'').trim()):[];
+            const rawJobs=[...new Set([...departmentRows.map(row=>row.jobTitle),...rosterJobs].filter(Boolean))].sort((a,b)=>a.localeCompare(b,'zh-Hant'));
+            const jobTitles=typeof window!=='undefined'&&window.p79OrgScope?.jobTitleChoices?window.p79OrgScope.jobTitleChoices(rawJobs,dept==='ALL'):rawJobs;
             jobTitleSelect.innerHTML = '<option value="ALL">全部職稱</option>' + jobTitles.map(value => `<option value="${escapeHtml(value)}">${escapeHtml(value)}</option>`).join('');
             jobTitleSelect.value = jobTitles.includes(currentJobTitle) ? currentJobTitle : 'ALL';
             const selectedJobTitle = jobTitleSelect.value || 'ALL';
@@ -13025,11 +13027,8 @@ async function loadAttendanceCoreSyncData(showMessage = false) {
                 selectedDept === 'ALL' || p79AttendanceSectionValue(e) === selectedDept
             );
 
-            const jobs = [...new Set(
-                candidates
-                    .map(e => String(e?.jobTitle || e?.deptDetail || '').trim())
-                    .filter(Boolean)
-            )].sort((a,b)=>a.localeCompare(b,'zh-Hant',{numeric:true}));
+            const rosterJobs=[...new Set(candidates.map(e=>String(e?.jobTitle||e?.deptDetail||'').trim()).filter(Boolean))].sort((a,b)=>a.localeCompare(b,'zh-Hant',{numeric:true}));
+            const jobs=typeof window!=='undefined'&&window.p79OrgScope?.jobTitleChoices?window.p79OrgScope.jobTitleChoices(rosterJobs,selectedDept==='ALL'):rosterJobs;
 
             jobTitleSelect.innerHTML =
                 '<option value="ALL">全部職稱</option>' +
@@ -18658,7 +18657,8 @@ function getManualPairRecordAnchor(record) {
             let scopedRows = monthEl.value === 'ALL' ? rows : rows.filter(row => row.monthKey === monthEl.value);
             replaceOvertimeOptions(deptEl, '全部部門', scopedRows.map(row => row.dept).sort((a, b) => a.localeCompare(b, 'zh-Hant')));
             if (deptEl.value !== 'ALL') scopedRows = scopedRows.filter(row => row.dept === deptEl.value);
-            replaceOvertimeOptions(jobEl, '全部職稱', scopedRows.map(row => row.jobTitle).sort((a, b) => a.localeCompare(b, 'zh-Hant')));
+            const rosterJobs=(typeof getAdminVisibleEmployees==='function'?getAdminVisibleEmployees():[]).filter(e=>deptEl.value==='ALL'||String(e.dept||'一般')===deptEl.value).map(e=>String(e.jobTitle||e.deptDetail||'').trim()).filter(Boolean);
+            replaceOvertimeOptions(jobEl, '全部職稱', [...new Set([...scopedRows.map(row=>row.jobTitle),...rosterJobs].filter(Boolean))].sort((a,b)=>a.localeCompare(b,'zh-Hant')));
             if (jobEl.value !== 'ALL') scopedRows = scopedRows.filter(row => row.jobTitle === jobEl.value);
             const nameMap = new Map();
             scopedRows.forEach(row => nameMap.set(String(row.empId), row.name));
@@ -26068,7 +26068,7 @@ setInterval(()=>{if(!document.hidden)reconcile()},60000);
 <script src="../assets/port79-attendance-date-overtime-menu.js?v=20261028-cloud-readback-v3&reviewBuild=20261030-v5"></script>
 <link rel="stylesheet" href="../assets/port79-management-workspace.css?v=20261030-compact-content-v1&menu=20261112-clean-v1">
 <script src="../assets/port79-management-workspace.js?v=20261115-shared-user-activity-v3&sidebar=20261130-settings-role-v1"></script>
-<script>window.Port79OrgContext.configure({system:'attendance',container:()=>document.getElementById('viewAdmin'),people:()=>employees,render:()=>{if(typeof p79RenderOnlyVisibleAttendanceView==='function')p79RenderOnlyVisibleAttendanceView();}});</script>
+<script>window.Port79OrgContext.configure({system:'attendance',container:()=>document.getElementById('viewAdmin'),people:()=>employees,catalogRequest:()=>({gasUrl:getActiveGasUrl(),token:currentPort79SsoToken()}),render:()=>{if(typeof p79RenderOnlyVisibleAttendanceView==='function')p79RenderOnlyVisibleAttendanceView();}});</script>
 <script src="../assets/port79-attendance-audit-handoff.js?v=20261121-inline-channel-v3"></script>
 <script src="../assets/port79-attendance-inline-guest.js?v=20261123-webview2-ready-retry-v1"></script>
 <script>window.Port79SessionAudit?.start(sysConfig?.gasUrl);</script>

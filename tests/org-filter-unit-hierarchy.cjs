@@ -54,7 +54,7 @@ try{
  assert.deepEqual(scope.filter(rosters),rosters);
  assert(Object.values(scope.selection()).every(v=>v===''));
  rosters.push({empId:'D04',unit:'新課'});scope.sync();assert.equal(scope.person({empId:'D04'}).empId,'D04');
- assert.equal(elements.length,0);assert.equal(timerCalls.length,1);assert.equal(listenerCalls[0][0],'pagehide');
+ assert.equal(elements.length,0);assert.equal(timerCalls.length,1);assert.deepEqual(listenerCalls.map(([name])=>name),['pagehide'],'roster-only views must not register cloud catalog listeners');
 }finally{
  global.window=originalWindow;global.document=originalDocument;
  global.setInterval=originalSetInterval;global.clearInterval=originalClearInterval;
@@ -64,7 +64,7 @@ assert(hr.includes("getValue(e,'sections')"),'HR dashboard grouping uses canonic
 assert(!hr.includes("||e.section||e.unit||'未設定單位'"),'canonical empty unit must not silently fall back');
 for(const file of ['leave','schedule','aqc-efficiency','hr','history-data']){
  const page=fs.readFileSync(file+'/index.html','utf8');
- assert(page.includes('port79-org-context.js?v=20261112-remove-scope-ui-v3'),file+' loads shared organization helper');
+ assert(page.includes('port79-org-context.js?v=20261206-hr-catalog-v1'),file+' loads shared organization helper');
  assert(page.includes('org=20261112-unit-source-v2'),file+' retains shared hierarchy reader');
 }
 console.log('PASS hierarchy values, restored authorized filters across systems, live organization lookup and cache-busting script references');
