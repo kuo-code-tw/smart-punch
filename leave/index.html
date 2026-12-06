@@ -285,7 +285,7 @@ html.p79-leave-simple #globalStatus:not(.error):not(.warn){display:none}
 #employeeLeaveReauth[hidden]{display:none!important}
 </style>
 <link rel="stylesheet" href="../assets/port79-org-context.css?v=20261112-unified-v1">
-<script src="../assets/port79-org-context.js?v=20261112-remove-scope-ui-v3"></script>
+<script src="../assets/port79-org-context.js?v=20261206-hr-catalog-v1"></script>
 <script defer src="../assets/port79-hover-notes.js?v=20261125-hover-v1"></script>
 </head>
 <!-- v2026.09.28.8.0：五大系統統一介面／重新整理／編輯模式同步／篩選樣式一致化；保留原系統資料與核心邏輯。 -->
@@ -797,7 +797,8 @@ function populateLeaveAdminJobs(){
  const select=$('filterJob');if(!select)return;const dept=$('filterDept').value,current=select.value;
  const visibility=window.Port79JobTitleVisibility;
  const verified=visibility?.ready?.()===true;
- const jobs=[...new Set([...employees.filter(e=>!dept||p79LeaveUnitOfPerson(e)===dept).map(e=>String(e.jobTitle||e.deptDetail||'').trim()),...leaveRecords.filter(l=>!dept||p79LeaveRecordUnit(l)===dept).map(p79LeaveJobForRecord)].filter(Boolean))]
+ const rawJobs=[...new Set([...employees.filter(e=>!dept||p79LeaveUnitOfPerson(e)===dept).map(e=>String(e.jobTitle||e.deptDetail||'').trim()),...leaveRecords.filter(l=>!dept||p79LeaveRecordUnit(l)===dept).map(p79LeaveJobForRecord)].filter(Boolean))];
+ const jobs=(window.p79OrgScope?.jobTitleChoices?.(rawJobs,!dept)||rawJobs)
   .filter(job=>verified&&visibility.isVisible(job))
   .sort(new Intl.Collator('zh-TW-u-co-stroke',{numeric:true}).compare);
  select.innerHTML='<option value="">'+(verified?'全部職稱':'人資隱藏職稱設定待核對')+'</option>'+jobs.map(job=>`<option value="${esc(job)}">${esc(job)}</option>`).join('');
@@ -2751,7 +2752,7 @@ html.p79-leave-simple #p79LeaveHandoffBanner:not([hidden]){display:flex!importan
 </style>
 
 <script src="../assets/port79-leave-daily-simple.js?v=20261119-group-consecutive-leave-close-v1"></script>
-<script>window.Port79OrgContext.configure({system:'leave',people:()=>employees,render:()=>{populateDepartments();renderAll();}});</script>
+<script>window.Port79OrgContext.configure({system:'leave',people:()=>employees,catalogRequest:()=>({gasUrl:GAS_URL,token:adminToken}),render:()=>{populateDepartments();renderAll();}});</script>
 <link rel="stylesheet" href="../assets/port79-leave-ui-v115.css?v=20261117-production-v115d-table-center">
 <link rel="stylesheet" href="../assets/port79-leave-reference-visual.css?v=20261116-reference-tab-stroke-v2&compat=20261117-production-reference-repaired-v1">
 <link rel="stylesheet" href="../assets/port79-leave-exact-reference.css?v=20261116-reference-match-v4&dark=20261117-unified-v3&height=20261117-equal-v2&compat=20261117-production-reference-repaired-v1&topbar=20261117-restore-v1&compact=20261117-clean-header-v1&picker=20261117-unit-job-unit-v3">
