@@ -90,7 +90,7 @@ function configure(config){
  const win=window,doc=document;
  const selection=Object.fromEntries(filterLevels.map(([kind])=>[kind,'']));
  const getPeople=()=>{try{const rows=config.people?.();return Array.isArray(rows)?rows:[]}catch(e){return []}};
- let lookup=index([]),signature='',viewer='',bar=null,catalog=[],hiddenTitles=[],catalogVerified=false,catalogTask=null,catalogAttempted=false,catalogAt=0,catalogEpoch=0,catalogDirty=false,catalogScopeKey='';
+ let lookup=index([]),signature='',viewer='',bar=null,catalog=[],hiddenTitles=[],catalogVerified=false,catalogTask=null,catalogAttempted=false,catalogAt=0,catalogEpoch=0,catalogDirty=false,catalogScopeKey='',catalogRevision=0;
  function session(){
   try{
    const u=JSON.parse(sessionStorage.getItem('port79_user_session')||'null'),a=JSON.parse(sessionStorage.getItem('admin_session')||'null');
@@ -112,7 +112,7 @@ function configure(config){
   }catch(_){return null;}
  }
  function resetCatalog(scope=''){
-  catalogScopeKey=scope;catalog=[];hiddenTitles=[];catalogVerified=false;catalogAttempted=false;catalogAt=0;catalogEpoch++;catalogTask=null;catalogDirty=false;signature='';
+  catalogRevision++;catalogScopeKey=scope;catalog=[];hiddenTitles=[];catalogVerified=false;catalogAttempted=false;catalogAt=0;catalogEpoch++;catalogTask=null;catalogDirty=false;signature='';
  }
  function jobTitlePolicyReady(){return !config.catalogRequest||(catalogVerified&&!!catalogScopeKey&&catalogCredentials()?.scope===catalogScopeKey);}
  function isJobTitleVisible(v){
@@ -145,7 +145,7 @@ function configure(config){
     if(epoch!==catalogEpoch||catalogCredentials()?.scope!==scope||catalogScopeKey!==scope)return false;
     const changed=!catalogVerified||JSON.stringify(next)!==JSON.stringify(catalog)||JSON.stringify(nextHidden)!==JSON.stringify(hiddenTitles);
     catalog=next;hiddenTitles=nextHidden;catalogVerified=true;
-    if(changed){signature='';sync();render();}
+    if(changed){catalogRevision++;signature='';sync();render();}
     return true;
    }catch(_){/* Keep the last verified same-session policy; unverified title menus remain empty, not the roster. */return false;}
    finally{clearTimeout(timeout);}
@@ -208,7 +208,7 @@ function configure(config){
   const authorized=people.filter(e=>filterValue(e,'person')&&filterValue(e,'person')!=='ADMIN');
   bar.querySelector('[data-org-summary]').textContent=(config.historical?'依歷史快照':'依已載入人員主檔')+'｜符合篩選 '+authorized.filter(e=>matches(e,selection,lookup)).length+' / '+authorized.length+' 位';
  }
- const context={jobTitleChoices:choicesForJobs,jobTitlePolicyReady,isJobTitleVisible,refreshJobTitles:refreshCatalog,matches:row=>matches(row,selection,lookup),person:row=>resolve(row,lookup),value:(row,kind)=>value(resolve(row,lookup)||row,kind),filter:rows=>(rows||[]).filter(row=>matches(row,selection,lookup)),sync,selection:()=>({...selection}),organization:row=>organization(resolve(row,lookup)||row)};
+ const context={jobTitleChoices:choicesForJobs,jobTitlePolicyReady,jobTitleRevision:()=>catalogRevision,isJobTitleVisible,refreshJobTitles:refreshCatalog,matches:row=>matches(row,selection,lookup),person:row=>resolve(row,lookup),value:(row,kind)=>value(resolve(row,lookup)||row,kind),filter:rows=>(rows||[]).filter(row=>matches(row,selection,lookup)),sync,selection:()=>({...selection}),organization:row=>organization(resolve(row,lookup)||row)};
  win.p79OrgScope=context;
  sync();
  if(doc.readyState==='loading')doc.addEventListener('DOMContentLoaded',sync,{once:true});

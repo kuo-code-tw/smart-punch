@@ -22,7 +22,7 @@
  function isHidden(title){const p=shared();return p?!p.isJobTitleVisible(title):!managementFilters()&&(!ready()||state.keys.has(key(title)));}
  function isVisible(title){const p=shared();return p?p.isJobTitleVisible(title):managementFilters()||(ready()&&!state.keys.has(key(title)));}
  function status(){return ready()?'ready':shared()?'loading':state.status;}
- function revision(){return state.revision;}
+ function revision(){const p=shared();return p?.jobTitleRevision?.()??state.revision;}
  async function load({gasUrl,token,force=false,timeoutMs=16000}={}){
   const p=shared();if(p)return p.refreshJobTitles(force);
   // Preserve standalone compatibility for pages not using the shared policy.

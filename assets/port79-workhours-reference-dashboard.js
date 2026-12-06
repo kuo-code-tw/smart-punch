@@ -153,6 +153,10 @@
  const unit=e=>String(typeof p79OvertimeUnitOfPerson==='function'?p79OvertimeUnitOfPerson(e):'').trim();
  const verifiedPolicy=()=>window.Port79JobTitleVisibility?.ready?.()===true;
  const visibleJob=x=>verifiedPolicy()&&window.Port79JobTitleVisibility.isVisible(x);
+ // HR hiding is a title-menu preference, never permission to drop authorized records.
+ const hasSharedTitlePolicy=()=>typeof window.p79OrgScope?.jobTitlePolicyReady==='function';
+ function dashboardRoster(people){return people.filter(e=>empId(e)&&empId(e)!=='ADMIN'&&(hasSharedTitlePolicy()||visibleJob(job(e))));}
+ function dashboardJobChoices(values){return hasSharedTitlePolicy()?values.filter(visibleJob):values;}
  const currentFilter=()=>({unit:id('prUnit')?.value||'ALL',job:id('prJob')?.value||'ALL',person:id('prPerson')?.value||'ALL',start:id('prStart')?.value||'',end:id('prEnd')?.value||''});
  const stroke=new Intl.Collator('zh-Hant-u-co-stroke',{numeric:true});
  function options(el,values,placeholder){
@@ -232,15 +236,15 @@
   if(!/^\d{4}-\d{2}-\d{2}$/.test(f.start)||!/^\d{4}-\d{2}-\d{2}$/.test(f.end)||f.end<f.start||
      f.start.slice(0,7)!==f.end.slice(0,7))
     return{ok:false,reason:'請選擇同一月份的有效日期，跨月時需分月核對申報歸屬'};
-  if(!verifiedPolicy())
+  if(!hasSharedTitlePolicy()&&!verifiedPolicy())
     return{ok:false,reason:window.Port79JobTitleVisibility?.status?.()==='error'?
       '人資隱藏職稱設定讀取失敗，請確認權限與正式雲端連線':'正在核對人資隱藏職稱設定'};
-  const roster=p79WorkhoursEligibleEmployees().filter(e=>empId(e)&&empId(e)!=='ADMIN'&&visibleJob(job(e)));
+  const roster=dashboardRoster(p79WorkhoursEligibleEmployees());
   const units=[...new Set(roster.map(unit).filter(Boolean))].sort(stroke.compare);
   options(id('prUnit'),units.map(x=>({value:x,label:x})),'全部單位');
   const fUnit=id('prUnit').value;
   const inUnit=roster.filter(e=>fUnit==='ALL'||unit(e)===fUnit);
-  const jobs=[...new Set(inUnit.map(job).filter(Boolean))].sort(stroke.compare);
+  const jobs=dashboardJobChoices([...new Set(inUnit.map(job).filter(Boolean))]).sort(stroke.compare);
   options(id('prJob'),jobs.map(x=>({value:x,label:x})),'全部職稱');
   const fJob=id('prJob').value;
   const matches=inUnit.filter(e=>fJob==='ALL'||job(e)===fJob);
@@ -427,7 +431,7 @@
   const unitControl=id('prListUnit'),jobControl=id('prListJob'),typeControl=id('prListType');
   options(unitControl,choices(rows.map(r=>r.unit)),'全部單位');
   const unit=unitControl?.value||'ALL';
-  options(jobControl,choices(rows.filter(r=>unit==='ALL'||r.unit===unit).map(r=>r.job)),'全部職稱');
+  options(jobControl,choices(dashboardJobChoices(rows.filter(r=>unit==='ALL'||r.unit===unit).map(r=>r.job))),'全部職稱');
   const job=jobControl?.value||'ALL',nameControl=id('prListName');
   options(nameControl,listPeople(rows,unit,job),'全部姓名');
   options(typeControl,choices(rows.map(listCategory)),'全部類型');
@@ -555,6 +559,7 @@
   },600);
   document.addEventListener('visibilitychange',()=>{if(!document.hidden)refreshOnChange()});
   window.addEventListener('focus',refreshOnChange);
+  window.addEventListener('p79:org-filter',refreshOnChange);
   window.addEventListener('p79-workhours-data-changed',event=>{
    if(event?.detail?.invalidated&&event.detail.month===localDisplay.month){
     Object.assign(localDisplay,{key:'',roster:null,raw:null,loading:false,done:false,revision:localDisplay.revision+1,generation:localDisplay.generation+1});

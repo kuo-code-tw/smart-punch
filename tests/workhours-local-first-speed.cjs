@@ -15,8 +15,16 @@ assert.equal(dashboardParams.get('reuse'),'20261117-local-first-v3','local reuse
 assert.equal(dashboardParams.get('query'),'20261125-official-retry-v1','browser must load the official read retry update');
 assert(dashboard.includes("{cache:'default'}"),'versioned static HTML should use normal browser caching');
 assert(page.includes("'p79-workhours-data-changed'"),'official bundle must signal the cached month as soon as it is applied');
-assert(dashboard.includes("window.addEventListener('p79-workhours-data-changed',refreshOnChange)"),
- 'dashboard must update promptly on source changes, not after another timer cycle');
+const eventStart=dashboard.indexOf("window.addEventListener('p79-workhours-data-changed',event=>{");
+const eventEnd=dashboard.indexOf('\n  });',eventStart);
+assert(eventStart>=0&&eventEnd>eventStart,'dashboard listens for official data changes');
+const eventSource=dashboard.slice(eventStart,eventEnd+6);
+let immediate=0;const eventHandlers={};
+const localDisplay={month:'2026-11',key:'old',roster:[1],raw:[1],loading:true,done:true,revision:2,generation:4};
+const rawCloudFixture={rows:[1],fingerprint:'old',readAt:1,attemptAt:1,inflight:{},error:'old',revision:'old'};
+vm.runInNewContext(eventSource,{window:{addEventListener:(name,cb)=>eventHandlers[name]=cb},localDisplay,rawCloud:rawCloudFixture,refreshOnChange:()=>immediate++});
+eventHandlers['p79-workhours-data-changed']({detail:{month:'2026-11'}});assert.equal(immediate,1);assert.equal(localDisplay.key,'old');
+eventHandlers['p79-workhours-data-changed']({detail:{month:'2026-11',invalidated:true}});assert.equal(immediate,2);assert.equal(localDisplay.roster,null);assert.equal(rawCloudFixture.rows,null);assert.equal(localDisplay.generation,5);
 assert(dashboard.includes('setInterval(refreshOnChange,12000)'),
  'unchanged data must not rebuild the entire dashboard at fixed intervals');
 assert(!dashboard.includes("window.addEventListener('focus',refresh);"),
