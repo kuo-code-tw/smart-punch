@@ -17,13 +17,15 @@
   return [...new Set((hidden||[]).map(key).filter(Boolean))];
  }
  function managementFilters(){try{return root?.p79AuthorizedManagementFilters?.()===true}catch(_){return false}}
- function ready(){return managementFilters()||state.status==='ready';}
- function isHidden(title){return !managementFilters()&&(!ready()||state.keys.has(key(title)));}
- function isVisible(title){return managementFilters()||(ready()&&!state.keys.has(key(title)));}
- function status(){return managementFilters()?'ready':state.status;}
+ const shared=()=>root?.p79OrgScope?.jobTitlePolicyReady?root.p79OrgScope:null;
+ function ready(){const p=shared();return p?p.jobTitlePolicyReady():managementFilters()||state.status==='ready';}
+ function isHidden(title){const p=shared();return p?!p.isJobTitleVisible(title):!managementFilters()&&(!ready()||state.keys.has(key(title)));}
+ function isVisible(title){const p=shared();return p?p.isJobTitleVisible(title):managementFilters()||(ready()&&!state.keys.has(key(title)));}
+ function status(){return ready()?'ready':shared()?'loading':state.status;}
  function revision(){return state.revision;}
  async function load({gasUrl,token,force=false,timeoutMs=16000}={}){
-  // No HR permission or extra cloud request is needed for authorized management filters.
+  const p=shared();if(p)return p.refreshJobTitles(force);
+  // Preserve standalone compatibility for pages not using the shared policy.
   if(managementFilters())return true;
   const endpoint=String(gasUrl||'').trim(),identity=String(token||'').trim();
   if(!endpoint||!identity)throw Error('缺少正式雲端登入資訊，職稱選單暫不開放');
