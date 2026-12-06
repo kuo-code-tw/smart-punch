@@ -41,6 +41,10 @@
   return !person||visible(title(person));
  }
  function desiredOptions(role,raw,people){
+  if(root?.p79OrgScope?.jobTitlePolicyReady){
+   if(role!=='job')return raw; // Hidden titles never remove authorized employees.
+   return raw.filter(o=>o.value==='ALL'||o.value===''||visible(o.value));
+  }
   if(policy()?.managementFilters?.()===true)return raw;
   if(!ready())return [{value:'ALL',label:'人資隱藏職稱設定待核對',disabled:false}];
   return raw.filter(o=>role==='job'
@@ -70,7 +74,7 @@
    el.replaceChildren(fragment);
   }
   el.value=target;
-  el.disabled=!ready()||state.originalDisabled;
+  el.disabled=(role==='job'||!root?.p79OrgScope?.jobTitlePolicyReady)&&!ready()||state.originalDisabled;
   state.rendered=nextSignature;
   if(lost)el.dispatchEvent(new Event('change',{bubbles:true}));
   return lost||signatureNow!==nextSignature;
@@ -131,7 +135,7 @@
  }
  async function load(force=false){
   const p=policy();if(!p?.load)return false;
-  if(p.managementFilters?.()===true){queue();return true;}
+  if(p.managementFilters?.()===true&&!root?.p79OrgScope?.jobTitlePolicyReady){queue();return true;}
   const creds=credentials();
   if(!creds.gasUrl||!creds.token)return false;
   const now=Date.now();
@@ -154,6 +158,7 @@
   },1500);
   // Background visibility/focus checks must respect the 45-second read budget.
   root?.addEventListener?.('focus',()=>{void load()});
+  root?.addEventListener?.('p79:org-filter',queue);
   document.addEventListener('visibilitychange',()=>{if(!document.hidden)void load()});
  }
  if(typeof document!=='undefined'){
