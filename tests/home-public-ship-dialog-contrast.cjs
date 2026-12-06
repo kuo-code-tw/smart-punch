@@ -7,11 +7,13 @@ const sailing = fs.readFileSync('assets/port79-google-sheet-schedule.js','utf8')
 const marker = 'PORT79 2026-11-02 — Public WAN HAI ship schedule dialog readability';
 const begin = css.indexOf(marker);
 assert(begin >= 0, 'public Wan Hai dialog contrast patch exists');
-const patch = css.slice(begin);
+const nextPatch=css.indexOf('/* 2026-11-07: compact, single-line English',begin);
+assert(nextPatch>begin,'separate subsequent layout patch');
+const patch = css.slice(begin,nextPatch);
 const scope = '#p79PublicShipScheduleDialog';
 assert(sailing.includes("dialog.id='p79PublicShipScheduleDialog'"), 'the patched ID is the actual public vessel dialog');
 assert(sailing.includes("['英文船名','中文船名','靠泊碼頭','靠泊時間 ETB','離岸時間 ETD']"), 'four required columns remain');
-assert(html.includes('port79-reference-dashboard.css?v=20261102-public-ship-contrast-v1'), 'fresh stylesheet URL busts cached CSS');
+assert.match(html,/port79-reference-dashboard\.css\?v=[^"\s]+/,'versioned stylesheet loaded');
 assert(!patch.includes('#p79Dashboard'), 'contrast patch is scoped to this one dialog, not dashboard-wide');
 function rule(selector) {
   const start = patch.indexOf(selector + '{');

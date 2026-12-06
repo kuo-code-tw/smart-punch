@@ -19,7 +19,7 @@ for(const label of ['Day','Week','Month','Year'])assert(toolbar.includes('id="p7
 assert(toolbar.includes('id="p79GatePeriod"')&&toolbar.includes('id="p79GatePrev"')&&toolbar.includes('id="p79GateNext"'));
 assert(!gate.includes('class="p79-gate-caption"'),'remove needless caption occupying vertical space');
 assert(html.includes('port79-gate-home.css?v=20261107-gate-equal-height-v2'));
-assert(html.includes('port79-gate-home.js?v=20261115-import-refresh-v1'));
+assert(html.includes('port79-gate-home.js?v=20261206-b09-navigation-v3'));
 const patch=css.slice(css.lastIndexOf('/* 2026-11-07 | Gate same height as the vessel efficiency trend.'));
 assert(patch.includes('grid-auto-rows:260px!important'),'260px desktop row');
 assert(patch.includes('grid-auto-rows:275px!important'),'275px phone row');
@@ -36,7 +36,8 @@ class E{
 }
 const all=new Map(),get=id=>{if(!all.has(id))all.set(id,new E());return all.get(id);};
 const doc={readyState:'complete',getElementById:get,addEventListener(){}};
-const win={document:doc,sessionStorage:{getItem(){return null;}}};
+let reads=0;
+const win={document:doc,sessionStorage:{getItem(){return null;}},P79HistoryRead:{read(){reads++;throw Error('unauthorized read');}}};
 vm.runInNewContext(js,{window:win,globalThis:win,Intl,Date,URL},{timeout:2000});
 win.P79GateStatsHome.switchTab('gate');
 for(const key of ['Day','Week','Month','Year']){
@@ -48,6 +49,9 @@ for(const key of ['Day','Week','Month','Year']){
 get('p79GatePrev').click();
 get('p79GateNext').click();
 assert(get('p79GatePeriod').textContent,'navigation keeps visible period');
+assert.equal(reads,0,'unauthorized navigation must never request cloud data');
+assert.equal(get('p79GateTotalContainers').textContent,'—','unauthorized navigation exposes no quantities');
+assert.match(get('p79GateStatus').textContent,/權限/,'permission notice remains visible');
 win.P79GateStatsHome.switchTab('operations');
 assert.equal(get('p79HomeGatePanel').hidden,true,'the vessel list is restored');
 console.log('PASS: Gate top toolbar buttons work, dates move, and shared trend-height CSS fits all six tiles.');

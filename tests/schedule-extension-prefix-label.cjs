@@ -2,7 +2,7 @@
 const assert=require('node:assert/strict'),fs=require('node:fs'),vm=require('node:vm');
 const page=fs.readFileSync('schedule/index.html','utf8');
 const overtime=fs.readFileSync('assets/port79-overtime-report.js','utf8');
-const begin=page.indexOf('    function p79OvertimePeriodLabel(report){');
+const begin=page.indexOf('    function p79SpecialNightDisplayCode(value){');
 const end=page.indexOf('    function p79SubstituteShiftLabel(',begin);
 assert(begin>0&&end>begin,'schedule overtime period renderer is present');
 const label=new Function(page.slice(begin,end)+'return p79OvertimePeriodLabel;')();

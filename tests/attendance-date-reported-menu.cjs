@@ -14,7 +14,7 @@ assert(exportCode.includes("setStatus(viewOnly?'雲端正式有效申報 '"));
 assert(exportCode.includes("viewOnly?Promise.resolve({ok:false}):api('getOvertimeExportAudit'"),'view mode avoids unrelated export audit GET');
 assert(!menuCode.includes('saveOvertimeReportDirect'),'right-click menu cannot save declarations');
 const date='2026-10-28',id=x=>String(x||'').trim().toUpperCase();
-const start=exportCode.indexOf('function sheetRows('),end=exportCode.indexOf('async function api(',start);
+const start=exportCode.indexOf('function isPendingPlan('),end=exportCode.indexOf('async function api(',start);
 assert(start>0&&end>start);
 const c={Map,Set,Array,String};c.id=id;vm.createContext(c);vm.runInContext(exportCode.slice(start,end),c);
 const record=(empId,meta)=>({empId,schedule:{__meta:{[date]:meta}}});

@@ -33,7 +33,7 @@
    role==='admin'&&String(s?.systemPermissions?.history||'none')!=='none'&&fine['vessel.view']===true
   ));
   var url=String(g.sessionStorage?.getItem('port79_gas_url')||'').trim();
-  return {token,allowed,url,stamp:token+'|'+String(s?.empId||s?.id||'')};
+  return {token,allowed,url,stamp:JSON.stringify([token,String(s?.empId||s?.id||''),role,allowed,url])};
  }
  function validateCount(v){
   if(v===null||v===undefined||String(v).trim()==='')return null;
@@ -95,7 +95,7 @@
  function status(message,detail){
   var el=$('p79GateStatus');if(el){el.textContent=message;el.title=detail||'';}
  }
- function render(){
+ function renderNavigation(){
   var range=rangeFor(mode,day),period=$('p79GatePeriod');
   if(period)period.textContent=range.label;
   for(var kind of ['day','week','month','year']){
@@ -105,6 +105,10 @@
   var captions={day:['前一天','後一天'],week:['上一週','下一週'],month:['上一個月','下一個月'],year:['上一年','下一年']};
   $('p79GatePrev')?.setAttribute('aria-label',captions[mode][0]);
   $('p79GateNext')?.setAttribute('aria-label',captions[mode][1]);
+  return range;
+ }
+ function render(){
+  var range=renderNavigation();
   if(!periodYears(range).every(yr=>memory.has(yr))){setStats(null);return;}
   var rows=periodYears(range).flatMap(yr=>memory.get(yr));
   var result=sumRows(rows,range);
@@ -118,8 +122,8 @@
  }
  async function loadPeriod(){
   var current=updateAuth(),requestId=++generation,range=rangeFor(mode,day);
+  if(!current.allowed||!current.token){renderNavigation();setStats(null);status('請登入有權限的帳號查看');return;}
   render();
-  if(!current.allowed||!current.token){status('請登入有權限的帳號查看');return;}
   var missing=periodYears(range).filter(yr=>!memory.has(yr));
   if(!missing.length){render();return;}
   if(!/^https:\/\/script\.google\.com\/macros\/s\/[\w-]+\/exec$/.test(current.url)||!g.P79HistoryRead?.read){
@@ -240,7 +244,11 @@ function switchTab(which){
   render();
  }
  g.addEventListener?.('p79-home-import-complete',event=>{
-  if(event?.detail?.kinds?.includes('gate')&&active==='gate')void loadPeriod();
+  if(!event?.detail?.kinds?.includes('gate'))return;
+  // A completed import makes the in-memory yearly snapshot stale, even when
+  // the Gate panel is hidden. Invalidate in-flight reads before reopening it.
+  generation++;memory.clear();
+  if(active==='gate')void loadPeriod();
  });
  g.P79GateStatsHome={setYearRows,normalize,rangeFor,aggregateFor:function(rows,yr,selectedMode,selectedAnchor){
   var anchor=String(selectedAnchor||yr+'-01-01');

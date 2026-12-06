@@ -39,5 +39,7 @@ for(const code of ['A','B','C','D']){
  assert(section.includes('第8名'),'All eight group workers retain a rank');
 }
 assert.equal(JSON.stringify(persons),dataBefore,'Layout and sorting must not alter source measurements');
+ctx.renderPersonnelGroupCards([...persons,{...persons[0],empId:'LEADER',group:'組長',name:'組長測試'}]);
+assert(el('personnelGroupCards').innerHTML.includes('aria-label="組長"'),'populated leader group remains visible');
 for(const m of html.matchAll(/<script\b[^>]*>([\s\S]*?)<\/script>/gi))if(m[1].trim())new vm.Script(m[1]);
 console.log(JSON.stringify({passed:16,failed:0,scope:'2x2 desktop groups, compact typography and headers, responsive smaller screen, no truncation, 32 employees and all ranking values'}));

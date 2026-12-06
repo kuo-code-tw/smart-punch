@@ -19,15 +19,15 @@ for(const id of ['p79GateDeliverEmpty','p79GatePickupEmpty','p79GateDeliverLoade
  assert.equal(card.split('id="'+id+'"').length,2,'single '+id);
 }
 assert.equal((metricMarkup.match(/<div(?: class="[^"]*")?><span>/g)||[]).length,6,'six cards exactly');
-assert(!card.includes('href='),'homepage Gate remains read-only');
+assert([...card.matchAll(/href="([^"]+)"/g)].every(m=>m[1]==='./gate-dashboard/'),'homepage links only to read-only Gate dashboard');
 assert(!card.includes('匯入 Gate Excel')&&!card.includes('下載 CSV'),'import/export are not on homepage');
 assert(css.includes('grid-template-columns:repeat(3,minmax(0,1fr))!important'),'three tiles per row on desktop');
 assert(css.includes('grid-template-columns:repeat(2,minmax(0,1fr))!important'),'two tiles per row on mobile');
 assert(css.includes('#p79Dashboard.p79-gate-view-active .p79d-ship-panels > article.p79d-gate-flip'),'auto sizing scoped to Gate');
-const equal=css.slice(css.lastIndexOf('/* 2026-11-07 | Gate same height as the vessel efficiency trend.'));
-assert(equal.includes('height:260px!important')&&equal.includes('height:275px!important'),'same row height as vessel trend');
-assert(equal.includes('grid-template-rows:repeat(2,minmax(0,1fr))!important'),'six KPI tiles in two rows');
-assert(equal.includes('grid-template-rows:repeat(3,minmax(0,1fr))!important'),'small screens use three KPI rows');
+const equal=css.slice(css.lastIndexOf('/* 2026-11-07 Gate desktop six-metric visibility fix.'));
+assert(equal.includes('min-height:260px!important')&&equal.includes('min-height:275px!important')&&equal.includes('max-height:none!important'),'minimum card height without clipping');
+assert(equal.includes('grid-template-rows:repeat(2,minmax(66px,auto))!important'),'six KPI tiles in two rows');
+assert(equal.includes('grid-template-rows:repeat(3,minmax(66px,auto))!important'),'small screens use three KPI rows');
 const rootSelector=css.indexOf('#p79HomeGatePanel.p79-gate-section');
 const rootRule=css.slice(rootSelector,css.indexOf('#p79HomeGatePanel[hidden]',rootSelector));
 assert(rootRule.includes('overflow:visible!important'),'Gate content must not scroll internally');

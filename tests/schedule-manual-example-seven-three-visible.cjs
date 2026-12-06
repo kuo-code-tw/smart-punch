@@ -49,7 +49,7 @@ const ctx={
  p79ScheduleNoPunchRest:()=>false,p79CoverageShift:()=>'',p79SubstituteShiftLabel:()=> '',
  p79ScheduleSpecialNoPunchCode:()=>'',p79ScheduleLeaveExportCode:()=>'',scheduleLeaveTypeText:()=> '',
  scheduleTaipeiTodayKey:()=>d(16),p79TyphoonDates:()=>[],
- p79ScheduleRestBalance:()=>({quota:p79RestQuota(month).counts,
+ p79ScheduleRestLeaveDates:()=>[],p79ScheduleRestClient:()=>({status:()=>({evidence:{complete:false}})}),p79RestElectionQuotaExcluded:()=>false,p79ScheduleRestBalance:()=>({quota:p79RestQuota(month).counts,
   remaining:{例:0,休:0,國:0},ledger:[]}),
  p79ScheduleSpecialSummaryColumns:()=>({typhoon:false,election:false}),
  scheduleEscapeHtml:x=>String(x||''),p79ScheduleHasOfficialData:()=>true,
@@ -58,7 +58,7 @@ const ctx={
 ctx.window=ctx;ctx.P79RestAttendance={state:()=> 'unknown',verifiedNoWork:()=>false};
 ctx.P79ScheduleRestSummary={confirmedDates:()=>[]};
 vm.createContext(ctx);
-for(const name of ['p79VisibleRestKind','p79ScheduleDisplayDay',
+for(const name of ['p79VisibleRestKind','p79SpecialCalendarAttendanceDecision','p79SpecialAttendanceDecision','p79SpecialNightDisplayCode','p79AuditNationalPeriodLabel','p79ScheduleDisplayDay',
   'p79ScheduleExportDay','p79ScheduleRestCountCells'])
  vm.runInContext(extract(name),ctx);
 const view={

@@ -7782,7 +7782,8 @@ function renderPersonnelGroupCards(persons){
   const table=list=>`<div class="p79-compact-efficiency"><table class="tbl p79-group-table w-full text-center"><colgroup><col style="width:10%"><col style="width:24%"><col style="width:17%"><col style="width:15%"><col style="width:17%"><col style="width:17%"></colgroup><thead><tr><th title="效率排名">名次</th><th>工號</th><th>姓名</th><th>時數</th><th>櫃數</th><th>效率</th></tr></thead><tbody>${rows(list)||'<tr><td colspan="6" class="p-2 text-slate-400">此期間沒有作業紀錄</td></tr>'}</tbody></table></div>`;
   const colors={A:'border-indigo-200 bg-indigo-50',B:'border-emerald-200 bg-emerald-50',C:'border-amber-200 bg-amber-50',D:'border-rose-200 bg-rose-50','組長':'border-slate-200 bg-slate-50'};
   if(!document.getElementById('p79CompactEfficiencyStyle')){const style=document.createElement('style');style.id='p79CompactEfficiencyStyle';style.textContent='';document.head.appendChild(style);}
-  box.innerHTML=Object.entries(groups).map(([code,list])=>{
+  // Keep the four regular groups compact; show a fifth leader panel only when populated.
+  box.innerHTML=Object.entries(groups).filter(([code,list])=>code!=='組長'||list.length>0).map(([code,list])=>{
     const hours=list.reduce((v,p)=>v+p.hours,0),containers=list.reduce((v,p)=>v+p.containers,0),hc=list.reduce((v,p)=>v+p.hc,0),count=list.length;
     return `<section class="rounded-xl border ${colors[code]} overflow-hidden" aria-label="${code==='組長'?code:code+'組'}"><div class="p79-group-head"><div class="flex justify-between items-center"><h3 class="font-black">${code==='組長'?code:code+'組'}</h3><span class="p79-group-count">${count} 人</span></div><div class="p79-group-meta text-slate-600">${containers} 櫃・${hours.toFixed(2)} 小時・效率 ${hours>0?((containers+hc)/hours).toFixed(2):'—'}</div></div>${table(list)}</section>`;
   }).join('');
