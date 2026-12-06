@@ -197,13 +197,16 @@ try{
  var meta=await cloudGet('getSessionMeta');
  if(!cloudSettingsAllowed(meta))throw Error('超級管理員身分已失效，禁止變更全系統設定');
  var latest=await cloudGet('hrGetOrgOptions');if(!latest.config||typeof latest.config!=='object')throw Error('無法確認雲端原始設定，已取消儲存');
- if(JSON.stringify(normalized(safeSettings(latest.config)).punchReminder)!==JSON.stringify(previous.punchReminder))throw Error('其他管理員已修改漏打卡提醒，請重新讀取設定');
- if(JSON.stringify(normalized(safeSettings(latest.config)).specialOvertimePriority)!==JSON.stringify(previous.specialOvertimePriority))throw Error('其他管理員已修改特殊日加班判定，請重新讀取設定');
- if(JSON.stringify(normalizeSpecial(safeSettings(latest.config).specialWorkTimes))!==JSON.stringify(previous.specialWorkTimes))throw Error('其他管理員已修改特殊日時間，請重新讀取設定後再儲存');
+ // Compare all editable shared settings, not just selected fields. Preserve unrelated keys.
+ if(JSON.stringify(normalized(safeSettings(latest.config)))!==JSON.stringify(previous)||
+    idleFromConfig(latest.config)!==idleFromConfig(cloud))
+    throw Error('其他管理員已修改全系統設定，請重新讀取後再儲存');
+ if(getToken()!==token||!cloudSettingsAllowed(meta))throw Error('登入身分已變更，已取消儲存');
   var config=Object.assign({},latest.config);config[KEY]=Object.assign({},safeSettings(config),draft);config[IDLE_FIELD]=idle;
  if(new TextEncoder().encode(JSON.stringify(config)).length>8800)throw Error('雲端原有設定容量不足，未覆寫正式資料');
  var reply=await cloudPost({action:'saveConfig',config:config});
  var check=await cloudGet('hrGetOrgOptions');if(!check.config||typeof check.config!=='object')throw Error('寫入請求已發送，但無法讀回確認；請勿重複送出，先重新載入雲端設定');
+ if(getToken()!==token)throw Error('登入身分已變更，尚未核對本次儲存結果');
  var actual=normalized(safeSettings(check.config));
  if(JSON.stringify(actual)!==JSON.stringify(draft)||idleFromConfig(check.config)!==idle)throw Error('雲端讀回與本次設定不一致；請重新載入後核對');
  cloud=check.config;previous=actual;rememberIdle(idle);status('✅ 全系統設定已儲存到正式雲端，並讀回確認。','ok');
