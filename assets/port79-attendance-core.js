@@ -1182,11 +1182,32 @@ function mergeDeltaEvent(event){
   // V5.10.35：舊雲端資料可能讓上班與下班共用同一 id。
   // V5 Delta 只能覆蓋「同 id + 同 IN/OUT 類型」的紀錄，避免 OUT 被 IN 吃掉。
   const nrType=typeof getAttendanceRecordType==='function'?getAttendanceRecordType(nr):'';
-  const idx=records.findIndex(r=>{
-    if(String(r?.id??'')!==String(nr?.id??''))return false;
-    if(typeof getAttendanceRecordType!=='function')return true;
-    return getAttendanceRecordType(r)===nrType;
+  const norm=v=>String(v??'').trim().toUpperCase();
+  const day=r=>{
+    const m=String(r?.timeStr||'').trim().match(/^(\d{3,4})[-/](\d{1,2})[-/](\d{1,2})/);
+    if(!m)return '';
+    const y=Number(m[1])+(Number(m[1])<1911?1911:0),month=Number(m[2]),d=Number(m[3]);
+    const v=new Date(Date.UTC(y,month-1,d));
+    return v.getUTCFullYear()===y&&v.getUTCMonth()===month-1&&v.getUTCDate()===d?v.toISOString().slice(0,10):'';
+  };
+  const compatible=(r,n)=>{
+    const a=norm(r.empId),b=norm(n.empId),x=norm(r.attNo),y=norm(n.attNo);
+    if(a&&b&&a!==b||x&&y&&x!==y)return false;
+    return !!(a&&a===b||x&&x===y);
+  };
+  const source=r=>String(r.sourceEventKey||'').trim();
+  const incomingDay=day(nr),matches=[];
+  if(id&&incomingDay)records.forEach((r,i)=>{
+    if(String(r?.id??'')!==id||day(r)!==incomingDay||!compatible(r,nr))return;
+    if(typeof getAttendanceRecordType==='function'&&getAttendanceRecordType(r)!==nrType)return;
+    if(source(r)&&source(nr)&&source(r)!==source(nr))return;
+    matches.push(i);
   });
+  const exact=matches.filter(i=>String(records[i].timeStr||'').trim()===String(nr.timeStr||'').trim());
+  const proven=source(nr)?matches.filter(i=>source(records[i])===source(nr)):[];
+  const idx=exact.length===1?exact[0]:proven.length===1?proven[0]:matches.length===1?matches[0]:-1;
+  // An ambiguous reused ID cannot overwrite a different employee or shift.
+  if(idx<0&&records.some(r=>JSON.stringify(r)===JSON.stringify(nr)))return false;
   if(idx>=0){
     const precise=typeof p79AttendancePreciseVersion==='function'?p79AttendancePreciseVersion(records[idx],nr):null;
     const currentEdit=Date.parse(String(records[idx].manuallyEditedAt||''))||0;

@@ -5792,8 +5792,9 @@ const now = new Date();
       const id=String(r.id??'').trim(),source=String(r.sourceEventKey||'').trim();
       const emp=String(r.empId||'').trim().toUpperCase(),att=String(r.attNo||'').trim().toUpperCase();
       const day=String(r.timeStr||'').trim().match(/^\d{4}[-/]\d{2}[-/]\d{2}/)?.[0]?.replaceAll('/','-');
+      if(!id||!source||!(emp||att)||!day)return '';
       const type=getAttendanceRecordType(r);
-      return id&&source&&(emp||att)&&day&&type!=='OTHER'?JSON.stringify([id,source,emp,att,day,type]):'';
+      return type!=='OTHER'?JSON.stringify([id,source,emp,att,day,type]):'';
     };
     const confirmed=new Map();
     for(const r of official){
@@ -5834,16 +5835,17 @@ const now = new Date();
       const v=dateTime(r);parsed.set(r,v);const k=key(r,v);
       if(!k||v.time===null)continue;
       if(!candidates.has(k))candidates.set(k,new Map());
-      const times=candidates.get(k);if(!times.has(v.time))times.set(v.time,r);
+      const times=candidates.get(k);if(!times.has(v.time))times.set(v.time,new Set());
+      const provenance=String(r.sourceEventKey||'').trim();if(provenance)times.get(v.time).add(provenance);
     }
     const redundant=r=>{
       const v=parsed.get(r);if(!v||v.time!==null)return false;
       const k=key(r,v),times=k&&candidates.get(k);
       if(!times||times.size!==1)return false;
-      const timed=times.values().next().value;
-      // A reused ID with conflicting explicit source provenance is not proof.
-      const x=String(r.sourceEventKey||'').trim(),y=String(timed.sourceEventKey||'').trim();
-      return !(x&&y&&x!==y);
+      const sources=times.values().next().value;
+      // Do not let an untagged duplicate hide a conflicting explicit provenance.
+      const x=String(r.sourceEventKey||'').trim();
+      return sources.size<=1&&(!x||!sources.size||sources.has(x));
     };
     const result=[];
     const aliasToIndex=new Map();
@@ -11077,6 +11079,18 @@ async function loadAttendanceCoreSyncData(showMessage = false) {
             const sameId = String(current.id || '').trim() && String(current.id) === String(candidate.id);
             const sameSource = String(current.sourceEventKey || '').trim() && String(current.sourceEventKey) === String(candidate.sourceEventKey);
             if (!sameId && !sameSource) return null;
+            const emp=r=>String(r.empId||'').trim().toUpperCase(),att=r=>String(r.attNo||'').trim().toUpperCase();
+            if(emp(current)&&emp(candidate)&&emp(current)!==emp(candidate))return null;
+            if(att(current)&&att(candidate)&&att(current)!==att(candidate))return null;
+            if(current.sourceEventKey&&candidate.sourceEventKey&&!sameSource)return null;
+            const day=r=>{
+                const m=String(r.timeStr||'').trim().match(/^(\d{3,4})[-/](\d{1,2})[-/](\d{1,2})/);
+                if(!m)return '';
+                const y=Number(m[1])+(Number(m[1])<1911?1911:0),month=Number(m[2]),d=Number(m[3]);
+                const v=new Date(Date.UTC(y,month-1,d));
+                return v.getUTCFullYear()===y&&v.getUTCMonth()===month-1&&v.getUTCDate()===d?v.toISOString().slice(0,10):'';
+            };
+            if(!day(current)||day(current)!==day(candidate))return null;
             const precise = r => /(?:\s|T)\d{1,2}:\d{2}(?::\d{2}(?:\.\d+)?)?(?:Z|[+-]\d{2}:?\d{2})?$/.test(String(r.timeStr || '').trim());
             const a = precise(current), b = precise(candidate);
             if (a === b) return null;
