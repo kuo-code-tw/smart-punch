@@ -58,9 +58,12 @@ const make=(records,ref,badMonth=null)=>{
   p79CoverageShift:()=>'',p79SubstituteShiftLabel:()=>'',p79LeaveCoverOnDay:()=>[],
   p79ScheduleLeaveExportCode:()=>'',scheduleLeaveTypeText:()=>'',p79ScheduleSpecialNoPunchCode:()=>'',scheduleTaipeiTodayKey:()=> '2026-11-02'
  };
- const displayed=Function('env','with(env){'+html.slice(from,until)+';return p79ScheduleDisplayDay;}')(env);
+ const displayed=Function('env','with(env){'+html.slice(html.indexOf('    function p79SpecialNightDisplayCode('),html.indexOf('    function p79OvertimePeriodLabel('))+'\n'+html.slice(from,until)+';return p79ScheduleDisplayDay;}')(env);
  assert.equal(displayed({id:'E001'},'2026-10-27',displayContext).visibleCode,'休','測試領班-type saved 中 must display 休');
  assert.equal(env.monthlyScheduleData.E001['2026-10-27'],'中','read-only display must not overwrite saved roster');
+ // The display context owns the evidence snapshot; another refresh must not change this cell mid-render.
+ env.p79ScheduleRestClient=()=>{throw Error('must not consult a second attendance snapshot');};
+ assert.equal(displayed({id:'E001'},'2026-10-27',displayContext).visibleCode,'休','confirmed absence uses the same snapshot as the rest of the cell');
  const partial=await make(healthy.slice(0,12),null);
  assert.notEqual(partial.days[key]?.state,'rest','incomplete month must never mark all staff rest');
  const one=await make([...healthy,punch('E001','2026/10/27','16:30','IN')],null);

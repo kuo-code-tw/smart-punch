@@ -8436,12 +8436,13 @@ async function p79SaveScheduleOvertimeDraft(draft){
       if(typhoon.has(date))return '颱';
       return ''; // 選舉日無出勤：回到一般休假／考勤判斷，絕不覆寫為選。
     }
-    function p79ScheduleNoPunchRest(empId,date,shift,meta,leave,knownState=null) {
+    function p79ScheduleNoPunchRest(empId,date,shift,meta,leave,knownState=null,checkedEvidence=undefined) {
       // 全公司一套規則：只有跨月原始考勤全部讀齊、班次結束後確認無任何 IN/OUT，
       // 才把「過去的排定工作日」顯示／統計為休假。
       // 不修改原班表、既有申報、人工核准假、颱風假及跨日夜班。
       if(leave||['離','離職','颱'].includes(String(shift||'').trim()))return false;
-      const evidence=typeof p79ScheduleRestClient==='function'?p79ScheduleRestClient().status(date.slice(0,7)).evidence:null;
+      const evidence=checkedEvidence!==undefined?checkedEvidence:
+        (typeof p79ScheduleRestClient==='function'?p79ScheduleRestClient().status(date.slice(0,7)).evidence:null);
       if(!evidence)return false;
       const state=knownState===null
         ?window.P79RestAttendance.state({attendanceEvidence:evidence},empId,date)
@@ -8832,8 +8833,8 @@ async function p79SaveScheduleOvertimeDraft(draft){
         !ownApprovedLeave&&!originalMeta.overtimeReport&&!originalMeta.overtimeReports?.length&&
         !originalMeta.overtime&&!originalMeta.forEmpId&&!p79LeaveCoverOnDay(emp.id,dayStr).length;
       // Incomplete punch evidence cannot cancel a saved, non-revoked declaration.
-      const noPunchRest=(!hasOfficialOvertimeReport||verifiedNoWork)&&
-        p79ScheduleNoPunchRest(emp.id,dayStr,rosterShift,automaticRestMeta[dayStr],ownApprovedLeave,attendanceState);
+      const noPunchRest=!pairedWork&&(!hasOfficialOvertimeReport||verifiedNoWork)&&
+        p79ScheduleNoPunchRest(emp.id,dayStr,rosterShift,automaticRestMeta[dayStr],ownApprovedLeave,attendanceState,ctx.attendanceEvidence??null);
       const manualNoPunch=false; // 已核實整班無卡，由 noPunchRest 直接同步畫面及匯出。
       // A page/navigation reload starts with attendanceEvidence.complete=false.
       // It is NOT a confirmed single-sided punch. Never repaint every past

@@ -64,7 +64,7 @@ const make=(official,raw=null)=>api.create({
   p79CoverageShift:()=>'',p79SubstituteShiftLabel:()=>'',p79LeaveCoverOnDay:()=>[],
   p79ScheduleLeaveExportCode:()=>'',scheduleLeaveTypeText:()=>'',p79ScheduleSpecialNoPunchCode:()=>'',scheduleTaipeiTodayKey:()=>day(9)
  };
- const get=Function('env','with(env){'+html.slice(start,end)+';return p79ScheduleDisplayDay;}')(env);
+ const get=Function('env','with(env){'+html.slice(html.indexOf('    function p79SpecialNightDisplayCode('),html.indexOf('    function p79OvertimePeriodLabel('))+'\n'+html.slice(start,end)+';return p79ScheduleDisplayDay;}')(env);
  const context={automaticRestMeta:{[day(8)]:{restCategory:'國'}},restBalance:{ledger:[]},
   attendanceEvidence:audit,attendanceSnapshot:{attendanceEvidence:audit},
   typhoonDays:new Set(),electionDays:new Set(),typhoonToday:day(9)};
