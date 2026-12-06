@@ -15,6 +15,7 @@ const win={document:{readyState:'loading',getElementById:id=>nodes.get(id)||null
 const entry='g.P79ReferenceDashboard={';
 vm.runInNewContext(source.replace(entry,'g.__chartPage=(page)=>{chartPage=page;renderAttendancePage()};'+entry),{window:win,Intl,Math,Number,Set,Map});
 win.P79ReferenceDashboard.reset();
+win.__chartPage(1);
 win.P79ReferenceDashboard.setOvertimeMode('actual');
 win.P79ReferenceDashboard.setOvertimeReport({month:'2026-11',officialCount:2,declaredSubmittedHours:6,
  convertedHours:7.52,missingConversion:0,actualRows:[{title:'AQC',hours:4,count:1},{title:'F/L',hours:2,count:1}],
@@ -32,14 +33,14 @@ assert.match(html,/AQC：6.02 小時（80.1%）/);
 assert.match(html,/F\/L：1.50 小時（19.9%）/,'converted job-title values must show two decimals');
 assert.match(node('p79DashAttendanceChartTitle').innerHTML,/換算/);
 win.P79ReferenceDashboard.setLeaveReport({month:'2026-11',issues:[],rows:[{title:'AQC',days:1.5},{title:'F/L',days:0.5}]});
-win.__chartPage(1);
+win.__chartPage(0);
 html=node('p79DashAttendanceBars').innerHTML;
 assert.match(html,/p79r-ot-donut/,'page two is a donut, not the retired horizontal bar chart');
 assert.match(html,/<strong>2<\/strong>/);
 assert.match(html,/AQC：1.5 天（75.0%）/);
 assert.match(html,/F\/L：0.5 天（25.0%）/);
-assert.match(node('p79DashChartPage').textContent,/第2頁/);
-win.__chartPage(0);
+assert.match(node('p79DashChartPage').textContent,/第1頁/);
+win.__chartPage(1);
 assert.match(node('p79DashAttendanceBars').innerHTML,/<strong>7.52<\/strong>/,'returning to page one retains converted mode');
 win.P79ReferenceDashboard.setOvertimeReport({
  month:'2026-11',officialCount:2,declaredSubmittedHours:120,convertedHours:120,missingConversion:0,
