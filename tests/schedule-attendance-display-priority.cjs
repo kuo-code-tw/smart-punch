@@ -5,7 +5,7 @@ const html=fs.readFileSync('schedule/index.html','utf8');
 const start=html.indexOf('    function p79ScheduleDisplayDay(emp,dayStr,context=null) {');
 const end=html.indexOf('    // On-demand full staff check',start);
 assert(start>=0&&end>start,'schedule day resolver must exist');
-const source=html.slice(start,end);
+const source=require('./helpers/schedule-functions.cjs').displayDependencies(html)+'\n'+html.slice(start,end);
 const roster={E1:{'2026-10-30':'早'}};
 const meta={E1:{'2026-10-30':{manualRosterShift:'早'}}};
 let approvedLeave=null,covered=false;

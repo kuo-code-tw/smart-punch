@@ -40,6 +40,7 @@ const c={Date,Set,Map,Intl,console,monthlyScheduleData:{[id]:fullRoster},monthly
  p79MonthlyRestContext:{employmentStart:()=>''},
  p79AllocateRestMonth:()=>({meta:{}})};
 c.window=c;vm.createContext(c);vm.runInContext(rest,c);vm.runInContext(ledger,c);
+vm.runInContext(require('./helpers/schedule-functions.cjs').displayDependencies(html),c);
 for(const name of ['p79CompactOvertimeCode','p79ConfirmedOvertimeReport','p79ScheduleHasVerifiedPunch',
  'p79ScheduleNoPunchRest','p79VisibleRestKind','p79ScheduleDisplayDay','p79ScheduleOvertimeExportRows_'])
  vm.runInContext(extract(name),c);

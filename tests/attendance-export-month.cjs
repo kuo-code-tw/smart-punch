@@ -69,7 +69,7 @@ function scheduleFn(name){
 }
 const month='2026-10',rosterPeople=people.map(p=>({id:p.empId,name:p.name,role:p.jobTitle||'AQC',group:p.group||'',lockType:'FIXED_LOCKED'}));
 const sc={window:null,console,Date,Map,Set,Math,JSON,Array,Object,String,Number,
- employees:rosterPeople,monthlyScheduleData:{AP1:{'2026-10-01':'晚','2026-10-02':'休'}},
+ employees:rosterPeople,monthlyScheduleData:{AP1:{...Object.fromEntries(Array.from({length:31},(_,i)=>[month+'-'+String(i+1).padStart(2,'0'),'早'])),'2026-10-01':'晚','2026-10-02':'休'}},
  monthlyScheduleMeta:{AP1:{'2026-10-02':{restCategory:'例',restCategoryLocked:true}}},
  p79EmployeeDateEligible:()=>true,approvedLeaveForEmployee:()=>null,p79LeaveCoverOnDay:()=>[],
  p79ScheduleRestClient:()=>({status:()=>({evidence:{complete:true,days:{}}})}),
@@ -142,7 +142,7 @@ assert.deepEqual(Array.from(selector.p79SelectAttendanceExportShifts([], '2026-1
 // Shared official model: historical role, saved cover code and approved leave
 // are displayed by the same production function used on the schedule screen.
 sc.employees=[{...rosterPeople[0],role:'AQC'}];
-sc.monthlyScheduleData={AP1:{'2026-10-01':'休','2026-10-02':'早','2026-10-03':'早'}};
+sc.monthlyScheduleData={AP1:{...Object.fromEntries(Array.from({length:31},(_,i)=>[month+'-'+String(i+1).padStart(2,'0'),'早'])),'2026-10-01':'休','2026-10-02':'早','2026-10-03':'早'}};
 sc.monthlyScheduleMeta={AP1:{'2026-10-01':{restCategory:'例',restCategoryLocked:true},'2026-10-02':{overtimeReport:{id:'OT1',code:'代16-20'}}}};
 sc.approvedLeaveForEmployee=(id,date)=>id==='AP1'&&date==='2026-10-03'?{leaveType:'特休假'}:null;
 sc.p79ScheduleRestLeaveDates=()=>['AP1|2026-10-03'];
@@ -150,16 +150,28 @@ const before=JSON.stringify({data:sc.monthlyScheduleData,meta:sc.monthlySchedule
 let checked=sc.p79BuildOfficialScheduleExport(month,sc.employees,true).exportRows[0];
 assert.deepEqual([checked['1'],checked['2'],checked['3']],['例','代16-20','年']);
 assert.equal(checked['職稱'],'AQC');
-let allocationCalls=0;const originalAllocate=sc.p79AllocateRestMonth;
+assert.equal(JSON.stringify({data:sc.monthlyScheduleData,meta:sc.monthlyScheduleMeta}),before,'official roster display is read-only');
+const originalAllocate=sc.p79AllocateRestMonth;
+assert.throws(()=>originalAllocate({'2026-10-01':'休'},{},month),/未排班日期/,'incomplete roster must not be allocated');
+// Separate, complete and unlocked fixture. Reserve the four 例 and five 休
+// first, so the real allocator has a legitimate 國 quota for day 1.
+delete sc.monthlyScheduleMeta.AP1['2026-10-01'];
+for(const d of [4,5,6,7])sc.monthlyScheduleData.AP1[month+'-'+String(d).padStart(2,'0')]='例';
+for(const d of [8,9,10,11,12]){
+ const date=month+'-'+String(d).padStart(2,'0');
+ sc.monthlyScheduleData.AP1[date]='休';
+ sc.monthlyScheduleMeta.AP1[date]={restCategory:'休',restCategoryLocked:true};
+}
+const beforeAllocation=JSON.stringify({data:sc.monthlyScheduleData,meta:sc.monthlyScheduleMeta});
+let allocationCalls=0;
 sc.p79AllocateRestMonth=(schedule,metadata,exportMonth,...args)=>{
  allocationCalls++;assert.equal(exportMonth,month);
- const calculated=originalAllocate(schedule,metadata,exportMonth,...args);
- return {...calculated,meta:{...calculated.meta,'2026-10-01':{restCategory:'國',restAllocationSource:'auto-v1'}}};
+ return originalAllocate(schedule,metadata,exportMonth,...args);
 };
 checked=sc.p79BuildOfficialScheduleExport(month,sc.employees,true).exportRows[0];
-assert.equal(checked['1'],'國','export consumes shared allocation result');
-assert.equal(allocationCalls,1,'shared schedule allocator invoked once per staff');
-assert.equal(JSON.stringify({data:sc.monthlyScheduleData,meta:sc.monthlyScheduleMeta}),before,'export allocation does not modify official roster');
+assert.equal(allocationCalls,1,'real shared schedule allocator invoked once per staff');
+assert.equal(checked['1'],'國','export consumes actual shared allocation result');
+assert.equal(JSON.stringify({data:sc.monthlyScheduleData,meta:sc.monthlyScheduleMeta}),beforeAllocation,'export allocation does not modify official roster');
 sc.p79AllocateRestMonth=originalAllocate;
 // Conflicting versions are verified in attendance-export-roster-bridge-guard.cjs
 // against the actual authenticated bridge before its builder is permitted.
