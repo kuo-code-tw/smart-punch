@@ -8,11 +8,12 @@ report=api.aggregate({employees,month:'2026-10',leaveRecords:[row('AMB',{startDa
 a.equal(api.aggregate({employees,leaveRecords:leaves,month:'2026-09'}).rows.find(r=>r.title==='AQC').days,1);
 const html=fs.readFileSync('index.html','utf8'),js=fs.readFileSync('assets/port79-reference-dashboard.js','utf8'),monthly=fs.readFileSync('assets/port79-monthly-dashboard.js','utf8');
 a(html.includes('id="p79DashAttendancePages"'));
-a(html.includes('本月員工職稱加班時數統計'),'first page is overtime by job');
+// Main commit cceb632d intentionally reordered these existing pages; preserve its approved layout.
+a(html.includes('id="p79DashAttendanceChartTitle">本月各職稱核准請假天數'),'first page is approved leave by job');
 for(const name of ['p79DashChartPrevious','p79DashChartNext','p79DashChartPage'])a(html.includes('id="'+name+'"'),'pagination remains in same card');
 a(js.includes('function renderAttendancePage()')&&js.includes("chartPage=0")&&js.includes("chartPage=1"));
 a(js.includes('function setOvertimeReport(report)')&&js.includes('function setLeaveReport(report)'));
-a(js.includes('本月各職稱核准請假天數'),'second page keeps approved leave by title');
-a(!js.includes('本月各單位核准請假天數'),'first page no longer shows unit leave');
+a(js.includes('const ot=chartPage===1;')&&js.includes('本月員工職稱加班時數統計'),'second page keeps official employee overtime by title');
+a(!js.includes('本月各單位核准請假天數'),'approved leave is still by job title, not unit');
 a(monthly.includes("getLeaveData")&&monthly.includes('P79ApprovedLeaveSummary.aggregate'),'leave GET read is restored');
-console.log('PASS approved leave aggregator; homepage first page overtime and second page approved job-title leave with arrows');
+console.log('PASS approved leave aggregator; homepage first page approved job-title leave and second page employee overtime with arrows');
