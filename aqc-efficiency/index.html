@@ -12991,11 +12991,16 @@ window.P79VesselHomeImport={
   const result={processed:stats.processed,success:stats.success,failed:stats.failed,
    cloudSaved:false,cloudConfirmed:false,pending:readQueue().length,
    cloudIssue:'',cloudStatus:String(document.getElementById('cloudState')?.textContent||'')};
-  if(result.pending){result.cloudIssue='原系統已保留待同步資料 '+result.pending+' 批，請勿重複匯入';return result;}
   if(excelBatchImporting||stats.processed!==requested.length||stats.success!==requested.length||stats.failed){
    result.cloudIssue='原系統未完整處理所有檔案';return result;
   }
-  if(stats.cloudWrite?.ok!==true){result.cloudIssue='原系統尚未回報雲端寫入成功';return result;}
+  let acknowledged=stats.cloudWrite?.ok===true;
+  if(result.pending&&owner===currentPort79SsoToken()&&requireSuperAdminAccess()){
+   // Resume the original durable queue once; its uncertain-write checks are authoritative.
+   try{const recovered=await flushQueue();result.pending=readQueue().length;acknowledged=acknowledged||recovered?.ok===true;}catch(error){result.pending=readQueue().length;}
+  }
+  if(result.pending){result.cloudIssue='原系統已保留待同步資料 '+result.pending+' 批，請勿重複匯入';return result;}
+  if(!acknowledged){result.cloudIssue='原系統尚未回報雲端寫入成功';return result;}
   const jobs=Array.isArray(stats.importedJobs)?stats.importedJobs:[];
   if(jobs.length!==stats.success||jobs.some(job=>!job.recordCount||job.recordIds.length!==job.recordCount||job.recordIds.some(id=>!id)||new Set(job.recordIds).size!==job.recordCount)){
    result.cloudIssue='匯入明細識別碼不足，尚不能核對全部資料';return result;
