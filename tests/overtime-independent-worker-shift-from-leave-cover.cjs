@@ -114,7 +114,23 @@ async function submit({officialShift='早',selected=valid}={}){
  assert(source.includes("leaveHandoffId:independentFiling?'':"),'no leave handoff in preflight for unrelated chosen period');
  assert(source.includes("leaveHandoffId:validationRequest.leaveHandoffId"),'draft cannot reattach prior leave');
  assert(source.includes('chosenMatchesLeaveSplit(chosen,expected)'),'system automatically separates original cover from chosen actual period');
- assert(leave.includes('if(previous?.id&&String(previous.id)!==String(draft.id))'),'host refuses overwriting another same-day report');
+ // Run the production host's overwrite guard; it now has a narrowly scoped,
+ // server-verified orphan-plan exception rather than an unconditional branch.
+ const a=leave.indexOf(' const orphanId=cloud.capabilities?'),b=leave.indexOf('\n if(!planned){',a);
+ assert(a>=0&&b>a,'production overwrite guard exists');
+ const guard=leave.slice(a,b);
+ const check=(previous,cloud={},extra={})=>vm.runInNewContext(guard+'\n;orphanId;',{
+  previous,cloud,employeeId:'WORKER',draft:{id:'NEW',date,...extra},String,Error
+ });
+ assert.throws(()=>check({id:'OLD',planned:false}),/避免覆蓋/);
+ assert.throws(()=>check({id:'OLD',planned:true,leaveId:'L-14'}),/未覆蓋原紀錄/);
+ const proof={capabilities:{deletedLeaveOrphanPlanV1:true},empId:'WORKER',date,revision:'rev',orphanPlannedReportId:'OLD'};
+ assert.throws(()=>check({id:'OLD',planned:false},proof),/避免覆蓋/,'formal report can never use orphan exception');
+ assert.throws(()=>check({id:'OLD',planned:true}, {...proof,revision:''}),/避免覆蓋/);
+ assert.throws(()=>check({id:'OLD',planned:true}, {...proof,empId:'OTHER'}),/避免覆蓋/);
+ assert.throws(()=>check({id:'OLD',planned:true}, proof,{preventReplace:true}),/避免覆蓋/);
+ assert.equal(check({id:'OLD',planned:true},proof),'OLD','only exact server-confirmed deleted-leave plan is eligible');
+ assert.equal(check({id:'NEW',planned:false},{},{preventReplace:true}),'','original same-ID edit is preserved');
  assert(leave.includes('P79Overtime.ruleAttendanceIssue'),'host validates actual punches and selected time');
  new vm.Script(source);
  console.log('PASS independently file 08–16/16–20 overtime without false night-cover attribution; live roster and punch guards maintained');
