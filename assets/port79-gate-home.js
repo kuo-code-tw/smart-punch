@@ -240,7 +240,11 @@ function switchTab(which){
   render();
  }
  g.addEventListener?.('p79-home-import-complete',event=>{
-  if(event?.detail?.kinds?.includes('gate')&&active==='gate')void loadPeriod();
+  if(!event?.detail?.kinds?.includes('gate'))return;
+  // A completed import makes the in-memory yearly snapshot stale, even when
+  // the Gate panel is hidden. Invalidate in-flight reads before reopening it.
+  generation++;memory.clear();
+  if(active==='gate')void loadPeriod();
  });
  g.P79GateStatsHome={setYearRows,normalize,rangeFor,aggregateFor:function(rows,yr,selectedMode,selectedAnchor){
   var anchor=String(selectedAnchor||yr+'-01-01');
