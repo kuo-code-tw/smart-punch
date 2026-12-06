@@ -53,6 +53,7 @@ const css=fs.readFileSync(path.join(__dirname,'../assets/port79-personnel-dispat
 for(const id of ['dispatchGroupRoster','dispatchRosterSelection','dispatchUnassigned','dispatchGenerateButton','dispatchBody'])
  assert.match(html,new RegExp('id="'+id+'"'));
 assert.match(js,/data-dispatch-select=/);
-assert.match(js,/suggestionResult=optimizeGroups/);
+assert.match(js,/const result=optimizeGroups\(latest,\{selectedKeys:chosenKeys\(\),lockedGroups:settings\.lockedGroups\}\);\s*suggestionResult=result;\s*plan=result\.plan\?\{\.\.\.result\.plan\}:\{\};/);
+assert.match(js,/尚未更動正式排班/);
 assert.ok(css.includes('.p79d-roster-grid'));
 console.log('PASS complete A-D roster, selected-only optimization, exact small-group optimum, seeded large-group improvement, locks, headcount preservation, and no formal roster mutation');
