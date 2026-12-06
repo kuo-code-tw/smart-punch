@@ -32,7 +32,7 @@ load(a,attendance,['getAttendanceDateKey','getAttendanceEmployeeLookupIndex','p7
 a.getAttendanceTimestamp=r=>Date.parse(String(r?.timeStr||'').replaceAll('/','-').replace(' ','T')+'+08:00');
 load(a,attendance,['p79AttendanceRowAssessment']);
 const w=base();
-load(w,work,['getAttendanceDateKey','p79WorkhoursDisplayPairingRows','p79WorkhoursAssessAttendanceRow','p79WorkhoursListAttendanceShifts','p79WorkhoursFilterAttendanceRows','attendanceRowAccountingMonthKey','p79AttendanceSessionWorkDate','normalizeRecordFilterDate','attendanceRowDateIso','getAttendanceTimestamp','getAttendanceRecordFilterRows']);
+load(w,work,['getAttendanceDateKey','p79WorkhoursDisplayPairingRows','p79WorkhoursAssessAttendanceRow','p79WorkhoursListAttendanceShifts','p79WorkhoursFilterAttendanceRows','attendanceRowAccountingMonthKey','p79AttendanceSessionWorkDate','normalizeRecordFilterDate','attendanceRowDateIso','getAttendanceTimestamp','p79WorkhoursAvailableMonths','getAttendanceRecordFilterRows']);
 w.records=records;
 const values={filterMonthSelect:{value:'2026-10'},recordDateFilter:{value:''},recordDateEndFilter:{value:''},recordStatusFilter:{value:'ALL'}};
 w.document={getElementById:id=>values[id]};
@@ -45,8 +45,13 @@ assert.equal(night.accountingDateKey,'2026-10-31');assert.equal(night.actualDate
 assert.equal(night.clockIn.timeStr,'2026/11/01 00:00:17');assert.equal(night.clockOut.timeStr,'2026/11/01 07:51:23');
 assert.equal(a.attendanceRowAccountingMonthKey(night),'2026-10');
 assert.equal(w.attendanceRowAccountingMonthKey(whNight),'2026-10','work-hours must use accounting month, not physical IN month');
+assert.deepEqual(plain(w.p79WorkhoursAvailableMonths([whNight],'2026-12',records.slice(0,2))),['ALL','2026-12','2026-11','2026-10'],'when only November physical cards exist, October accounting month must be selectable');
+assert.deepEqual(plain(w.p79WorkhoursAvailableMonths([],'2026-12',[])),['ALL','2026-12'],'empty dataset must retain current month');
+assert.deepEqual(plain(w.p79WorkhoursAvailableMonths([whNight,whNight],'2026-10',records.slice(0,2))),['ALL','2026-11','2026-10'],'accounting month choices are deduplicated');
 assert.equal(a.attendanceRowDateIso(night),w.attendanceRowDateIso(whNight));
 assert.deepEqual(plain(w.getAttendanceRecordFilterRows()).map(r=>r.empId),[A.empId],'October includes prior-workday night and excludes out-of-scope worker');
+const scopedRows=w.p79WorkhoursListAttendanceShifts(records.filter(w.canCurrentAdminViewDataRow));
+assert.deepEqual(plain(w.getAttendanceRecordFilterRows(scopedRows)),plain(w.getAttendanceRecordFilterRows()),'dropdown reuse must preserve scoped filtering without repeating pairing');
 values.filterMonthSelect.value='2026-11';
 assert.deepEqual(plain(w.getAttendanceRecordFilterRows()).map(r=>r.empId),[C.empId],'November must not duplicate October night');
 values.recordDateFilter.value='2026-10-31';values.recordDateEndFilter.value='2026-10-31';

@@ -10679,8 +10679,7 @@ async function loadAttendanceCoreSyncData(showMessage = false) {
             return normalizeRecordFilterDate(String(row?.dateKey || '').replace(/\//g, '-'));
         }
 
-        // v2026.10.03.16.60：班次月份一律以上班簽到日歸屬。
-        // 例：09/30 23:35 -> 10/01 07:48，整班必須顯示在 2026-09 / 09-30。
+        // 以正式配對工日月份歸屬，保留原始打卡時間；凌晨夜班可歸前一日。
         function attendanceRowAccountingMonthKey(row) {
             const source = row?.accountingMonthKey || row?.accountingDateKey || row?.dateKey || row?.clockIn?.timeStr || row?.clockOut?.timeStr || '';
             const m = String(source).match(/^(\d{4})[\/-](\d{1,2})/);
@@ -10761,13 +10760,24 @@ async function loadAttendanceCoreSyncData(showMessage = false) {
             return filter==='ALL'?rows:rows.filter(row=>row.attendanceAssessment===filter);
         }
 
-        function getAttendanceRecordFilterRows() {
+        function p79WorkhoursAvailableMonths(rows, currentYearMonth, rawRecords) {
+            // Keep existing loaded physical months and include authoritative accounting months.
+            const physical = rawRecords.map(r => {
+                if (!r.timeStr) return '';
+                const parts = r.timeStr.split(/[\/\-\s]/);
+                return parts.length >= 2 ? `${parts[0]}-${parts[1].padStart(2,'0')}` : '';
+            });
+            const accounting = rows.map(attendanceRowAccountingMonthKey);
+            return ['ALL', ...new Set([currentYearMonth, ...physical, ...accounting].filter(Boolean).sort().reverse())];
+        }
+
+        function getAttendanceRecordFilterRows(sourceRows = null) {
             const monthFilter = document.getElementById('filterMonthSelect')?.value || 'ALL';
             const dateFrom = normalizeRecordFilterDate(document.getElementById('recordDateFilter')?.value || '');
             const dateTo = normalizeRecordFilterDate(document.getElementById('recordDateEndFilter')?.value || '');
             const statusFilter = document.getElementById('recordStatusFilter')?.value || 'ALL';
 
-            let rows = p79WorkhoursListAttendanceShifts(records.filter(canCurrentAdminViewDataRow));
+            let rows = Array.isArray(sourceRows) ? sourceRows : p79WorkhoursListAttendanceShifts(records.filter(canCurrentAdminViewDataRow));
 
             if (dateFrom || dateTo) {
                 rows = rows.filter(row => {const d=attendanceRowDateIso(row);return !!d&&(!dateFrom||d>=dateFrom)&&(!dateTo||d<=dateTo);});
@@ -10780,7 +10790,8 @@ async function loadAttendanceCoreSyncData(showMessage = false) {
 
         function initDropdowns() {
             const visibleEmployees = getAdminVisibleEmployees();
-            const attendanceRows = getAttendanceRecordFilterRows();
+            const allAttendanceRows = p79WorkhoursListAttendanceShifts(records.filter(canCurrentAdminViewDataRow));
+            const attendanceRows = getAttendanceRecordFilterRows(allAttendanceRows);
             const recordDepts = [...new Set(attendanceRows.map(row => String(row.dept || '一般')).filter(Boolean))]
                 .sort((a, b) => a.localeCompare(b, 'zh-Hant', { numeric: true }));
 
@@ -10809,12 +10820,7 @@ async function loadAttendanceCoreSyncData(showMessage = false) {
 
             const today = new Date();
             const currentYearMonth = `${today.getFullYear()}-${String(today.getMonth() + 1).padStart(2, '0')}`;
-            const recordMonths = [...new Set(records.map(r => {
-                if (!r.timeStr) return '';
-                const parts = r.timeStr.split(/[\/\-\s]/);
-                return parts.length >= 2 ? `${parts[0]}-${parts[1].padStart(2,'0')}` : '';
-            }).filter(m => m.length > 0))];
-            const months = ['ALL', ...new Set([currentYearMonth, ...recordMonths].sort().reverse())];
+            const months = p79WorkhoursAvailableMonths(allAttendanceRows,currentYearMonth,records);
 
             const monthSelect = document.getElementById('filterMonthSelect');
             if (monthSelect) {
