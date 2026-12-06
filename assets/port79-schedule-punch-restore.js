@@ -73,10 +73,10 @@ function plan({records=[],employees=[],schedules={},metadata={},month='',today='
   const key=att(employee.attNo||employee.attendanceNo);
   if(key){const entries=peopleByAtt.get(key)||new Set();entries.add(id);peopleByAtt.set(key,entries);}
  }
- const sessions=engine.buildShifts(records.filter(r=>r&&r.deleted!==true&&r.isDeleted!==true));
+ const sessions=buildAttendanceShifts(records.filter(r=>r&&r.deleted!==true&&r.isDeleted!==true),employees);
  const byDate=new Map(),ambiguous=new Set();
  for(const row of sessions){
-  if(!row.clockIn||!row.clockOut||row.timePrecisionIssue)continue;
+  if(!row.clockIn||!row.clockOut||row.timePrecisionIssue||row.overlapIssue||row.pairingIssue)continue;
   const id=upper(row.empId),attKey=att(row.attNo||row.clockIn?.attNo);
   let person=peopleById.get(id);
   const byAtt=peopleByAtt.get(attKey);
