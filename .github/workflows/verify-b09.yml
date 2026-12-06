@@ -1,0 +1,34 @@
+name: Verify B09 interface navigation and filters
+on:
+  pull_request:
+    paths:
+      - '**/*.html'
+      - 'assets/**'
+      - 'tests/**'
+      - '.github/workflows/verify-b09.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  b09:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Run nineteen original B09 acceptance tests
+        shell: bash
+        run: |
+          failed=0
+          for test in schedule-expand-navigation schedule-extension-prefix-label schedule-header-special-labels schedule-manual-example-seven-three-visible schedule-reporting-date-panel attendance-date-color-policy attendance-date-reported-menu workhours-application-ops-kpis workhours-missing-conversion-navigation workhours-reference-dashboard personnel-four-panel-compact home-gate-six-kpi-fully-visible home-gate-six-tiles-no-scroll home-gate-stats-pagination home-overtime-mode-leave-donut home-public-ship-dialog-contrast collapsible-sections safe-modern-ui seven-function-menu-groups; do
+            echo "=== ${test} ==="
+            if node "tests/${test}.cjs"; then
+              echo "B09 PASS: ${test}"
+            else
+              echo "B09 FAIL: ${test}"
+              failed=$((failed + 1))
+            fi
+          done
+          echo "B09 FAILED COUNT: ${failed}"
+          test "$failed" -eq 0
