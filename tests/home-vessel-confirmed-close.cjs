@@ -3,23 +3,20 @@ const assert=require('node:assert/strict');
 const fs=require('node:fs');
 const vm=require('node:vm');
 const html=fs.readFileSync('aqc-efficiency/index.html','utf8');
-const begin=html.indexOf('async function p79HomeDrainVesselQueue(){');
+const begin=html.indexOf('window.P79VesselHomeImport={');
 const end=html.indexOf('\n};',begin);
 assert(begin>0&&end>begin,'original embedded vessel importer is available');
-const importer=html.indexOf('window.P79VesselHomeImport={',begin);
-const init=html.indexOf('let p79VesselHomeImportInitialized=false;',begin);
-assert(init>begin&&importer>init,'fixture uses an explicitly ready importer without redeclaring startup state');
-const snippet=html.slice(begin,init)+html.slice(importer,end+3);
+const snippet=html.slice(begin,end+3);
 new vm.Script(snippet);
 function fixture({jobs,masters,records,pending=false,recoverPending=false,initialPending=false,readError='',processed,success,failed}={}){
   jobs=jobs||[{workingNo:'SHIP-1',recordCount:2,recordIds:['ROW-1','ROW-2']}];
   masters=masters===undefined?[{workingNo:'SHIP-1'}]:masters;
-  records=records===undefined?[{id:'ROW-1'},{id:'ROW-2'}]:records;
+  records=records===undefined?[{id:'ROW-1',workingNo:'SHIP-1'},{id:'ROW-2',workingNo:'SHIP-1'}]:records;
   let queueReads=0,reads=0,uploads=0,flushes=0,queue=initialPending?[{id:'previous'}]:[];
   const ctx={
     window:{},document:{getElementById:()=>({textContent:'雲端狀態'})},
     p79VesselHomeImportInitialized:true,p79EfficiencyAuthReady:true,
-    canManageEfficiency:()=>true,port79ShipAutoSyncBusy:false,p79EfficiencyManualSyncActive:false,
+    canManageEfficiency:()=>true,requireSuperAdminAccess:()=>true,currentPort79SsoToken:()=> 'TEST-OWNER',isExcelFile:f=>/\.xlsx?$/i.test(f.name),excelBatchImporting:false,
     ensureGcQueueReady:async()=>{},
     readQueue:()=>{queueReads++;return queue.slice();},
     flushQueue:async()=>{flushes++;if(recoverPending)queue=[];return {ok:!queue.length};},
@@ -27,9 +24,9 @@ function fixture({jobs,masters,records,pending=false,recoverPending=false,initia
     cloudStatus(){},
     restoreVesselDataFromCloud:async()=>true,
     importExcelFiles:async()=>{uploads++;if(pending)queue.push({id:'unsynced'});},
-    p79ReadFullVesselData:async()=>{reads++;if(readError)throw Error(readError);return {shipMasters:masters,records};},
+    p79ReadFullVesselData:async(action,args)=>{assert.equal(action,'gcGetData');assert.equal(Object.keys(args).length,0);reads++;if(readError)throw Error(readError);return {ok:true,shipMasters:masters,records};},
     excelQueueStats:{
-      importedJobs:jobs,processed:processed??jobs.length,success:success??jobs.length,failed:failed??0
+      importedJobs:jobs,processed:processed??jobs.length,success:success??jobs.length,failed:failed??0,cloudWrite:{ok:!pending}
     }
   };
   vm.runInNewContext(snippet,ctx,{timeout:2000});
@@ -39,8 +36,11 @@ function fixture({jobs,masters,records,pending=false,recoverPending=false,initia
   const confirmed=fixture();
   const result=await confirmed.ctx.window.P79VesselHomeImport.importFiles([{name:'ship.xlsx'}]);
   assert.equal(result.cloudConfirmed,true,'cloud master and every personnel record ID must be present');
+  assert.equal(result.cloudSaved,true,'homepage auto-close signal requires the same verified readback');
+  const wrongJob=fixture({records:[{id:'ROW-1',workingNo:'OTHER'},{id:'ROW-2',workingNo:'SHIP-1'}]});
+  assert.equal((await wrongJob.ctx.window.P79VesselHomeImport.importFiles([{name:'ship.xlsx'}])).cloudSaved,false,'matching IDs under another vessel do not confirm this import');
   assert.equal(confirmed.reads(),1,'fresh cloud readback must occur before completed result');
-  const missingRow=fixture({records:[{id:'ROW-1'}]});
+  const missingRow=fixture({records:[{id:'ROW-1',workingNo:'SHIP-1'}]});
   const r1=await missingRow.ctx.window.P79VesselHomeImport.importFiles([{name:'ship.xlsx'}]);
   assert.equal(r1.cloudConfirmed,false,'missing personnel row must leave homepage dialog open');
   assert.match(r1.cloudIssue,/未全部吻合/);
@@ -81,9 +81,17 @@ function fixture({jobs,masters,records,pending=false,recoverPending=false,initia
       {workingNo:'SHIP-2',recordCount:1,recordIds:['ROW-3']}
     ],
     masters:[{workingNo:'SHIP-1'},{workingNo:'SHIP-2'}],
-    records:[{id:'ROW-1'},{id:'ROW-2'},{id:'ROW-3'}]
+    records:[{id:'ROW-1',workingNo:'SHIP-1'},{id:'ROW-2',workingNo:'SHIP-1'},{id:'ROW-3',workingNo:'SHIP-2'}]
   });
   const r7=await two.ctx.window.P79VesselHomeImport.importFiles([{name:'a.xlsx'},{name:'b.xlsx'}]);
   assert.equal(r7.cloudConfirmed,true,'all vessel files must read back before closing');
+  assert.equal(two.reads(),1,'batch uses one shared readback, not a new upload per job');
+  assert.equal(two.uploads(),1,'original importer invoked only once');
+  const noAck=fixture();noAck.ctx.excelQueueStats.cloudWrite=null;
+  assert.equal((await noAck.ctx.window.P79VesselHomeImport.importFiles([{name:'ship.xlsx'}])).cloudSaved,false,'missing original write acknowledgment cannot be reported as success');
+  assert.equal(noAck.reads(),0);
+  const denied=fixture();denied.ctx.requireSuperAdminAccess=()=>false;
+  await assert.rejects(denied.ctx.window.P79VesselHomeImport.importFiles([{name:'ship.xlsx'}]),/最高管理員/);
+  assert.equal(denied.uploads(),0);
   console.log('PASS original vessel importer cloud ACK/readback, partial records, missing master, queued writes, timeout and batch checks');
 })().catch(e=>{console.error(e);process.exitCode=1});
