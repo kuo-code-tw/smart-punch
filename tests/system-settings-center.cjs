@@ -22,8 +22,11 @@ assert.deepEqual([...html.matchAll(/data-nav="([^"]+)"/g)].map(m=>m[1]),
  'Settings sidebar module order must match real homepage navigation');
 
 assert.match(shell,/role==='superadmin'/);
-assert.match(shell,/if\(key==='settings'\)return \['admin','superadmin'\]\.includes\(role\)/,
- 'Both manager roles see the settings sidebar link; server still blocks unauthorized writes');
+assert.match(shell,/if\(key==='settings'\)return settingsNavAllowed\(s\)/);
+const navStart=shell.indexOf('function settingsNavAllowed('),navEnd=shell.indexOf('function decorateNav()',navStart);
+const navCtx={};vm.createContext(navCtx);vm.runInContext(shell.slice(navStart,navEnd),navCtx);
+assert.equal(navCtx.settingsNavAllowed({adminRole:'superadmin'}),true);
+for(const session of [{adminRole:'admin'},{adminRole:'employee'},{adminRole:'superadmin',punchOnly:true}])assert.equal(navCtx.settingsNavAllowed(session),false,'settings entry remains superadmin-only');
 assert.match(shell,/\.\/settings\//);
 assert.match(html,/hrGetOrgOptions/);
 assert.match(html,/saveConfig/);
@@ -126,6 +129,11 @@ async function simulate(adminRole){
  assert.equal(local.get('port79_theme'),'light');
  assert.equal(local.get('port79_year_mode'),'gregorian');
  assert.match(field('status').textContent,/讀回確認/);
+ // A concurrent change to an editable setting must never be overwritten by a stale draft.
+ persisted.p79SystemSettingsV1.notice={enabled:true,text:'其他管理員已修改'};
+ field('desktopDownloadEnabled').checked=true;
+ await field('save').listeners.click();
+ assert.equal(writes,2);assert.equal(persisted.p79SystemSettingsV1.notice.text,'其他管理員已修改');assert.match(field('status').textContent,/其他管理員已修改/);
  // Role revoked while settings page is open: the next cloud save must be denied.
  activeRole='admin';field('desktopDownloadEnabled').checked=true;
  await field('save').listeners.click();
