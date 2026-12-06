@@ -24618,7 +24618,7 @@ window.p79AttendanceRecordCounts = function(){
   try{loadAttendanceBoundaryMonthsFromCloud=async (month)=>{
     const m=validMonth(month)?month:selectedMonth();
     const prev=shiftAttendanceMonthKey(m,-1),next=shiftAttendanceMonthKey(m,1);
-    const [a,b]=await Promise.all([fetchBoundaryMonth(prev),fetchBoundaryMonth(next)]);
+    const [a,b]=await Promise.all([fetchBoundaryMonth(prev,m),fetchBoundaryMonth(next,m)]);
     if(a.length)applyMonth(prev,a,{boundary:a.length},null);
     if(b.length)applyMonth(next,b,{boundary:b.length},null);
     return true;
