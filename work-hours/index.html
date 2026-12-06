@@ -14,7 +14,7 @@
 <!-- 2026-10-27: 班別改變時先暫估，完整打卡與雲端覆核後以原申報 ID 修改；列表、統計、匯出共享正式申報。 -->
 
 <script src="../assets/port79-rest-allocation.js?v=20261025-special-audit-v1&cycle=20261124-v21&reconcile=20261028-shared-v2&exempt=20261028-typhoon-v3&electionQuota=20261129-v141&approvedLeave=20261202-v1"></script>
-<script src="../assets/port79-rest-attendance.js?v=20261027-shift-priority&rev=20261027-workflow"></script>
+<script src="../assets/port79-rest-attendance.js?v=20261027-shift-priority&rev=20261027-workflow&b01=20261206-observed-days-v1"></script>
 <script src="../assets/port79-planned-rest-reconciliation.js?v=20261106-workhours-no-punch-v1"></script>
 <script src="../assets/port79-workhours-no-punch-autocancel.js?v=20261106-workhours-no-punch-v1&verifiedRosterScan=20261127-v1"></script>
 <script src="../assets/port79-overtime-reason.js?v=20261030-readonly-audit-v4"></script>
@@ -5804,7 +5804,9 @@ const now = new Date();
         keys.forEach(k=>aliasToIndex.set(k,idx));
       }
     }
-    return result.filter(r=>!isLocallyDeletedAttendanceRecord(r));
+    const safe=result.filter(r=>!isLocallyDeletedAttendanceRecord(r));
+    return typeof window!=='undefined'&&window.P79AttendanceV6?.suppressDateOnlyVersions
+      ?window.P79AttendanceV6.suppressDateOnlyVersions(safe):safe;
   }
 
         function mergeAttendanceRecordCollections(primaryRecords,secondaryRecords){return p79WorkhoursLosslessMerge([primaryRecords,secondaryRecords]);}
@@ -18809,7 +18811,7 @@ document.addEventListener('DOMContentLoaded',()=>{
   void p79OpenLeaveOvertimeHandoff();
 });
 </script>
-<script src="../attendance/v6-engine.js?v=20261101-ship-workday-tooltip&overlap=20261102&punchTime=20261126-v1&correctionLineage=20261201-v3"></script>
+<script src="../attendance/v6-engine.js?v=20261101-ship-workday-tooltip&overlap=20261102&punchTime=20261126-v1&correctionLineage=20261201-v3&precisionMerge=20261206-b01-v1"></script>
 <script src="../assets/port79-schedule-punch-restore.js?v=20261129-shared-rest-audit"></script>
 <script src="../assets/port79-schedule-rest-evidence.js?v=20261129-shared-rest-audit"></script>
 

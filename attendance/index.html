@@ -3,7 +3,7 @@
 <!-- PORT79 2026.12.01 CROSS-MONTH-BOUNDARY: explicit center, two-day boundary, fallback sources, bounded automatic retries. -->
 <html data-p79-design="vessel" lang="zh-TW" class="light">
 <head>
-<script src="../assets/port79-attendance-review-navigation.js?v=20261030-v5"></script><script src="../assets/port79-rest-attendance.js?v=20261021-no-punch-roster&rev=20261022-workflow"></script><script src="../assets/port79-overtime-report.js?v=20261109-confirmed-auto-close-v1&electionPunch=20261129-v142&ruleAudit=v164&mixedDisplay=v172&manualDateRange=20261130-v2&manualPreplanShift=20261130-v1&manualFormalDate=20261130-v1&sharedSpecialState=20261130-v2"></script>
+<script src="../assets/port79-attendance-review-navigation.js?v=20261030-v5"></script><script src="../assets/port79-rest-attendance.js?v=20261021-no-punch-roster&rev=20261022-workflow&b01=20261206-observed-days-v1"></script><script src="../assets/port79-overtime-report.js?v=20261109-confirmed-auto-close-v1&electionPunch=20261129-v142&ruleAudit=v164&mixedDisplay=v172&manualDateRange=20261130-v2&manualPreplanShift=20261130-v1&manualFormalDate=20261130-v1&sharedSpecialState=20261130-v2"></script>
 <script src="../assets/port79-overtime-shift-match.js?v=20261027-attendance-report-display"></script>
 <script src="../assets/port79-attendance-overtime.js?v=20261127-active-reports-only&formalOnly=20261201-review-busy-retry"></script><script src="../assets/port79-official-calendar.js?v=20261023-special-overtime"></script><script src="../assets/port79-special-overtime.js?v=20261023-date-editor&election=20261129-v140b"></script><script>window.P79ManagementOptimizationMode=true;</script><script src="../assets/port79-attendance-edit-compare.js?v=20261021-shared-conflict"></script>
 <style id="p79-employee-management-chrome-guard">html:not(.p79-attendance-management-chrome) #p79SevenTop{display:none!important}</style>
@@ -24267,7 +24267,9 @@ window.p79AttendanceRecordCounts = function(){
         keys.forEach(k=>aliasToIndex.set(k,idx));
       }
     }
-    return result.filter(r=>!isLocallyDeletedAttendanceRecord(r));
+    const safe=result.filter(r=>!isLocallyDeletedAttendanceRecord(r));
+    return typeof window!=='undefined'&&window.P79AttendanceV6?.suppressDateOnlyVersions
+      ?window.P79AttendanceV6.suppressDateOnlyVersions(safe):safe;
   }
 
   let p79V2PersistTimer=null;
@@ -24428,7 +24430,7 @@ window.p79AttendanceRecordCounts = function(){
       const days=new Set([1,2,last-1,last].map(d=>month+'-'+String(d).padStart(2,'0')));
       historyRows=normRows(h.records).filter(r=>days.has(String(getAttendanceDateKey(r.timeStr||r.time||r.dateTime||'')).replaceAll('/','-')));
     }catch(error){console.warn('[PORT79] 當月歷史邊界補讀未完成，保留其他正式來源',error);}
-    const rows=losslessMerge([rawRows,directRows,monthRows,coreRows,historyRows]);
+    const rows=mergeAttendanceBoundarySources([rawRows,directRows,monthRows,coreRows],historyRows);
     return {
       rows,
       counts:{
@@ -24445,6 +24447,29 @@ window.p79AttendanceRecordCounts = function(){
     };
   }
 
+  // Archives supplement official events, never override a confirmed timed
+  // event merely because the archived copy has a newer edit timestamp.
+  // Explicit lineage is scoped to worker and direction; a reused ID alone
+  // does not prove that two different clock times are the same event.
+  function mergeAttendanceBoundarySources(officialGroups,historyRows){
+    const official=losslessMerge(officialGroups);
+    const identity=r=>JSON.stringify([String(r.empId||'').trim().toUpperCase(),
+      String(r.attNo||'').trim().replace(/^0+/,''),getAttendanceRecordType(r)]);
+    const lineage=r=>{const key=stripManualPairSuffixFromEventKey(r.sourceEventKey||'');return key?identity(r)+'|'+key:'';};
+    const exact=new Set(),lineages=new Set();
+    for(const row of official){
+      if(!normalizeImportedAttendanceTime(row.timeStr))continue;
+      stableAliasKeys(row).forEach(key=>exact.add(identity(row)+'|'+key));
+      const key=lineage(row);if(key)lineages.add(key);
+    }
+    const supplement=historyRows.filter(row=>{
+      const key=lineage(row);
+      if(key&&lineages.has(key))return false;
+      return !stableAliasKeys(row).some(k=>exact.has(identity(row)+'|'+k));
+    });
+    return losslessMerge([official,supplement]);
+  }
+
   async function fetchBoundaryMonth(month, center){
     // A successful empty raw reply does not prove archived boundary events are absent.
     const replies=await Promise.allSettled([
@@ -24456,7 +24481,9 @@ window.p79AttendanceRecordCounts = function(){
       : 1;
     const days=new Set([edge,month<center?edge-1:edge+1].map(d=>month+'-'+String(d).padStart(2,'0')));
     const atEdge=r=>days.has(String(getAttendanceDateKey(r.timeStr||r.time||r.dateTime||'')||'').slice(0,10).replaceAll('/','-'));
-    const groups=replies.map(r=>r.status==='fulfilled'?normRows(r.value.records):[]);
+    const rawRows=replies[0].status==='fulfilled'?normRows(replies[0].value.records):[];
+    const historyRows=replies[1].status==='fulfilled'?normRows(replies[1].value.records):[];
+    const groups=[rawRows];
     // A nonempty archive is not proof that every worker's boundary punch is present.
     {
       // Archived data or a partial raw reply must not silently hide the matching event.
@@ -24466,8 +24493,11 @@ window.p79AttendanceRecordCounts = function(){
       ]);
       fallback.forEach(r=>{if(r.status==='fulfilled')groups.push(normRows(r.value.records));});
       if(fallback.every(r=>r.status==='rejected')&&replies.some(r=>r.status==='rejected'))throw new Error('跨月邊界尚未完整讀取');
+      // Empty successful compatibility replies do not prove an unavailable
+      // archive contains no boundary punches.
+      if(replies[1].status==='rejected'&&!groups.some(rows=>rows.some(atEdge)))throw new Error('跨月歷史邊界尚未讀取完成');
     }
-    return losslessMerge(groups.map(rows=>rows.filter(atEdge)));
+    return mergeAttendanceBoundarySources(groups.map(rows=>rows.filter(atEdge)),historyRows.filter(atEdge));
   }
 
   async function syncMonth(month, options={}){
@@ -25973,7 +26003,7 @@ panel.addEventListener('click',e=>{if(e.target===panel)panel.classList.remove('o
 setInterval(draw,4000);draw();
 })();
 </script>
-<script src="./v6-engine.js?v=20261101-ship-workday-tooltip&overlap=20261102&correctionLineage=20261201-v3"></script>
+<script src="./v6-engine.js?v=20261101-ship-workday-tooltip&overlap=20261102&correctionLineage=20261201-v3&precisionMerge=20261206-b01-v1"></script>
 <script src="../assets/port79-rest-allocation.js?v=20261029-attendance-export-parity&electionQuota=20261129-v141"></script>
 <script src="../assets/port79-schedule-punch-restore.js?v=20261029-attendance-export-parity"></script>
 <script id="p79-v14-cloud-ack-reconciliation">

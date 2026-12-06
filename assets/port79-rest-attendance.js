@@ -22,8 +22,8 @@ function period(date,roster){
 }
 function build(input){
  if(input?.complete!==true)return{complete:false,days:{}};
- const now=Number(input.now??Date.now()),rosters=new Map((input.schedules||[]).map(r=>[id(r.empId),r.schedule||{}])),days={},marks=new Map(),sessionDates=[],workCalendarDays={};
- const mark=(emp,date,kind)=>{const key=id(emp)+'|'+date;if(!marks.has(key))marks.set(key,[]);marks.get(key).push(kind)};
+ const now=Number(input.now??Date.now()),rosters=new Map((input.schedules||[]).map(r=>[id(r.empId),r.schedule||{}])),days={},marks=new Map(),observedDates=new Map(),sessionDates=[],workCalendarDays={};
+ const mark=(emp,date,kind)=>{const who=id(emp),key=who+'|'+date;if(!marks.has(key))marks.set(key,[]);marks.get(key).push(kind);if(!observedDates.has(who))observedDates.set(who,new Set());observedDates.get(who).add(date);};
  for(const [index,session] of (input.sessions||[]).entries()){
   const emp=id(session.empId),roster=rosters.get(emp);if(!roster)continue;
   const start=Number(session.start),end=Number(session.end),hasIn=session.start!=null&&Number.isFinite(start),hasOut=session.end!=null&&Number.isFinite(end);
@@ -70,7 +70,8 @@ function build(input){
      previousShift&&!['休','例','國','颱','待排班','年','特','事','病','公','喪','離','離職'].includes(previousShift)&&
      !period(previous,roster).known)mark(emp,previous,'missing');
  }
- for(const [emp,roster] of rosters)for(const date of Object.keys(roster)){
+ // Include observed dates even without a saved roster; never invent absence for unplanned days.
+ for(const [emp,roster] of rosters)for(const date of new Set([...Object.keys(roster),...(observedDates.get(emp)||[])])){
   if(!/^\d{4}-\d{2}-\d{2}$/.test(date)||!date.startsWith(input.month+'-'))continue;
   const p=period(date,roster),events=marks.get(emp+'|'+date)||[];
   const state=events.length?(events.every(event=>event==='worked')?'worked':'missing'):(now>=p.end?'rest':'open');

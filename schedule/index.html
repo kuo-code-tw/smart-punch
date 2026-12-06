@@ -29,7 +29,7 @@
 <!-- PORT79 2026-10-04 TOP-LAYOUT-FINAL：系統名左／七大置中／功能選單右／狀態列下方。 -->
 
 <script src="../assets/port79-rest-allocation.js?v=20261116-manual-example-v4&cycle=20261124-v21&reconcile=20261028-shared-v2&exempt=20261028-typhoon-v3&electionQuota=20261129-v141&approvedLeave=20261202-v1"></script>
-<script src="../assets/port79-rest-attendance.js?v=20261101-official-accounting-day-v1&noWork=20261106"></script>
+<script src="../assets/port79-rest-attendance.js?v=20261101-official-accounting-day-v1&noWork=20261106&b01=20261206-observed-days-v1"></script>
 <script src="../assets/port79-overtime-reason.js?v=20261030-readonly-audit-v4"></script>
 <script src="../assets/port79-monthly-rest-overtime.js?v=20261123-true-simple-official-v2&fullRoster=20261124-v21&reconcile=20261028-shared-v2&exempt=20261028-typhoon-v3&tdz=20261030-options-v1&noWork=20261106&result=20261125-confirmed-popup-v1&electionGuard=20261127-v1&leaveQuota=20261127-v139&actualElection=20261129-v140b&electionQuota=20261129-v141&absenceAudit=20261129-v1&manualDateRange=20261130-v2&manualFormalDate=20261130-v1&approvedLeave=20261202-v1"></script>
 <script src="../assets/port79-schedule-rest-summary.js?v=20261030-confirmed-rest-count&leaveQuota=20261127-v139"></script>
@@ -1462,7 +1462,7 @@ html.dark #app-main-container .p79-month-schedule-table .p79-shift-select.p79-su
 #app-main-container .p79-group-select{grid-column:1 / -1!important;grid-row:2!important}
 </style>
 <script src="../attendance/v6-engine.js?v=20261015.62&punchTime=20261126-v1"></script>
-<script src="../assets/port79-schedule-punch-restore.js?v=20261126-identity-pairing-v1"></script>
+<script src="../assets/port79-schedule-punch-restore.js?v=20261126-identity-pairing-v1&b01=20261206-plan-identity-v1"></script>
 
 <style id="p79-rest-overtime-visible-v1037">
 /* Compact shift cell: keep exception / un-rested overtime tags visible without adding blank rows. */
@@ -8436,12 +8436,13 @@ async function p79SaveScheduleOvertimeDraft(draft){
       if(typhoon.has(date))return '颱';
       return ''; // 選舉日無出勤：回到一般休假／考勤判斷，絕不覆寫為選。
     }
-    function p79ScheduleNoPunchRest(empId,date,shift,meta,leave,knownState=null) {
+    function p79ScheduleNoPunchRest(empId,date,shift,meta,leave,knownState=null,checkedEvidence=undefined) {
       // 全公司一套規則：只有跨月原始考勤全部讀齊、班次結束後確認無任何 IN/OUT，
       // 才把「過去的排定工作日」顯示／統計為休假。
       // 不修改原班表、既有申報、人工核准假、颱風假及跨日夜班。
       if(leave||['離','離職','颱'].includes(String(shift||'').trim()))return false;
-      const evidence=typeof p79ScheduleRestClient==='function'?p79ScheduleRestClient().status(date.slice(0,7)).evidence:null;
+      const evidence=checkedEvidence!==undefined?checkedEvidence:
+        (typeof p79ScheduleRestClient==='function'?p79ScheduleRestClient().status(date.slice(0,7)).evidence:null);
       if(!evidence)return false;
       const state=knownState===null
         ?window.P79RestAttendance.state({attendanceEvidence:evidence},empId,date)
@@ -8832,8 +8833,8 @@ async function p79SaveScheduleOvertimeDraft(draft){
         !ownApprovedLeave&&!originalMeta.overtimeReport&&!originalMeta.overtimeReports?.length&&
         !originalMeta.overtime&&!originalMeta.forEmpId&&!p79LeaveCoverOnDay(emp.id,dayStr).length;
       // Incomplete punch evidence cannot cancel a saved, non-revoked declaration.
-      const noPunchRest=(!hasOfficialOvertimeReport||verifiedNoWork)&&
-        p79ScheduleNoPunchRest(emp.id,dayStr,rosterShift,automaticRestMeta[dayStr],ownApprovedLeave,attendanceState);
+      const noPunchRest=!pairedWork&&(!hasOfficialOvertimeReport||verifiedNoWork)&&
+        p79ScheduleNoPunchRest(emp.id,dayStr,rosterShift,automaticRestMeta[dayStr],ownApprovedLeave,attendanceState,ctx.attendanceEvidence??null);
       const manualNoPunch=false; // 已核實整班無卡，由 noPunchRest 直接同步畫面及匯出。
       // A page/navigation reload starts with attendanceEvidence.complete=false.
       // It is NOT a confirmed single-sided punch. Never repaint every past
