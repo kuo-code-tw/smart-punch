@@ -28,7 +28,7 @@ const inputBefore=JSON.stringify({records,employees});
 const now=Date.parse('2026-11-03T00:00:00+08:00');
 function base(){const c={window:null,console,Date,Map,Set,WeakMap,Math,JSON,Array,Object,String,Number,employees:structuredClone(employees)};c.window=c;c.P79AttendanceV6=v6;vm.createContext(c);return c;}
 const a=base();a.p79AttendanceEmployeeLookupCache=new WeakMap();
-load(a,attendance,['getAttendanceDateKey','getAttendanceEmployeeLookupIndex','p79AttendanceDisplayPairingRecords','attendanceRowAccountingMonthKey','p79AttendanceSessionWorkDate','p79SelectAttendanceExportShifts','normalizeRecordFilterDate','attendanceRowDateIso']);
+load(a,attendance,['getAttendanceDateKey','getAttendanceEmployeeLookupIndex','p79AttendanceDisplayPairingRecords','attendanceRowAccountingMonthKey','p79AttendanceSessionWorkDate','p79SelectAttendanceExportShifts','normalizeRecordFilterDate','attendanceRowDateIso','shiftAttendanceMonthKey','p79AttendanceAvailableMonths','updateAttendanceMonthOptionsFromCloud']);
 a.getAttendanceTimestamp=r=>Date.parse(String(r?.timeStr||'').replaceAll('/','-').replace(' ','T')+'+08:00');
 load(a,attendance,['p79AttendanceRowAssessment']);
 const w=base();
@@ -39,6 +39,18 @@ w.document={getElementById:id=>values[id]};
 // Data/authorization boundary only; exercise actual pairing, assessment and filtering.
 w.canCurrentAdminViewDataRow=r=>r.empId!==B.empId;
 const ar=v6.buildShifts(a.p79AttendanceDisplayPairingRecords(records,employees));
+a.canCurrentAdminViewDataRow=r=>r.empId!==B.empId;
+assert.deepEqual(plain(a.p79AttendanceAvailableMonths('2026-12',[],records.slice(0,2))),['ALL','2026-12','2026-11','2026-10'],'attendance month selector includes prior accounting month without physical October punches');
+assert.deepEqual(plain(a.p79AttendanceAvailableMonths('2026-12',['2026-09'],records.slice(0,2))),['ALL','2026-12','2026-11','2026-10','2026-09'],'cloud list retains accounting month');
+assert.deepEqual(plain(a.p79AttendanceAvailableMonths('2026-12',[],[records[0]])),['ALL','2026-12','2026-11'],'unpaired card must not invent prior accounting month');
+assert.deepEqual(plain(a.p79AttendanceAvailableMonths('2026-12',[],records.slice(2,4))),['ALL','2026-12'],'out-of-scope cards cannot add month choices');
+a.records=records.slice(0,2);
+const monthSelect={value:'2026-10',dataset:{p79MonthInitialized:'1'},innerHTML:''};
+a.document={getElementById:id=>id==='filterMonthSelect'?monthSelect:null};
+a.getRequestedAttendanceCloudMonth=()=> '2026-10';
+a.renderAttendanceMonthTabs=(months,selected)=>{assert(months.includes('2026-10'));assert.equal(selected,'2026-10');};
+a.updateAttendanceMonthOptionsFromCloud(['2026-11']);
+assert.equal(monthSelect.value,'2026-10');assert(monthSelect.innerHTML.includes('value="2026-10"'));
 const wr=w.p79WorkhoursListAttendanceShifts(records);
 const night=ar.find(r=>r.empId===A.empId),whNight=wr.find(r=>r.empId===A.empId);
 assert.equal(night.accountingDateKey,'2026-10-31');assert.equal(night.actualDateKey,'2026-11-01');
