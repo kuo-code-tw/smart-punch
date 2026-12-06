@@ -12921,13 +12921,11 @@ async function importExcelFiles(fileList){
         lastExcelImportResult={ok:false,file:file.name,reason:'尚未完成驗證',records:0,workingNo:''};
         await importExcel(file);
         if(lastExcelImportResult?.ok){
-          if(lastExcelImportResult.workingNo){
-           excelQueueStats.importedJobs.push({
-            workingNo:String(lastExcelImportResult.workingNo).trim(),
-            recordIds:Array.isArray(lastExcelImportResult.recordIds)?lastExcelImportResult.recordIds.slice():[],
-            recordCount:Number(lastExcelImportResult.records)||0
-           });
-          }
+          excelQueueStats.importedJobs.push({
+           workingNo:String(lastExcelImportResult.workingNo||'').trim(),
+           recordIds:Array.isArray(lastExcelImportResult.recordIds)?lastExcelImportResult.recordIds.slice():[],
+           recordCount:Number(lastExcelImportResult.records)||0
+          });
           excelQueueStats.success++;
           updateExcelImportLiveStatus({stage:`${lastExcelImportResult?.bundleReviewPending?'⚠️ 已匯入，Bundle 待核對':'✅ 此檔完成'}${lastExcelImportResult?.workingNo?`｜NO. ${lastExcelImportResult.workingNo}`:''}`,pct:100,state:'done',waiting:excelImportQueue.length});
         }else{
@@ -12977,16 +12975,47 @@ window.P79VesselHomeImport={
    await new Promise(resolve=>setTimeout(resolve,250));
   if(!p79VesselHomeImportInitialized||!p79EfficiencyAuthReady||!canManageEfficiency()||!requireSuperAdminAccess())
    throw Error('船舶系統尚未完成最高管理員身分核對，未執行匯入');
-  // Load the durable queue without draining or clearing it; the original
-  // importer owns validation, local saving, queueing and cloud synchronization.
+  // Keep the original importer as the only writer. Use its durable queue
+  // to recover prior batches; never clear an unconfirmed write or reimport a file.
+  if(excelBatchImporting)throw Error('原系統仍在匯入，請完成後再操作');
+  const owner=currentPort79SsoToken();
   await ensureGcQueueReady();
+  if(readQueue().length){
+   await flushQueue();
+   if(readQueue().length)throw Error('前次船舶資料仍在雲端核對中，請勿重複匯入');
+  }
+  if(!owner||owner!==currentPort79SsoToken()||!requireSuperAdminAccess()||excelBatchImporting)
+   throw Error('匯入授權已變更或原系統正在匯入');
   await importExcelFiles(requested);
-  const stats=excelQueueStats, pending=readQueue().length;
-  const cloudSaved=stats.cloudWrite?.ok===true&&!pending;
-  return {processed:stats.processed,success:stats.success,failed:stats.failed,
-   cloudSaved,pending,
-   cloudIssue:cloudSaved?'':pending?'原系統已保留待同步資料 '+pending+' 批，請勿重複匯入':'原系統尚未回報雲端寫入成功',
-   cloudStatus:String(document.getElementById('cloudState')?.textContent||'')};
+  const stats=excelQueueStats;
+  const result={processed:stats.processed,success:stats.success,failed:stats.failed,
+   cloudSaved:false,cloudConfirmed:false,pending:readQueue().length,
+   cloudIssue:'',cloudStatus:String(document.getElementById('cloudState')?.textContent||'')};
+  if(result.pending){result.cloudIssue='原系統已保留待同步資料 '+result.pending+' 批，請勿重複匯入';return result;}
+  if(excelBatchImporting||stats.processed!==requested.length||stats.success!==requested.length||stats.failed){
+   result.cloudIssue='原系統未完整處理所有檔案';return result;
+  }
+  if(stats.cloudWrite?.ok!==true){result.cloudIssue='原系統尚未回報雲端寫入成功';return result;}
+  const jobs=Array.isArray(stats.importedJobs)?stats.importedJobs:[];
+  if(jobs.length!==stats.success||jobs.some(job=>!job.recordCount||job.recordIds.length!==job.recordCount||job.recordIds.some(id=>!id)||new Set(job.recordIds).size!==job.recordCount)){
+   result.cloudIssue='匯入明細識別碼不足，尚不能核對全部資料';return result;
+  }
+  // One shared fresh readback for the whole batch; no duplicate upload.
+  // A corrected WORKING NO. replaces the earlier version within the batch.
+  const latest=new Map(jobs.map((job,i)=>[job.workingNo?'ship:'+job.workingNo:'detail:'+i,job]));
+  try{
+   if(owner!==currentPort79SsoToken()||!requireSuperAdminAccess())throw Error('匯入授權已變更');
+   const remote=await p79ReadFullVesselData('gcGetData',{});
+   if(remote?.ok!==true||remote.fromCache===true||remote.partial===true||!Array.isArray(remote.shipMasters)||!Array.isArray(remote.records))throw Error('尚未取得完整正式資料');
+   const masters=new Set(remote.shipMasters.filter(row=>!row?.deleted).map(row=>String(row.workingNo||'').trim()));
+   const rows=new Map(remote.records.filter(row=>!row?.deleted).map(row=>[String(row.id||'').trim(),row]));
+   const matches=[...latest.values()].every(job=>
+    (!job.workingNo||masters.has(job.workingNo))&&job.recordIds.every(id=>rows.has(id)&&(!job.workingNo||String(rows.get(id).workingNo||'').trim()===job.workingNo)));
+   result.pending=readQueue().length;
+   if(!matches||result.pending||stats!==excelQueueStats||excelBatchImporting||owner!==currentPort79SsoToken()||!requireSuperAdminAccess())throw Error('船舶主檔或人員明細未全部吻合，請保留原資料並核對');
+   result.cloudSaved=true;result.cloudConfirmed=true;
+  }catch(error){result.cloudIssue=String(error?.message||error||'正式資料尚未核對');}
+  return result;
  }
 };
 
@@ -13432,7 +13461,7 @@ async function importExcel(file) {
     if(!imported.length){lastExcelImportResult={ok:false,file:String(file?.name||''),reason:'沒有讀到 AQC 人員明細',records:0,workingNo:''};return toast('沒有讀到可匯入的 AQC 人員明細，請確認人資主檔的部門/單位含 AQC');}
     if(!(await p79HomeConfirmExcelImport(`讀到 ${imported.length} 筆船舶效率明細，確定匯入？`)))return;
     records.push(...imported);
-    lastExcelImportResult={ok:true,file:String(file?.name||''),reason:'GC司機效率明細已解析',records:imported.length,workingNo:''};
+    lastExcelImportResult={ok:true,file:String(file?.name||''),reason:'GC司機效率明細已解析',records:imported.length,recordIds:imported.map(r=>String(r?.id||'').trim()),workingNo:''};
     [...new Set(imported.map(r=>r.name))].forEach(name=>{
       const p=people().find(x=>String(x.name||'').trim()===name),id=p?.empId||`NAME:${name}`;
       if(!assignments.some(a=>a.empId===id))assignments.push({empId:id,name,groupId:p?personGroupId(p):''});
@@ -13441,7 +13470,8 @@ async function importExcel(file) {
     saveLocal();toast(`已匯入 ${imported.length} 筆船舶效率明細`);
     if(!(excelBatchImporting && excelImportQueue.length>0)){
       setExcelImportStage('同步雲端',92);
-      await postCloud('gcSyncAll',{groups,assignments,records,shipMasters});
+      const upload=await postCloud('gcSyncAll',{groups,assignments,records,shipMasters});
+      if(excelBatchImporting)excelQueueStats.cloudWrite=upload;
     }else{
       setExcelImportStage(`本檔完成｜等待其餘 ${excelImportQueue.length} 份`,96);
     }
@@ -13458,12 +13488,13 @@ async function importExcel(file) {
   }
   if(!imported.length){lastExcelImportResult={ok:false,file:String(file?.name||''),reason:'沒有讀到可匯入的效率明細',records:0,workingNo:''};return toast('沒有讀到可匯入的效率明細');}
   if(!(await p79HomeConfirmExcelImport(`讀到 ${imported.length} 筆作業紀錄，確定匯入？`)))return;
-  records.push(...imported);lastExcelImportResult={ok:true,file:String(file?.name||''),reason:'效率明細已解析',records:imported.length,workingNo:''};
+  records.push(...imported);lastExcelImportResult={ok:true,file:String(file?.name||''),reason:'效率明細已解析',records:imported.length,recordIds:imported.map(r=>String(r?.id||'').trim()),workingNo:''};
   setExcelImportStage('寫入本機資料',75);
   saveLocal();toast(`已匯入 ${imported.length} 筆`);
   if(!(excelBatchImporting && excelImportQueue.length>0)){
     setExcelImportStage('同步雲端',92);
-    await postCloud('gcSyncAll',{groups,assignments,records,shipMasters});
+    const upload=await postCloud('gcSyncAll',{groups,assignments,records,shipMasters});
+      if(excelBatchImporting)excelQueueStats.cloudWrite=upload;
   }else{
     setExcelImportStage(`本檔完成｜等待其餘 ${excelImportQueue.length} 份`,96);
   }
