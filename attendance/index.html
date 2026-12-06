@@ -23174,7 +23174,7 @@ function p79EmployeeDateEligible(emp,date) {
             }
             if(!exportScope.records.length&&!includeSchedule){
                 const detail='未產生檔案：'+start+' 至 '+end+'｜當月原始考勤 '+exportScope.centerCount+' 筆（含跨月邊界共 '+exportScope.source.length+' 筆）｜所選日期配對後 0 筆。'+(exportScope.centerCount?'請核對日期範圍及原始打卡的身分、狀態與配對。':'雲端未回傳當月考勤，請核對月份及考勤來源。');
-                update(detail);showToast('所選日期無可匯出考勤，請查看視窗內的資料核對說明','warning');return;
+                update(detail);showToast(exportMonth+' 所選日期無可匯出考勤，請查看視窗內的資料核對說明','warning');return;
             }
             update('正在建立員工身分索引…');
             await new Promise(resolve=>setTimeout(resolve,0));guard();
