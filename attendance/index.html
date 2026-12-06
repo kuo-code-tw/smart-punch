@@ -6921,10 +6921,14 @@ function p79IsMobileOrTabletForAttendanceSync() {
         function updateAttendanceMonthOptionsFromCloud(months) {
             const select = document.getElementById('filterMonthSelect');
             if (!select) return;
-            const currentMonth = getRequestedAttendanceCloudMonth();
+            // The selected historical request month is not the current calendar month.
+            // Keep both choices when a partial cloud response omits the current month.
+            const now = new Date();
+            const currentMonth = `${now.getFullYear()}-${String(now.getMonth()+1).padStart(2,'0')}`;
+            const requestedMonth = getRequestedAttendanceCloudMonth();
             const initialized = select.dataset.p79MonthInitialized === '1';
             const current = initialized ? (select.value || currentMonth) : currentMonth;
-            const values = p79AttendanceAvailableMonths(currentMonth, months, records);
+            const values = p79AttendanceAvailableMonths(currentMonth, [requestedMonth, ...(Array.isArray(months) ? months : [])], records);
             select.innerHTML = values.map(m => `<option value="${m}">${m === 'ALL' ? '全部月份（較慢）' : m}</option>`).join('');
             select.value = values.includes(current) ? current : currentMonth;
             select.dataset.p79MonthInitialized = '1';

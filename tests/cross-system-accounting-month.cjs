@@ -51,6 +51,24 @@ a.getRequestedAttendanceCloudMonth=()=> '2026-10';
 a.renderAttendanceMonthTabs=(months,selected)=>{assert(months.includes('2026-10'));assert.equal(selected,'2026-10');};
 a.updateAttendanceMonthOptionsFromCloud(['2026-11']);
 assert.equal(monthSelect.value,'2026-10');assert(monthSelect.innerHTML.includes('value="2026-10"'));
+// A partial cloud response while browsing a historical month must not remove
+// the current calendar month, even without any locally loaded current punches.
+const calendarNow=new Date();
+const calendarMonth=`${calendarNow.getFullYear()}-${String(calendarNow.getMonth()+1).padStart(2,'0')}`;
+const historicalMonth=calendarMonth==='2024-01'?'2023-01':'2024-01';
+const otherMonth=calendarMonth==='2024-02'?'2023-02':'2024-02';
+a.records=[];
+monthSelect.value=historicalMonth;
+a.getRequestedAttendanceCloudMonth=()=>historicalMonth;
+a.renderAttendanceMonthTabs=(months,selected)=>{
+ assert(months.includes(calendarMonth),'actual calendar month remains selectable after a partial historical cloud refresh');
+ assert(months.includes(historicalMonth),'selected request month is retained');
+ assert(months.includes(otherMonth),'cloud month remains selectable');
+ assert.equal(selected,historicalMonth);
+};
+a.updateAttendanceMonthOptionsFromCloud([otherMonth]);
+assert.equal(monthSelect.value,historicalMonth);
+assert(monthSelect.innerHTML.includes('value="'+calendarMonth+'"'));
 const wr=w.p79WorkhoursListAttendanceShifts(records);
 const night=ar.find(r=>r.empId===A.empId),whNight=wr.find(r=>r.empId===A.empId);
 assert.equal(night.accountingDateKey,'2026-10-31');assert.equal(night.actualDateKey,'2026-11-01');
