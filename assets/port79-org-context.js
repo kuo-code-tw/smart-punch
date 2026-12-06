@@ -79,12 +79,12 @@ function filterOptions(people,kind,selection={}){
  return [...out].map(([value,label])=>({value,label})).sort((a,b)=>a.label.localeCompare(b.label,'zh-Hant',{numeric:true}));
 }
 function organization(e){return Object.fromEntries(levels.map(([k])=>[k,value(e,k)]));}
-// Display filters operate only on the existing page roster; no cloud request or write.
+// Filter matching uses only authorized roster rows. Optional catalog reads add labels, never personnel or writes.
 function configure(config){
  const win=window,doc=document;
  const selection=Object.fromEntries(filterLevels.map(([kind])=>[kind,'']));
  const getPeople=()=>{try{const rows=config.people?.();return Array.isArray(rows)?rows:[]}catch(e){return []}};
- let lookup=index([]),signature='',viewer='',bar=null,catalog=[],catalogTask=null,catalogAttempted=false,catalogAt=0,catalogEpoch=0;
+ let lookup=index([]),signature='',viewer='',bar=null,catalog=[],catalogTask=null,catalogAttempted=false,catalogAt=0,catalogEpoch=0,catalogDirty=false;
  function session(){
   try{
    const u=JSON.parse(sessionStorage.getItem('port79_user_session')||'null'),a=JSON.parse(sessionStorage.getItem('admin_session')||'null');
@@ -102,12 +102,13 @@ function configure(config){
   return jobTitleOptions(values,includeCatalog&&fullCatalogAllowed()&&!hasOrgRestriction()?catalog:[]);
  }
  async function refreshCatalog(force=false){
-  if(!config.catalogRequest||!fullCatalogAllowed()||doc.visibilityState==='hidden'||catalogTask)return;
-  if(!force&&catalogAttempted)return;
-  if(!force&&Date.now()-catalogAt<60000)return;
+  if(!config.catalogRequest||!fullCatalogAllowed())return;
+  if(force)catalogDirty=true;
+  if(doc.visibilityState==='hidden'||catalogTask)return;
+  if(!catalogDirty&&catalogAttempted)return;
   let request;try{request=config.catalogRequest()}catch(_){return}
   if(!request?.gasUrl||!request?.token)return;
-  catalogAttempted=true;catalogAt=Date.now();
+  catalogAttempted=true;catalogDirty=false;catalogAt=Date.now();
   const epoch=catalogEpoch,identity=request.token,controller=new AbortController(),timeout=setTimeout(()=>controller.abort(),12000);
   const task=(async()=>{
    try{
@@ -123,7 +124,7 @@ function configure(config){
     if(JSON.stringify(next)!==JSON.stringify(catalog)){catalog=next;signature='';sync();render();}
    }catch(_){/* Retain the last same-session catalog; actual authorized roster stays usable. */}
    finally{clearTimeout(timeout);}
-  })();catalogTask=task;try{await task}finally{if(catalogTask===task)catalogTask=null;}
+  })();catalogTask=task;try{await task}finally{if(catalogTask===task){catalogTask=null;if(catalogDirty&&doc.visibilityState!=='hidden')void refreshCatalog();}}
  }
  function render(){config.render?.();win.dispatchEvent(new CustomEvent('p79:org-filter',{detail:{system:config.system,selection:{...selection}}}))}
  function mount(){
@@ -152,12 +153,12 @@ function configure(config){
   const people=getPeople(),s=session();
   lookup=index(people);
   const who=s?key(s.empId)+'|'+norm(s.adminRole||s.role)+'|'+String(sessionStorage.getItem('port79_user_token')||sessionStorage.getItem('port79_admin_token')||''):'';
-  if(viewer!==who){viewer=who;clear();catalog=[];catalogAttempted=false;catalogAt=0;catalogEpoch++;catalogTask=null}
+  if(viewer!==who){viewer=who;clear();catalog=[];catalogAttempted=false;catalogAt=0;catalogEpoch++;catalogTask=null;catalogDirty=false}
   if(!s){if(bar){bar.hidden=true;for(const el of bar.querySelectorAll('[data-org-level]'))el.replaceChildren();bar.querySelector('[data-org-summary]').textContent=''}return}
   mount();if(!bar)return;bar.hidden=false;
   const supplied=config.choices?.()||{};
   const choices={...supplied,jobTitles:jobTitleOptions(supplied.jobTitles,fullCatalogAllowed()?catalog:[])};
-  if(!catalogAttempted)void refreshCatalog();
+  if(!catalogAttempted||catalogDirty)void refreshCatalog();
   const next=JSON.stringify([selection,choices,people.map(e=>[norm(e.name||e.employeeName||e.empName),...filterLevels.map(([k])=>filterValue(e,k))])]);
   if(next===signature)return;signature=next;
   for(const [kind,label]of filterLevels){
@@ -185,7 +186,7 @@ function configure(config){
  sync();
  if(doc.readyState==='loading')doc.addEventListener('DOMContentLoaded',sync,{once:true});
  const timer=setInterval(()=>{if(doc.visibilityState!=='hidden')sync()},1500);
- win.addEventListener('focus',()=>{if(Date.now()-catalogAt>=60000)void refreshCatalog(true)});
+ win.addEventListener('focus',()=>{if(catalogDirty||!catalogAttempted||Date.now()-catalogAt>=60000)void refreshCatalog(true)});
  win.addEventListener('storage',event=>{if(event.key==='p79_hr_org_options_changed_v1')void refreshCatalog(true)});
  win.addEventListener('pagehide',()=>clearInterval(timer),{once:true});
  return context;
