@@ -3,7 +3,7 @@ const assert=require('node:assert/strict');
 // Actual candidate HTML, scripts, login, renderer and cross-tab refresh handler.
 // Only synthetic read endpoints and a synthetic successful-write notification.
 // Never send real requests to GAS and never authorize a write.
-async function verifyScheduleUi(browser,server){
+async function verifyScheduleUi(browser,server,manual=false){
  const ctx=await browser.newContext({serviceWorkers:'block',acceptDownloads:false,timezoneId:'Asia/Taipei'});
  try{
   await ctx.route('**/*',r=>{
@@ -11,9 +11,14 @@ async function verifyScheduleUi(browser,server){
    return new URL(q.url()).origin===server.origin&&['GET','HEAD'].includes(q.method())?r.continue():r.abort('blockedbyclient');
   });
   await ctx.routeWebSocket('**/*',ws=>ws.close());
-  await ctx.addInitScript(()=>{
-   const token='QA-ISOLATED-SCHEDULE-VIEW';
+  await ctx.addInitScript(({manual})=>{
+   const attendancePage=manual&&location.pathname.includes('/attendance/');
+   const token=attendancePage?'QA-ISOLATED-ATTENDANCE-WRITE':'QA-ISOLATED-SCHEDULE-VIEW';
    sessionStorage.setItem('port79_admin_token',token);
+   if(attendancePage){
+    sessionStorage.setItem('admin_session',JSON.stringify({empId:'QA-ADMIN',name:'測試管理員',adminRole:'superadmin',systemPermissions:{attendance:'manage'},sso:true}));
+    sessionStorage.setItem('aqc_admin_logged_in','1');sessionStorage.setItem('aqc_admin_id','QA-ADMIN');sessionStorage.setItem('aqc_admin_role','superadmin');sessionStorage.setItem('port79_gc_superadmin_token',token);sessionStorage.setItem('port79_sso_verified','1');
+   }
    const native=window.fetch.bind(window),calls=[];
    Object.defineProperty(window,'__qaScheduleCalls',{value:calls});
    const people=[
@@ -23,6 +28,11 @@ async function verifyScheduleUi(browser,server){
    const punch=(id,p,status,timeStr)=>({id,empId:p.empId,attNo:p.attNo,name:p.name,status,timeStr});
    const pair=(id,p,a,b)=>{const i=punch(id+'-I',p,'上班簽到',a),o=punch(id+'-O',p,'下班簽退',b);i.v5PairTargetId=o.id;o.v5PairTargetId=i.id;return[i,o]};
    const config={hrOrgOptionsV1:{departments:['測試單位一','測試單位二'],units:['QA-A1','QA-B1'],jobTitles:['ARMG','AQC']},hrOrgOptionsV2:{headquarters:[],divisions:[],offices:[],sections:['QA-A1','QA-B1'],hiddenJobTitles:[]}};
+   const manualRecords=()=>[punch('QA-ORIGINAL-IN',people[0],'上班簽到','2026/10/01 08:00:17'),...pair('Z',people[1],'2026/10/01 08:00:17','2026/10/01 15:51:23'),...JSON.parse(localStorage.getItem('qa-schedule-manual-added')||'[]')];
+   if(attendancePage){
+    localStorage.setItem('sp_employees_v5',JSON.stringify(people));
+    localStorage.setItem('sp_records_v5',JSON.stringify(manualRecords()));
+   }
    window.fetch=async(input,init)=>{
     const u=new URL(typeof input==='string'||input instanceof URL?String(input):input.url,location.href);
     const method=String(init?.method||input?.method||'GET').toUpperCase();
@@ -31,20 +41,40 @@ async function verifyScheduleUi(browser,server){
     const action=u.searchParams.get('action')||'',month=u.searchParams.get('month')||'';
     calls.push({action,method,month});
     const reply=(data,status=200)=>new Response(JSON.stringify(data),{status,headers:{'Content-Type':'application/json'}});
-    if(method!=='GET'||!['token','gcToken','adminToken','userToken'].some(k=>u.searchParams.get(k)===token))return reply({ok:false,error:'QA read-only / synthetic token required'},403);
-    if(action==='gcGetSyncMeta'||action==='getSessionMeta')return reply({ok:true,empId:'QA-VIEWER',name:'測試查看者',adminRole:'admin',systemPermissions:{schedule:'view',attendance:'view',hr:'view'}});
+    if(method!=='GET'){
+     // Accept ONLY the exact synthetic manual punch, never a roster or bulk write.
+     let body;try{body=JSON.parse(String(init?.body||''))}catch(e){return reply({ok:false,error:'QA unsupported body',retryable:false},403)}
+     const record=body?.record;
+     if(!attendancePage||method!=='POST'||body?.token!==token||body.action!=='addRecord'||
+        record?.empId!=='QA-A'||String(record.attNo)!=='9001'||record.status!=='下班簽退'||
+        !/^2026[/-]10[/-]01 16:00(?::00)?$/.test(String(record.timeStr))||record.source!=='manual-admin'||
+        (body.replaceIds||[]).length||record.id==null)
+      return reply({ok:false,error:'QA write outside explicit fixture contract',retryable:false},403);
+     const previous=JSON.parse(localStorage.getItem('qa-schedule-manual-added')||'[]');
+     if(previous.some(r=>String(r.id)!==String(record.id)))return reply({ok:false,error:'QA only one supplemental record allowed',retryable:false},403);
+     localStorage.setItem('qa-schedule-manual-added',JSON.stringify([{...record}]));
+     return reply({ok:true,id:record.id,deltaSeq:1});
+    }
+    const authenticated=['token','gcToken','adminToken','userToken'].some(k=>u.searchParams.get(k)===token);
+    // The candidate attendance core read has no token in its legacy URL.
+    // Permit that specific read only inside this synthetic attendance tab.
+    if(!authenticated&&!(attendancePage&&['getAttendanceCoreData','getData'].includes(action)))return reply({ok:false,error:'QA synthetic token required'},403);
+    if(action==='gcGetSyncMeta'||action==='getSessionMeta')return reply(attendancePage?{ok:true,empId:'QA-ADMIN',name:'測試管理員',adminRole:'superadmin',systemPermissions:{attendance:'manage'}}:{ok:true,empId:'QA-VIEWER',name:'測試查看者',adminRole:'admin',systemPermissions:{schedule:'view',attendance:'view',hr:'view'}});
+    if(attendancePage&&action==='getAttendanceEmployeeMaster')return reply({ok:true,employees:people,config});
+    if(attendancePage&&['getAttendanceCoreData','getData'].includes(action))return reply({ok:true,month:month||'2026-10',employees:people,config,records:manualRecords(),leaveRecords:[],availableMonths:['2026-10']});
     if(action==='hrGetOrgOptions'||action==='getData')return reply({ok:true,config,employees:people});
     if(action==='scheduleGetEditLock')return reply({ok:true,locked:false,mine:false});
     if(action==='getScheduleDataSecure')return reply({ok:true,month,employees:people,scheduleGroups:['A組','B組'],leaveRecords:[],leaveCoverAssignments:[],schedules:people.map(p=>({empId:p.empId,month,role:p.jobTitle,group:p.group,schedule:{[month+'-01']:'休',__personnel:{role:p.jobTitle,group:p.group,groupExplicit:true,lockType:'FIXED_LOCKED'}}}))});
     if(action==='getScheduleAttendanceState')return reply({ok:true,today:'2026-10-04',activeEmpIds:[]});
-    if(action==='getAttendanceMainDirect'||action==='getAttendanceMonthRaw'){
+    if(['getAttendanceMainDirect','getAttendanceMonthRaw','getAttendanceMonthData'].includes(action)){
+     if(manual)return reply({ok:true,month,records:month==='2026-10'?manualRecords():[],availableMonths:['2026-10']});
      const corrected=localStorage.getItem('qa-schedule-fixture-corrected')==='1';
      const records=month==='2026-10'?[...(corrected?pair('R',people[0],'2026/10/02 00:00:17','2026/10/02 07:51:23'):[...pair('X',people[0],'2026/10/01 23:40:00','2026/10/02 01:00:00'),...pair('Y',people[0],'2026/10/01 23:36:00','2026/10/02 02:00:00')]),...pair('Z',people[1],'2026/10/01 08:00:17','2026/10/01 15:51:23')]:[];
      return reply({ok:true,month,records});
     }
     return reply({ok:false,error:'QA endpoint not implemented'},403);
    };
-  });
+  },{manual});
   const page=await ctx.newPage();
   await page.clock.setFixedTime(new Date('2026-10-04T12:00:00+08:00'));
   page.on('dialog',d=>d.dismiss());
@@ -62,9 +92,34 @@ async function verifyScheduleUi(browser,server){
   assert.equal(await cell('QA-B').count(),1);
   // Separate same-origin tab stands in for a confirmed attendance write.
   // This tests the actual storage event listener, not the attendance write UI.
-  const sender=await ctx.newPage();await sender.goto(server.origin+'/__sandbox/');
-  await sender.evaluate(()=>{localStorage.setItem('qa-schedule-fixture-corrected','1');localStorage.setItem('port79_attendance_sync_notice_v1',JSON.stringify({at:Date.now(),month:'2026-10'}));});
-  await page.waitForFunction(()=>document.querySelector('tr[data-p79-drag-emp="QA-A"] td[data-rest-date="2026-10-01"]')?.dataset.displayShift==='晚',null,{timeout:30000});
+  const sender=await ctx.newPage();
+  if(manual){
+   await sender.clock.setFixedTime(new Date('2026-10-04T12:00:00+08:00'));
+   sender.on('dialog',d=>d.dismiss());
+   await sender.goto(server.origin+'/smart-punch/attendance/');
+   await sender.locator('#btnAttendanceAdd').waitFor({state:'visible',timeout:30000});
+   await sender.locator('#btnAttendanceAdd').click();
+   await sender.locator('#addModalJobSelect').selectOption('ARMG');
+   await sender.locator('#addModalEmpSelect').selectOption('QA-A');
+   await sender.locator('#addModalDateInput').fill('2026-10-01');
+   await sender.locator('#addModalTimeHour').selectOption('16');
+   await sender.locator('#addModalTimeMinute').selectOption('00');
+   await sender.locator('[id="btnAddStatus-下班簽退"]').click();
+   assert.equal(await sender.evaluate(()=>localStorage.getItem('port79_attendance_sync_notice_v1')),null,'no fake success notice before clicking save');
+   await sender.locator('#btnConfirmAddRecord').click();
+   await sender.waitForFunction(()=>{
+    const saved=JSON.parse(localStorage.getItem('qa-schedule-manual-added')||'[]');
+    const notice=JSON.parse(localStorage.getItem('port79_attendance_sync_notice_v1')||'null');
+    return saved.length===1&&notice?.action==='addRecord'&&String(notice.id)===String(saved[0].id);
+   },null,{timeout:30000});
+   const stored=await sender.evaluate(()=>JSON.parse(localStorage.getItem('qa-schedule-manual-added')));
+   assert.equal(stored.length,1);assert.equal(stored[0].empId,'QA-A');
+   assert.match(stored[0].timeStr,/^2026[/-]10[/-]01 16:00(?::00)?$/);
+  }else{
+   await sender.goto(server.origin+'/__sandbox/');
+   await sender.evaluate(()=>{localStorage.setItem('qa-schedule-fixture-corrected','1');localStorage.setItem('port79_attendance_sync_notice_v1',JSON.stringify({at:Date.now(),month:'2026-10'}));});
+  }
+  await page.waitForFunction(expected=>document.querySelector('tr[data-p79-drag-emp="QA-A"] td[data-rest-date="2026-10-01"]')?.dataset.displayShift===expected,manual?'早':'晚',{timeout:30000});
   assert.match(await cell('QA-A').getAttribute('title'),/休假日有出勤/);
   assert.equal(await cell('QA-A').locator('select').getAttribute('data-p79-roster-value'),'休');
   assert.equal(await cell('QA-B').getAttribute('data-display-shift'),'早');
@@ -74,8 +129,12 @@ async function verifyScheduleUi(browser,server){
   assert(proof.calls.some(c=>c.action==='getScheduleDataSecure'));
   assert(proof.calls.filter(c=>c.action==='getAttendanceMainDirect'&&c.month==='2026-10').length>=2);
   assert(!proof.calls.some(c=>c.method!=='GET'),'no GAS writes during UI refresh');
+  if(manual){
+   const detail=await page.evaluate(()=>p79ScheduleRestClient().status('2026-10').evidence.actualShiftDetails['QA-A|2026-10-01']);
+   assert(detail.some(r=>r.start==='2026/10/01 08:00:17'),'original clock-in second precision survives supplemental punch');
+  }
   await sender.close();
-  console.log('PASS B-00-05 actual candidate schedule UI: view login, role filter, pending/actual shift cells, cross-tab synthetic attendance notice refresh, counts and original roster preserved; no write.');
+  console.log(manual?'PASS B-00-05 actual attendance manual-add UI: synthetic authenticated addRecord receipt, real cross-tab write notification, schedule shift and counts updated without roster write, original seconds retained.':'PASS B-00-05 actual candidate schedule UI: view login, role filter, pending/actual shift cells, cross-tab synthetic attendance notice refresh, counts and original roster preserved; no write.');
  }finally{await ctx.close()}
 }
 module.exports={verifyScheduleUi};
