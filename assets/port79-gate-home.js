@@ -33,7 +33,7 @@
    role==='admin'&&String(s?.systemPermissions?.history||'none')!=='none'&&fine['vessel.view']===true
   ));
   var url=String(g.sessionStorage?.getItem('port79_gas_url')||'').trim();
-  return {token,allowed,url,stamp:token+'|'+String(s?.empId||s?.id||'')};
+  return {token,allowed,url,stamp:JSON.stringify([token,String(s?.empId||s?.id||''),role,allowed,url])};
  }
  function validateCount(v){
   if(v===null||v===undefined||String(v).trim()==='')return null;
@@ -118,8 +118,8 @@
  }
  async function loadPeriod(){
   var current=updateAuth(),requestId=++generation,range=rangeFor(mode,day);
+  if(!current.allowed||!current.token){setStats(null);status('請登入有權限的帳號查看');return;}
   render();
-  if(!current.allowed||!current.token){status('請登入有權限的帳號查看');return;}
   var missing=periodYears(range).filter(yr=>!memory.has(yr));
   if(!missing.length){render();return;}
   if(!/^https:\/\/script\.google\.com\/macros\/s\/[\w-]+\/exec$/.test(current.url)||!g.P79HistoryRead?.read){
