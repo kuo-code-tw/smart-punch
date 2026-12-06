@@ -13,9 +13,7 @@ function start(mode){
  requireOfflineNamespace();
  if(!Object.hasOwn(MODES,mode))throw Error('Only dev or uat; production mode forbidden');
  const {host,port}=MODES[mode],origin='http://'+host+':'+port;
- const seed=()=>[{id:'QA-IN-1',empId:'QA-001',timeStr:'2026/10/24 08:00:05',status:'上班簽到'},{id:'QA-OUT-1',empId:'QA-001',timeStr:'2026/10/24 16:00:09',status:'下班簽退'}];
- let records=seed();
- const fixture={employees:[{empId:'QA-001',name:'測試員工甲',dept:'測試單位',group:'QA-A'},{empId:'QA-002',name:'測試員工乙',dept:'測試單位',group:'QA-B'}],month:'2026-10'};
+ const store=require('./fixture-store.cjs').createStore(mode);
  const headers={'Content-Security-Policy':CSP,'Cache-Control':'no-store','X-Content-Type-Options':'nosniff','Referrer-Policy':'no-referrer','X-Frame-Options':'DENY','X-P79-Environment':mode};
  const send=(res,status,body,type='application/json; charset=utf-8')=>{res.writeHead(status,{...headers,'Content-Type':type});res.end(type.startsWith('application/json')?JSON.stringify(body):body);};
  const error=(res,status,message)=>send(res,status,{ok:false,error:message,environment:mode,synthetic:true});
@@ -26,20 +24,15 @@ function start(mode){
    const u=new URL(req.url,origin);
    if(u.origin!==origin)return error(res,403,'External target rejected');
    if(u.pathname==='/__sandbox/api'){
-    if(req.method==='GET'&&u.searchParams.get('action')==='fixtureRead')return send(res,200,{ok:true,environment:mode,synthetic:true,...fixture,records});
+    if(req.method==='GET'&&u.searchParams.get('action')==='fixtureRead')return send(res,200,store.view());
     if(req.method!=='POST'||req.headers.origin!==origin)return error(res,403,'Unsupported or cross-origin fixture action');
     if(!String(req.headers['content-type']||'').startsWith('application/json'))return error(res,415,'Only JSON fixture requests');
     let raw='';for await(const chunk of req){raw+=chunk;if(raw.length>8192)return error(res,413,'Fixture payload too large');}
     let data;try{data=JSON.parse(raw)}catch(_){return error(res,400,'Invalid fixture JSON');}
-    if(data.action==='fixtureReset'){records=seed();return send(res,200,{ok:true,synthetic:true,environment:mode});}
-    if(data.action!=='fixtureAddPunch')return error(res,403,'Action not supported in fixture');
-    const r=data.record;
-    if(!r||!/^QA-[A-Z0-9-]+$/.test(String(r.id||''))||!fixture.employees.some(e=>e.empId===r.empId)||!/^2026\/10\/(?:0[1-9]|[12]\d|3[01]) (?:[01]\d|2[0-3]):[0-5]\d:[0-5]\d$/.test(String(r.timeStr||''))||!['上班簽到','下班簽退'].includes(r.status))return error(res,400,'Synthetic fixture identifiers/times required');
-    if(records.some(x=>x.id===r.id))return error(res,409,'Duplicate fixture record');
-    records=[...records,{id:r.id,empId:r.empId,timeStr:r.timeStr,status:r.status}];
-    return send(res,200,{ok:true,synthetic:true,environment:mode});
+    try{return send(res,200,store.mutate(data));}catch(e){return error(res,e.status||500,e.status?e.message:'Fixture calculation failed');}
    }
    if(!['GET','HEAD'].includes(req.method))return error(res,405,'No writes to source preview');
+   if(u.pathname==='/__sandbox/workspace')return send(res,200,fs.readFileSync(path.join(__dirname,'workspace.html')),'text/html; charset=utf-8');
    if(u.pathname==='/__sandbox/'||u.pathname==='/__sandbox'){
     return send(res,200,'<!doctype html><html lang="zh-Hant"><meta charset="utf-8"><title>PORT79 '+mode.toUpperCase()+' 合成資料沙箱</title><h1>PORT79 '+mode.toUpperCase()+'｜合成資料沙箱</h1><p>僅記憶體測試資料；禁止真實帳號、正式 GAS 與正式資料。正式功能預覽尚未完成端點模擬。</p><button id="load">讀取測試考勤</button><button id="add">新增測試打卡</button><pre id="result"></pre><script>const show=async()=>{const r=await fetch("/__sandbox/api?action=fixtureRead");document.querySelector("#result").textContent=JSON.stringify(await r.json(),null,2)};document.querySelector("#load").onclick=show;document.querySelector("#add").onclick=async()=>{await fetch("/__sandbox/api",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({action:"fixtureAddPunch",record:{id:"QA-UI-ADD",empId:"QA-002",timeStr:"2026/10/25 00:00:17",status:"上班簽到"}})});await show()};</script></html>','text/html; charset=utf-8');
    }

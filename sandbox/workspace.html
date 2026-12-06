@@ -1,0 +1,37 @@
+<!doctype html>
+<html lang="zh-Hant"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>PORT79 獨立驗收工作台</title><style>
+*{box-sizing:border-box}body{font:15px system-ui,sans-serif;background:#f4f6f8;color:#172b3b;margin:0}header{padding:24px;background:#12344b;color:white}main{max-width:1100px;margin:auto;padding:24px}nav{display:flex;flex-wrap:wrap;gap:8px}button,input,select{font:inherit;padding:9px;border:1px solid #b4c6d1;border-radius:5px}button{cursor:pointer;background:white}button[aria-current=true],button.primary{background:#176b75;color:white}section{background:white;padding:18px;margin-top:16px;border:1px solid #dce3e8;border-radius:8px;overflow:auto}form{display:flex;flex-wrap:wrap;align-items:end;gap:8px;margin:12px 0}label{display:grid;gap:4px;font-size:13px}table{width:100%;border-collapse:collapse;white-space:nowrap}th,td{text-align:left;border-bottom:1px solid #e4e9ee;padding:9px}th{background:#edf3f5}#notice{color:#994400;min-height:24px}small{color:#526a79}
+</style></head><body><header><h1>PORT79 <span id="env"></span>｜合成資料驗收工作台</h1><p>獨立測試資料；不連正式 GAS。此為測試工作台，不是正式七大系統頁面。</p></header><main>
+<nav id="nav"></nav><section><div>測試月份：2026-10　版本：<span id="revision"></span></div><label>公司範圍 <select id="company"><option value="">全部公司</option><option>QA-A</option><option>QA-B</option></select></label><p id="notice" role="status"></p><h2 id="title"></h2><div id="form"></div><div id="data"></div></section><small>打卡配對及班別推定使用候選版正式 V6 引擎；其他工作台規則僅為合成資料驗收，不代表正式功能已通過。</small></main>
+<script>
+'use strict';
+const $=id=>document.getElementById(id);
+const tabs={hr:'人資管理',attendance:'考勤管理',schedule:'排班管理',leave:'請假及加班',workhours:'工時統計',efficiency:'效率管理',history:'歷史資料'};
+let current='hr',snapshot;
+const element=(tag,text)=>{const x=document.createElement(tag);if(text!=null)x.textContent=String(text);return x};
+function table(rows,columns){const t=element('table'),head=element('tr');for(const [key,label]of columns)head.append(element('th',label));t.append(head);for(const r of rows){const tr=element('tr');for(const [key]of columns)tr.append(element('td',r[key]??''));t.append(tr)}return t}
+function showError(e){$('notice').textContent=String(e.message||e)}
+async function load(){const r=await fetch('/__sandbox/api?action=fixtureRead');snapshot=await r.json();if(!r.ok||!snapshot.synthetic)throw Error('無法載入合成資料');render()}
+async function submit(action,record){$('notice').textContent='';const r=await fetch('/__sandbox/api',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({action,expectedRevision:snapshot.revision,record})});const body=await r.json();if(!r.ok)throw Error(body.error);await load();$('notice').textContent='合成資料已更新'}
+function form(action,fields){const f=element('form');f.dataset.action=action;for(const [key,label,choices,value]of fields){const l=element('label',label),i=element(choices?'select':'input');i.name=key;i.required=true;if(choices){for(const v of choices)i.append(element('option',v));}else i.value=value||'';l.append(i);f.append(l)}const b=element('button','新增／儲存');b.className='primary';b.type='submit';f.append(b);f.onsubmit=e=>{e.preventDefault();const values=Object.fromEntries(new FormData(f));if('minutes'in values)values.minutes=Number(values.minutes);submit(action,values).catch(showError)};return f}
+const cols=(...pairs)=>pairs;
+function render(){
+ $('env').textContent=snapshot.environment.toUpperCase();$('revision').textContent=snapshot.revision;
+ for(const b of $('nav').children)b.setAttribute('aria-current',String(b.dataset.tab===current));
+ $('title').textContent=tabs[current];$('form').replaceChildren();$('data').replaceChildren();
+ const people=snapshot.employees.filter(e=>!$('company').value||e.company===$('company').value);
+ const ids=people.map(e=>e.empId),visible=rows=>rows.filter(r=>ids.includes(r.empId)),person=['empId','測試工號',ids];
+ const d=['date','日期',null,'2026-10-26'];
+ const add=(action,fields)=>{if(ids.length||action==='fixtureAddEmployee')$('form').append(form(action,fields))};
+ const draw=(rows,columns)=>$('data').append(table(rows,columns));
+ if(current==='hr'){add('fixtureAddEmployee',[['empId','測試工號',null,'QA-004'],['name','姓名',null,'測試員工丁'],['attNo','考勤號',null,'9004'],['company','公司',['QA-A','QA-B']],['group','組別',['QA-A1','QA-A2','QA-B1']],['jobTitle','職稱',['ARMG','AQC','F/L']]]);draw(people,cols(['empId','工號'],['name','姓名'],['company','公司'],['dept','單位'],['group','組別'],['jobTitle','職稱']))}
+ if(current==='attendance'){add('fixtureAddPunch',[['id','測試紀錄 ID',null,'QA-NEW-IN'],person,['timeStr','原始時間',null,'2026/10/26 08:00:11'],['status','類型',['上班簽到','下班簽退']]]);draw(visible(snapshot.sessions),cols(['empId','工號'],['workDate','工日'],['actualDate','實際日期'],['inTime','簽到'],['outTime','簽退'],['status','狀態'],['actualShift','實際班別']))}
+ if(current==='schedule'){add('fixtureSetRoster',[person,d,['shift','原排班',['早','中','晚','休','例','國']]]);draw(visible(snapshot.calendar).filter(r=>r.date>='2026-10-24'&&r.date<='2026-10-27'),cols(['empId','工號'],['date','日期'],['originalShift','原排班'],['actualShift','實際班別'],['display','核對結果']))}
+ if(current==='leave'){add('fixtureAddLeave',[['id','請假 ID',null,'QA-LEAVE-1'],person,d,['type','假別',['年假','事假','病假']]]);add('fixtureAddOvertime',[['id','加班 ID',null,'QA-OT-1'],person,d,['category','類別',['延','休','例','國']],['minutes','分鐘',null,'120']]);draw(visible(snapshot.leave),cols(['id','請假單'],['empId','工號'],['date','日期'],['type','假別'],['status','狀態']));draw(visible(snapshot.overtime),cols(['id','加班單'],['empId','工號'],['date','日期'],['category','類別'],['minutes','申報分鐘'],['status','狀態']))}
+ if(current==='workhours')draw(visible(snapshot.workhours),cols(['empId','工號'],['pairedSessions','已配對班次'],['workedMinutes','實際分鐘（不含薪資換算）']));
+ if(current==='efficiency')draw(snapshot.vessels,cols(['id','模擬工作編號'],['name','船舶'],['completionMonth','完工月份'],['moves','模擬貨櫃數']));
+ if(current==='history'){draw(visible(snapshot.records),cols(['id','原始打卡 ID'],['empId','工號'],['timeStr','原始時間'],['status','類型']));draw(snapshot.audit.filter(r=>!$('company').value),cols(['revision','版本'],['action','操作'],['id','識別碼']))}
+}
+for(const [key,label]of Object.entries(tabs)){const b=element('button',label);b.dataset.tab=key;b.onclick=()=>{current=key;$('notice').textContent='';render()};$('nav').append(b)}
+$('company').onchange=render;load().catch(showError);
+</script></body></html>
