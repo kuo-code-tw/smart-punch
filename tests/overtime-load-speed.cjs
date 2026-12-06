@@ -18,11 +18,11 @@ const timestampStart=html.indexOf('function p79DirectAttendanceTimestamp('),time
 assert(timestampStart>=0&&timestampEnd>timestampStart);
 vm.runInContext(html.slice(timestampStart,timestampEnd),calc);
 // Real full-master resolution and authorized scope: never relabel an explicit outside ID.
-const scopeInput=[punches[0],{id:'unknown',empId:'UNKNOWN',attNo:'1'},{id:'outside',empId:'OUTSIDE',attNo:'1'},{id:'conflict',empId:'AP1',attNo:'9'},{id:'legacy',attNo:'1'}];
+const scopeInput=[punches[0],{id:'unknown',empId:'UNKNOWN',attNo:'999'},{id:'legacy-id',empId:'FORMER-AP1',attNo:'1'},{id:'outside',empId:'OUTSIDE',attNo:'1'},{id:'conflict',empId:'AP1',attNo:'9'},{id:'legacy',attNo:'1'}];
 const original=JSON.stringify(scopeInput);
 const scoped=calc.p79WorkOvertimeScopedPunches(scopeInput,new Set(['AP1']));
-assert.deepEqual(Array.from(scoped,r=>r.id),['IN','legacy']);
-assert.equal(scoped[1].empId,'AP1');
+assert.deepEqual(Array.from(scoped,r=>r.id),['IN','legacy-id','legacy']);
+assert.equal(scoped[1].empId,'AP1');assert.equal(scoped[2].empId,'AP1');
 assert.equal(JSON.stringify(scopeInput),original,'read-only scope must not alter history');
 calc.employees.push({empId:'DUP',attNo:'1',name:'重複考勤號'});
 assert.equal(calc.p79WorkOvertimeScopedPunches([{id:'ambiguous',attNo:'1'}],new Set(['AP1'])).length,0);

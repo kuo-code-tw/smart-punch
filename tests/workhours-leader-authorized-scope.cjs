@@ -18,10 +18,12 @@ const resolverStart=html.indexOf('        function p79WorkhoursDisplayPairingRow
 assert(resolverStart>=0&&resolverEnd>resolverStart);
 const scCtx={employees:[{empId:'LEADER-ADMIN',attNo:'101'},{empId:'DENIED',attNo:'102'}]};
 vm.createContext(scCtx);vm.runInContext(html.slice(resolverStart,resolverEnd)+'\n'+sc,scCtx);
-const scopeRows=[{id:'allowed',empId:'LEADER-ADMIN',attNo:'101'},{id:'denied',empId:'DENIED',attNo:'101'},{id:'unknown',empId:'UNKNOWN',attNo:'101'},{id:'conflict',empId:'LEADER-ADMIN',attNo:'102'},{id:'legacy',attNo:'101'},{id:'marked',empId:'LEADER-ADMIN',__p79PairIdentity:'conflict'}];
+const scopeRows=[{id:'allowed',empId:'LEADER-ADMIN',attNo:'101'},{id:'denied',empId:'DENIED',attNo:'101'},{id:'unknown',empId:'UNKNOWN',attNo:'999'},{id:'legacy-id',empId:'FORMER-LEADER',attNo:'101'},{id:'conflict',empId:'LEADER-ADMIN',attNo:'102'},{id:'legacy',attNo:'101'},{id:'marked',empId:'LEADER-ADMIN',__p79PairIdentity:'conflict'}];
 const scopeBefore=JSON.stringify(scopeRows);
-assert.deepEqual(Array.from(scCtx.p79WorkOvertimeScopedPunches(scopeRows,new Set(['LEADER-ADMIN'])),x=>x.id),['allowed','legacy']);
+assert.deepEqual(Array.from(scCtx.p79WorkOvertimeScopedPunches(scopeRows,new Set(['LEADER-ADMIN'])),x=>x.id),['allowed','legacy-id','legacy']);
 assert.equal(JSON.stringify(scopeRows),scopeBefore,'scope resolution never modifies source attendance');
+scCtx.employees.push({empId:'DUPLICATE',attNo:'101'});
+assert.equal(scCtx.p79WorkOvertimeScopedPunches([{empId:'FORMER-LEADER',attNo:'101'}],new Set(['LEADER-ADMIN'])).length,0,'ambiguous legacy IDs must never inherit scope');
 const people=[
  {empId:'LEADER-ADMIN',name:'領班(管理員)',jobTitle:'領班',dept:'第二事業處',adminRole:'admin',attNo:'101'},
  {empId:'LEADER-STAFF',name:'領班(員工)',jobTitle:'領班',dept:'第三事業處',adminRole:'employee',attNo:'102'},

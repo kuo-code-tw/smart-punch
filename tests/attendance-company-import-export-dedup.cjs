@@ -74,16 +74,17 @@ const attendanceSelected=Array.from(selection.p79SelectAttendanceExportShifts(
  mid,'2026-10','2026-10-02','2026-10-02'));
 a.equal(attendanceSelected.length,2,'attendance export matches work-hours canonical pair');
 a.deepEqual(attendanceSelected.map(r=>r.id),['valid-I','valid-O']);
-for(const html of [work,attendance]) {
- const idx=html.indexOf('async function exportSelectedRecordsExcel()');
- a(idx>=0,'company import export still exists');
- const source=html.slice(idx,idx+8000);
- a(source.includes('const sheetRows = [selectedFields.map(f => f.label)]'),
-  'company-import header and selected field order unchanged');
- a(source.includes('visibleRecords.forEach(r => {'),
-  'each chosen original punch remains one row');
- a(source.includes("if (f.key === 'time') val = formatDateTime(r.timeStr)"),
-  'existing company time column unchanged');
+const workExport=work.slice(work.indexOf('async function exportSelectedRecordsExcel()'),work.indexOf('async function exportSelectedRecordsExcel()')+8000);
+a(workExport.includes('const sheetRows = [selectedFields.map(f => f.label)]'));
+a(workExport.includes('visibleRecords.forEach(r => {'));
+a(workExport.includes("if (f.key === 'time') val = formatDateTime(r.timeStr)"));
+const attendanceExport=attendance.slice(attendance.indexOf('async function exportSelectedRecordsExcel()'),attendance.indexOf('async function exportSelectedRecordsExcel()')+12000);
+a(attendanceExport.includes('await p79PrepareAttendanceExportRows(exportScope.records,selectedFields,companyFilter,identityPool,update,guard)'), 'attendance exporter must use tested row preparation');
+a(attendanceExport.includes('XLSX.utils.aoa_to_sheet(sheetRows)'), 'prepared rows go to the actual Excel writer');
+const prepareAt=attendance.indexOf('        async function p79PrepareAttendanceExportRows('),prepareEnd=attendance.indexOf('\n        }',prepareAt);
+a(prepareAt>=0&&prepareEnd>prepareAt);
+const prepareSource=attendance.slice(prepareAt,prepareEnd+10);
+for(const source of [workExport,prepareSource]){
  a(!source.includes('clockInTime'),'no extra clock-in column added');
  a(!source.includes('clockOutTime'),'no extra clock-out column added');
 }
@@ -112,6 +113,23 @@ vm.runInContext(work.slice(expAt,expEnd+10),exportVm);
 (async()=>{
  await exportVm.exportSelectedRecordsExcel();
  a(saved,'real exporter produced a workbook');
+ // Execute the shipped asynchronous attendance row preparation on the same
+ // actual canonical punches, including permission rejection and guard checks.
+ let guards=0;const denied={...attendanceSelected[0],id:'denied',empId:'DENIED'};
+ const input=[...attendanceSelected,denied],before=JSON.stringify(input);
+ const attendVm={employees:[{empId:'472'}],sysConfig:{adminIds:[]},normalizeAdminIds:x=>x,
+  getAttendanceEmployeeLookupIndex:()=>new Map(),canCurrentAdminViewDataRow:r=>r.id!=='denied',
+  findEmployeeForAttendanceIdentity:r=>({empId:r.empId,attNo:r.attNo,name:'472'}),
+  formatDateTime:v=>v,formatAttendanceLocationDisplay:v=>v,setTimeout,Map,Set,Promise};
+ vm.createContext(attendVm);vm.runInContext(prepareSource,attendVm);
+ const selected=fields.map(f=>({key:f.value,label:f.getAttribute()}));
+ const prepared=await attendVm.p79PrepareAttendanceExportRows(input,selected,'ALL',attendVm.employees,()=>{},()=>guards++);
+ a.deepEqual(Array.from(prepared.sheetRows[0]),['考勤號碼','工號','姓名','打卡時間','出勤狀態']);
+ a.deepEqual(Array.from(prepared.sheetRows.slice(1),r=>[r[3],r[4]]),[['2026/10/02 15:36','上班簽到'],['2026/10/02 23:47','下班簽退']]);
+ a.deepEqual(Array.from(prepared.visibleRecords,r=>r.id),['valid-I','valid-O']);
+ a(guards>=3,'permission guard runs during preparation and after yielding');
+ await a.rejects(attendVm.p79PrepareAttendanceExportRows(input,selected,'ALL',attendVm.employees,()=>{},()=>{throw Error('scope changed')}),/scope changed/);
+ a.equal(JSON.stringify(input),before,'attendance export does not modify raw punches');
  a.deepEqual(Array.from(saved.wb.sheet.rows[0]),['考勤號碼','工號','姓名','打卡時間','出勤狀態']);
  a.equal(saved.wb.sheet.rows.length,3,'one selected IN and one selected OUT, not four rows');
  a.deepEqual(Array.from(saved.wb.sheet.rows.slice(1),r=>[r[3],r[4]]),

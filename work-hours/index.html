@@ -14244,9 +14244,14 @@ async function p79ExportOvertimeComparison(printMode){
             // Resolve with the FULL HR master before applying the authorized
             // work-hours scope, so a known out-of-scope ID or conflict never
             // becomes visible through another employee's attendance number.
+            // Legacy punches may carry a retired employee ID. Preserve the existing
+            // full-master unique attendance-number reconciliation for those rows.
+            // An explicit CURRENT master ID outside the granted scope is never
+            // remapped; ambiguous numbers and conflicts remain excluded below.
+            const knownIds=new Set((Array.isArray(employees)?employees:[]).map(e=>String(e?.empId||'').trim().toUpperCase()).filter(Boolean));
             const candidates=(Array.isArray(raw)?raw:[]).filter(record=>{
                 const explicitId=String(record?.empId||'').trim().toUpperCase();
-                return record&&(!explicitId||visibleIds.has(explicitId));
+                return record&&(!explicitId||!knownIds.has(explicitId)||visibleIds.has(explicitId));
             });
             return p79WorkhoursDisplayPairingRows(candidates).filter(record=>record&&
                 !record.__p79PairIdentity&&visibleIds.has(String(record.empId||'').trim().toUpperCase()));
