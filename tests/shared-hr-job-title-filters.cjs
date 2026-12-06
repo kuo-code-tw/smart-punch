@@ -19,7 +19,7 @@ assert.equal(api.matches({empId:'E2'},{jobTitles:'組長'},api.index(people)),tr
 assert.equal(api.matches({empId:'OUTSIDE'},{jobTitles:'組長'},api.index(people)),false);
 assert.equal(api.matches({empId:'E2'},{sections:'甲單位',jobTitles:'組長'},api.index(people)),false);
 for(const page of ['attendance','work-hours','leave','aqc-efficiency','schedule','hr','history-data']){
- const html=read(page+'/index.html');assert.ok(html.includes('port79-org-context.js?v=20261206-hr-catalog-v1'),page);
+ const html=read(page+'/index.html');const expectedVersion=page==='history-data'?'20261206-hr-catalog-v1':'20261206-hr-hidden-v2';assert.ok(html.includes('port79-org-context.js?v='+expectedVersion),page);
 }
 for(const page of ['attendance','work-hours','leave','aqc-efficiency'])assert.match(read(page+'/index.html'),/catalogRequest:\(\)=>\(\{gasUrl:/);
 assert.match(read('hr/index.html'),/localStorage\.setItem\('p79_hr_org_options_changed_v1'/);
@@ -28,7 +28,9 @@ assert.match(read('history-data/index.html'),/historical:true,people:\(\)=>histo
 assert.match(read('attendance/index.html'),/\[\.\.\.scopedRows\.map\(row=>row\.jobTitle\),\.\.\.rosterJobs\]/);
 assert.match(read('work-hours/index.html'),/p79WorkhoursEligibleEmployees\(\):\[\]/);
 assert.match(read('leave/index.html'),/jobTitleChoices\?\.\(rawJobs,!dept\)/);
-assert.match(source,/if\(doc\.visibilityState==='hidden'\|\|catalogTask\)return/);
+assert.match(source,/if\(doc\.visibilityState==='hidden'\)return false/);
+assert.match(source,/if\(catalogTask\)return catalogTask/);
+assert.match(source,/catalogCredentials\(\)\?\.scope!==scope/);
 assert.match(source,/!config\.historical/);
 assert.match(source,/if\(epoch!==catalogEpoch/);
 assert.match(source,/catalogDirty&&doc\.visibilityState/);

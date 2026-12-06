@@ -64,7 +64,8 @@ assert(hr.includes("getValue(e,'sections')"),'HR dashboard grouping uses canonic
 assert(!hr.includes("||e.section||e.unit||'未設定單位'"),'canonical empty unit must not silently fall back');
 for(const file of ['leave','schedule','aqc-efficiency','hr','history-data']){
  const page=fs.readFileSync(file+'/index.html','utf8');
- assert(page.includes('port79-org-context.js?v=20261206-hr-catalog-v1'),file+' loads shared organization helper');
+ const expectedVersion=file==='history-data'?'20261206-hr-catalog-v1':'20261206-hr-hidden-v2';
+ assert(page.includes('port79-org-context.js?v='+expectedVersion),file+' loads the intended shared organization helper (historical snapshot unchanged)');
  assert(page.includes('org=20261112-unit-source-v2'),file+' retains shared hierarchy reader');
 }
 console.log('PASS hierarchy values, restored authorized filters across systems, live organization lookup and cache-busting script references');
