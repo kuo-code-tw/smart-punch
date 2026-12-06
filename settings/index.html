@@ -197,6 +197,9 @@ try{
  var meta=await cloudGet('getSessionMeta');
  if(!cloudSettingsAllowed(meta))throw Error('超級管理員身分已失效，禁止變更全系統設定');
  var latest=await cloudGet('hrGetOrgOptions');if(!latest.config||typeof latest.config!=='object')throw Error('無法確認雲端原始設定，已取消儲存');
+ if(JSON.stringify(normalized(safeSettings(latest.config)).punchReminder)!==JSON.stringify(previous.punchReminder))throw Error('其他管理員已修改漏打卡提醒，請重新讀取設定');
+ if(JSON.stringify(normalized(safeSettings(latest.config)).specialOvertimePriority)!==JSON.stringify(previous.specialOvertimePriority))throw Error('其他管理員已修改特殊日加班判定，請重新讀取設定');
+ if(JSON.stringify(normalizeSpecial(safeSettings(latest.config).specialWorkTimes))!==JSON.stringify(previous.specialWorkTimes))throw Error('其他管理員已修改特殊日時間，請重新讀取設定後再儲存');
  // Compare all editable shared settings, not just selected fields. Preserve unrelated keys.
  if(JSON.stringify(normalized(safeSettings(latest.config)))!==JSON.stringify(previous)||
     idleFromConfig(latest.config)!==idleFromConfig(cloud))
