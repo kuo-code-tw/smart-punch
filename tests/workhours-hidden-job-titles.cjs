@@ -3,7 +3,7 @@ const assert=require('node:assert/strict'),fs=require('node:fs'),vm=require('nod
 const html=fs.readFileSync('work-hours/index.html','utf8');
 const ui=fs.readFileSync('assets/port79-workhours-hidden-job-ui.js','utf8');
 const policy=fs.readFileSync('assets/port79-hidden-job-titles.js','utf8');
-for(const asset of ['port79-hidden-job-titles.js?v=20261117-hr-hidden-v1','port79-workhours-hidden-job-ui.js?v=20261117-hr-filter-v1'])
+for(const asset of ['port79-hidden-job-titles.js?v=20261206-hr-hidden-v2','port79-workhours-hidden-job-ui.js?v=20261206-hr-hidden-v2','port79-org-context.js?v=20261206-hr-hidden-v2'])
  assert(html.includes(asset),'work-hours must load production HR hidden-title UI policy');
 assert(html.indexOf('port79-hidden-job-titles.js')<html.indexOf('port79-workhours-hidden-job-ui.js'),'HR policy first');
 assert(html.includes('p79WorkhoursRosterForVisibility'),'read only original HR employee roster');
@@ -63,6 +63,17 @@ assert.equal(api.eligiblePersonOption({value:'UNKNOWN',label:'未核對的紀錄
  'never infer hidden status of unrelated historical record');
 root.Port79JobTitleVisibility.managementFilters=()=>true;
 assert.deepEqual(JSON.parse(JSON.stringify(api.desiredOptions('person',employeeOptions,people))),employeeOptions);
+// Shared HR policy must hide only title choices, even in management mode.
+root.p79OrgScope={jobTitlePolicyReady:()=>true};
+root.Port79JobTitleVisibility.ready=()=>status==='ready';
+assert.deepEqual(JSON.parse(JSON.stringify(api.desiredOptions('job',options,people))).map(x=>x.value),['ALL','司機']);
+assert.deepEqual(JSON.parse(JSON.stringify(api.desiredOptions('person',employeeOptions,people))),employeeOptions,'shared policy preserves all authorized personnel');
+status='loading';
+assert.deepEqual(JSON.parse(JSON.stringify(api.desiredOptions('job',options,people))).map(x=>x.value),['ALL']);
+assert.deepEqual(JSON.parse(JSON.stringify(api.desiredOptions('person',employeeOptions,people))),employeeOptions);
+status='ready';hidden=[];
+assert.deepEqual(JSON.parse(JSON.stringify(api.desiredOptions('job',options,people))),options,'restored titles return');
+delete root.p79OrgScope;
 assert(html.includes('window.p79AuthorizedManagementFilters=')&&html.includes('canReadAdminCloudData()&&hasValidHomepageAdminSession()'));
 assert(html.includes('adminFilters=20261130-v1'));
 assert(html.includes('id="overtimeDeptFilter"'),'unit filter remains');
