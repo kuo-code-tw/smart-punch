@@ -2204,7 +2204,7 @@ html.dark body[data-p79-system="attendance"] #adminRecordsTableBody tr td[data-p
                 <p class="text-[11px] text-slate-500 mt-2">日期範圍套用考勤紀錄；排班表使用與排班系統相同的整月欄位（工號、姓名、職稱、組別、排班屬性及當月每日班別）。跨月班次保留原始打卡時間。</p>
             </div>
 
-            <label class="flex items-center gap-3 rounded-xl border border-indigo-100 p-3 text-sm"><input id="exportPreferCache" type="checkbox" checked class="w-4 h-4">優先使用本機快取（含已連接的電腦資料夾）</label>
+            <label class="flex items-center gap-3 rounded-xl border border-indigo-100 p-3 text-sm"><input id="exportPreferCache" type="checkbox" checked class="w-4 h-4">優先使用本機快取（單獨匯出考勤；合併正式排班使用最新雲端資料）</label>
             <p class="text-[11px] text-slate-500">勾選後考勤優先使用通過完整性及異動檢查的本機快取，缺少才向雲端讀取。若同時匯出排班，正式班表仍讀取最新雲端資料；考勤快取時間將另列於工作表。若需兩者皆為最新資料，請取消勾選。</p>
             <label class="flex items-center gap-3 rounded-xl border border-indigo-100 p-3 text-sm"><input id="exportIncludeSchedule" type="checkbox" class="w-4 h-4">一併匯出正式排班表（直接採用排班系統完整時段班表）</label>
             <div class="flex flex-wrap items-center justify-between gap-2">
@@ -23041,7 +23041,12 @@ function p79EmployeeDateEligible(emp,date) {
                 const allowed=new Set(allowedIds.map(id=>String(id).trim().toUpperCase()));
                 const days=new Date(Number(month.slice(0,4)),Number(month.slice(5)),0).getDate();
                 const headers=['工號','姓名','職稱','組別','排班屬性',...Array.from({length:days},(_,i)=>String(i+1))];
-                if(JSON.stringify(report.headers)!==JSON.stringify(headers)||report.rows.some(row=>!allowed.has(String(row['工號']).trim().toUpperCase())||headers.some(h=>!Object.prototype.hasOwnProperty.call(row,h))))throw Error('正式排班匯出欄位或人員範圍不符');
+                const seen=new Set();
+                if(JSON.stringify(report.headers)!==JSON.stringify(headers)||report.rows.some(row=>{
+                    const id=String(row?.['工號']||'').trim().toUpperCase();
+                    if(!id||!allowed.has(id)||seen.has(id)||headers.some(h=>!Object.prototype.hasOwnProperty.call(row,h)))return true;
+                    seen.add(id);return false;
+                }))throw Error('正式排班匯出欄位或人員範圍不符');
                 return report;
             }finally{
                 clearTimeout(timer);clearInterval(poll);frame.remove();
@@ -23152,9 +23157,27 @@ function p79EmployeeDateEligible(emp,date) {
             const dateLabel=start+'_'+end;
             const includeSchedule=document.getElementById('exportIncludeSchedule')?.checked===true;
             if(includeSchedule&&!p79RequireScheduleExport())return;
-            const preferCache=document.getElementById('exportPreferCache')?.checked!==false,sources=[];
+            // A combined workbook must use the same current official source
+            // for attendance and roster, not a stale cached punch snapshot.
+            const cacheRequested=document.getElementById('exportPreferCache')?.checked!==false;
+            const preferCache=!includeSchedule&&cacheRequested,sources=[];
+            const rosterIds=()=>[...new Set(getAdminAttendanceEmployees()
+                .filter(emp=>canCurrentAdminViewDataRow(emp))
+                .map(emp=>String(emp.empId||'').trim().toUpperCase())
+                .filter(id=>id&&id!=='ADMIN'&&(companyFilter==='ALL'||(id.match(/^([A-Z]+)/)?.[1]||'')===companyFilter)))].sort();
+            const requestedRosterIds=includeSchedule?rosterIds():[];
+            const selectionKey=()=>JSON.stringify([
+                document.getElementById('exportCompanyFilter')?.value||'ALL',
+                document.getElementById('exportAttendanceMonth')?.value||'',
+                document.getElementById('exportAttendanceStart')?.value||'',
+                document.getElementById('exportAttendanceEnd')?.value||'',
+                document.getElementById('exportIncludeSchedule')?.checked===true,
+                document.getElementById('exportPreferCache')?.checked!==false,
+                Array.from(document.querySelectorAll('.export-field-checkbox')).filter(cb=>cb.checked).map(cb=>[cb.value,cb.getAttribute('data-label')])
+            ]);
+            const requestedSelection=selectionKey();
             const exportCredential=getAttendanceEmployeeMasterToken(),exportViewer=window.Port79DataCache?.viewerKey?.(),exportScopeKey=JSON.stringify(window.p79OrgScope?.selection?.()||{}),exportSuper=isCurrentViewerSuperAdmin(),exportLoggedIn=isAdminLoggedIn;
-            const guard=()=>{if(exportCredential!==getAttendanceEmployeeMasterToken()||exportViewer!==window.Port79DataCache?.viewerKey?.()||exportScopeKey!==JSON.stringify(window.p79OrgScope?.selection?.()||{})||exportSuper!==isCurrentViewerSuperAdmin()||exportLoggedIn!==isAdminLoggedIn||!requireAdminAction('attendanceExport','匯出考勤')||(includeSchedule&&!p79RequireScheduleExport()))throw Error('登入、權限或篩選條件已變更，請重新匯出');};
+            const guard=()=>{if(exportCredential!==getAttendanceEmployeeMasterToken()||exportViewer!==window.Port79DataCache?.viewerKey?.()||exportScopeKey!==JSON.stringify(window.p79OrgScope?.selection?.()||{})||exportSuper!==isCurrentViewerSuperAdmin()||exportLoggedIn!==isAdminLoggedIn||requestedSelection!==selectionKey()||!requireAdminAction('attendanceExport','匯出考勤')||(includeSchedule&&(!p79RequireScheduleExport()||JSON.stringify(requestedRosterIds)!==JSON.stringify(rosterIds()))))throw Error('登入、權限或篩選條件已變更，請重新匯出');};
             const readOptions={preferCache,sources,start,end,onMonth:(key,count)=>update('已讀取 '+key+'：'+count+' 筆（'+(sources.find(item=>item.month===key)?.source||'考勤')+'），正在準備其餘資料…'),onPairing:count=>update('正在建立跨日考勤配對：'+count+' 筆原始打卡…'),onFallback:(key,reason)=>update(key+' '+reason+'…')};
             update((preferCache?'正在優先讀取本機快取，缺少資料才讀取雲端：':'正在讀取雲端最新資料：')+exportMonth+' 考勤'+(includeSchedule?'與排班':'')+'（連線逾時會顯示錯誤，不會無限等待）…');
             let [exportScope]=await Promise.all([
@@ -23194,10 +23217,9 @@ function p79EmployeeDateEligible(emp,date) {
             XLSX.utils.book_append_sheet(workbook, worksheet, '考勤紀錄');
             if(includeSchedule){
                 update('正在讀取排班系統最新正式班表（整月、完整加班時段）…');
-                const people=getAdminAttendanceEmployees().filter(emp=>companyFilter==='ALL'||String(emp.empId||'').toUpperCase().startsWith(companyFilter));
-                if(!requireAdminAction('attendanceExport','匯出考勤')||!p79RequireScheduleExport())return;
-                const report=await p79ReadOfficialRosterExport(exportMonth,people.map(emp=>emp.empId));
-                if(!requireAdminAction('attendanceExport','匯出考勤')||!p79RequireScheduleExport())return;
+                guard();
+                const report=await p79ReadOfficialRosterExport(exportMonth,requestedRosterIds);
+                guard();
                 const scheduleSheet=XLSX.utils.json_to_sheet(report.rows,{header:report.headers,skipHeader:false});
                 scheduleSheet['!cols']=[16,12,12,10,14,...Array(report.headers.length-5).fill(6)].map(wch=>({wch}));
                 for(const note of report.notes){
