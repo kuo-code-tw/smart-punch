@@ -1309,7 +1309,7 @@ body.p79-work-hours-page #attendanceStatsCompactTable{
 }
 </style>
 <link rel="stylesheet" href="../assets/port79-org-context.css?v=20261112-unified-v1">
-<script src="../assets/port79-org-context.js?v=20261112-unified-v1"></script>
+<script src="../assets/port79-org-context.js?v=20261206-hr-catalog-v1"></script>
 <script defer src="../assets/port79-hover-notes.js?v=20261125-hover-v1"></script>
 <style id="p79-overtime-remove-redundant-labels-20261127">
 #adminContentOvertime .p79-overtime-compact-first{grid-template-areas:"actions actions" "filters filters"!important}
@@ -10340,7 +10340,9 @@ async function loadAttendanceCoreSyncData(showMessage = false) {
             const currentJobTitle = jobTitleSelect.value || 'ALL';
             const currentEmp = empSelect.value || 'ALL';
             const departmentRows = getVisibleLeaveFilterRows().filter(row => dept === 'ALL' || row.dept === dept);
-            const jobTitles = [...new Set(departmentRows.map(row => row.jobTitle).filter(Boolean))].sort((a, b) => a.localeCompare(b, 'zh-Hant'));
+            const rosterJobs=typeof getAdminVisibleEmployees==='function'?getAdminVisibleEmployees().filter(e=>dept==='ALL'||String(e.dept||'一般')===dept).map(e=>String(e.jobTitle||e.deptDetail||'').trim()):[];
+            const rawJobs=[...new Set([...departmentRows.map(row=>row.jobTitle),...rosterJobs].filter(Boolean))].sort((a,b)=>a.localeCompare(b,'zh-Hant'));
+            const jobTitles=typeof window!=='undefined'&&window.p79OrgScope?.jobTitleChoices?window.p79OrgScope.jobTitleChoices(rawJobs,dept==='ALL'):rawJobs;
             jobTitleSelect.innerHTML = '<option value="ALL">全部職稱</option>' + jobTitles.map(value => `<option value="${escapeHtml(value)}">${escapeHtml(value)}</option>`).join('');
             jobTitleSelect.value = jobTitles.includes(currentJobTitle) ? currentJobTitle : 'ALL';
             const selectedJobTitle = jobTitleSelect.value || 'ALL';
@@ -10812,8 +10814,9 @@ async function loadAttendanceCoreSyncData(showMessage = false) {
             const currentJobTitle = jobTitleSelect.value || 'ALL';
             const currentName = nameSelect.value || 'ALL';
             let filteredRows = getAttendanceRecordFilterRows().filter(row => deptFilter === 'ALL' || String(row.dept || '一般') === deptFilter);
-            const jobTitles = [...new Set(filteredRows.map(row => String(row.jobTitle || '')).filter(Boolean))]
-                .sort((a, b) => a.localeCompare(b, 'zh-Hant', { numeric: true }));
+            const rosterJobs=typeof getAdminVisibleEmployees==='function'?getAdminVisibleEmployees().filter(e=>deptFilter==='ALL'||String(e.dept||'一般')===deptFilter).map(e=>String(e.jobTitle||e.deptDetail||'').trim()):[];
+            const rawJobs=[...new Set([...filteredRows.map(row=>String(row.jobTitle||'')),...rosterJobs].filter(Boolean))].sort((a,b)=>a.localeCompare(b,'zh-Hant',{numeric:true}));
+            const jobTitles=typeof window!=='undefined'&&window.p79OrgScope?.jobTitleChoices?window.p79OrgScope.jobTitleChoices(rawJobs,deptFilter==='ALL'):rawJobs;
             jobTitleSelect.innerHTML = '<option value="ALL">全部職稱</option>' + jobTitles.map(v => `<option value="${escapeHtml(v)}">${escapeHtml(v)}</option>`).join('');
             jobTitleSelect.value = jobTitles.includes(currentJobTitle) ? currentJobTitle : 'ALL';
 
@@ -14626,7 +14629,8 @@ async function p79ExportOvertimeComparison(printMode){
             let scopedRows = monthEl.value === 'ALL' ? rows : rows.filter(row => p79WorkOvertimeLedgerMonth(row) === monthEl.value);
             replaceOvertimeOptions(deptEl, '全部單位', scopedRows.map(row => p79OvertimeUnitForRow(row)).filter(Boolean).sort((a, b) => a.localeCompare(b, 'zh-Hant')));
             if (deptEl.value !== 'ALL') scopedRows = scopedRows.filter(row => p79OvertimeUnitForRow(row) === deptEl.value);
-            replaceOvertimeOptions(jobEl, '全部職稱', scopedRows.map(row => row.jobTitle).sort((a, b) => a.localeCompare(b, 'zh-Hant')));
+            const rosterJobs=(typeof p79WorkhoursEligibleEmployees==='function'?p79WorkhoursEligibleEmployees():[]).filter(e=>deptEl.value==='ALL'||p79OvertimeUnitOfPerson(e)===deptEl.value).map(e=>String(e.jobTitle||e.deptDetail||'').trim()).filter(Boolean);
+            replaceOvertimeOptions(jobEl, '全部職稱', [...new Set([...scopedRows.map(row=>row.jobTitle),...rosterJobs].filter(Boolean))].sort((a,b)=>a.localeCompare(b,'zh-Hant')));
             if (jobEl.value !== 'ALL') scopedRows = scopedRows.filter(row => row.jobTitle === jobEl.value);
             const nameMap = new Map();
             scopedRows.forEach(row => nameMap.set(String(row.empId), row.name));
@@ -19442,7 +19446,7 @@ window.addEventListener('focus',p79RefreshVisibleOvertimeEvidence);
 <!-- User-approved work-hours dashboard: private to this page; original controller stays intact. -->
 <link rel="stylesheet" href="../assets/port79-workhours-reference-dashboard.css?v=20261123-reference-home-tabs-v3&listFilters=20261126-inline-v4">
 <script defer src="../assets/port79-workhours-reference-dashboard.js?v=20261123-reference-home-tabs-v3&reuse=20261117-local-first-v3&refresh=20261118-stable-v1&columns=20261118-no-id-v1&kpis=20261118-ops-v1&query=20261125-official-retry-v1&overviewLocal=20261125-v1&listFilters=20261126-inline-v4&personfilter=20261127-v1&monthRollover=20261201-v1"></script>
-<script>window.Port79OrgContext.configure({system:'workhours',container:()=>document.getElementById('viewAdmin'),people:()=>employees,render:()=>{if(typeof p79RenderOnlyVisibleAttendanceView==='function')p79RenderOnlyVisibleAttendanceView();}});</script>
+<script>window.Port79OrgContext.configure({system:'workhours',container:()=>document.getElementById('viewAdmin'),people:()=>employees,catalogRequest:()=>({gasUrl:getActiveGasUrl(),token:currentPort79SsoToken()}),render:()=>{if(typeof p79RenderOnlyVisibleAttendanceView==='function')p79RenderOnlyVisibleAttendanceView();}});</script>
 <script>window.p79WorkhoursRosterForVisibility=()=>typeof employees==='undefined'||!Array.isArray(employees)?[]:employees;</script>
 <!-- PORT79 approved overtime workspace: visual-only tabs; original records and handlers retained. -->
 <link rel="stylesheet" href="../assets/port79-overtime-approved-dashboard.css?v=20261125-color-toolbar-v5&icons=20261126-v1&compactMetrics=20261127-v1">
