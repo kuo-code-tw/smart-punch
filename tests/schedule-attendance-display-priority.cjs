@@ -5,7 +5,8 @@ const html=fs.readFileSync('schedule/index.html','utf8');
 const start=html.indexOf('    function p79ScheduleDisplayDay(emp,dayStr,context=null) {');
 const end=html.indexOf('    // On-demand full staff check',start);
 assert(start>=0&&end>start,'schedule day resolver must exist');
-const source=html.slice(start,end);
+const helpers=['p79SpecialAttendanceDecision','p79SpecialCalendarAttendanceDecision','p79SpecialNightDisplayCode','p79AuditNationalPeriodLabel','p79ScheduleMixedRestPreview'].map(name=>{const start=html.indexOf('    function '+name+'('),end=html.indexOf('\n    }',start);assert(start>=0&&end>start,name+' is present');return html.slice(start,end+6);}).join('\n');
+const source=helpers+'\n'+html.slice(start,end);
 const roster={E1:{'2026-10-30':'早'}};
 const meta={E1:{'2026-10-30':{manualRosterShift:'早'}}};
 let approvedLeave=null,covered=false;
@@ -57,7 +58,12 @@ assert.equal(result.visibleCode,'早','verified 早 wins over the saved 中 shif
 assert.equal(result.attendanceRosterConflict,true);
 assert.equal(roster.E1['2026-10-30'],'中','preserve original saved middle shift for audit');
 assert(!html.includes("attendanceRosterConflict?'<span"),'do not put misleading 原排中 label inside the day cell');
-assert(html.includes("attendanceRosterConflict?'考勤與原排班不一致"),'retain conflict explanation in cell hover tooltip');
+const titleStart=html.indexOf('    function p79ShortScheduleDayTitle('),titleEnd=html.indexOf('\n    }',titleStart);
+ assert(titleStart>=0&&titleEnd>titleStart);
+ const title=Function(html.slice(titleStart,titleEnd+6)+';return p79ShortScheduleDayTitle')();
+ assert(title(result).includes('考勤差異｜實際：早'),'retain conflict explanation in cell hover tooltip');
+ assert(title(result).includes('原排：中'),'original shift stays in tooltip only');
+ assert(html.includes('p79ShortScheduleDayTitle(selected,{pairedDetails,pendingDetails,subRec,coverHours})'),'actual rendered cell uses the tested title');
 console.log('PASS: verified 早/晚 shown; misleading 原排 label hidden; saved roster and protected leave intact');
 
 assert(html.includes('const actualDisplayOption=showMainShiftSelection&&!!actualShift&&shownShift===actualShift&&rosterShift!==actualShift;'));

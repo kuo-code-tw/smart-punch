@@ -72,6 +72,10 @@ const make=(official,raw=null)=>api.create({
  assert.equal(shown.visibleCode,'休','saved 中 and stale 國 metadata both yield 休');
  assert.equal(shown.visibleRestKind,'休');
  assert.equal(JSON.stringify({originalRoster,originalMeta}),before,'display must not write cloud roster');
- assert(html.includes('row[String(d)]=selected.visibleCode'),'Excel and calendar use the same attendance-resolved code');
+ assert(html.includes('row[String(d)]=p79ScheduleExportCellCode(selected,showOvertime)'),'Excel uses the same resolved day');
+ const exportStart=html.indexOf('    function p79ScheduleExportCellCode('),exportEnd=html.indexOf('\n    }',exportStart);
+ assert(exportStart>=0&&exportEnd>exportStart);
+ const exportCode=Function(html.slice(exportStart,exportEnd+6)+';return p79ScheduleExportCellCode')();
+ assert.equal(exportCode(shown,true),'休');assert.equal(exportCode(shown,false),'休');
  console.log('PASS Nov9: 83-person/month-to-date zero-punch rest, pair/single/early/sparse/dual safety, screen/export parity, no writes');
 })().catch(e=>{console.error(e);process.exitCode=1});

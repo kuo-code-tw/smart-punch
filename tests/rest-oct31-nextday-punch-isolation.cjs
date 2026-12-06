@@ -28,7 +28,7 @@ assert(begin>=0&&end>begin);
 let checkedAbsence={complete:false,absenceAuditReady:false,absenceConfirmedDays:{},days:{}};
 const mock={
  window:{P79RestAttendance:{state:()=> 'missing'}}, p79EmployeeDateEligible:()=>true,
- p79ScheduleRestClient:()=>({status:()=>({evidence:checkedAbsence})}),
+ p79ScheduleRestClient:()=>{throw Error('render must not read a second attendance snapshot');},
  monthlyScheduleData:{[id]:{[day]:'休'}},monthlyScheduleMeta:{[id]:{[day]:{restCategory:'休'}}},
  approvedLeaveForEmployee:()=>null,p79ScheduleHasVerifiedPunch:()=>false,
  p79CoverageShift:()=>'',p79SubstituteShiftLabel:()=> '',
@@ -56,8 +56,8 @@ function render(state,complete,shift,worked){
  checkedAbsence={complete,absenceAuditReady:complete,
   absenceConfirmedDays:complete&&state==='rest'?{[id+'|'+day]:true}:{},
   days:{[id+'|'+day]:{state}}};
- const ctx={automaticRestMeta:{},restBalance:{ledger:[]},attendanceEvidence:{complete},
- attendanceSnapshot:{attendanceEvidence:{complete}},typhoonDays:new Set(),
+ const ctx={automaticRestMeta:{},restBalance:{ledger:[]},attendanceEvidence:checkedAbsence,
+ attendanceSnapshot:{attendanceEvidence:checkedAbsence},typhoonDays:new Set(),
  electionDays:new Set(),typhoonToday:'2026-11-01'};
  return mock.p79ScheduleDisplayDay(emp,day,ctx);
 }
