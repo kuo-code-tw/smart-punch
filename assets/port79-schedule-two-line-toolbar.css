@@ -627,3 +627,47 @@ html body.p79-workspace[data-p79-system="schedule"] #p79ScheduleCompactStatus #s
 html body.p79-workspace[data-p79-system="schedule"] #p79ScheduleCompactStatus #overall-summary-badge{
  margin:0!important;padding:2px 5px!important;
 }
+
+/* 2026-12-07: put the live status immediately after personnel transfer.
+   The existing role and status DOM nodes stay siblings so rebuilding role
+   tabs cannot destroy the editor banner or its actions. One shared scroller
+   keeps every control accessible on smaller windows. */
+html body.p79-workspace[data-p79-system="schedule"] #schedule-control-shell.p79-two-line-toolbar #p79ScheduleCompactSecondRow{
+ display:flex!important;flex-flow:row nowrap!important;align-items:center!important;
+ justify-content:flex-start!important;gap:8px!important;
+ width:100%!important;max-width:100%!important;min-width:0!important;
+ height:auto!important;min-height:38px!important;max-height:none!important;
+ box-sizing:border-box!important;padding:3px 7px!important;
+ overflow-x:auto!important;overflow-y:hidden!important;scrollbar-width:thin;
+}
+html body.p79-workspace[data-p79-system="schedule"] #p79ScheduleCompactSecondRow>#p79ScheduleCompactFilter{
+ flex:0 0 auto!important;width:max-content!important;min-width:max-content!important;
+ max-width:none!important;overflow:visible!important;
+}
+html body.p79-workspace[data-p79-system="schedule"] #p79ScheduleCompactFilter #main-role-tabs-container{
+ flex-flow:row nowrap!important;width:max-content!important;min-width:0!important;
+ max-width:none!important;
+}
+html body.p79-workspace[data-p79-system="schedule"] #p79ScheduleCompactSecondRow>#p79ScheduleCompactStatus{
+ flex:0 0 auto!important;display:flex!important;flex-flow:row nowrap!important;
+ align-items:center!important;justify-content:flex-start!important;gap:6px!important;
+ width:max-content!important;min-width:0!important;max-width:none!important;
+ min-height:34px!important;height:auto!important;margin:0!important;
+ padding:0 0 0 6px!important;border-top:0!important;
+ border-left:1px solid #dce9f8!important;
+ overflow:visible!important;white-space:nowrap!important;
+}
+html body.p79-workspace[data-p79-system="schedule"] #p79ScheduleCompactStatus>:is(#p79ReferenceEditorHost,#schedule-legend-row,#p79ScheduleDataSource,#p79ScheduleTitlePolicyStatus),
+html body.p79-workspace[data-p79-system="schedule"] #p79ScheduleCompactStatus #p79ReferenceEditorHost,
+html body.p79-workspace[data-p79-system="schedule"] #p79ScheduleCompactStatus #scheduleActiveEditorBanner,
+html body.p79-workspace[data-p79-system="schedule"] #p79ScheduleCompactStatus #scheduleActiveEditorBanner :is(.schedule-editor-main,.schedule-editor-actions){
+ flex:0 0 auto!important;flex-wrap:nowrap!important;width:auto!important;
+ min-width:0!important;max-width:none!important;white-space:nowrap!important;
+}
+html body.p79-workspace[data-p79-system="schedule"] #p79ScheduleCompactStatus :is(.schedule-editor-title,#overall-summary-badge,#p79ScheduleDataSource,#p79ScheduleTitlePolicyStatus,button){
+ flex:0 0 auto!important;white-space:nowrap!important;overflow-wrap:normal!important;
+ max-width:none!important;overflow:visible!important;text-overflow:clip!important;
+}
+@media print{
+ html body.p79-workspace[data-p79-system="schedule"] #schedule-control-shell.p79-two-line-toolbar #p79ScheduleCompactSecondRow{display:none!important}
+}

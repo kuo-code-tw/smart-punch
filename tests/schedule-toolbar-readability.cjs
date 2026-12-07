@@ -8,7 +8,7 @@ const marker='/* One actual command strip';
 const start=css.lastIndexOf(marker);
 assert(start>0,'single row overrides must be after earlier responsive styles');
 const fix=css.slice(start);
-assert(html.includes('port79-schedule-two-line-toolbar.css?v=20261206-short-status-v5'),'updated cache-safe stylesheet used');
+assert(html.includes('port79-schedule-two-line-toolbar.css?v=20261207-inline-status-v6'),'updated cache-safe stylesheet used');
 const command=fix.slice(0,fix.indexOf('/* A single native year/month control'));
 for(const id of ['p79ScheduleQuickBar','p79ScheduleCommandStrip','p79ScheduleCompactDropdowns','month-picker']){
  assert(fix.includes('#'+id),'live control has final override: '+id);
@@ -25,8 +25,11 @@ assert(!/font-size:(?:9|10|11)px!important/.test(fix),'no tiny control text in f
 assert(!/flex-(?:flow|wrap):[^;]*\bwrap!important/.test(command),'commands never wrap');
 assert(!/@media\s*\(max-width:/.test(command),'no responsive command-row splitting');
 const status=css.slice(css.lastIndexOf('/* Concise status strip'));
-assert(status.includes('overflow:visible!important'),'status strip does not horizontally scroll');
-assert(status.includes('flex-flow:row wrap!important'),'narrow screens wrap status groups, not overflow');
+const inline=css.slice(css.lastIndexOf('/* 2026-12-07: put the live status'));
+assert(inline.includes('flex-flow:row nowrap!important'),'role and status groups share one row');
+assert(inline.includes('overflow-x:auto!important'),'narrow screens scroll the combined row');
+assert(inline.includes('#p79ScheduleCompactSecondRow>#p79ScheduleCompactStatus'),'status stays immediately after the role filter');
+assert(inline.includes('overflow:visible!important'),'status itself does not create a nested scroller');
 assert(status.includes('clip:rect(0,0,0,0)!important'),'full warning available to assistive technology');
 assert(status.includes('#scheduleActiveEditorBanner[data-state]) #scheduleEditLockStatus'),'duplicate badge suppressed only with banner');
 assert(html.includes('banner.title=t.replace'),'full details retained in tooltip');
