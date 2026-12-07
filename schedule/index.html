@@ -4755,23 +4755,32 @@ document.documentElement.dataset.p79SchedulePage=new URLSearchParams(location.se
         let snapshot=p79ScheduleGroupHistoryCache.get(previous);
         if(snapshot){p79ScheduleGroupHistoryCache.delete(previous);p79ScheduleGroupHistoryCache.set(previous,snapshot);}
         if(!snapshot){
-          const controller=typeof AbortController!=='undefined'?new AbortController():null;
-          const timer=controller?setTimeout(()=>controller.abort(),8000):null;
-          try{
-            const res=await fetch(
-              GAS_URL+'?action=getScheduleDataSecure&gcToken='+encodeURIComponent(token)+
-              '&month='+encodeURIComponent(previous)+'&_='+Date.now(),
-              {redirect:'follow',cache:'no-store',signal:controller?.signal}
-            );
-            if(!res.ok)throw new Error('歷史月份讀取 HTTP '+res.status);
-            snapshot=p79ScheduleGroupHistorySnapshot(await res.json(),previous);
-            if(!snapshot)throw new Error('歷史月份 '+previous+' 回傳資料不完整');
-            p79ScheduleGroupHistoryCache.set(previous,snapshot);
-            while(p79ScheduleGroupHistoryCache.size>6)p79ScheduleGroupHistoryCache.delete(p79ScheduleGroupHistoryCache.keys().next().value);
-          }catch(error){
-            console.warn('歷史分組核對失敗：'+previous,error);
-            return {history,verified:false};
-          }finally{if(timer)clearTimeout(timer);}
+          // Historical data is a read-only request: retry once with a longer
+          // deadline, but never accept data after the authenticated scope changes.
+          for(let attempt=0;attempt<2;attempt++){
+            if(token!==currentPort79SsoToken()||token!==p79ScheduleGroupHistoryToken)return {history,verified:false};
+            const controller=typeof AbortController!=='undefined'?new AbortController():null;
+            const timer=controller?setTimeout(()=>controller.abort(),attempt===0?8000:12000):null;
+            try{
+              const res=await fetch(
+                GAS_URL+'?action=getScheduleDataSecure&gcToken='+encodeURIComponent(token)+
+                '&month='+encodeURIComponent(previous)+'&_='+Date.now(),
+                {redirect:'follow',cache:'no-store',signal:controller?.signal}
+              );
+              if(!res.ok)throw new Error('歷史月份讀取 HTTP '+res.status);
+              snapshot=p79ScheduleGroupHistorySnapshot(await res.json(),previous);
+              if(!snapshot)throw new Error('歷史月份 '+previous+' 回傳資料不完整');
+              if(token!==currentPort79SsoToken()||token!==p79ScheduleGroupHistoryToken)return {history,verified:false};
+              p79ScheduleGroupHistoryCache.set(previous,snapshot);
+              while(p79ScheduleGroupHistoryCache.size>6)p79ScheduleGroupHistoryCache.delete(p79ScheduleGroupHistoryCache.keys().next().value);
+              break;
+            }catch(error){
+              snapshot=null;
+              console.warn('歷史分組核對失敗：'+previous+'（第 '+(attempt+1)+' 次）',error);
+              if(attempt===1||/HTTP (401|403)/.test(String(error?.message||'')))return {history,verified:false};
+            }finally{if(timer)clearTimeout(timer);}
+            await new Promise(resolve=>setTimeout(resolve,1500));
+          }
         }
         history.unshift(snapshot);
         for(const row of Object.values(snapshot.overrides)){
@@ -9960,11 +9969,29 @@ async function p79SaveScheduleOvertimeDraft(draft){
       return {detail,totals:[...totals.values()]};
     }
 
+    // Only current authenticated roster rows can confirm group values when
+    // history is incomplete. Never export inferred/cached assignments as facts.
+    function p79ScheduleExportGroups(yearMonth,selectedEmployees){
+      if(p79ScheduleGroupHistoryUnverifiedMonth!==yearMonth||p79ScheduleSourceState.kind!=='live'||
+         !p79ScheduleHasOfficialData())return {people:selectedEmployees,warning:''};
+      const current=p79ScheduleGroupHistorySnapshot({ok:true,schedules:p79ScheduleCloudRows},yearMonth)?.overrides||{};
+      let unresolved=0;
+      const people=selectedEmployees.map(emp=>{
+        const ov=current[String(emp.id||'').trim().toUpperCase()];
+        if(ov&&(scheduleGroupIsMeaningful(ov.group)||ov.group==='不輪班'||ov.groupExplicit===true))
+          return {...emp,group:ov.group};
+        unresolved++;
+        return {...emp,group:'待核對'};
+      });
+      return {people,warning:unresolved?'歷史組別未完成核對：'+unresolved+' 人組別標示待核對；當月正式班表及加班時段保留。':''};
+    }
+
     // One canonical roster export model used by both systems. No writes.
     function p79BuildOfficialScheduleExport(yearMonth,selectedEmployees,showOvertime=true){
       const [year,month]=yearMonth.split('-').map(Number);
       const totalDays=getDaysInMonth(year,month);
-      const sortedEmps = [...selectedEmployees].sort((a, b) => {
+      const groupAudit=p79ScheduleExportGroups(yearMonth,selectedEmployees);
+      const sortedEmps = [...groupAudit.people].sort((a, b) => {
         const rDiff = getRolePriority(a.role) - getRolePriority(b.role);
         if (rDiff !== 0) return rDiff;
         const gDiff = getGroupPriority(a.group) - getGroupPriority(b.group);
@@ -10021,7 +10048,7 @@ async function p79SaveScheduleOvertimeDraft(draft){
         exportRows.push(row);
       });
 
-      return {sortedEmps,exportHeaders,exportRows,exportTyphoonNotes};
+      return {sortedEmps,exportHeaders,exportRows,exportTyphoonNotes,groupWarning:groupAudit.warning};
     }
 
     async function p79OfficialRosterExportBridge(){
@@ -10042,7 +10069,7 @@ async function p79SaveScheduleOvertimeDraft(draft){
       ]);
       if(!loaded||!p79ScheduleHasOfficialData()||p79ScheduleSourceState.kind!=='live'||p79ScheduleSourceState.error)
         throw Error('正式雲端班表未完成核對，不可匯出備援或快取');
-      if(p79ScheduleGroupHistoryUnverifiedMonth===requestedMonth)throw Error('班表組別歷史尚未核對');
+      // A live, verified roster may be exported read-only even if auxiliary group history is unavailable. The shared model marks unverified groups; saving remains blocked.
       if(!configured)throw Error('正式排班設定未完成核對');
       const hasSpecial=p79TyphoonDates().some(d=>d.startsWith(requestedMonth+'-'))||
         (window.P79SpecialOvertime?.electionDates?.()||[]).some(d=>d.startsWith(requestedMonth+'-'));
@@ -10054,12 +10081,12 @@ async function p79SaveScheduleOvertimeDraft(draft){
       if(token!==currentPort79SsoToken()||requestedMonth!==currentScheduleMonthKey()||!p79ScheduleHasOfficialData())
         throw Error('排班登入或月份已變更');
       return {month:requestedMonth,token,build(allowedIds){
-        if(token!==currentPort79SsoToken()||!p79ScheduleHasOfficialData())throw Error('排班登入已變更');
+        if(token!==currentPort79SsoToken()||requestedMonth!==currentScheduleMonthKey()||!p79ScheduleHasOfficialData()||p79ScheduleSourceState.kind!=='live'||p79ScheduleSourceState.error)throw Error('排班登入或正式資料已變更');
         if(!Array.isArray(allowedIds))throw Error('缺少考勤匯出人員範圍');
         const ids=new Set(allowedIds.map(id=>String(id).trim().toUpperCase()));
         const selected=employees.filter(emp=>ids.has(String(emp.id).trim().toUpperCase()));
         const model=p79BuildOfficialScheduleExport(requestedMonth,selected,true);
-        return {month:requestedMonth,headers:model.exportHeaders,rows:model.exportRows,notes:model.exportTyphoonNotes};
+        return {month:requestedMonth,headers:model.exportHeaders,rows:model.exportRows,notes:model.exportTyphoonNotes,groupWarning:model.groupWarning};
       }};
     }
 
@@ -10100,7 +10127,7 @@ async function p79SaveScheduleOvertimeDraft(draft){
       if(selectedRoles.some(p79ScheduleTitleHidden))return alert('所選職稱已隱藏，請重新選擇');
       const selectedEmployees=window.P79ScheduleTransferRoles.filter(employees,selectedRoles).filter(emp=>!p79ScheduleTitleHidden(window.P79ScheduleTransferRoles.role(emp)));
       if(!selectedEmployees.length)return alert('已勾選的職稱目前沒有人員');
-      const {sortedEmps,exportHeaders,exportRows,exportTyphoonNotes}=p79BuildOfficialScheduleExport(yearMonth,selectedEmployees,showOvertime);
+      const {sortedEmps,exportHeaders,exportRows,exportTyphoonNotes,groupWarning}=p79BuildOfficialScheduleExport(yearMonth,selectedEmployees,showOvertime);
 
       const ws = XLSX.utils.json_to_sheet(exportRows, {
         header: exportHeaders,
@@ -10133,6 +10160,7 @@ async function p79SaveScheduleOvertimeDraft(draft){
       const notes=[
         ['月份',yearMonth],
         ['班表時段顯示',showOvertime?'完整時段':'正常班別（加班資料保留於明細）'],
+        ['組別歷史核對',groupWarning||'無本次歷史組別警示'],
         ['班表來源',fromProvisional?'10/28 歷史備援，非月底正式定稿':'系統正式月份查詢'],
         ['人資職稱核對時間',new Date(p79ScheduleTitleVerifiedAt).toLocaleString('zh-TW',{timeZone:'Asia/Taipei',hour12:false})],
         ['人資隱藏職稱',[...p79ScheduleHiddenJobTitles].sort().join('、')||'無'],
