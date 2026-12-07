@@ -18,8 +18,8 @@ const ops=[
     "if(attendance.start<=actual.overtime[0]&&attendance.end>actual.overtime[0]&&p79DirectDeclarationEndV1_(attendance.end)>=actual.overtime[1]&&actual.overtime[1]-actual.overtime[0]===Number(rule[2])*3600000)"
   ],
   [
-    "adjustedRosterSyncV1:true},report:",
-    "adjustedRosterSyncV1:true,roundedManualCoverageV1:true},report:"
+    "adjustedRosterSyncV1:true",
+    "adjustedRosterSyncV1:true,roundedManualCoverageV1:true"
   ]
 ];
 function patch(source){for(const [from,to] of ops){if(source.split(from).length!==2)throw Error('GAS source differs: '+from.slice(0,100));source=source.replace(from,to);}new vm.Script(source);return source;}

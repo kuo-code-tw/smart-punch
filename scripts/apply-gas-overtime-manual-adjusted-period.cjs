@@ -34,12 +34,12 @@ const ops=[
     "if(data.manualAdjustedPeriod===true&&saved.manualAdjustedPeriod!==true||!actual||actual.from!==expected.from"
   ],
   [
-    "roundedManualCoverageV1:true},report:",
-    "roundedManualCoverageV1:true,manualAdjustedPeriodV1:true},report:"
+    "roundedManualCoverageV1:true",
+    "roundedManualCoverageV1:true,manualAdjustedPeriodV1:true"
   ],
   [
-    "'adjustedIndependentFrom','adjustedRosterShift'];",
-    "'adjustedIndependentFrom','adjustedRosterShift','manualAdjustedPeriod'];"
+    "'adjustedIndependentFrom','adjustedRosterShift'",
+    "'adjustedIndependentFrom','adjustedRosterShift','manualAdjustedPeriod'"
   ]
 ];
 function patch(source){for(const [from,to] of ops){if(source.split(from).length!==2)throw Error('GAS source differs: '+from.slice(0,100));source=source.replace(from,to);}new vm.Script(source);return source;}

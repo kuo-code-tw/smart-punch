@@ -31,12 +31,12 @@ const ops=[
     "  if(data.adjustedRosterShift){\n   const expected=data.adjustedRosterShift,actual=saved.adjustedRosterShift,day=verify.schedule.__meta[date];\n   if(!actual||actual.from!==expected.from||actual.to!==expected.to||verify.schedule[date]!==expected.to||\n      day.manualRosterShift!==expected.to||day.reportOriginalShift!==expected.to||day.overtimeOriginalShift!==expected.to||\n      day.overtimeAssignedShift!==expected.to)\n    throw Error('正式調班與加班讀回不一致，請保留原申報ID核對，勿重複送出');\n  }\n  plan.report=saved;\n }\n return {ok:true,id:data.id,empId:empId,date:date,workDate:date,overtimeDate:plan.report.overtimeDate,report:plan.report,duplicate:plan.duplicate,directOvertimeSaved:true,...(data.adjustedRosterShift?{rosterShift:plan.report.adjustedRosterShift.to}:{})};"
   ],
   [
-    "manualOvertimeCoverageV1:true},report:",
-    "manualOvertimeCoverageV1:true,adjustedRosterSyncV1:true},report:"
+    "manualOvertimeCoverageV1:true",
+    "manualOvertimeCoverageV1:true,adjustedRosterSyncV1:true"
   ],
   [
-    "'adjustedCoverReview','adjustedIndependentFrom'];",
-    "'adjustedCoverReview','adjustedIndependentFrom','adjustedRosterShift'];"
+    "'adjustedCoverReview','adjustedIndependentFrom'",
+    "'adjustedCoverReview','adjustedIndependentFrom','adjustedRosterShift'"
   ]
 ];
 function patch(source){for(const [from,to] of ops){if(source.split(from).length!==2)throw Error('GAS source differs: '+from.slice(0,100));source=source.replace(from,to);}new vm.Script(source);return source;}
