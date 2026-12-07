@@ -53,7 +53,6 @@ Object.assign(ctx,{
  readScheduleMonthOnly_:()=>JSON.parse(JSON.stringify(cloudRows)),
  getScheduleSyncRevision_:()=> 'S',getLeaveSyncRevision_:()=> 'L',getEmployeeAuthRevision_:()=> 'A',
  scheduleReadEditLock_:()=>{throw Error('申報不應讀取班表編輯鎖');},
- LockService:{getScriptLock:()=>({hasLock:()=>hasWriteLock})},
  PropertiesService:{getScriptProperties:()=>({setProperty:(key,value)=>properties.set(key,value)})},
  getSystemConfig_:()=>({overtimeConversionRowsV1:[x.rule]}),
  Utilities:{formatDate:()=>day},
@@ -64,15 +63,16 @@ Object.assign(ctx,{
  p79ReadLeaveCoverAssignments_:()=>x.covers,readLeaveRecords_:()=>x.leaves,
  syncSchedules_:(_ss,payload)=>{writes++;cloudRows=payload.schedules;}
 });
+const writeLock={hasLock:()=>hasWriteLock};
 const ss={getSheetByName:()=>({getLastRow:()=>2})};
 const request={...x.request,category:rule[0],code:rule[1],expectedRevision:'S:L:A:2026-12'};
-assert.throws(()=>ctx.p79SaveDirectOvertimeReport_(ss,request),/正式調班權限/);
+assert.throws(()=>ctx.p79SaveDirectOvertimeReport_(ss,request,writeLock),/正式調班權限/);
 canManageEmployee=true;
-assert.throws(()=>ctx.p79SaveDirectOvertimeReport_(ss,request),/雲端寫入鎖/);
+assert.throws(()=>ctx.p79SaveDirectOvertimeReport_(ss,request,writeLock),/雲端寫入鎖/);
 assert.equal(writes,0);
 assert.equal(properties.size,0);
 hasWriteLock=true;
-const saved=ctx.p79SaveDirectOvertimeReport_(ss,request);
+const saved=ctx.p79SaveDirectOvertimeReport_(ss,request,writeLock);
 assert.equal(writes,1);
 assert.equal(saved.rosterShift,'早');
 assert.equal(saved.report.id,'ORIGINAL');

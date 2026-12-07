@@ -171,7 +171,7 @@ function p79PlanDirectReport_(rows,request,rule,attendance,leaveCovers,leaveReco
  return {rows:next,duplicate:false,report};
 }
 
-function p79SaveDirectOvertimeReport_(ss,data){
+function p79SaveDirectOvertimeReport_(ss,data,writeLock){
  const session=gcRequireActionPermission_(ss,data.gcToken||data.token||'','workhours','overtime.report');
  const empId=normalizeEmpId_(data.empId),date=p79DateOnly_(data.date),month=date.slice(0,7);
  if(!empId||!/^\d{4}-\d{2}-\d{2}$/.test(date))throw Error('缺少有效人員或日期');
@@ -223,7 +223,7 @@ function p79SaveDirectOvertimeReport_(ss,data){
  const coverRows=request.leaveHandoffId&&coverMonth!==month?readScheduleMonthOnly_(ss,coverMonth)||[]:[];
  const plan=p79PlanDirectReport_(rows,request,rule,attendance,covers,leaves,coverRows);
  {
-  if(!LockService.getScriptLock().hasLock())throw Error('尚未取得雲端寫入鎖');
+  if(!writeLock||!writeLock.hasLock())throw Error('尚未取得雲端寫入鎖');
   PropertiesService.getScriptProperties().setProperty('P79_DIRECT_OVERTIME_ROSTER_CAS_'+month,'1');
   P79_OT_HISTORY_ACTOR_={empId:session.empId,name:session.name};
   syncSchedules_(ss,{month:month,schedules:plan.rows,expectedEmployeeCount:plan.rows.length},P79_LEAVE_DELETE_PERMIT_);

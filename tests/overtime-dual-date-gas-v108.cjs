@@ -41,18 +41,18 @@ Object.assign(ctx,{
  p79GetEmployeeMasterCached_:()=>[{empId:'EARLY'}],p79CanReadScopedEmployee_:()=>true,
  readScheduleMonthOnly_:()=>JSON.parse(JSON.stringify(database)),
  getScheduleSyncRevision_:()=>revision,getLeaveSyncRevision_:()=> 'L',getEmployeeAuthRevision_:()=> 'E',
- LockService:{getScriptLock:()=>({hasLock:()=>true})},
  PropertiesService:{getScriptProperties:()=>({setProperty(){}})},
  getSystemConfig_:()=>({overtimeConversionRowsV1:[f.rule]}),
  Utilities:{formatDate:()=> '2026-11-08'},
  p79ReadLeaveCoverAssignments_:()=>f.covers,readLeaveRecords_:()=>f.leaves,
  syncSchedules_:(ss,payload)=>{database=JSON.parse(JSON.stringify(payload.schedules));writes++;revision='S2';}
 });
+const writeLock={hasLock:()=>true};
 const db={getSheetByName:()=>({getLastRow:()=>2})},request={...f.request,category:f.rule[0],code:f.rule[1],expectedRevision:'S:L:E:2026-11',gcToken:'test'};
-const receipt=ctx.p79SaveDirectOvertimeReport_(db,request);
+const receipt=ctx.p79SaveDirectOvertimeReport_(db,request,writeLock);
 assert.equal(receipt.report.overtimeDate,'2026-11-07');assert.equal(receipt.report.workDate,'2026-11-08');assert.equal(database[1].schedule['2026-11-08'],'早');
-const retry=ctx.p79SaveDirectOvertimeReport_(db,request);assert.equal(retry.duplicate,true);assert.equal(Object.keys(database[1].schedule.__meta).length,1);
-deny=true;const before=writes;assert.throws(()=>ctx.p79SaveDirectOvertimeReport_(db,request),/permission denied/);assert.equal(writes,before);
+const retry=ctx.p79SaveDirectOvertimeReport_(db,request,writeLock);assert.equal(retry.duplicate,true);assert.equal(Object.keys(database[1].schedule.__meta).length,1);
+deny=true;const before=writes;assert.throws(()=>ctx.p79SaveDirectOvertimeReport_(db,request,writeLock),/permission denied/);assert.equal(writes,before);
 // Export uses credit day, punch review uses physical day; converted hours are unchanged.
 const global={};vm.runInNewContext(fs.readFileSync('assets/port79-overtime-application.js','utf8'),{window:global,Date,Intl,Map,Set,TextEncoder,TextDecoder,Uint8Array,DataView,Error,Blob});
 const record={empId:'EARLY',schedule:{'2026-11-08':'早',__meta:{'2026-11-08':{overtimeReport:{...saved,planned:false,status:'已核對出勤'}}}}};

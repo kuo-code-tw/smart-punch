@@ -9,12 +9,17 @@ const core = fs.readFileSync('backend/night-cover-dual-date-v108-core.gs', 'utf8
 const baseline = core
   .replace(' const config=getSystemConfig_()', ' const lease=scheduleReadEditLock_();\n const config=getSystemConfig_()')
   .replace(/ if\(data.adjustedRosterShift!=null[\s\S]+?正式調班權限'\);/, " if(!retry&&lease&&(normalizeEmpId_(lease.ownerEmpId)!==normalizeEmpId_(session.empId)||String(lease.clientId)!==String(data.scheduleClientId||'')))throw Error('班表正在編輯，請待儲存完成後再申報');")
-  .replace(/^  (?:if\(!LockService|PropertiesService).*\n/gm, '');
+  .replace('p79SaveDirectOvertimeReport_(ss,data,writeLock)', 'p79SaveDirectOvertimeReport_(ss,data)')
+  .replace(/^  (?:if\(!writeLock|PropertiesService).*\n/gm, '');
 const source = baseline + `
 function touchScheduleSyncRevision_() {
   const revision = String(Date.now());
   PropertiesService.getScriptProperties().setProperty(SCHEDULE_SYNC_REVISION_PROPERTY, revision);
   return revision;
+}
+function saveOvertime(ss,data,lock) {
+  const saved=p79SaveDirectOvertimeReport_(ss,data);
+  return saved;
 }
 function saveMonth(ss, data, lock) {
   let scheduleSaveUnchanged = false;
@@ -23,7 +28,7 @@ function saveMonth(ss, data, lock) {
 }
 `;
 const patched = patch(source);
-assert.throws(() => patch(patched), /GAS source differs/);
+assert.throws(() => patch(patched), /Cannot locate direct overtime writer/);
 assert.throws(() => patch(source.replace('        const saved = syncSchedules_(ss, data);', '')), /GAS source differs/);
 
 const month = '2026-12';

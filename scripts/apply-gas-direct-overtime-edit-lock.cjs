@@ -19,7 +19,7 @@ function patch(source) {
   const start = core.indexOf(' if(data.adjustedRosterShift!=null');
   const end = core.indexOf('\n if(!(Number(rule[2])', start);
   const write = '\n  P79_OT_HISTORY_ACTOR_={empId:session.empId,name:session.name};\n  syncSchedules_';
-  const fence = core.indexOf("  if(!LockService.getScriptLock().hasLock())");
+  const fence = core.indexOf("  if(!writeLock||!writeLock.hasLock())");
   const writeEnd = core.indexOf(write, fence);
 
   const directStart = source.indexOf('function p79SaveDirectOvertimeReport_(ss,data){');
@@ -32,7 +32,11 @@ function patch(source) {
   direct = replaceOnce(direct, lease + '\n', '');
   direct = replaceOnce(direct, refusal, core.slice(start, end));
   direct = replaceOnce(direct, write, '\n' + core.slice(fence, writeEnd) + write);
+  direct = replaceOnce(direct, 'function p79SaveDirectOvertimeReport_(ss,data){',
+    'function p79SaveDirectOvertimeReport_(ss,data,writeLock){');
   let out = source.slice(0, directStart) + direct + source.slice(directEnd);
+  out = replaceOnce(out, 'const saved=p79SaveDirectOvertimeReport_(ss,data);',
+    'const saved=p79SaveDirectOvertimeReport_(ss,data,lock);');
 
   const save = '        const saved = syncSchedules_(ss, data);';
   const guard = [
