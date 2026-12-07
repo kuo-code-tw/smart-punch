@@ -7095,6 +7095,11 @@ function p79IsMobileOrTabletForAttendanceSync() {
                 employees = mergeCloudEmployees(
                     data.employees.map(normalizeEmployeeIdentifiers)
                 );
+                // Verified cloud records supersede local fallback flags.
+                const verifiedIds = new Set(data.employees.map(e => String(e?.empId || '').trim().toUpperCase()).filter(Boolean));
+                employees = employees.map(e => verifiedIds.has(String(e.empId || '').trim().toUpperCase())
+                    ? {...e, _attendanceDerived:false, sessionFallback:false, masterTemporarilyUnavailable:false}
+                    : e);
                 ensureBuiltinAdminAccount();
                 migrateLegacyDepartments();
                 syncDepartmentsFromEmployees();
@@ -13316,20 +13321,28 @@ async function loadAttendanceCoreSyncData(showMessage = false) {
 
         // Department display uses the authorized HR roster only, not derived punch metadata.
         function p79AttendanceDepartmentMaster(row, roster) {
-            const idx = getAttendanceEmployeeLookupIndex(roster);
-            const id = String(row?.empId || '').trim().toUpperCase();
-            const att = idx.normAtt(row?.attNo);
-            const name = idx.normName(row?.name);
-            const byId = id ? idx.byId.get(id) : null;
-            const byAtt = att ? (idx.byAtt.get(att) || []) : [];
-            if (byAtt.length > 1 || (byId && byAtt.length === 1 && byAtt[0] !== byId)) return null;
-            const match = byId || byAtt[0];
-            if (match) {
-                if (name && idx.normName(match.name) && idx.normName(match.name) !== name) return null;
-                return match;
+            const valid = (Array.isArray(roster) ? roster : []).filter(e =>
+                e && !e._attendanceDerived && !e.sessionFallback && !e.masterTemporarilyUnavailable);
+            const idKey = value => String(value || '').trim().toUpperCase();
+            const attKey = value => String(value ?? '').trim().replace(/\s+/g,'').replace(/^0+/,'');
+            const nameKey = value => stripAttendanceNameTrailingMeta(value).replace(/\s+/g,'');
+            const id = idKey(row?.empId), att = attKey(row?.attNo), name = nameKey(row?.name);
+            const ids = id ? valid.filter(e => idKey(e.empId) === id) : [];
+            const numbers = att ? valid.filter(e => attKey(e.attNo) === att) : [];
+            const nameAgrees = e => !name || !nameKey(e.name) || nameKey(e.name) === name;
+            if (ids.length > 1) return null;
+            if (ids.length === 1) {
+                const person = ids[0];
+                if (!nameAgrees(person) || (numbers.length && !numbers.includes(person))) return null;
+                return person;
+            }
+            if (numbers.length) {
+                const candidates = numbers.filter(nameAgrees);
+                if (id && !name) return null;
+                return candidates.length === 1 && (numbers.length === 1 || !!name) ? candidates[0] : null;
             }
             if (id || att || !name) return null;
-            const names = idx.byName.get(name) || [];
+            const names = valid.filter(e => nameKey(e.name) === name);
             return names.length === 1 ? names[0] : null;
         }
 
@@ -13342,14 +13355,43 @@ async function loadAttendanceCoreSyncData(showMessage = false) {
                     if (value && value !== '一般') return value;
                 }
             }
+            const legacy = String(person.dept || '').trim();
+            // Only explicit parent labels from the verified person, never unit inference.
+            if (/^(?!一般$).+(?:事業處|事業部|總公司)$/.test(legacy)) return legacy;
             const sources = [person, person.orgHierarchy, person.organization, person.orgPath]
                 .filter(source => source && typeof source === 'object');
             const hasOfficialParent = sources.some(source =>
                 ['office','businessOffice','offices','division','businessDivision','divisions','headquarters','headquarter','headOffice']
                     .some(key => Object.prototype.hasOwnProperty.call(source, key))
             );
-            const legacy = String(person.dept || '').trim();
             return !hasOfficialParent && legacy && legacy !== '一般' && legacy !== '--' ? legacy : '主檔待同步';
+        }
+
+        let p79AttendanceHrDisplaySnapshot = null;
+        function p79AttendanceHrDisplayRoster() {
+            const token = getAttendanceEmployeeMasterToken();
+            if (!isAdminLoggedIn || !token || p79AttendanceHrDisplaySnapshot?.token !== token ||
+                p79AttendanceHrDisplaySnapshot?.gas !== getActiveGasUrl()) return [];
+            return p79AttendanceHrDisplaySnapshot.people.filter(canCurrentAdminViewEmployee)
+                .filter(e => !window.p79OrgScope || window.p79OrgScope.matches(e));
+        }
+        async function p79RefreshAttendanceHrDisplayRoster() {
+            const token = getAttendanceEmployeeMasterToken(), gas = getActiveGasUrl();
+            if (!isAdminLoggedIn || !token || !isValidGasWebAppUrl(gas)) return;
+            const url = gas + (gas.includes('?') ? '&' : '?') +
+                'action=hrGetEmployees&fresh=1&token=' + encodeURIComponent(token) + '&t=' + Date.now();
+            try {
+                const data = await fetchGasJsonWithRetry(url, '人資正式主檔顯示核對', 1, 12000);
+                if (!isAdminLoggedIn || getAttendanceEmployeeMasterToken() !== token || getActiveGasUrl() !== gas) return;
+                if (data?.ok !== true || data.fromCache === true || data.retryable || !Array.isArray(data.employees)) {
+                    if (data?.ok === false) p79AttendanceHrDisplaySnapshot = null;
+                    return;
+                }
+                const people = data.employees.filter(e => e && e.empId).map(e => ({
+                    ...e, _attendanceDerived:false, sessionFallback:false, masterTemporarilyUnavailable:false
+                }));
+                p79AttendanceHrDisplaySnapshot = {token, gas, people};
+            } catch (_) { /* HR access may be restricted; retain authorized attendance master. */ }
         }
 
         let p79AttendanceMasterRefreshRequested = false;
@@ -13363,7 +13405,7 @@ async function loadAttendanceCoreSyncData(showMessage = false) {
                 try {
                     // A non-fresh request already running must not consume this fresh attempt.
                     if (attendanceEmployeeMasterPromise) await attendanceEmployeeMasterPromise;
-                    await preloadAttendanceEmployeeMaster(false, true);
+                    await Promise.all([preloadAttendanceEmployeeMaster(false, true), p79RefreshAttendanceHrDisplayRoster()]);
                     try { initDropdowns(); } catch (e) {}
                     try { renderAdminRecordsTable(); } catch (e) {}
                     try { renderAdminLiveTable(); } catch (e) {}
@@ -16673,6 +16715,7 @@ function getManualPairRecordAnchor(record) {
             );
             const visibleEmployees = getAdminAttendanceEmployees();
             const departmentMasterRoster = getAdminVisibleEmployees();
+            const hrDisplayRoster = p79AttendanceHrDisplayRoster();
             ensureAttendanceDisplayMasterFresh();
 
             let filtered = p79AttendanceDisplayPairingRecords(
@@ -16843,12 +16886,14 @@ function getManualPairRecordAnchor(record) {
                 const displayEmp = findEmployeeForAttendanceDisplay(row, visibleEmployees)
                     || findEmployeeForAttendanceIdentity(row, visibleEmployees);
 
-                const displayDept = p79AttendanceDepartmentValue(p79AttendanceDepartmentMaster(row, departmentMasterRoster));
-                const displayUnit = p79AttendanceSectionValue(displayEmp, row);
+                const hrPerson = p79AttendanceDepartmentMaster(row, hrDisplayRoster);
+                const attendancePerson = p79AttendanceDepartmentMaster(row, departmentMasterRoster);
+                const formalPerson = hrPerson || attendancePerson;
+                const displayDept = p79AttendanceDepartmentValue(formalPerson);
+                const displayUnit = p79AttendanceSectionValue(formalPerson || displayEmp, row);
                 const displayJobTitle = String(
-                    displayEmp?.jobTitle ||
-                    displayEmp?.deptDetail ||
-                    row.jobTitle ||
+                    formalPerson?.jobTitle || formalPerson?.deptDetail ||
+                    (!formalPerson ? displayEmp?.jobTitle || displayEmp?.deptDetail || row.jobTitle : '') ||
                     ''
                 ).trim();
                 const rosterRest=p79AttendanceOfficialRestCategory(row,displayEmp,overtimeView);
@@ -16930,7 +16975,7 @@ function getManualPairRecordAnchor(record) {
                         <td class="px-2 py-3 text-center whitespace-nowrap">${escapeHtml(displayDept)}</td>
                         <td class="px-2 py-3 text-center whitespace-nowrap">${displayUnit || '--'}</td>
                         <td class="px-2 py-3 text-center whitespace-nowrap">${displayJobTitle || '--'}</td>
-                        <td class="px-2 py-3 text-center whitespace-nowrap">${escapeHtml(p79AttendanceRosterGroup(row,displayEmp,overtimeView))}</td>
+                        <td class="px-2 py-3 text-center whitespace-nowrap">${escapeHtml(p79AttendanceRosterGroup(row,formalPerson || displayEmp,overtimeView))}</td>
                         <td data-p79-side="IN" class="px-2 py-3 text-center font-mono text-[11px] whitespace-nowrap">${p79TyphoonCheckInBadge}${inTime}</td>
                         <td data-p79-side="OUT" class="px-2 py-3 text-center font-mono text-[11px] whitespace-nowrap">${outTime}</td>
                         <td data-p79-attendance-hours data-p79-short-reported="${shortReportedAttendance ? '1' : '0'}" class="px-2 py-3 text-center font-semibold whitespace-nowrap ${shortReportedAttendance ? shortAttendanceClass : 'text-teal-700 dark:text-teal-300'}" ${shortReportedAttendance ? 'title="'+escapeHtml(shortAttendanceTitle)+'"' : ''}>${attendanceRowAttendanceText(row)}</td>

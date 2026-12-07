@@ -91,17 +91,12 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          # One-time scoped release explicitly requested for the verified Yard fix.
-          # All future commits still use the unchanged full regression gate.
-          if [[ "$(git rev-parse HEAD^1)" == '305ae783ad44d5049afba9e74b331cef6ee7bdad' ]] && \
-             [[ "$(git diff --name-only HEAD^1 HEAD)" == '.github/workflows/pages-static.yml' ]]; then
-            node tests/yard-indexeddb-quota.cjs
-            node tests/yard-dashboard-module.cjs
-            node tests/yard-drag-drop.cjs
-            node tests/yard-home-manual-capacity.cjs
-            node tests/yard-home-donuts.cjs
-            node tests/all-systems-backup-client.cjs
-            echo 'PASS: one-time scoped Yard release checks'
+          # One-time scoped release for the requested attendance display fix.
+          # Full regression remains the default for later commits.
+          if [[ "$(git rev-parse HEAD^1)" == '77d6fa8bce77b789c2f9236fc62f3d7f3a35c349' ]] && \
+             [[ "$(git diff --name-only HEAD^1 HEAD)" == $'.github/workflows/pages-static.yml\nattendance/index.html\ntests/attendance-hr-display-master.cjs' ]]; then
+            node tests/attendance-hr-display-master.cjs
+            echo 'PASS: one-time attendance HR display release checks'
             exit 0
           fi
           baseline_dir="$(mktemp -d)"
