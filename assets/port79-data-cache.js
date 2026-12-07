@@ -1337,7 +1337,8 @@ async function reusableSystemDownload(sys,scopeAtStart){
  return snapshot;
 }
 let lastAllDownload=null;
-async function downloadAll(onProgress,options={}){
+async function downloadAll(onProgress,options={},settledRows=null){
+ if(options.autoResume===true)return downloadAllWithAutoResume(onProgress,{...options,autoResume:false});
  // Interactive Windows batches show usable independent system data before the
  // long multi-month attendance scan. The legacy API retains its original order.
  const fastFirst=options?.quickFirst===true;
@@ -1358,14 +1359,26 @@ async function downloadAll(onProgress,options={}){
  const batchViewer=viewerKey(),batchToken=token(),batchScope=displayScope(),batchGas=gasUrl(),batchStamp=mutationStamp();
  // Within a short same-login retry, keep the six successful snapshots and fetch
  // only modules that actually failed. A new session/scope or later refresh starts fresh.
- const batchKey=[viewerKey(),token(),gasUrl(),displayScope(),mutationStamp()].join('|');
- const prior=lastAllDownload?.key===batchKey&&Date.now()-lastAllDownload.at<180000&&
-             lastAllDownload.result.some(row=>!row.ok)?lastAllDownload.result:null;
+ const batchKey=[viewerKey(),token(),gasUrl(),displayScope(),mutationStamp(),ymNow(),automaticStartup,options.prepareWorkhours===true].join('|');
+ const prior=settledRows||(lastAllDownload?.key===batchKey&&Date.now()-lastAllDownload.at<180000&&
+             lastAllDownload.result.some(row=>!row.ok)?lastAllDownload.result:null);
+ const failureRow=(sys,e,extra={})=>({system:sys,ok:false,error:String(e?.message||e),code:e?.code||'',retryable:e?.retryable,...extra});
  let attendanceSnapshot=null,attendanceError=null,connectionError=null,consecutiveTransportFailures=0;
  const deferredReadRetries=new Map();
  for(let i=0;i<systems.length;i++){
   const sys=systems[i];
   if(typeof options.startupGuard==='function'&&!options.startupGuard())throw Object.assign(new Error('登入狀態已變更，停止背景下載'),{code:'P79_SCOPE'});
+  const settled=prior?.find(row=>row.system===sys&&(row.ok&&(!row.deferred||automaticStartup)||settledRows&&!row.ok));
+  if(settled){
+   if(batchViewer!==viewerKey()||batchToken!==token()||batchScope!==displayScope()||batchGas!==gasUrl()||batchStamp!==mutationStamp())
+    throw Object.assign(Error('登入或資料版本已變更，停止續傳'),{code:'P79_SCOPE'});
+   if(settled.ok){
+    consecutiveTransportFailures=0;
+    result.push({...settled,reused:!settled.deferred});
+    onProgress?.(sys,i,systems.length,settled.deferred?'deferred':'reused',null,settled.deferred?'完整歷史按需讀取，保留本機':'此系統先前已完成，沿用快取');
+   }else result.push(settled);
+   continue;
+  }
   // The generic workhours snapshot is only attendance. Prepare the actual
   // versioned overtime month separately, using the same loader as the page.
   if(!connectionError&&sys==='workhours'&&options.prepareWorkhours===true&&typeof window!=='undefined'&&window.P79WorkhoursCache?.prepareForStartup){
@@ -1378,15 +1391,9 @@ async function downloadAll(onProgress,options={}){
     try{const bundle=await window.P79WorkhoursCache.prepareForStartup({month:ymNow(),token:batchToken,url:batchGas,guard});
      if(!guard()||!bundle||bundle.preview!==false)throw Error('加班月份資料尚未確認');
      const reused=bundle.source==='本機有效快取';result.push({system:sys,ok:true,reused});onProgress?.(sys,i,systems.length,reused?'reused':'done',null,reused?'本月完整加班快取版本未變':'本月完整加班資料已保存本機');
-    }catch(e){result.push({system:sys,ok:false,error:String(e?.message||e)});onProgress?.(sys,i,systems.length,'error',e);}
+    }catch(e){result.push(failureRow(sys,e));onProgress?.(sys,i,systems.length,'error',e);}
     continue;
    }
-  }
-  if(prior?.some(row=>row.system===sys&&row.ok)){
-   consecutiveTransportFailures=0;
-   result.push({system:sys,ok:true,reused:true});
-   onProgress?.(sys,i,systems.length,'reused',null,'此系統先前已完成，沿用快取');
-   continue;
   }
   if(automaticStartup&&!connectionError&&sys==='attendance'){
    onProgress?.(sys,i,systems.length,'loading',null,'核對本機考勤版本，有異動時逐筆同步');
@@ -1402,7 +1409,7 @@ async function downloadAll(onProgress,options={}){
      result.push({system:sys,ok:true,deferred:true});
      onProgress?.(sys,i,systems.length,'deferred',null,'完整歷史尚需核對，保留本機；當月資料由考勤頁更新，不重抓全部月份');
     }
-   }catch(e){result.push({system:sys,ok:false,error:String(e?.message||e)});onProgress?.(sys,i,systems.length,'error',e);}
+   }catch(e){result.push(failureRow(sys,e));onProgress?.(sys,i,systems.length,'error',e);}
    continue;
   }
   // Startup resumes exact-viewer, exact-scope stored snapshots within 24 h.
@@ -1432,7 +1439,7 @@ async function downloadAll(onProgress,options={}){
    continue;
   }
   if(connectionError){
-   result.push({system:sys,ok:false,skipped:true,error:'前一項雲端讀取中斷，尚未下載；原因：'+String(connectionError.message||connectionError)});
+   result.push(failureRow(sys,connectionError,{skipped:true,error:'前一項雲端讀取中斷，尚未下載；原因：'+String(connectionError.message||connectionError)}));
    onProgress?.(sys,i,systems.length,'skipped',connectionError);
    continue;
   }
@@ -1466,7 +1473,7 @@ async function downloadAll(onProgress,options={}){
       (e?.code==='P79_TRANSPORT'&&(!fastFirst||++consecutiveTransportFailures>=2)))connectionError=e;
    if(sys==='attendance')attendanceError=e;
    if(fastFirst&&['leave','schedule'].includes(sys)&&e?.retryable===true&&['P79_CLOUD','P79_TRANSPORT'].includes(e?.code))deferredReadRetries.set(sys,e);
-   result.push({system:sys,ok:false,error:String(e?.message||e)});
+   result.push(failureRow(sys,e));
    onProgress?.(sys,i,systems.length,'error',e);
   }
  }
@@ -1487,7 +1494,7 @@ async function downloadAll(onProgress,options={}){
     if(!sameBatch())throw Object.assign(new Error('登入或管理權限已變更，停止補抓'),{code:'P79_SCOPE'});
     result[index]={system:sys,ok:true};onProgress?.(sys,systems.indexOf(sys),systems.length,'done',null,'補抓完成，已保存本機');
    }catch(error){
-    result[index]={system:sys,ok:false,error:String(error?.message||error)};onProgress?.(sys,systems.indexOf(sys),systems.length,'error',error);
+    result[index]=failureRow(sys,error);onProgress?.(sys,systems.indexOf(sys),systems.length,'error',error);
     if(['P79_AUTH','P79_SCOPE'].includes(error?.code))break;
    }
   }
@@ -1495,6 +1502,49 @@ async function downloadAll(onProgress,options={}){
  if(currentSystem()==='attendance'&&attendanceSnapshot)await applyAttendanceSnapshotToPage(attendanceSnapshot,true);
  lastAllDownload={key:batchKey,at:Date.now(),result};
  return result;
+}
+
+// Only retry transient read failures; never bypass identity, permissions or local storage errors.
+function backgroundDownloadContextFailure(row){
+ return ['P79_AUTH','P79_SCOPE','P79_MUTATION'].includes(row?.code)||
+  /登入.*(?:失效|過期|逾時|變更|重新)|請.*(?:重新|由首頁).*登入|帳號.*變更|權限.*變更|憑證.*(?:失效|過期)|HTTP 401\b/i.test(String(row?.error||''));
+}
+function backgroundDownloadRetryable(row){
+ if(!row||row.ok||backgroundDownloadContextFailure(row))return false;
+ const message=String(row.error||'');
+ if(/沒有.*權限|無權|禁止|拒絕|未授權|權限.*失效|permission denied|HTTP 403\b|本機保存|資料夾|磁碟|QuotaExceeded|GAS 網址不正確/i.test(message))return false;
+ if(row.retryable===false)return false;
+ return row.retryable===true||
+  /雲端.*(?:逾時|忙碌|正在|持續更新|讀取未完成|暫時無法)|(?:資料|版本).*(?:更新中|處理中)|無法連接雲端|網路.*(?:中斷|失敗)|Failed to fetch|NetworkError|AbortError|HTTP (?:408|429|500|502|503|504)\b|加班月份資料尚未確認|原始考勤月份不完整|主考勤資料尚未讀齊|跨月歷史考勤尚未讀齊|跨月考勤尚未讀齊|完整班表或跨月考勤尚未讀齊/i.test(message);
+}
+async function downloadAllWithAutoResume(onProgress,options={}){
+ const context=[viewerKey(),token(),displayScope(),gasUrl(),mutationStamp(),ymNow()].join('|');
+ const same=()=>!!token()&&context===[viewerKey(),token(),displayScope(),gasUrl(),mutationStamp(),ymNow()].join('|')&&
+  window.__port79CachedSessionRefreshPending!==true&&(typeof options.startupGuard!=='function'||options.startupGuard());
+ const delays=[30000,60000,120000,300000];
+ let rows=[],settled=null,round=0;
+ while(same()){
+  rows=await downloadAll(onProgress,{...options,autoResume:false,startupGuard:same},settled);
+  if(!same()||rows.some(backgroundDownloadContextFailure))return rows;
+  const pending=rows.filter(backgroundDownloadRetryable);
+  if(!pending.length)return rows;
+  // Carry forward completed and permanent-failure rows, even beyond the old three-minute reuse window.
+  settled=rows.filter(row=>!backgroundDownloadRetryable(row));
+  let remaining=delays[Math.min(round++,delays.length-1)];
+  const sys=pending[0].system,idx=rows.findIndex(row=>row.system===sys);
+  // Keep the existing progress indicator alive; reconnect automatically without opening another popup.
+  while(same()&&(remaining>0||window.navigator?.onLine===false)){
+   const offline=window.navigator?.onLine===false;
+   onProgress?.(sys,idx,rows.length,'detail',null,offline?
+    '網路離線，已保存完成項目，恢復連線後自動續傳':
+    '已保留 '+rows.filter(row=>row.ok).length+'/'+rows.length+' 項；'+Math.ceil(remaining/1000)+' 秒後自動補抓 '+pending.map(row=>SYSTEM_LABELS[row.system]||row.system).join('、'));
+   const wait=offline?10000:Math.min(10000,remaining);
+   await new Promise(resolve=>setTimeout(resolve,wait));
+   if(!offline)remaining-=wait;
+   else if(window.navigator?.onLine!==false)remaining=0;
+  }
+ }
+ return rows;
 }
 
 function ensureStyle(){if(document.getElementById('p79CacheStyle'))return;const s=document.createElement('style');s.id='p79CacheStyle';s.textContent=`
@@ -1682,7 +1732,7 @@ async function nativeCloudSyncFromDesktop(){
     state==='error'||state==='skipped'?label+' 未完成：'+String(error?.message||error||'雲端讀取未完成'):
     '正在下載 '+label;
    status('downloading',message,done.size,month);
-  },{quickFirst:true,resumeExisting:window.__port79WorkerResumeOnly===true,historyOnDemand,prepareWorkhours:true});
+  },{quickFirst:true,resumeExisting:window.__port79WorkerResumeOnly===true,historyOnDemand,prepareWorkhours:true,autoResume:true});
   const success=result.filter(x=>x.ok).length,failures=result.filter(x=>!x.ok);
   fullyCompleted=success===total&&!failures.length;
   status(failures.length?(success?'partial':'failed'):'complete',
