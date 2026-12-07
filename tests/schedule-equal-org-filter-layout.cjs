@@ -1,0 +1,16 @@
+'use strict';
+const assert=require('node:assert/strict'),fs=require('node:fs');
+const html=fs.readFileSync('schedule/index.html','utf8');
+const source=fs.readFileSync('assets/port79-org-context.js','utf8');
+const css=html.match(/<style id="p79-schedule-equal-org-filters">([\s\S]*?)<\/style>/)[1];
+assert(css.includes('repeat(8,minmax(0,1fr))'));
+assert(css.includes('repeat(4,minmax(0,1fr))'));
+assert(css.includes('repeat(2,minmax(0,1fr))'));
+assert(css.includes('>label>select,'));
+assert(css.includes('>button[data-org-clear]'));
+assert(css.includes('height:38px!important;min-height:38px!important;max-height:38px!important'));
+assert(css.includes('width:100%!important;min-width:0!important;max-width:none!important'));
+assert(css.includes('grid-column:auto!important'));
+assert(source.includes("button.dataset.orgClear=''"));
+assert(css.split('{').length===css.split('}').length);
+console.log('PASS equal organization filter tracks, matching control height, scoped responsive layout');
