@@ -18,6 +18,13 @@ assert.equal(JSON.stringify(r.rows[0]),JSON.stringify(x.rows[0]));assert.equal(J
 x.rows=r.rows;x.attendance=null;assert.equal(plan(x).duplicate,true);
 x=make();delete x.request.adjustedRosterShift;assert.equal(plan(x).rows[1].schedule[day],'中','legacy manual filing must not change roster');
 for(const modify of [x=>x.request.adjustedRosterShift.to='晚',x=>x.request.adjustedRosterShift.from='晚',x=>x.rows[1].schedule['06']='晚',x=>x.attendance.start=Date.parse(day+'T12:00:00+08:00'),x=>x.attendance.end-=3600000,x=>x.rows[1].schedule.__meta[day].overtimeReport.approvedBy='ADMIN',x=>x.request.manualReviewCoverage=false,x=>x.request.replaceReportId='wrong',x=>x.leaves[0].status='已取消']){x=make();modify(x);assert.throws(()=>plan(x));assert.equal(x.rows[1].schedule[day],'中');}
+// Match the actual reported 07:34–19:45 edge case. Keep raw actual minutes,
+ // while the approved declaration uses the existing 45-minute cutoff.
+for(const [out,ok] of [['19:44:59',false],['19:45:00',true],['19:46:00',true]]){
+ x=make();x.attendance.start=Date.parse(day+'T07:34:00+08:00');x.attendance.end=Date.parse(day+'T'+out+'+08:00');
+ if(!ok){assert.throws(()=>plan(x));assert.equal(x.rows[1].schedule[day],'中');continue;}
+ r=plan(x);assert.equal(r.rows[1].schedule[day],'早');assert.equal(r.report.declaredHours,4);assert.equal(r.report.id,'ORIGINAL');assert.equal(r.report.actualMinutes,out==='19:45:00'?225:226);
+}
 const html=fs.readFileSync('work-hours/index.html','utf8');
 assert(html.includes('adjustedRosterShift={from:shift,to:target}'));assert(html.includes('result.rosterShift!==draft.adjustedRosterShift.to'));assert(html.includes("source:'adjusted-overtime-verified'"));
 console.log('PASS atomic adjusted roster and original overtime, leave link, full punches, aliases, idempotence and no-write guards');

@@ -8,7 +8,7 @@
 <script defer src="../assets/port79-hidden-job-titles.js?v=20261117-hr-hidden-v1&refresh=20261118-stable-v1&adminFilters=20261130-v1"></script>
 <script defer src="../assets/port79-workhours-hidden-job-ui.js?v=20261117-hr-filter-v1&refresh=20261118-stable-v1&compactNotice=20261127-v1&adminFilters=20261130-v1"></script>
 <script defer src="../assets/port79-overtime-upload-queue.js?v=20261125-local-outbox-v1"></script>
-<script src="../assets/port79-overtime-report.js?mixedCover=20261130&v=20261114-fix-date-validation-v3&recovery=20261113-r3&monthlyPlan=20261124-v7-write-priority&outbox=20261125-v1&bulkReview=20261125-v2&pendingEdit=20261125-v1&punchTime=20261126-v1&eightHourAlert=20261127-v1&electionPunch=20261129-v146&configGuard=v147&ruleAudit=v164&electionReview=v167&mixedShared=v171&manualDateRange=20261130-v2&manualPreplanShift=20261130-v1&manualFormalDate=20261130-v1&manualPunchPriority=20261130-v1&sharedSpecialState=20261130-v2"></script>
+<script src="../assets/port79-overtime-report.js?mixedCover=20261130&v=20261114-fix-date-validation-v3&recovery=20261113-r3&monthlyPlan=20261124-v7-write-priority&outbox=20261125-v1&bulkReview=20261125-v2&pendingEdit=20261125-v1&punchTime=20261126-v1&eightHourAlert=20261127-v1&electionPunch=20261129-v146&configGuard=v147&ruleAudit=v164&electionReview=v167&mixedShared=v171&manualDateRange=20261130-v2&manualPreplanShift=20261130-v1&manualFormalDate=20261130-v1&manualPunchPriority=20261130-v1&sharedSpecialState=20261130-v2&roundedCoverage=20261207-v1"></script>
 <script src="../assets/port79-overtime-shift-match.js?v=20261124-planned-review-v3"></script>
 <script src="../assets/port79-leave-cover-suggest.js?v=20261108-night-cover-credit-prev-day-v1"></script>
 <!-- 2026-10-27: 班別改變時先暫估，完整打卡與雲端覆核後以原申報 ID 修改；列表、統計、匯出共享正式申報。 -->
@@ -15517,6 +15517,8 @@ function p79OvertimePeriodLabel(report){
                         (typeof p79OvertimeAttendanceIssue!=='function'||!p79OvertimeAttendanceIssue(pair.row,pair.start,pair.end))&&
                         !api.ruleAttendanceIssue(pair.start,pair.end,draft.date,item.rule,freshRoster);
                     if(eligibleManual){
+                        if(!api.manualPlannedReviewCovers(pair.start,pair.end,draft.date,item.rule,false)&&validation.cloud?.capabilities?.roundedManualCoverageV1!==true)
+                            throw Error('下班45分進位已符合申報時段，但正式 GAS 尚未支援人工核對進位規則，未送出；請更新後端。');
                         const target=Object.keys({早:1,中:1,晚:1}).find(key=>{
                             const a={早:[480,960],中:[960,0],晚:[0,480]}[key];
                             return minute(item.rule[4])===a[0]&&minute(item.rule[5])===a[1];
@@ -15526,7 +15528,7 @@ function p79OvertimePeriodLabel(report){
                         const fullStart=after?n[0]:o[0]+offset,fullEnd=after?o[1]+offset:n[1];
                         const full=target&&target!==shift&&offset%86400000===0&&n[1]-n[0]===8*3600000&&
                             Math.abs(pair.start-fullStart)<=45*60000&&Math.abs(pair.end-fullEnd)<=45*60000&&
-                            pair.start<=o[0]+offset&&pair.end>=o[1]+offset;
+                            pair.start<=o[0]+offset&&pair.end>o[0]+offset&&api.declarationEnd(pair.end)>=o[1]+offset;
                         const sync=full&&validation.cloud?.capabilities?.adjustedRosterSyncV1===true;
                         p79AssertDirectReportActive(operation);
                         if(!window.confirm((item.row.name||item.row.empId)+' '+draft.date+'：雲端原班表為'+shift+'班，實際打卡 '+fmt(pair.start)+' ～ '+fmt(pair.end)+'。\\n已完整涵蓋所選 '+rule.code+'（'+rule.declaredHours+' 小時）。是否依實際調班核對，保留原申報編號及代班關聯？'+(sync?'正式班表將同步為'+target+'班。':full?'正式 GAS 尚未支援班別同步，本次只申報加班，不修改正式班表。':'完整正常班尚未確認，本次只申報加班，不修改正式班表。')))
@@ -18733,6 +18735,8 @@ async function p79SaveWorkOvertimeDraft(draft,batch=null,lockRetry=0){
     !p79OvertimeAttendanceIssue(pair.row,pair.start,pair.end)&&
     P79Overtime.manualPlannedReviewCovers(pair.start,pair.end,draft.date,picked);
   if(draft.manualReviewCoverage===true&&!manualCoverage)throw Error('實際打卡或原預排已變更，請重新核對完整加班時段。');
+  if(manualCoverage&&!P79Overtime.manualPlannedReviewCovers(pair.start,pair.end,draft.date,picked,false)&&cloud?.capabilities?.roundedManualCoverageV1!==true)
+   throw Error('正式 GAS 尚未支援人工核對45分進位，未寫入原申報');
   if(!electionRule&&!manualCoverage&&(matched?.state!=='completed'||!matched.confirmed||
      matched?.suggested?.code!==draft.rule.code||matched?.suggested?.category!==draft.rule.category))
      throw Error('申報時段與最新完整打卡不符，請重新核對。');

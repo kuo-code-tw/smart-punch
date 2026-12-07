@@ -5,12 +5,12 @@ const date='2026-12-06',old=['延','延16-20',4,6.02,'08','16','16','20','after'
 const report=r=>({category:r[0],code:r[1],declaredHours:r[2],convertedHours:r[3],normalStart:r[4],normalEnd:r[5],overtimeStart:r[6],overtimeEnd:r[7],position:r[8]});
 const interval=(date,a,b)=>{const base=Date.parse(date+'T00:00:00+08:00'),s=Number(a),e=Number(b);return [base+s*3600000,base+(s+(e-s+24)%24)*3600000];};
 const start=Date.parse(date+'T11:50:00+08:00'),end=Date.parse('2026-12-07T00:02:00+08:00');
-async function check({shift='中',allow=true,complete=true,rules=[old,fresh],manual=false,coverage=false,approved=false,sync=false,full=false}={}){
+async function check({shift='中',allow=true,complete=true,rules=[old,fresh],manual=false,coverage=false,approved=false,sync=false,full=false,rounded=false,out='20:02:00'}={}){
  const saved={id:'ORIG',planned:true,category:'延',code:old[1],leaveId:'L',forEmpId:'C',coverDate:date,overtimeDate:date,...(approved?{approvedBy:'manager'}:{})};
  const writes=[],prompts=[];
- const actualStart=full?Date.parse(date+'T07:50:00+08:00'):start,actualEnd=full?Date.parse(date+'T20:02:00+08:00'):end;
- const api={report,activeReportRows:()=>rules,prepareSaveValidation:async()=>({rules:{rows:rules,config:{}},cloud:{capabilities:{manualOvertimeCoverageV1:manual,adjustedRosterSyncV1:sync},schedules:[{empId:'W',schedule:{[date]:shift,__meta:{[date]:{overtimeReport:saved}}}}],records:[]}}),interval,
- reportAttendancePairs:(records,id,date,rule,builder)=>{assert.equal(typeof builder,'function');return complete?[{start:actualStart,end:actualEnd}]:[];},manualPlannedReviewCovers:()=>coverage,declarationEnd:()=>Date.parse('2026-12-07T00:00:00+08:00'),ruleAttendanceIssue:()=>'',verifySavedReport:(d,r)=>assert.equal(d.id,r.id)};
+ const actualStart=full?Date.parse(date+'T07:34:00+08:00'):start,actualEnd=full?Date.parse(date+'T'+out+'+08:00'):end;
+ const api={report,activeReportRows:()=>rules,prepareSaveValidation:async()=>({rules:{rows:rules,config:{}},cloud:{capabilities:{manualOvertimeCoverageV1:manual,adjustedRosterSyncV1:sync,roundedManualCoverageV1:rounded},schedules:[{empId:'W',schedule:{[date]:shift,__meta:{[date]:{overtimeReport:saved}}}}],records:[]}}),interval,
+ reportAttendancePairs:(records,id,date,rule,builder)=>{assert.equal(typeof builder,'function');return complete?[{start:actualStart,end:actualEnd}]:[];},manualPlannedReviewCovers:(a,b,d,r,round=true)=>coverage&&(!full||b>=Date.parse(date+'T20:00:00+08:00')||round&&b>=Date.parse(date+'T19:45:00+08:00')),declarationEnd:e=>Math.floor(e/3600000)*3600000+(e%3600000>=45*60000?3600000:0),ruleAttendanceIssue:()=>'',verifySavedReport:(d,r)=>assert.equal(d.id,r.id)};
  const c={window:{P79Overtime:api,confirm:s=>{prompts.push(s);return allow;}},buildDailyAttendanceRows:()=>[],p79AssertDirectReportActive:()=>{},p79SaveWorkOvertimeDraft:async d=>{writes.push(d);return {ok:true,directOvertimeSaved:true,id:d.id,report:{planned:false}};}};
  vm.createContext(c);vm.runInContext(page.slice(a,b),c);
  let error;try{await c.p79ConfirmPlannedOvertimeCandidate({row:{empId:'W',name:'測試'},date,report:saved,rule:old,start:actualStart,end:actualEnd});}catch(e){error=e;}
@@ -25,5 +25,8 @@ async function check({shift='中',allow=true,complete=true,rules=[old,fresh],man
  r=await check({manual:true,coverage:true,sync:true,full:true});assert.equal(r.error,undefined);assert.equal(r.writes[0].adjustedRosterShift.from,'中');assert.equal(r.writes[0].adjustedRosterShift.to,'早');
  r=await check({manual:true,coverage:true,sync:false,full:true});assert.equal(r.error,undefined);assert.equal(r.writes[0].adjustedRosterShift,undefined);
  r=await check({manual:true,coverage:true,sync:true,full:false});assert.equal(r.error,undefined);assert.equal(r.writes[0].adjustedRosterShift,undefined);
+ r=await check({manual:true,coverage:true,sync:true,full:true,rounded:true,out:'19:45:00'});assert.equal(r.error,undefined);assert.equal(r.writes[0].adjustedRosterShift.to,'早');
+ r=await check({manual:true,coverage:true,sync:true,full:true,rounded:false,out:'19:45:00'});assert(r.error);assert.equal(r.writes.length,0);
+ r=await check({manual:true,coverage:true,sync:true,full:true,rounded:true,out:'19:44:59'});assert(r.error);assert.equal(r.writes.length,0);
  console.log('PASS adjusted shift: explicit covered original period, same punch pairing, capability, approval and no-write guards');
 })().catch(e=>{console.error(e);process.exitCode=1;});

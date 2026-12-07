@@ -24,4 +24,10 @@ const originalNight=['國','國24-08',8,8,'','','24','08','full'];
 a.equal(api.declarationWindow(originalNightStart,originalNightEnd,originalNightDate,{[originalNightDate]:'晚'}).minutes,480,'Chen complete night punch must retain eight declaration hours');
 a.equal(api.ruleAttendanceIssue(originalNightStart,originalNightEnd,originalNightDate,originalNight,{[originalNightDate]:'晚'}),'','23:31–07:45 is a valid 24–08 national-holiday overtime period');
 const nextMidnight=api.declarationEnd(Date.parse(date+'T23:46:00+08:00'));a.equal(nextMidnight,next('00:00'));
+const extended=['延','延16-20',4,6.02,'08','16','16','20','after','平日延時加班'];
+for(const [out,ok] of [['19:44',false],['19:45',true],['19:46',true],['20:00',true]]){
+ a.equal(api.manualPlannedReviewCovers(ts('07:34'),ts(out),date,extended),ok,out);
+}
+a.equal(api.manualPlannedReviewCovers(ts('07:34'),ts('19:45'),date,extended,false),false,'legacy exact coverage');
+a.equal(api.manualPlannedReviewCovers(ts('16:01'),ts('19:45'),date,extended),false,'do not invent start time');
 console.log('PASS scheduled-start hours, inclusive 45-minute cutoff, exact typhoon period auto-selection, unknown roster, and overnight boundaries');

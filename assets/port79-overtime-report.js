@@ -223,13 +223,13 @@
  }
  // Explicit manual review only: a complete punch pair may cover the actual
  // overtime even when the remainder of the normal roster was changed.
- function manualPlannedReviewCovers(start,end,date,row){
+ function manualPlannedReviewCovers(start,end,date,row,rounded=true){
   if(!Number.isFinite(start)||!Number.isFinite(end)||end<=start||row?.[0]!=='延')return false;
   try{
    const r=validate([row])[0],normal=interval(date,r[4],r[5]),ot=interval(date,r[6],r[7]);
    const offset=r[8]==='after'?normal[1]-ot[0]:normal[0]-ot[1];
    const a=ot[0]+offset,b=ot[1]+offset;
-   return b-a===Number(r[2])*3600000&&start<=a&&end>=b;
+   return b-a===Number(r[2])*3600000&&start<=a&&end>a&&(rounded?declarationEnd(end):end)>=b;
   }catch(_){return false;}
  }
  function canonicalReportPunchEpoch(record){
