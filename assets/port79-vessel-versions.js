@@ -55,6 +55,32 @@
   const aq=quantity(a),bq=quantity(b);
   return Object.keys(aq).every(k=>aq[k]!==null&&aq[k]===bq[k])||!!(importedAt(a)&&importedAt(b));
  }
+ // Wharf is editable metadata, but only when the source identity and
+ // complete operation quantities agree. Explicit separate calls stay separate.
+ function berthRevision(a,b,incoming=false){
+  const aw=txt(a?.wharf),bw=txt(b?.wharf);
+  if(!aw||!bw||aw===bw||!sourceNo(a)||sourceNo(a)!==sourceNo(b)||callNumber(a)!==callNumber(b))return false;
+  if(!txt(a?.vessel)||txt(a?.vessel)!==txt(b?.vessel))return false;
+  const ai=txt(a?.voyageI),ae=txt(a?.voyageE),bi=txt(b?.voyageI),be=txt(b?.voyageE);
+  if((!ai&&!ae)||ai!==bi||ae!==be)return false;
+  const af=String(a?.firstDate||dateOf(a)).slice(0,10),bf=String(b?.firstDate||dateOf(b)).slice(0,10);
+  const al=String(a?.lastDate||dateOf(a)).slice(0,10),bl=String(b?.lastDate||dateOf(b)).slice(0,10);
+  if(!/^20\d{2}-\d{2}-\d{2}$/.test(af)||!/^20\d{2}-\d{2}-\d{2}$/.test(al)||af!==bf||al!==bl)return false;
+  const aq=quantity(a),bq=quantity(b);
+  if(!(aq.containers>0)||!Object.keys(aq).every(k=>aq[k]!==null&&aq[k]===bq[k]))return false;
+  if(incoming)return true;
+  const at=importedAt(a),bt=importedAt(b);
+  if(!at||!bt||at===bt)return false;
+  // Historical copies additionally require matching original file provenance,
+  // or the explicit verified correction scope written on a new import.
+  const stem=r=>txt(r?.sourceFileName||r?.workingSheetSource?.sourceFileName||'')
+    .replace(/\.(XLSX?|XLSM)$/i,'').replace(/\s*\(\d+\)\s*$/,'')
+    .replace(new RegExp('(^|[^A-Z0-9])'+txt(r?.wharf).replace(/[^A-Z0-9]/g,'')+'(?=$|[^A-Z0-9])','g'),'$1')
+    .replace(/[\s_()（）-]+/g,'');
+  const as=stem(a),bs=stem(b),newer=at>bt?a:b,older=newer===a?b:a;
+  const scope=newer?.berthCorrection||newer?.workingSheetSource?.berthCorrection;
+  return !!(as&&as===bs)||!!(scope&&no(scope.workingNo)===no(older.workingNo)&&txt(scope.wharf)===txt(older.wharf));
+ }
  function choose(a,b){
   const at=importedAt(a),bt=importedAt(b);
   if(at!==bt&&at&&bt)return at>bt?a:b;
@@ -79,11 +105,14 @@
   const kept=[],byIdentity=new Map(),excluded=[];
   for(const r of rows||[]){
    const key=identity(r);
-   const correctedIdx=kept.findIndex(prior=>correctionLink(prior,r));
+   const correctedIdx=kept.findIndex(prior=>correctionLink(prior,r)||berthRevision(prior,r));
    if(correctedIdx>=0){
      const prior=kept[correctedIdx],winner=choose(prior,r);
      kept[correctedIdx]=winner;
-     excluded.push(no(winner===prior?r.workingNo:prior.workingNo));
+     // A same-number berth correction cannot blacklist the surviving number.
+     // Scoped record suppression is handled with verified manifests on the source page.
+     if(no(prior.workingNo)!==no(r.workingNo)&&!berthRevision(prior,r))
+       excluded.push(no(winner===prior?r.workingNo:prior.workingNo));
      if(key)byIdentity.set(key,correctedIdx);
      continue;
    }
@@ -105,5 +134,5 @@
   }
   return {rows:kept,excludedWorkingNos:[...new Set(excluded)]};
  }
- return {collapse,identity,rootNo,callNumber,correctionLink};
+ return {collapse,identity,rootNo,callNumber,correctionLink,berthRevision};
 });

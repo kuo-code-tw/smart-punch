@@ -1991,7 +1991,7 @@ html[data-p79-home-vessel-import="1"] #p79WorkspaceTopbar{display:none!important
 
 <div id="toast" class="fixed bottom-5 left-1/2 -translate-x-1/2 z-50 hidden max-w-[92vw] rounded-xl bg-slate-900 text-white px-4 py-3 text-sm shadow-2xl"></div>
 
-<script src="../assets/port79-vessel-versions.js?v=20261204-source-working-no"></script>
+<script src="../assets/port79-vessel-versions.js?v=20261207-berth-revision-v1"></script>
 <script>
 const APP_VERSION='2026.10.16.118';
 // BUILD PATCH: 2026.09.24-MONTHLY-AUTO-TOTALMOVES-V7
@@ -9535,6 +9535,34 @@ function p79VerifiedCorrectedVesselAliases(masters,sourceRows){
     if(!aliases.has(original))aliases.set(original,[]);
     aliases.get(original).push(link);
   }
+  // Scope-aware berth correction: only suppress old imported rows once a
+  // complete replacement manifest is independently reconciled.
+  const versionView=typeof window!=='undefined'?window.P79VesselVersionView:null;
+  if(versionView?.berthRevision){
+    for(const master of masters||[]){
+      const current=String(master?.workingNo||'').trim();
+      const stamp=Date.parse(String(master?.workingSheetImportedAt||master?.workingSheetSource?.importedAt||''))||0;
+      const ids=master?.workingSheetSource?.reportRecordIds;
+      if(!current||!stamp||!Array.isArray(ids)||!ids.length||new Set(ids.map(String)).size!==ids.length)continue;
+      const fresh=all.filter(r=>String(r?.workingNo||'').trim()===current&&normalizeShipText(r.wharf)===normalizeShipText(master.wharf)&&
+        r.source==='working-report'&&ids.map(String).includes(String(r.id))&&Date.parse(r.workingSheetImportedAt)===stamp);
+      if(fresh.length!==ids.length||new Set(fresh.map(r=>String(r.id))).size!==ids.length||workloadSheetAudit(master,fresh).status!=='match')continue;
+      const oldScopes=(masters||[]).filter(old=>old!==master&&versionView.berthRevision(old,master)&&
+        (Date.parse(String(old.workingSheetImportedAt||old.workingSheetSource?.importedAt||''))||0)<stamp);
+      // The explicit scope also survives replacing the old master on import.
+      const scope=master.berthCorrection||master.workingSheetSource?.berthCorrection;
+      if(scope?.workingNo&&scope?.wharf&&!oldScopes.some(old=>shipMasterKey(old)===shipMasterKey(scope)))oldScopes.push({...master,...scope});
+      for(const old of oldScopes){
+        const original=String(old.workingNo||'').trim(),wharf=normalizeShipText(old.wharf);
+        if(!original||!wharf||wharf===normalizeShipText(master.wharf))continue;
+        const link={original,current,vessel:normalizeShipText(master.vessel),wharf,
+          voyage:normalizeShipText(master.voyageI||master.voyageE),start:String(master.firstDate||master.compareDate||'').slice(0,10),
+          end:String(master.lastDate||master.compareDate||master.firstDate||'').slice(0,10),stamp,master,berthRevision:true};
+        if(!aliases.has(original))aliases.set(original,[]);
+        aliases.get(original).push(link);
+      }
+    }
+  }
   return aliases;
 }
 function p79IsSupersededCorrectedVesselRow(row,aliases){
@@ -9548,7 +9576,7 @@ function p79IsSupersededCorrectedVesselRow(row,aliases){
   if(hasManualChange)return false;
   if(source&&source!=='working-report')return false;
   const explicitSource=String(row?.sourceWorkingNo||row?.workingSheetSource?.sourceWorkingNo||'').trim();
-  if(explicitSource&&explicitSource!==no)return false;
+  if(explicitSource&&explicitSource!==no&&!links.some(link=>link.berthRevision&&explicitSource===importSourceWorkingNo(link.master)))return false;
   const vessel=normalizeShipText(row?.shipName||row?.vessel);
   const wharf=normalizeShipText(row?.wharf);
   const voyage=normalizeShipText(row?.voyageI||row?.voyageE||row?.voyage);
@@ -9561,6 +9589,7 @@ function p79IsSupersededCorrectedVesselRow(row,aliases){
     if(vessel!==link.vessel||wharf!==link.wharf||voyage!==link.voyage||
        vesselImportCallNumber(row)!==vesselImportCallNumber(link.master)||
        (stamped&&stamped>link.stamp))return false;
+    if(link.berthRevision&&(!stamped||stamped>=link.stamp))return false;
     if(starts.some(date=>date>=link.start&&date<=link.end))return true;
     // Undated legacy ship masters only: full identical quantities are needed
     // in addition to explicit source-number lineage and ship identity.
@@ -13043,7 +13072,8 @@ function vesselImportCallNumber(value){
 function sameOriginalImportJob(a,b){
   if(importSourceWorkingNo(a)!==importSourceWorkingNo(b))return false;
   if(vesselImportCallNumber(a)!==vesselImportCallNumber(b))return false;
-  return sameShipMasterJob(a,b);
+  return sameShipMasterJob(a,b)||
+    (typeof window!=='undefined'&&window.P79VesselVersionView?.berthRevision?.(a,b,true)===true);
 }
 
 function importSourceWorkingNo(v){
@@ -13071,6 +13101,8 @@ function resolveImportWorkingNo(summary, imported, fileName=''){
     wharf:String(summary?.wharf||'').trim(),
     totalContainers:num(summary?.totalContainers),
     hatches:num(summary?.hatches),
+    totalMoves:summary?.totalMoves,
+    shiftMoves:summary?.shiftMoves,
     firstDate:dates[0]||String(summary?.compareDate||'').slice(0,10),
     lastDate:dates[dates.length-1]||String(summary?.compareDate||'').slice(0,10),
     sourceFileName:String(fileName||'')
@@ -13080,6 +13112,14 @@ function resolveImportWorkingNo(summary, imported, fileName=''){
     const family=(shipMasters||[]).filter(s=>importSourceWorkingNo(s)===rawNo);
     const call=vesselImportCallNumber(candidate);
     const matches=family.filter(s=>sameOriginalImportJob(s,candidate));
+    const berthMatches=matches.filter(s=>normalizeShipText(s.wharf)!==normalizeShipText(candidate.wharf));
+    const exactMatches=matches.filter(s=>normalizeShipText(s.wharf)===normalizeShipText(candidate.wharf));
+    if(berthMatches.length>1&&!exactMatches.length)throw Error('同原始序號存在多筆碼頭作業，無法安全判斷更正來源；未覆寫既有紀錄');
+    if(berthMatches.length===1&&!exactMatches.length){
+      const prior=berthMatches[0];
+      return {rawNo,effectiveNo:String(prior.workingNo),collision:false,reused:true,
+        berthCorrection:{workingNo:String(prior.workingNo),wharf:String(prior.wharf)}};
+    }
     if(matches.length){
       // Keep a previously assigned call key stable across repeated imports.
       const stable=matches.find(s=>/-CALL\d+$/i.test(String(s.workingNo)))||matches.find(s=>String(s.workingNo)===rawNo);
@@ -13154,6 +13194,7 @@ function applyResolvedWorkingNo(summary, imported, resolved){
   const effectiveNo=String(resolved.effectiveNo||rawNo).trim();
   summary.sourceWorkingNo=rawNo;
   summary.workingNo=effectiveNo;
+  if(resolved.berthCorrection)summary.berthCorrection={...resolved.berthCorrection};
   (imported||[]).forEach(r=>{
     r.sourceWorkingNo=rawNo;
     r.workingNo=effectiveNo;
@@ -13296,6 +13337,8 @@ async function importExcel(file) {
       serviceE:summary.serviceE||'',
         totalContainers:num(summary.totalContainers),
         hatches:num(summary.hatches),
+        totalMoves:summary.totalMoves,
+        shiftMoves:summary.shiftMoves,
         firstDate:importedDates[0]||'',
         lastDate:importedDates[importedDates.length-1]||'',
         sourceWorkingNo:String(summary.sourceWorkingNo||summary.workingNo||'').trim(),
@@ -13303,12 +13346,15 @@ async function importExcel(file) {
       };
 
       const replaceNos=new Set([no].filter(Boolean));
+      const replaceScopes=new Set([shipMasterKey(candidateMaster)]);
+      if(summary.berthCorrection)replaceScopes.add(shipMasterKey(summary.berthCorrection));
       const currentFileFamily=normalizeImportFileStem(file?.name||'');
       (shipMasters||[]).forEach(oldMaster=>{
         const oldNo=String(oldMaster?.workingNo||'').trim();
         if(!oldNo)return;
         if(sameShipMasterJobWithSerialGuard(oldMaster,candidateMaster)||sameOriginalImportJob(oldMaster,candidateMaster)){
           replaceNos.add(oldNo);
+          replaceScopes.add(shipMasterKey(oldMaster));
           return;
         }
 
@@ -13318,13 +13364,15 @@ async function importExcel(file) {
         const oldFileFamily=normalizeImportFileStem(oldMaster?.sourceFileName||oldMaster?.workingSheetSource?.sourceFileName||'');
         if(sameRoot && currentFileFamily && oldFileFamily===currentFileFamily && sameImportJobCoreLoose(oldMaster,candidateMaster)){
           replaceNos.add(oldNo);
+          replaceScopes.add(shipMasterKey(oldMaster));
         }
       });
 
       records=records.filter(r=>{
         const rNo=String(r?.workingNo||'').trim();
         // 沒有 WORKING NO. 的舊紀錄不能只靠船名刪除；保留它，交給逐筆去重邏輯處理。
-        if(!rNo||!replaceNos.has(rNo))return true;
+        if(!rNo||!replaceNos.has(rNo)||!replaceScopes.has(shipMasterKey(r)))return true;
+        if(r?.manualEditedAt||r?.editedAt)return true;
         const importedSource=String(r?.source||'')==='working-report';
         const knownTime=Number.isFinite(Date.parse(String(r?.workingSheetImportedAt||'')));
         const knownId=(shipMasters||[]).some(m=>replaceNos.has(String(m?.workingNo||'').trim())&&
@@ -13342,6 +13390,7 @@ async function importExcel(file) {
       workingNo:String(summary.workingNo||'').trim(),
       sourceWorkingNo:String(summary.sourceWorkingNo||summary.workingNo||'').trim(),
       sourceFileName:String(file?.name||''),
+      ...(summary.berthCorrection?{berthCorrection:{...summary.berthCorrection}}:{}),
       vessel:String(summary.vessel||'').trim(),
       voyageI:String(summary.voyageI||'').trim(),
       voyageE:String(summary.voyageE||'').trim(),
@@ -13417,7 +13466,7 @@ async function importExcel(file) {
     {
       const currentFileFamily=normalizeImportFileStem(master?.sourceFileName||'');
       shipMasters=shipMasters.filter(s=>{
-        if(String(s.workingNo||'')===master.workingNo)return false;
+        if(shipMasterKey(s)===shipMasterKey(master))return false;
         if(sameShipMasterJobWithSerialGuard(s,master)||sameOriginalImportJob(s,master))return false;
         const sameRoot=importSourceWorkingNo(s)===importSourceWorkingNo(master)&&vesselImportCallNumber(s)===vesselImportCallNumber(master)&&workingNoRoot(s?.workingNo)===workingNoRoot(master?.workingNo);
         const oldFileFamily=normalizeImportFileStem(s?.sourceFileName||s?.workingSheetSource?.sourceFileName||'');
@@ -16082,9 +16131,11 @@ function buildDetailExportRows(){
   const month=document.getElementById('filterMonth')?.value||'';
   const completionIndex=shipCompletionIndex(shipMasters||[]);
   const superseded=new Set(window.P79VesselVersionView?.collapse?.(shipMasters||[])?.excludedWorkingNos||[]);
+  const verifiedAliases=p79VerifiedCorrectedVesselAliases(shipMasters,records);
   const source=month?canonicalOperationalRecords((records||[]).filter(r=>
     recordCompletionMonth(r,completionIndex)===month&&recordIsCurrentShipDetail(r,completionIndex)
-    &&!superseded.has(String(r.workingNo||'').trim().toUpperCase()))):records;
+    &&!superseded.has(String(r.workingNo||'').trim().toUpperCase())
+    &&!p79IsSupersededCorrectedVesselRow(r,verifiedAliases))):records;
   return source.map(r=>{
     const c=calc(r),mv=recoveredMoveSplit(r),p=people().find(x=>x.empId===String(r.empId||''))||{empId:r.empId,name:r.name};
     return {
