@@ -41,7 +41,9 @@ Object.assign(ctx,{
  p79GetEmployeeMasterCached_:()=>[{empId:'EARLY'}],p79CanReadScopedEmployee_:()=>true,
  readScheduleMonthOnly_:()=>JSON.parse(JSON.stringify(database)),
  getScheduleSyncRevision_:()=>revision,getLeaveSyncRevision_:()=> 'L',getEmployeeAuthRevision_:()=> 'E',
- scheduleReadEditLock_:()=>null,getSystemConfig_:()=>({overtimeConversionRowsV1:[f.rule]}),
+ LockService:{getScriptLock:()=>({hasLock:()=>true})},
+ PropertiesService:{getScriptProperties:()=>({setProperty(){}})},
+ getSystemConfig_:()=>({overtimeConversionRowsV1:[f.rule]}),
  Utilities:{formatDate:()=> '2026-11-08'},
  p79ReadLeaveCoverAssignments_:()=>f.covers,readLeaveRecords_:()=>f.leaves,
  syncSchedules_:(ss,payload)=>{database=JSON.parse(JSON.stringify(payload.schedules));writes++;revision='S2';}
@@ -53,7 +55,7 @@ const retry=ctx.p79SaveDirectOvertimeReport_(db,request);assert.equal(retry.dupl
 deny=true;const before=writes;assert.throws(()=>ctx.p79SaveDirectOvertimeReport_(db,request),/permission denied/);assert.equal(writes,before);
 // Export uses credit day, punch review uses physical day; converted hours are unchanged.
 const global={};vm.runInNewContext(fs.readFileSync('assets/port79-overtime-application.js','utf8'),{window:global,Date,Intl,Map,Set,TextEncoder,TextDecoder,Uint8Array,DataView,Error,Blob});
-const record={empId:'EARLY',schedule:{'2026-11-08':'早',__meta:{'2026-11-08':{overtimeReport:{...saved,planned:false}}}}};
+const record={empId:'EARLY',schedule:{'2026-11-08':'早',__meta:{'2026-11-08':{overtimeReport:{...saved,planned:false,status:'已核對出勤'}}}}};
 let reviewed;global.P79RestAttendance={reportIssue:(snapshot,id,d)=>{reviewed=d;return '';}};
 const snapshot={schedules:[record]},employee={empId:'EARLY',name:'TEST',jobTitle:'指揮手'};
 const a=global.P79OvertimeApplication.collect([snapshot],[employee],['2026-11-07'],'',[],'actual');
@@ -64,7 +66,7 @@ console.log('PASS GAS dual-date planner, server-derived credit, wrong-date rejec
 // Report snapshots merge adjacent credit metadata without replacing this month's
 // ordinary roster. Monthly grids and bonus reports share this export source.
 const html=fs.readFileSync('work-hours/index.html','utf8'),start=html.indexOf('async function p79AccountingReportSnapshotV108('),end=html.indexOf('\nwindow.p79OvertimeApplicationContext=',start);
-const nextReport={...saved,workDate:'2026-11-01',overtimeDate:'2026-10-31',planned:false};
+const nextReport={...saved,workDate:'2026-11-01',overtimeDate:'2026-10-31',planned:false,status:'已核對出勤'};
 const monthly={window:{p79MonthlyRestContext:{snapshot:async month=>month==='2026-10'?{schedules:[{empId:'EARLY',schedule:{'2026-10-01':'早',__meta:{}}}]}:{schedules:[{empId:'EARLY',schedule:{'2026-11-01':'早',__meta:{'2026-11-01':{overtimeReport:nextReport}}}}]}}},Date,Map,Object,String};
 vm.createContext(monthly);vm.runInContext(html.slice(start,end),monthly);
 (async()=>{
