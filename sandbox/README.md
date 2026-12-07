@@ -43,3 +43,6 @@ docker run --rm --network none --read-only --cap-drop ALL --security-opt no-new-
 
 ## B-00-05 離線容器連線狀態及獨立核對客戶端（待 CI）
 補卡合成端點可用時，僅在測試考勤分頁模擬 navigator.onLine；保留原生值供診斷。Docker network none、瀏覽器外部攔截、寫入白名單均不變。新增兩個獨立正式核對引擎客戶端，在無跨分頁通知的情況下驗證超過60秒後重新讀取，非跨裝置完整瀏覽器驗收。
+
+## B-00-05 快速同步及獨立瀏覽器裝置（待 CI）
+重試改用正式頁面可見的快速同步控制；新增公司、單位、組別實際篩選操作及第二個獨立登入／儲存 browser context，僅透過記憶體合成端點共享確認寫入，透過正式定期核對更新，不能接收同 context 的 storage 通知。保留先前全部斷言，仍不接觸正式 GAS 或正式資料。

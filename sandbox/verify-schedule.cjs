@@ -1,17 +1,18 @@
 'use strict';
 const assert=require('node:assert/strict');
 // Actual candidate HTML, scripts, login, renderer and cross-tab refresh handler.
-// Only synthetic read endpoints and a synthetic successful-write notification.
-// Never send real requests to GAS and never authorize a write.
+// Synthetic read endpoints and one strictly scoped supplemental fixture write.
+// Never send real requests to GAS or authorize a real write.
 async function verifyScheduleUi(browser,server,manual=false){
  const ctx=await browser.newContext({serviceWorkers:'block',acceptDownloads:false,timezoneId:'Asia/Taipei'});
+ let deviceCtx=null;
  try{
   await ctx.route('**/*',r=>{
    const q=r.request();
    return new URL(q.url()).origin===server.origin&&['GET','HEAD'].includes(q.method())?r.continue():r.abort('blockedbyclient');
   });
   await ctx.routeWebSocket('**/*',ws=>ws.close());
-  await ctx.addInitScript(({manual})=>{
+  const fixtureInit=({manual})=>{
    const attendancePage=manual&&location.pathname.includes('/attendance/');
    // The network-none namespace can report offline even though the local
    // synthetic fetch transport is available. Model reachability only for
@@ -19,7 +20,7 @@ async function verifyScheduleUi(browser,server,manual=false){
    const nativeOnline=navigator.onLine;
    if(attendancePage)Object.defineProperty(navigator,'onLine',{configurable:true,get:()=>true});
    Object.defineProperty(window,'__qaNativeOnline',{value:nativeOnline});
-   const token=attendancePage?'QA-ISOLATED-ATTENDANCE-WRITE':'QA-ISOLATED-SCHEDULE-VIEW';
+   const token=attendancePage?'QA-ISOLATED-ATTENDANCE-WRITE':manual==='device'?'QA-ISOLATED-DEVICE-VIEW':'QA-ISOLATED-SCHEDULE-VIEW';
    sessionStorage.setItem('port79_admin_token',token);
    if(attendancePage){
     sessionStorage.setItem('port79_entry_mode','manage');
@@ -31,12 +32,12 @@ async function verifyScheduleUi(browser,server,manual=false){
    const notices=[];Object.defineProperty(window,'__qaScheduleNotices',{value:notices});
    window.addEventListener('storage',e=>{if(e.key==='port79_attendance_sync_notice_v1'&&e.newValue){try{notices.push(JSON.parse(e.newValue))}catch(_){}}});
    const people=[
-    {empId:'QA-A',attNo:'9001',name:'測試甲',company:'AP',dept:'測試單位一',section:'QA-A1',unit:'QA-A1',group:'A組',jobTitle:'ARMG',employmentStatus:'active',adminRole:'employee',startDate:'2026-01-01'},
-    {empId:'QA-B',attNo:'9002',name:'測試乙',company:'AN',dept:'測試單位二',section:'QA-B1',unit:'QA-B1',group:'B組',jobTitle:'AQC',employmentStatus:'active',adminRole:'employee',startDate:'2026-01-01'}
+    {empId:'QA-A',attNo:'9001',name:'測試甲',company:'AP',headquarters:'QA甲總公司',dept:'測試單位一',section:'QA-A1',unit:'QA-A1',group:'A組',jobTitle:'ARMG',employmentStatus:'active',adminRole:'employee',startDate:'2026-01-01'},
+    {empId:'QA-B',attNo:'9002',name:'測試乙',company:'AN',headquarters:'QA乙總公司',dept:'測試單位二',section:'QA-B1',unit:'QA-B1',group:'B組',jobTitle:'AQC',employmentStatus:'active',adminRole:'employee',startDate:'2026-01-01'}
    ];
    const punch=(id,p,status,timeStr)=>({id,empId:p.empId,attNo:p.attNo,name:p.name,status,timeStr});
    const pair=(id,p,a,b)=>{const i=punch(id+'-I',p,'上班簽到',a),o=punch(id+'-O',p,'下班簽退',b);i.v5PairTargetId=o.id;o.v5PairTargetId=i.id;return[i,o]};
-   const config={hrOrgOptionsV1:{departments:['測試單位一','測試單位二'],units:['QA-A1','QA-B1'],jobTitles:['ARMG','AQC']},hrOrgOptionsV2:{headquarters:[],divisions:[],offices:[],sections:['QA-A1','QA-B1'],hiddenJobTitles:[]}};
+   const config={hrOrgOptionsV1:{departments:['測試單位一','測試單位二'],units:['QA-A1','QA-B1'],jobTitles:['ARMG','AQC']},hrOrgOptionsV2:{headquarters:['QA甲總公司','QA乙總公司'],divisions:[],offices:[],sections:['QA-A1','QA-B1'],hiddenJobTitles:[]}};
    const manualRecords=()=>[punch('QA-ORIGINAL-IN',people[0],'上班簽到','2026/10/01 08:00:17'),...pair('Z',people[1],'2026/10/01 08:00:17','2026/10/01 15:51:23'),...JSON.parse(localStorage.getItem('qa-schedule-manual-added')||'[]')];
    if(attendancePage){
     localStorage.setItem('sp_employees_v5',JSON.stringify(people));
@@ -67,6 +68,7 @@ async function verifyScheduleUi(browser,server,manual=false){
       attempt.result='retryable-failure';
       return reply({ok:false,error:'QA synthetic temporary write failure',retryable:true},503);
      }
+     if(manual==='retry')await window.__qaCommitFixturePunch(record);
      localStorage.setItem('qa-schedule-manual-added',JSON.stringify([{...record}]));
      attempt.result='confirmed';
      return reply({ok:true,id:record.id,deltaSeq:1});
@@ -75,7 +77,7 @@ async function verifyScheduleUi(browser,server,manual=false){
     // The candidate attendance core read has no token in its legacy URL.
     // Permit that specific read only inside this synthetic attendance tab.
     if(!authenticated&&!(attendancePage&&['getAttendanceCoreData','getData'].includes(action)))return reply({ok:false,error:'QA synthetic token required'},403);
-    if(action==='gcGetSyncMeta'||action==='getSessionMeta')return reply(attendancePage?{ok:true,empId:'QA-ADMIN',name:'測試管理員',adminRole:'superadmin',systemPermissions:{attendance:'manage'}}:{ok:true,empId:'QA-VIEWER',name:'測試查看者',adminRole:'admin',systemPermissions:{schedule:'view',attendance:'view',hr:'view'}});
+    if(action==='gcGetSyncMeta'||action==='getSessionMeta')return reply(attendancePage?{ok:true,empId:'QA-ADMIN',name:'測試管理員',adminRole:'superadmin',systemPermissions:{attendance:'manage'}}:{ok:true,empId:manual==='device'?'QA-DEVICE-VIEWER':'QA-VIEWER',name:'測試查看者',adminRole:'admin',systemPermissions:{schedule:'view',attendance:'view',hr:'view'}});
     if(attendancePage&&action==='getAttendanceEmployeeMaster')return reply({ok:true,employees:people,config});
     if(attendancePage&&['getAttendanceCoreData','getData'].includes(action))return reply({ok:true,month:month||'2026-10',employees:people,config,records:manualRecords(),leaveRecords:[],availableMonths:['2026-10']});
     if(action==='hrGetOrgOptions'||action==='getData')return reply({ok:true,config,employees:people});
@@ -83,14 +85,15 @@ async function verifyScheduleUi(browser,server,manual=false){
     if(action==='getScheduleDataSecure')return reply({ok:true,month,employees:people,scheduleGroups:['A組','B組'],leaveRecords:[],leaveCoverAssignments:[],schedules:people.map(p=>({empId:p.empId,month,role:p.jobTitle,group:p.group,schedule:{[month+'-01']:'休',__personnel:{role:p.jobTitle,group:p.group,groupExplicit:true,lockType:'FIXED_LOCKED'}}}))});
     if(action==='getScheduleAttendanceState')return reply({ok:true,today:'2026-10-04',activeEmpIds:[]});
     if(['getAttendanceMainDirect','getAttendanceMonthRaw','getAttendanceMonthData'].includes(action)){
-     if(manual)return reply({ok:true,month,records:month==='2026-10'?manualRecords():[],availableMonths:['2026-10']});
+     if(manual)return reply({ok:true,month,records:month==='2026-10'?[...manualRecords(),...(manual==='device'?await window.__qaReadFixturePunch():[])]:[],availableMonths:['2026-10']});
      const corrected=localStorage.getItem('qa-schedule-fixture-corrected')==='1';
      const records=month==='2026-10'?[...(corrected?pair('R',people[0],'2026/10/02 00:00:17','2026/10/02 07:51:23'):[...pair('X',people[0],'2026/10/01 23:40:00','2026/10/02 01:00:00'),...pair('Y',people[0],'2026/10/01 23:36:00','2026/10/02 02:00:00')]),...pair('Z',people[1],'2026/10/01 08:00:17','2026/10/01 15:51:23')]:[];
      return reply({ok:true,month,records});
     }
     return reply({ok:false,error:'QA endpoint not implemented'},403);
    };
-  },{manual});
+  };
+  await ctx.addInitScript(fixtureInit,{manual});
   const page=await ctx.newPage();
   await page.clock.setFixedTime(new Date('2026-10-04T12:00:00+08:00'));
   page.on('dialog',d=>d.dismiss());
@@ -106,8 +109,46 @@ async function verifyScheduleUi(browser,server,manual=false){
   assert.equal(await cell('QA-A').count(),1);assert.equal(await cell('QA-B').count(),0);
   await page.locator('#main-role-tabs-container button').filter({hasText:'全部人員'}).click();
   assert.equal(await cell('QA-B').count(),1);
-  // Separate same-origin tab stands in for a confirmed attendance write.
-  // This tests the actual storage event listener, not the attendance write UI.
+  // Verify organization filters through their actual controls, not by editing scope state.
+  const company=page.locator('#p79OrganizationScope [data-org-level="headquarters"]');
+  await company.selectOption('QA甲總公司');
+  assert.equal(await cell('QA-A').count(),1);assert.equal(await cell('QA-B').count(),0);
+  await page.locator('#p79OrganizationScope [data-org-level="sections"]').selectOption('QA-A1');
+  await page.locator('#p79OrganizationScope [data-org-level="groups"]').selectOption('A組');
+  assert.equal(await cell('QA-A').count(),1);assert.equal(await cell('QA-B').count(),0);
+  await page.locator('#p79OrganizationScope [data-org-clear]').click();
+  assert.equal(await cell('QA-A').count(),1);assert.equal(await cell('QA-B').count(),1);
+  await page.locator('#app-main-container button').filter({hasText:/^B組 \(/}).click();
+  assert.equal(await cell('QA-A').count(),0);assert.equal(await cell('QA-B').count(),1);
+  await page.locator('#app-main-container button[onclick="setGroupFilter(\'ALL\')"]').click();
+  assert.equal(await cell('QA-A').count(),1);
+  // A separately authenticated browser context has its own storage and no
+  // same-origin storage event from the first context. Only the synthetic
+  // server-side fixture receipt is shared, through a narrowly scoped binding.
+  let devicePage=null,confirmed=[];
+  if(manual==='retry'){
+   await ctx.exposeBinding('__qaCommitFixturePunch',({page:p},record)=>{
+    const u=new URL(p.url());
+    if(u.origin!==server.origin||!u.pathname.includes('/attendance/')||record?.empId!=='QA-A'||String(record.attNo)!=='9001'||record.status!=='下班簽退'||!/^2026[/-]10[/-]01 16:00(?::00)?$/.test(String(record.timeStr))||record.source!=='manual-admin'||record.id==null)throw Error('QA fixture write outside scoped binding');
+    if(confirmed.length&&String(confirmed[0].id)!==String(record.id))throw Error('QA duplicate fixture ID');
+    confirmed=[JSON.parse(JSON.stringify(record))];
+   });
+   deviceCtx=await browser.newContext({serviceWorkers:'block',acceptDownloads:false,timezoneId:'Asia/Taipei'});
+   await deviceCtx.route('**/*',r=>{const q=r.request();return new URL(q.url()).origin===server.origin&&['GET','HEAD'].includes(q.method())?r.continue():r.abort('blockedbyclient')});
+   await deviceCtx.routeWebSocket('**/*',ws=>ws.close());
+   await deviceCtx.exposeBinding('__qaReadFixturePunch',({page:p})=>{
+    const u=new URL(p.url());if(u.origin!==server.origin||!u.pathname.includes('/schedule/'))throw Error('QA fixture read outside schedule');
+    return JSON.parse(JSON.stringify(confirmed));
+   });
+   await deviceCtx.addInitScript(fixtureInit,{manual:'device'});
+   devicePage=await deviceCtx.newPage();
+   await devicePage.clock.install({time:new Date('2026-10-04T12:00:00+08:00')});
+   devicePage.on('dialog',d=>d.dismiss());
+   await devicePage.goto(server.origin+'/smart-punch/schedule/?view=month');
+   await devicePage.waitForFunction(()=>typeof p79ScheduleHasOfficialData==='function'&&p79ScheduleHasOfficialData(),null,{timeout:30000});
+   await devicePage.locator('#main-role-tabs-container button').filter({hasText:'全部人員'}).click();
+   await devicePage.waitForFunction(()=>document.querySelector('tr[data-p79-drag-emp="QA-A"] td[data-rest-date="2026-10-01"]')?.dataset.displayShift==='打卡待核',null,{timeout:30000});
+  }
   const sender=await ctx.newPage();
   if(manual){
    await sender.clock.setFixedTime(new Date('2026-10-04T12:00:00+08:00'));
@@ -143,7 +184,7 @@ async function verifyScheduleUi(browser,server,manual=false){
      assert.equal(await cell('QA-A').getAttribute('data-display-shift'),'打卡待核');
      assert.equal(await page.evaluate(()=>p79ScheduleRestClient().status('2026-10').evidence.auditSummary.restDayWorked),1);
      await sender.evaluate(()=>localStorage.setItem('qa-schedule-retry-enabled','1'));
-     await sender.locator('#cloudSyncStatus').click();
+     await sender.locator('#btnAttendanceCloudSync').click();
      await sender.waitForFunction(id=>window.__qaScheduleCalls.some(c=>c.result==='confirmed'&&String(c.id)===String(id)),rejected.id,{timeout:30000});
     }
     await sender.waitForFunction(()=>JSON.parse(localStorage.getItem('qa-schedule-manual-added')||'[]').length===1,null,{timeout:30000});
@@ -153,6 +194,7 @@ async function verifyScheduleUi(browser,server,manual=false){
    const stored=await sender.evaluate(()=>JSON.parse(localStorage.getItem('qa-schedule-manual-added')));
    assert.equal(stored.length,1);assert.equal(stored[0].empId,'QA-A');
    assert.match(stored[0].timeStr,/^2026[/-]10[/-]01 16:00(?::00)?$/);
+   if(manual==='retry')assert.equal(confirmed.length,1,'one confirmed fixture record after retry');
   }else{
    await sender.goto(server.origin+'/__sandbox/');
    await sender.evaluate(()=>{localStorage.setItem('qa-schedule-fixture-corrected','1');localStorage.setItem('port79_attendance_sync_notice_v1',JSON.stringify({at:Date.now(),month:'2026-10'}));});
@@ -172,8 +214,18 @@ async function verifyScheduleUi(browser,server,manual=false){
    assert(detail.some(r=>r.start==='2026/10/01 08:00:17'),'original clock-in second precision survives supplemental punch');
   }
   await sender.close();
+  if(devicePage){
+   await devicePage.bringToFront();
+   assert.equal(await devicePage.evaluate(()=>localStorage.getItem('qa-schedule-manual-added')),null,'different context has no local write state');
+   assert.equal(await devicePage.evaluate(()=>window.__qaScheduleNotices.length),0,'different context receives no write event');
+   await devicePage.clock.fastForward(71000);
+   await devicePage.waitForFunction(()=>document.querySelector('tr[data-p79-drag-emp="QA-A"] td[data-rest-date="2026-10-01"]')?.dataset.displayShift==='早',null,{timeout:30000});
+   const remote=await devicePage.evaluate(()=>({notices:window.__qaScheduleNotices.length,summary:p79ScheduleRestClient().status('2026-10').evidence.auditSummary,roster:monthlyScheduleData['QA-A']['2026-10-01'],calls:window.__qaScheduleCalls}));
+   assert.equal(remote.notices,0);assert.equal(remote.summary.restDayWorked,2);assert.equal(remote.summary.missingDays,0);assert.equal(remote.roster,'休');assert(!remote.calls.some(c=>c.method!=='GET'));
+   console.log('PASS B-00-05 independent browser context: separate login/storage, real periodic attendance refresh, updated shift and counts without cross-tab notice or roster write.');
+  }
   if(manual==='retry')console.log('PASS B-00-05 supplemental failure/retry UI: no premature attendance or notice, same record ID retried, one persisted record, roster unchanged.');
   console.log(manual?'PASS B-00-05 actual attendance manual-add UI: synthetic authenticated addRecord receipt, real cross-tab write notification, schedule shift and counts updated without roster write, original seconds retained.':'PASS B-00-05 actual candidate schedule UI: view login, role filter, pending/actual shift cells, cross-tab synthetic attendance notice refresh, counts and original roster preserved; no write.');
- }finally{await ctx.close()}
+ }finally{if(deviceCtx)await deviceCtx.close();await ctx.close()}
 }
 module.exports={verifyScheduleUi};
