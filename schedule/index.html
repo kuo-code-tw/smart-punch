@@ -1536,6 +1536,33 @@ html.dark #app-main-container .p79-month-schedule-table .p79-shift-select.p79-su
 @media(max-width:1050px){#p79ScheduleQuickBar{grid-template-columns:minmax(0,1fr)!important}#p79ScheduleQuickBar .p79-quick-month,#p79ScheduleQuickBar .p79-quick-actions{grid-column:1!important;justify-content:flex-start!important}#p79ScheduleQuickBar .p79-quick-actions{grid-row:2!important}#p79ScheduleQuickBar .p79-official-message{grid-row:3!important}#p79ScheduleQuickBar .p79-quick-guide{grid-row:4!important}}
 @media(max-width:600px){#p79ScheduleQuickBar{padding:8px!important}#p79ScheduleQuickBar .p79-quick-actions>button{font-size:11px!important;padding:5px 8px!important}#p79ScheduleQuickBar .p79-quick-legend>div{right:auto!important;left:0!important}}
 </style><link rel="stylesheet" href="../assets/port79-org-context.css?v=20261112-unified-v1">
+<style id="p79-schedule-equal-org-filters">
+/* Equal-width schedule organization filters; no changes to shared filter logic. */
+#p79ScheduleOrgFilterHost .p79-org-controls{
+ display:grid!important;grid-template-columns:repeat(8,minmax(0,1fr))!important;
+ gap:8px!important;align-items:end!important;width:100%!important;
+}
+#p79ScheduleOrgFilterHost .p79-org-controls>label{
+ display:grid!important;grid-template-columns:minmax(0,1fr)!important;
+ min-width:0!important;width:100%!important;margin:0!important;gap:4px!important;
+}
+#p79ScheduleOrgFilterHost .p79-org-controls>label>select,
+#p79ScheduleOrgFilterHost .p79-org-controls>button[data-org-clear]{
+ box-sizing:border-box!important;width:100%!important;min-width:0!important;max-width:none!important;
+ height:38px!important;min-height:38px!important;max-height:38px!important;
+ padding:6px 10px!important;margin:0!important;line-height:24px!important;
+ font-size:13px!important;border-radius:8px!important;
+}
+#p79ScheduleOrgFilterHost .p79-org-controls>button[data-org-clear]{
+ grid-column:auto!important;align-self:end!important;
+}
+@media(max-width:1100px){
+ #p79ScheduleOrgFilterHost .p79-org-controls{grid-template-columns:repeat(4,minmax(0,1fr))!important}
+}
+@media(max-width:600px){
+ #p79ScheduleOrgFilterHost .p79-org-controls{grid-template-columns:repeat(2,minmax(0,1fr))!important}
+}
+</style>
 <script src="../assets/port79-org-context.js?v=20261206-hr-catalog-v1"></script>
 <style id="p79-schedule-two-page-design-v1">
 /* Two URLs, one live scheduler: only presentation changes. Do not duplicate
