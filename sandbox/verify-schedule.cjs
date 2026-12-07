@@ -16,6 +16,7 @@ async function verifyScheduleUi(browser,server,manual=false){
    const token=attendancePage?'QA-ISOLATED-ATTENDANCE-WRITE':'QA-ISOLATED-SCHEDULE-VIEW';
    sessionStorage.setItem('port79_admin_token',token);
    if(attendancePage){
+    sessionStorage.setItem('port79_entry_mode','manage');
     sessionStorage.setItem('admin_session',JSON.stringify({empId:'QA-ADMIN',name:'測試管理員',adminRole:'superadmin',systemPermissions:{attendance:'manage'},sso:true}));
     sessionStorage.setItem('aqc_admin_logged_in','1');sessionStorage.setItem('aqc_admin_id','QA-ADMIN');sessionStorage.setItem('aqc_admin_role','superadmin');sessionStorage.setItem('port79_gc_superadmin_token',token);sessionStorage.setItem('port79_sso_verified','1');
    }
@@ -96,8 +97,15 @@ async function verifyScheduleUi(browser,server,manual=false){
   if(manual){
    await sender.clock.setFixedTime(new Date('2026-10-04T12:00:00+08:00'));
    sender.on('dialog',d=>d.dismiss());
-   await sender.goto(server.origin+'/smart-punch/attendance/');
-   await sender.locator('#btnAttendanceAdd').waitFor({state:'visible',timeout:30000});
+   const errors=[];sender.on('pageerror',e=>errors.push(String(e.message)));
+   await sender.goto(server.origin+'/smart-punch/attendance/?entry=manage');
+   try{
+    await sender.waitForFunction(()=>typeof p79GetAttendanceEntryMode==='function'&&p79GetAttendanceEntryMode()==='manage'&&typeof isAdminLoggedIn!=='undefined'&&isAdminLoggedIn===true&&getAuthoritativeAdminSessionRole()==='superadmin',null,{timeout:30000});
+    await sender.locator('#btnAttendanceAdd').waitFor({state:'visible',timeout:30000});
+   }catch(error){
+    const state=await sender.evaluate(()=>({mode:typeof p79GetAttendanceEntryMode==='function'?p79GetAttendanceEntryMode():'unavailable',role:typeof getAuthoritativeAdminSessionRole==='function'?getAuthoritativeAdminSessionRole():'unavailable',loggedIn:typeof isAdminLoggedIn!=='undefined'&&isAdminLoggedIn,bodyClass:document.body.className,adminClass:document.getElementById('viewAdmin')?.className,recordsClass:document.getElementById('adminContentRecords')?.className,addButtonClass:document.getElementById('btnAttendanceAdd')?.className,actions:(window.__qaScheduleCalls||[]).map(c=>({action:c.action,method:c.method}))}));
+    console.error('QA attendance entry diagnostic',JSON.stringify({state,errors:errors.slice(0,10)}));throw error;
+   }
    await sender.locator('#btnAttendanceAdd').click();
    await sender.locator('#addModalJobSelect').selectOption('ARMG');
    await sender.locator('#addModalEmpSelect').selectOption('QA-A');
