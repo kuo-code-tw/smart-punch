@@ -33,6 +33,26 @@ async function verifyScheduleSync(){
  assert.equal(e.auditSummary.missingDays,0);assert.equal(e.auditSummary.restDayWorked,2);
  assert.equal(JSON.stringify(schedules),before,'refresh does not mutate saved roster');
  assert.equal(rows[0].timeStr,'2026/10/02 00:00:17');assert.equal(rows[1].timeStr,'2026/10/02 07:51:23');
+ // Separate clients have no shared storage-event notification or read cache.
+ let clock=Date.parse('2026-11-04T12:00:00+08:00');
+ let remote=[punch('QA-DEVICE-IN',people[0],'上班簽到','2026/10/01 08:00:17'),...normal];
+ let readCount=0;
+ const device=token=>w.P79ScheduleRestEvidence.create({token:()=>token,employees:()=>people,schedules:()=>schedules,leaveDates:()=>[],now:()=>clock,buildShifts:r=>engine.buildAttendanceShifts(r,people),timestamp,shiftForSession:r=>engine.displayShiftFromClockIn(r.clockIn,r.clockOut),read:async m=>{readCount++;return {ok:true,month:m,records:m===month?remote:[],absenceReferenceRecords:m===month?remote:[]}}});
+ const first=device('QA-DEVICE-A'),second=device('QA-DEVICE-B');
+ assert.equal((await first.refresh(month)).days[keyA].state,'missing');
+ assert.equal((await second.refresh(month)).days[keyA].state,'missing');
+ remote=[...remote,punch('QA-DEVICE-OUT',people[0],'下班簽退','2026/10/01 16:00:00')];
+ const changed=await first.refreshAfterWrite(month);
+ assert.equal(changed.actualShifts[keyA],'早');
+ assert.equal(second.status(month).evidence.days[keyA].state,'missing','different client cannot share a storage event');
+ const beforeRead=readCount;clock+=61000;
+ const updated=await second.refreshIfStale(month);
+ assert(readCount>beforeRead,'independent device reads formal source after freshness deadline');
+ assert.equal(updated.days[keyA].state,'worked');assert.equal(updated.actualShifts[keyA],'早');
+ assert.equal(updated.auditSummary.restDayWorked,2);
+ assert.equal(updated.actualShiftDetails[keyA][0].start,'2026/10/01 08:00:17');
+ assert.equal(JSON.stringify(schedules),before);
+ console.log('PASS B-00-05 independent schedule clients: confirmed write, other device freshness refresh, counts and original roster preserved (engine-level).');
  console.log('PASS B-00-05 real schedule evidence refresh: cross-company overlap pending, normal attendance retained, corrected punches automatically refresh shift and counts, saved roster and seconds unchanged.');
 }
 module.exports={verifyScheduleSync};

@@ -13,6 +13,12 @@ async function verifyScheduleUi(browser,server,manual=false){
   await ctx.routeWebSocket('**/*',ws=>ws.close());
   await ctx.addInitScript(({manual})=>{
    const attendancePage=manual&&location.pathname.includes('/attendance/');
+   // The network-none namespace can report offline even though the local
+   // synthetic fetch transport is available. Model reachability only for
+   // this fixture tab; browser routing and Docker isolation remain unchanged.
+   const nativeOnline=navigator.onLine;
+   if(attendancePage)Object.defineProperty(navigator,'onLine',{configurable:true,get:()=>true});
+   Object.defineProperty(window,'__qaNativeOnline',{value:nativeOnline});
    const token=attendancePage?'QA-ISOLATED-ATTENDANCE-WRITE':'QA-ISOLATED-SCHEDULE-VIEW';
    sessionStorage.setItem('port79_admin_token',token);
    if(attendancePage){
@@ -125,7 +131,7 @@ async function verifyScheduleUi(browser,server,manual=false){
    assert.equal(await sender.evaluate(()=>localStorage.getItem('port79_attendance_sync_notice_v1')),null,'no fake success notice before clicking save');
    await sender.waitForFunction(()=>typeof window.p79V5SubmitAttendanceWrite==='function'&&typeof window.p79V5ReadPendingQueue==='function');
    const diagnose=async(error)=>{
-    const state=await sender.evaluate(()=>({calls:window.__qaScheduleCalls.filter(c=>c.method==='POST'||c.action==='getAttendanceMainDirect').slice(-25),queue:(window.p79V5ReadPendingQueue?.()||[]).map(q=>({action:q.payload?.action,id:q.payload?.record?.id,state:q.state,attempts:q.attempts,lastError:q.lastError,paused:q.paused})),notice:localStorage.getItem('port79_attendance_sync_notice_v1'),stored:JSON.parse(localStorage.getItem('qa-schedule-manual-added')||'[]').length,modalHidden:document.getElementById('addRecordModal')?.classList.contains('hidden'),cloudStatus:document.getElementById('cloudSyncStatus')?.textContent}));
+    const state=await sender.evaluate(()=>({calls:window.__qaScheduleCalls.filter(c=>c.method==='POST'||c.action==='getAttendanceMainDirect').slice(-25),queue:(window.p79V5ReadPendingQueue?.()||[]).map(q=>({action:q.payload?.action,id:q.payload?.record?.id,state:q.state,attempts:q.attempts,lastError:q.lastError,paused:q.paused})),notice:localStorage.getItem('port79_attendance_sync_notice_v1'),stored:JSON.parse(localStorage.getItem('qa-schedule-manual-added')||'[]').length,nativeOnline:window.__qaNativeOnline,online:navigator.onLine,modalHidden:document.getElementById('addRecordModal')?.classList.contains('hidden'),cloudStatus:document.getElementById('cloudSyncStatus')?.textContent}));
     console.error('QA manual add diagnostic',JSON.stringify({state,errors:errors.slice(0,10)}));throw error;
    };
    try{
