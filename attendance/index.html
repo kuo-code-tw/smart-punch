@@ -23076,14 +23076,14 @@ function p79EmployeeDateEligible(emp,date) {
             frame.title='正式排班匯出（唯讀）';
             frame.setAttribute('aria-hidden','true');
             const url=new URL('../schedule/',location.href);
-            url.searchParams.set('v','20261130-mixed-roster-v171');
+            url.searchParams.set('v','20261207-roster-group-read-retry-v1');
             url.searchParams.set('p79RosterExport','1');
             url.searchParams.set('month',month);
             frame.src=url.href;
             let timer,poll;
             try{
                 const ready=await new Promise((resolve,reject)=>{
-                    timer=setTimeout(()=>reject(Error('正式排班讀取逾時，未產生不一致班表')),150000);
+                    timer=setTimeout(()=>reject(Error('正式排班讀取逾時，未產生不一致班表')),240000);
                     poll=setInterval(()=>{
                         try{
                             const task=frame.contentWindow?.P79OfficialRosterExportReady;
@@ -23255,6 +23255,7 @@ function p79EmployeeDateEligible(emp,date) {
             worksheet['!cols'] = selectedFields.map(field => ({ wch: ({ attNo: 10, empId: 15, name: 14, dept: 16, jobTitle: 14, time: 22, status: 14, location: 28, note: 28 })[field.key] || 16 }));
             const workbook = XLSX.utils.book_new();
             XLSX.utils.book_append_sheet(workbook, worksheet, '考勤紀錄');
+            let rosterGroupWarning='';
             if(includeSchedule){
                 update('正在讀取排班系統最新正式班表（整月、完整加班時段）…');
                 const people=getAdminAttendanceEmployees().filter(emp=>companyFilter==='ALL'||String(emp.empId||'').toUpperCase().startsWith(companyFilter));
@@ -23268,6 +23269,12 @@ function p79EmployeeDateEligible(emp,date) {
                     if(scheduleSheet[address])scheduleSheet[address].c=[{a:'排班系統',t:note.text}];
                 }
                 XLSX.utils.book_append_sheet(workbook,scheduleSheet,exportMonth+'職稱班表');
+                rosterGroupWarning=String(report.groupWarning||'');
+                if(rosterGroupWarning){
+                    const audit=XLSX.utils.aoa_to_sheet([['月份','組別歷史核對說明'],[exportMonth,rosterGroupWarning]]);
+                    audit['!cols']=[12,80].map(wch=>({wch}));
+                    XLSX.utils.book_append_sheet(workbook,audit,'班表組別核對');
+                }
             }
             update('正在核對缺漏考勤：'+visibleRecords.length+' 筆…');
             await new Promise(resolve=>setTimeout(resolve,0));guard();
@@ -23287,7 +23294,7 @@ function p79EmployeeDateEligible(emp,date) {
             const companySuffix = companyFilter === 'ALL' ? 'AP_AN' : companyFilter;
             XLSX.writeFile(workbook, `${sysConfig.companyName || defaultConfig.companyName}_考勤紀錄_${dateLabel}_${companySuffix}.xlsx`);
             closeExportRecordsModal();
-            showToast(missingPairs.length?`${exportMonth} 已匯出，但有 ${missingPairs.length} 筆配對缺卡，請查看「考勤缺漏核對」工作表`:`${exportMonth} 考勤紀錄 試算表 匯出成功，共 ${visibleRecords.length} 筆`,missingPairs.length?'warning':'success');
+            showToast(rosterGroupWarning?`${exportMonth} 考勤及正式班表已匯出；${rosterGroupWarning} 請查看「班表組別核對」${missingPairs.length?'及「考勤缺漏核對」':''}工作表。`:missingPairs.length?`${exportMonth} 已匯出，但有 ${missingPairs.length} 筆配對缺卡，請查看「考勤缺漏核對」工作表`:`${exportMonth} 考勤紀錄 試算表 匯出成功，共 ${visibleRecords.length} 筆`,rosterGroupWarning||missingPairs.length?'warning':'success');
             } catch(error) {
                 const message='匯出失敗：'+(error?.message||String(error));
                 if(progress)progress.textContent=message;
