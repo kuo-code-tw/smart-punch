@@ -13314,21 +13314,64 @@ async function loadAttendanceCoreSyncData(showMessage = false) {
             return null;
         }
 
-        let p79AttendanceMasterRefreshRequested = false;
-        function ensureAttendanceDisplayMasterFresh() {
-            if (p79AttendanceMasterRefreshRequested) return;
-            p79AttendanceMasterRefreshRequested = true;
+        // Department display uses the authorized HR roster only, not derived punch metadata.
+        function p79AttendanceDepartmentMaster(row, roster) {
+            const idx = getAttendanceEmployeeLookupIndex(roster);
+            const id = String(row?.empId || '').trim().toUpperCase();
+            const att = idx.normAtt(row?.attNo);
+            const name = idx.normName(row?.name);
+            const byId = id ? idx.byId.get(id) : null;
+            const byAtt = att ? (idx.byAtt.get(att) || []) : [];
+            if (byAtt.length > 1 || (byId && byAtt.length === 1 && byAtt[0] !== byId)) return null;
+            const match = byId || byAtt[0];
+            if (match) {
+                if (name && idx.normName(match.name) && idx.normName(match.name) !== name) return null;
+                return match;
+            }
+            if (id || att || !name) return null;
+            const names = idx.byName.get(name) || [];
+            return names.length === 1 ? names[0] : null;
+        }
 
-            // 管理員考勤表開啟後，背景強制抓一次完整員工主檔。
-            // fresh=1 由 V5.10.2 GAS 支援，會跳過員工主檔 cache。
+        function p79AttendanceDepartmentValue(person) {
+            if (!person || person._attendanceDerived || person.sessionFallback || person.masterTemporarilyUnavailable) return '主檔待同步';
+            const shared = window.Port79OrgContext?.value;
+            if (typeof shared === 'function') {
+                for (const level of ['offices', 'divisions', 'headquarters']) {
+                    const value = String(shared(person, level) || '').trim();
+                    if (value && value !== '一般') return value;
+                }
+            }
+            const sources = [person, person.orgHierarchy, person.organization, person.orgPath]
+                .filter(source => source && typeof source === 'object');
+            const hasOfficialParent = sources.some(source =>
+                ['office','businessOffice','offices','division','businessDivision','divisions','headquarters','headquarter','headOffice']
+                    .some(key => Object.prototype.hasOwnProperty.call(source, key))
+            );
+            const legacy = String(person.dept || '').trim();
+            return !hasOfficialParent && legacy && legacy !== '一般' && legacy !== '--' ? legacy : '主檔待同步';
+        }
+
+        let p79AttendanceMasterRefreshRequested = false;
+        let p79AttendanceMasterLastAttempt = 0;
+        function ensureAttendanceDisplayMasterFresh() {
+            if (p79AttendanceMasterRefreshRequested || Date.now() - p79AttendanceMasterLastAttempt < 60000) return;
+            p79AttendanceMasterRefreshRequested = true;
+            p79AttendanceMasterLastAttempt = Date.now();
+            // Revalidate on subsequent renders; a failed first request is not permanent.
             setTimeout(async () => {
                 try {
+                    // A non-fresh request already running must not consume this fresh attempt.
+                    if (attendanceEmployeeMasterPromise) await attendanceEmployeeMasterPromise;
                     await preloadAttendanceEmployeeMaster(false, true);
                     try { initDropdowns(); } catch (e) {}
                     try { renderAdminRecordsTable(); } catch (e) {}
                     try { renderAdminLiveTable(); } catch (e) {}
                 } catch (e) {
-                    // 失敗時保留目前畫面，不阻塞考勤操作。
+                    // Keep the current display; the next eligible render retries.
+                } finally {
+                    p79AttendanceMasterRefreshRequested = false;
+                    p79AttendanceMasterLastAttempt = Date.now();
                 }
             }, 0);
         }
@@ -16629,6 +16672,7 @@ function getManualPairRecordAnchor(record) {
                 document.getElementById('recordDateEndFilter')?.value || ''
             );
             const visibleEmployees = getAdminAttendanceEmployees();
+            const departmentMasterRoster = getAdminVisibleEmployees();
             ensureAttendanceDisplayMasterFresh();
 
             let filtered = p79AttendanceDisplayPairingRecords(
@@ -16799,7 +16843,7 @@ function getManualPairRecordAnchor(record) {
                 const displayEmp = findEmployeeForAttendanceDisplay(row, visibleEmployees)
                     || findEmployeeForAttendanceIdentity(row, visibleEmployees);
 
-                const displayDept = String(displayEmp?.dept || row.dept || '一般').trim() || '一般';
+                const displayDept = p79AttendanceDepartmentValue(p79AttendanceDepartmentMaster(row, departmentMasterRoster));
                 const displayUnit = p79AttendanceSectionValue(displayEmp, row);
                 const displayJobTitle = String(
                     displayEmp?.jobTitle ||
@@ -16883,7 +16927,7 @@ function getManualPairRecordAnchor(record) {
                         data-p79-out-time="${escapeHtml(String(normalizeImportedAttendanceTime(row.clockOut?.timeStr || '')))}">
                         <td class="px-2 py-3 text-center font-mono font-bold whitespace-nowrap">${row.attNo ?? ''}</td>
                         <td class="px-2 py-3 text-center font-semibold whitespace-nowrap">${row.name || ''}</td>
-                        <td class="px-2 py-3 text-center whitespace-nowrap">${displayDept}</td>
+                        <td class="px-2 py-3 text-center whitespace-nowrap">${escapeHtml(displayDept)}</td>
                         <td class="px-2 py-3 text-center whitespace-nowrap">${displayUnit || '--'}</td>
                         <td class="px-2 py-3 text-center whitespace-nowrap">${displayJobTitle || '--'}</td>
                         <td class="px-2 py-3 text-center whitespace-nowrap">${escapeHtml(p79AttendanceRosterGroup(row,displayEmp,overtimeView))}</td>
