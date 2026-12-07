@@ -1,0 +1,23 @@
+'use strict';
+const assert=require('node:assert/strict'),fs=require('node:fs'),vm=require('node:vm');
+const page=fs.readFileSync('work-hours/index.html','utf8'),a=page.indexOf('        async function p79ConfirmPlannedOvertimeCandidate('),b=page.indexOf('        async function p79BatchConfirmPlannedOvertime(',a);
+const date='2026-12-06',old=['延','延16-20',4,6.02,'08','16','16','20','after','平日延時加班'],fresh=['延','延12-16',4,6.02,'16','24','12','16','before','平日延時加班'];
+const report=r=>({category:r[0],code:r[1],declaredHours:r[2],convertedHours:r[3],normalStart:r[4],normalEnd:r[5],overtimeStart:r[6],overtimeEnd:r[7],position:r[8]});
+const interval=(date,a,b)=>{const base=Date.parse(date+'T00:00:00+08:00'),s=Number(a),e=Number(b);return [base+s*3600000,base+(s+(e-s+24)%24)*3600000];};
+const start=Date.parse(date+'T11:50:00+08:00'),end=Date.parse('2026-12-07T00:02:00+08:00');
+async function check({shift='中',allow=true,complete=true,rules=[old,fresh]}={}){
+ const saved={id:'ORIG',planned:true,category:'延',code:old[1],leaveId:'L',forEmpId:'C',coverDate:date,overtimeDate:date};
+ const writes=[],prompts=[];
+ const api={report,activeReportRows:()=>rules,prepareSaveValidation:async()=>({rules:{rows:rules,config:{}},cloud:{schedules:[{empId:'W',schedule:{[date]:shift,__meta:{[date]:{overtimeReport:saved}}}}],records:[]}}),interval,
+ reportAttendancePairs:()=>complete?[{start,end}]:[],declarationEnd:()=>Date.parse('2026-12-07T00:00:00+08:00'),ruleAttendanceIssue:()=>'',verifySavedReport:(d,r)=>assert.equal(d.id,r.id)};
+ const c={window:{P79Overtime:api,confirm:s=>{prompts.push(s);return allow;}},p79AssertDirectReportActive:()=>{},p79SaveWorkOvertimeDraft:async d=>{writes.push(d);return {ok:true,directOvertimeSaved:true,id:d.id,report:{planned:false}};}};
+ vm.createContext(c);vm.runInContext(page.slice(a,b),c);
+ let error;try{await c.p79ConfirmPlannedOvertimeCandidate({row:{empId:'W',name:'測試'},date,report:saved,rule:old,start,end});}catch(e){error=e;}
+ return {writes,prompts,error};
+}
+(async()=>{
+ let r=await check();assert.equal(r.error,undefined);assert.equal(r.writes.length,1);assert.equal(r.writes[0].rule.code,fresh[1]);assert.equal(r.writes[0].id,'ORIG');assert.equal(r.writes[0].leaveHandoffId,'L');assert.equal(r.prompts.length,1);
+ for(const opts of [{complete:false},{allow:false},{shift:''},{rules:[old]},{rules:[old,fresh,[...fresh.slice(0,3),7,...fresh.slice(4)]]}]){r=await check(opts);assert(r.error);assert.equal(r.writes.length,0);}
+ r=await check({shift:'早'});assert.equal(r.writes.length,1);assert.equal(r.prompts.length,0);
+ console.log('PASS latest shift preflight, unique actual punch period, original identity and no-write ambiguity');
+})().catch(e=>{console.error(e);process.exitCode=1;});

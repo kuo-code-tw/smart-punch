@@ -51,7 +51,7 @@ async function frontend({capability=true,allow=true,message='調班後實際加�
  const saved={id:'ORIGINAL',planned:true,code:'old',category:'延',leaveId:'L1',forEmpId:'L',coverDate:credit,overtimeDate:credit};
  let writes=[],prompts=0;
  const g={window:{confirm:()=>{prompts++;return allow},P79Overtime:{
-  report:()=>rule,activeReportRows:()=>[early],prepareSaveValidation:async()=>({rules:{rows:[early],config:{}},cloud:{capabilities:{adjustedOvertimeReviewV1:capability},schedules:[{empId:'W',schedule:{__meta:{[date]:{overtimeReport:saved}}}}]}}),
+  report:()=>rule,activeReportRows:()=>[early],prepareSaveValidation:async()=>({rules:{rows:[early],config:{}},cloud:{capabilities:{adjustedOvertimeReviewV1:capability},schedules:[{empId:'W',schedule:{[date]:'早',__meta:{[date]:{overtimeReport:saved}}}}]}}),
   verifySavedReport:(draft,result)=>{assert.equal(draft.id,result.id);assert.equal(draft.adjustedIndependentReview,true)}
  }},p79AssertDirectReportActive:()=>{},p79SaveWorkOvertimeDraft:async draft=>{
   writes.push(draft);if(writes.length===1)throw Error(message);

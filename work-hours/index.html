@@ -15458,7 +15458,8 @@ function p79OvertimePeriodLabel(report){
         }
         async function p79ConfirmPlannedOvertimeCandidate(item,progress,operation,batchNotifyMonth){
             if(item.mixed)return p79ConfirmMixedOvertime(item,progress,operation,batchNotifyMonth);
-            const api=window.P79Overtime,original=item.report,rule=api.report(item.rule);
+            const api=window.P79Overtime,original=item.report;
+            let rule=api.report(item.rule);
             const draft={
                 id:String(original.id),empId:item.row.empId,date:item.date,rule,coverDate:original.coverDate||item.date,overtimeDate:original.overtimeDate||item.date,
                 manualPlan:false,preventReplace:true,plannedReview:true,
@@ -15479,15 +15480,54 @@ function p79OvertimePeriodLabel(report){
             const active=api.activeReportRows(validation.rules.rows,validation.rules.config);
             if(!active.some(r=>JSON.stringify(api.report(r))===JSON.stringify(rule)))
                 throw Error('雲端加班時段或換算已變更，請重新讀取後核對');
-            const saved=validation.cloud.schedules.find(r=>String(r.empId).trim().toUpperCase()===String(draft.empId).trim().toUpperCase())?.schedule?.__meta?.[draft.date]?.overtimeReport;
+            const freshRoster=validation.cloud.schedules.find(r=>String(r.empId).trim().toUpperCase()===String(draft.empId).trim().toUpperCase())?.schedule||{};
+            const saved=freshRoster.__meta?.[draft.date]?.overtimeReport;
             if(!saved||String(saved.id)!==draft.id||
                 String(saved.leaveId||'')!==draft.leaveHandoffId||
                 String(saved.coverDate||draft.date)!==draft.coverDate||
                 String(saved.overtimeDate||draft.date)!==draft.overtimeDate||
                 (saved.forEmpId&&String(saved.forEmpId).trim().toUpperCase()!==draft.forEmpId.trim().toUpperCase()))
                 throw Error('原預排或代班關聯已變更，請重新讀取核對');
+            if(draft.rule.category==='延'&&draft.leaveHandoffId&&draft.forEmpId){
+                // The chosen row may predate a shift change; compare the same
+                // date aliases and normal-shift anchors as the formal server.
+                const shift=[freshRoster[draft.date],freshRoster[draft.date.slice(-2)],freshRoster[String(Number(draft.date.slice(-2)))]]
+                    .map(v=>String(v||'').trim()).find(v=>['早','中','晚'].includes(v));
+                const normal={早:[480,960],中:[960,0],晚:[0,480]}[shift];
+                const minute=v=>{const m=String(v??'').match(/^(\d{2})(?::(\d{2}))?$/);return m?(Number(m[1])*60+Number(m[2]||0))%1440:NaN;};
+                const fits=r=>!!normal&&r?.[0]==='延'&&minute(r[4])===normal[0]&&minute(r[5])===normal[1]&&['before','after'].includes(r[8]);
+                if(!normal)throw Error('最新正式班表未確認早、中、晚班，保留原申報，未寫入。');
+                if(!fits(item.rule)){
+                    // Do not reuse stale punches or guess a different number of
+                    // hours. Only a unique active rule and a complete cloud pair
+                    // matching the server's adjusted-shift envelope may proceed.
+                    const valid=new Map();
+                    for(const candidate of active.filter(fits)){
+                        try{
+                            const next=api.report(candidate);
+                            const pairs=api.reportAttendancePairs(validation.cloud.records,draft.empId,draft.date,next);
+                            if(pairs.length!==1)continue;
+                            const pair=pairs[0];
+                            if(pair.start!==item.start||pair.end!==item.end)continue;
+                            const n=api.interval(draft.date,candidate[4],candidate[5]),o=api.interval(draft.date,candidate[6],candidate[7]);
+                            const after=candidate[8]==='after',offset=after?n[1]-o[0]:n[0]-o[1];
+                            if(offset%86400000!==0||n[1]-n[0]!==8*3600000||o[1]-o[0]!==Number(candidate[2])*3600000)continue;
+                            const start=after?n[0]:o[0]+offset,end=after?o[1]+offset:n[1];
+                            if(Math.abs(pair.start-start)>45*60000||Math.abs(pair.end-end)>45*60000||
+                                api.declarationEnd(pair.end)<end||api.ruleAttendanceIssue(pair.start,pair.end,draft.date,candidate,freshRoster))continue;
+                            valid.set(JSON.stringify(next),next);
+                        }catch(_){/* invalid or ambiguous official rule is not eligible */}
+                    }
+                    if(valid.size!==1)throw Error('最新正式班別為「'+shift+'班」，原選時段 '+rule.code+' 不符；完整打卡未能唯一確認新時段，原申報保留，請核對。');
+                    const next=[...valid.values()][0];
+                    p79AssertDirectReportActive(operation);
+                    if(!window.confirm((item.row.name||item.row.empId)+' '+draft.date+'：正式班別已更新為'+shift+'班。\n原選 '+rule.code+'，依最新班表及完整打卡核對為 '+next.code+'（'+next.declaredHours+' 小時，換算 '+next.convertedHours+'）。\n是否沿用原申報編號及代班關聯，改用此時段？'))
+                        throw Error('已保留原預排，未變更加班時段');
+                    p79AssertDirectReportActive(operation);
+                    rule=next;draft.rule=next;
+                }
+            }
             if(item.electionReview){
-                const freshRoster=validation.cloud.schedules.find(r=>String(r.empId).trim().toUpperCase()===String(draft.empId).trim().toUpperCase())?.schedule||{};
                 const election=api.plannedElectionReview(item.start,item.end,item.date,freshRoster,active,validation.rules.config);
                 if(!election?.canBulk||JSON.stringify(api.report(election.rule))!==JSON.stringify(rule))
                     throw Error('選舉日或換算優先規則已變更，原預排保留，請重新核對');

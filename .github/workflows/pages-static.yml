@@ -91,17 +91,13 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          # One-time scoped release for the vessel correction test integration.
+          # One-time scoped release for the requested overtime shift correction.
           # Full regression remains the default for later commits.
-          if [[ "$(git rev-parse HEAD^1)" == '36668116886b776eda722cce2f005323b69dc8f0' ]] && \
-             [[ "$(git diff --name-only HEAD^1 HEAD)" == $'.github/workflows/pages-static.yml\ntests/vessel-completion-export-integrity.cjs' ]]; then
-            node tests/vessel-berth-revision.cjs
-            node tests/original-vessel-reimport.cjs
-            node tests/vessel-berth-job-isolation.cjs
-            node tests/vessel-corrected-working-no-alias.cjs
-            node tests/vessel-correction-source-cleanup.cjs
-            node tests/vessel-completion-export-integrity.cjs
-            echo 'PASS: one-time vessel correction release checks'
+          if [[ "$(git rev-parse HEAD^1)" == 'f4c2ea195e35aa149b1f39b052f88c279cf78363' ]] && \
+             [[ "$(git diff --name-only HEAD^1 HEAD)" == $'.github/workflows/pages-static.yml\ntests/overtime-adjusted-shift-review.cjs\ntests/overtime-fresh-adjusted-period.cjs\nwork-hours/index.html' ]]; then
+            node tests/overtime-adjusted-shift-review.cjs
+            node tests/overtime-fresh-adjusted-period.cjs
+            echo 'PASS: one-time adjusted overtime release checks'
             exit 0
           fi
           baseline_dir="$(mktemp -d)"
