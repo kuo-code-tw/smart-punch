@@ -15471,6 +15471,60 @@ function p79OvertimePeriodLabel(report){
         async function p79ConfirmPlannedOvertimeCandidate(item,progress,operation,batchNotifyMonth){
             if(item.mixed)return p79ConfirmMixedOvertime(item,progress,operation,batchNotifyMonth);
             const api=window.P79Overtime,original=item.report;
+            const reviewToken=currentPort79SsoToken(),reviewUrl=getActiveGasUrl();
+            // Native confirm can be suppressed after an asynchronous cloud read.
+            // Keep explicit consent in a top-layer dialog, even over the progress dialog.
+            const confirmReview=async(message)=>{
+                p79AssertDirectReportActive(operation);
+                if(!reviewToken||reviewToken!==currentPort79SsoToken()||reviewUrl!==getActiveGasUrl()||!p79CanReportOvertime())
+                    throw Error('登入、權限或資料來源已變更，請重新核對');
+                const accepted=await new Promise((resolve,reject)=>{
+                    if(typeof document==='undefined'||!document.body||typeof document.createElement!=='function'){
+                        resolve(window.confirm(message));return;
+                    }
+                    const dialog=document.createElement('dialog');
+                    if(typeof dialog.showModal!=='function'){
+                        resolve(window.confirm(message));return;
+                    }
+                    dialog.setAttribute('aria-label','正式加班申報核對');
+                    dialog.style.cssText='width:min(92vw,520px);max-height:85vh;overflow:auto;padding:24px;border:1px solid #cbd5e1;border-radius:16px;background:#fff;color:#1e293b;box-shadow:0 18px 65px #0005;position:fixed;inset:0;margin:auto;';
+                    const title=document.createElement('h3');
+                    title.textContent='正式加班申報核對';
+                    title.style.cssText='font-size:18px;font-weight:700;margin:0 0 12px;';
+                    const detail=document.createElement('p');
+                    detail.textContent=String(message).replaceAll('\\n','\n');
+                    detail.style.cssText='white-space:pre-wrap;overflow-wrap:anywhere;line-height:1.65;margin:0 0 20px;';
+                    const controls=document.createElement('div');
+                    controls.style.cssText='display:flex;justify-content:flex-end;gap:10px;flex-wrap:wrap;';
+                    const cancel=document.createElement('button'),accept=document.createElement('button');
+                    cancel.type=accept.type='button';
+                    cancel.textContent='保留原預排';accept.textContent='確認申報';
+                    cancel.style.cssText='padding:10px 16px;border:1px solid #94a3b8;border-radius:8px;background:#fff;color:#334155;';
+                    accept.style.cssText='padding:10px 16px;border:0;border-radius:8px;background:#1d4ed8;color:#fff;font-weight:700;';
+                    controls.append(cancel,accept);dialog.append(title,detail,controls);
+                    const signal=operation?.controller?.signal;
+                    let settled=false;
+                    const cleanup=()=>{
+                        signal?.removeEventListener('abort',abort);
+                        if(dialog.open)dialog.close();
+                        dialog.remove();
+                    };
+                    const finish=value=>{if(settled)return;settled=true;cleanup();resolve(value);};
+                    const abort=()=>finish(false);
+                    cancel.addEventListener('click',()=>finish(false));
+                    accept.addEventListener('click',()=>finish(true));
+                    dialog.addEventListener('cancel',event=>{event.preventDefault();finish(false);});
+                    dialog.addEventListener('close',()=>finish(false));
+                    if(signal?.aborted){finish(false);return;}
+                    signal?.addEventListener('abort',abort,{once:true});
+                    try{document.body.appendChild(dialog);dialog.showModal();cancel.focus();}
+                    catch(error){if(!settled){settled=true;cleanup();reject(Error('無法顯示正式申報核對視窗，原預排保留：'+String(error?.message||error)));}}
+                });
+                p79AssertDirectReportActive(operation);
+                if(!reviewToken||reviewToken!==currentPort79SsoToken()||reviewUrl!==getActiveGasUrl()||!p79CanReportOvertime())
+                    throw Error('登入、權限或資料來源已變更，請重新核對');
+                return accepted;
+            };
             let rule=api.report(item.rule);
             const draft={
                 id:String(original.id),empId:item.row.empId,date:item.date,rule,coverDate:original.coverDate||item.date,overtimeDate:original.overtimeDate||item.date,
@@ -15537,7 +15591,7 @@ function p79OvertimePeriodLabel(report){
                         api.manualAdjustedPeriodOverlaps?.(pair.start,pair.end,draft.date,item.rule);
                     if(manualSelected){
                         p79AssertDirectReportActive(operation);
-                        if(!window.confirm((item.row.name||item.row.empId)+' '+draft.date+'：確認正式班別由'+shift+'班調整為'+selectedShift+'班，依選定 '+rule.code+' 申報 '+rule.declaredHours+' 小時。\n實際打卡 '+fmt(pair.start)+' ～ '+fmt(pair.end)+' 原樣保留，申報不等於主管核准。是否確認？'))
+                        if(!await confirmReview((item.row.name||item.row.empId)+' '+draft.date+'：確認正式班別由'+shift+'班調整為'+selectedShift+'班，依選定 '+rule.code+' 申報 '+rule.declaredHours+' 小時。\n實際打卡 '+fmt(pair.start)+' ～ '+fmt(pair.end)+' 原樣保留，申報不等於主管核准。是否確認？'))
                             throw Error('已保留原預排，未確認人工調班申報');
                         p79AssertDirectReportActive(operation);
                         draft.manualReviewCoverage=true;
@@ -15560,7 +15614,7 @@ function p79OvertimePeriodLabel(report){
                             pair.start<=o[0]+offset&&pair.end>o[0]+offset&&api.declarationEnd(pair.end)>=o[1]+offset;
                         const sync=full&&validation.cloud?.capabilities?.adjustedRosterSyncV1===true;
                         p79AssertDirectReportActive(operation);
-                        if(!window.confirm((item.row.name||item.row.empId)+' '+draft.date+'：雲端原班表為'+shift+'班，實際打卡 '+fmt(pair.start)+' ～ '+fmt(pair.end)+'。\\n已完整涵蓋所選 '+rule.code+'（'+rule.declaredHours+' 小時）。是否依實際調班核對，保留原申報編號及代班關聯？'+(sync?'正式班表將同步為'+target+'班。':full?'正式 GAS 尚未支援班別同步，本次只申報加班，不修改正式班表。':'完整正常班尚未確認，本次只申報加班，不修改正式班表。')))
+                        if(!await confirmReview((item.row.name||item.row.empId)+' '+draft.date+'：雲端原班表為'+shift+'班，實際打卡 '+fmt(pair.start)+' ～ '+fmt(pair.end)+'。\\n已完整涵蓋所選 '+rule.code+'（'+rule.declaredHours+' 小時）。是否依實際調班核對，保留原申報編號及代班關聯？'+(sync?'正式班表將同步為'+target+'班。':full?'正式 GAS 尚未支援班別同步，本次只申報加班，不修改正式班表。':'完整正常班尚未確認，本次只申報加班，不修改正式班表。')))
                             throw Error('已保留原預排，未確認依實際調班申報。');
                         p79AssertDirectReportActive(operation);
                         draft.manualReviewCoverage=true;
@@ -15591,7 +15645,7 @@ function p79OvertimePeriodLabel(report){
                         '；未寫入。請核對正式班表與實際打卡，不必改選不符實際出勤的時段。');
                     const next=[...valid.values()][0];
                     p79AssertDirectReportActive(operation);
-                    if(!window.confirm((item.row.name||item.row.empId)+' '+draft.date+'：正式班別已更新為'+shift+'班。\n原選 '+rule.code+'，依最新班表及完整打卡核對為 '+next.code+'（'+next.declaredHours+' 小時，換算 '+next.convertedHours+'）。\n是否沿用原申報編號及代班關聯，改用此時段？'))
+                    if(!await confirmReview((item.row.name||item.row.empId)+' '+draft.date+'：正式班別已更新為'+shift+'班。\n原選 '+rule.code+'，依最新班表及完整打卡核對為 '+next.code+'（'+next.declaredHours+' 小時，換算 '+next.convertedHours+'）。\n是否沿用原申報編號及代班關聯，改用此時段？'))
                         throw Error('已保留原預排，未變更加班時段');
                     p79AssertDirectReportActive(operation);
                     rule=next;draft.rule=next;
@@ -15618,7 +15672,7 @@ function p79OvertimePeriodLabel(report){
                     draft.rule.category!=='延'||!draft.leaveHandoffId||!draft.forEmpId||
                     draft.coverDate!==draft.date||draft.overtimeDate!==draft.date)throw error;
                 p79AssertDirectReportActive(operation);
-                if(!window.confirm((item.row.name||item.row.empId)+' '+draft.date+' '+draft.rule.code+
+                if(!await confirmReview((item.row.name||item.row.empId)+' '+draft.date+' '+draft.rule.code+
                     '：最新出勤符合本人延時加班，但不在原核准代班時段。是否沿用原申報編號改為本人加班？原請假代班安排仍保留，不視為已完成。'))
                     throw Error('已保留原預排，未改為本人加班');
                 p79AssertDirectReportActive(operation);
