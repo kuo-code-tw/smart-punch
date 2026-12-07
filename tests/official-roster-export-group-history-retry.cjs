@@ -1,0 +1,16 @@
+const assert=require('node:assert/strict'),fs=require('node:fs'),vm=require('node:vm'),path=require('node:path');
+const schedule=fs.readFileSync(path.join(__dirname,'../schedule/index.html'),'utf8'),attendance=fs.readFileSync(path.join(__dirname,'../attendance/index.html'),'utf8');
+const slice=(start,end)=>{const a=schedule.indexOf(start),b=schedule.indexOf(end,a+1);assert(a>=0&&b>a);return schedule.slice(a,b)};
+const group=slice('    function p79ScheduleExportGroups(','    // One canonical roster export model');
+const snapshot=slice('    function p79ScheduleGroupHistorySnapshot(','    function p79ScheduleRolesWithoutGroups(');
+const load=slice('    async function p79ScheduleLoadPreviousGroups(','    function p79ScheduleRestorePreviousGroups(');
+const c={p79ScheduleGroupHistoryUnverifiedMonth:'2026-12',p79ScheduleSourceState:{kind:'live'},p79ScheduleHasOfficialData:()=>true,scheduleGroupIsMeaningful:g=>!!g&&!['不分組','不輪班'].includes(g),p79ScheduleCloudRows:[{empId:'A',month:'2026-12',schedule:{__personnel:{group:'A組'}}},{empId:'B',month:'2026-12',schedule:{__personnel:{group:'不分組',groupExplicit:true}}},{empId:'C',month:'2026-12',schedule:{__personnel:{group:'不分組'}}},{empId:'D',month:'2026-11',schedule:{__personnel:{group:'舊組'}}}],p79ScheduleGroupHistoryToken:'T',p79ScheduleGroupHistoryCache:new Map(),p79ScheduleGroupPreviousMonth:()=> '2026-11',currentPort79SsoToken:()=> 'T',GAS_URL:'https://example.invalid',setTimeout:(fn,ms)=>{if(ms===1500)fn();return 1},clearTimeout:()=>{},console:{warn:()=>{}}};
+vm.createContext(c);vm.runInContext(snapshot+load+group,c);
+const people=['A','B','C','D'].map(id=>({id,group:'舊組'}));
+let r=c.p79ScheduleExportGroups('2026-12',people);
+assert.deepEqual(Array.from(r.people,x=>x.group),['A組','不分組','待核對','待核對']);assert.match(r.warning,/2 人/);assert(people.every(x=>x.group==='舊組'));
+c.p79ScheduleGroupHistoryUnverifiedMonth='';assert.equal(c.p79ScheduleExportGroups('2026-12',people).warning,'');
+(async()=>{let calls=0;c.fetch=async()=>{calls++;if(calls===1)throw Error('busy');return {ok:true,json:async()=>({ok:true,month:'2026-11',schedules:[{empId:'A',role:'F/L',group:'A組'}]})}};
+let x=await c.p79ScheduleLoadPreviousGroups('2026-12','T',['F/L']);assert.equal(calls,2);assert.equal(x.verified,true);
+c.p79ScheduleGroupHistoryCache.clear();calls=0;c.fetch=async()=>{calls++;throw Error('busy')};x=await c.p79ScheduleLoadPreviousGroups('2026-12','T',['F/L']);assert.equal(calls,2);assert.equal(x.verified,false);
+assert(schedule.includes("if(p79ScheduleGroupHistoryUnverifiedMonth===yearMonth){"));assert(schedule.includes("正式雲端班表未完成核對，不可匯出備援或快取"));assert(attendance.includes("'班表組別核對'"));console.log('PASS: bounded history retry, official group preservation, unknown labels, read-only export warning and write guard');})().catch(e=>{console.error(e);process.exitCode=1});
