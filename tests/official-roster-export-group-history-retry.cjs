@@ -1,7 +1,7 @@
 const assert=require('node:assert/strict'),fs=require('node:fs'),vm=require('node:vm'),path=require('node:path');
 const schedule=fs.readFileSync(path.join(__dirname,'../schedule/index.html'),'utf8'),attendance=fs.readFileSync(path.join(__dirname,'../attendance/index.html'),'utf8');
 const slice=(start,end)=>{const a=schedule.indexOf(start),b=schedule.indexOf(end,a+1);assert(a>=0&&b>a);return schedule.slice(a,b)};
-const group=slice('    function p79ScheduleExportGroups(','    // One canonical roster export model');
+const group=slice('    function p79ScheduleExportGroups(','    function p79ScheduleOvertimeExportRows_(');
 const snapshot=slice('    function p79ScheduleGroupHistorySnapshot(','    function p79ScheduleRolesWithoutGroups(');
 const load=slice('    async function p79ScheduleLoadPreviousGroups(','    function p79ScheduleRestorePreviousGroups(');
 const c={p79ScheduleGroupHistoryUnverifiedMonth:'2026-12',p79ScheduleSourceState:{kind:'live'},p79ScheduleHasOfficialData:()=>true,scheduleGroupIsMeaningful:g=>!!g&&!['不分組','不輪班'].includes(g),p79ScheduleCloudRows:[{empId:'A',month:'2026-12',schedule:{__personnel:{group:'A組'}}},{empId:'B',month:'2026-12',schedule:{__personnel:{group:'不分組',groupExplicit:true}}},{empId:'C',month:'2026-12',schedule:{__personnel:{group:'不分組'}}},{empId:'D',month:'2026-11',schedule:{__personnel:{group:'舊組'}}}],p79ScheduleGroupHistoryToken:'T',p79ScheduleGroupHistoryCache:new Map(),p79ScheduleGroupPreviousMonth:()=> '2026-11',currentPort79SsoToken:()=> 'T',GAS_URL:'https://example.invalid',setTimeout:(fn,ms)=>{if(ms===1500)fn();return 1},clearTimeout:()=>{},console:{warn:()=>{}}};
