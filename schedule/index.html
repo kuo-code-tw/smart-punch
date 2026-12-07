@@ -4722,6 +4722,7 @@ document.documentElement.dataset.p79SchedulePage=new URLSearchParams(location.se
     let p79ScheduleGroupHistoryToken='';
     const p79ScheduleGroupHistoryCache=new Map();
     let p79ScheduleGroupHistoryUnverifiedMonth='';
+    let p79SchedulePendingGroupHistory=null;
 
     function p79ScheduleGroupPreviousMonth(month,offset=1) {
       const match=/^(\d{4})-(0[1-9]|1[0-2])$/.exec(String(month||''));
@@ -4731,8 +4732,9 @@ document.documentElement.dataset.p79SchedulePage=new URLSearchParams(location.se
     }
 
     function p79ScheduleGroupHistorySnapshot(data,expectedMonth) {
-      if(!data?.ok||!Array.isArray(data.schedules)||
-         (data.month&&String(data.month)!==expectedMonth))return null;
+      if(data?.ok!==true||data.fromCache===true||data.retryable||data.provisional===true||!Array.isArray(data.schedules)||
+         (data.month&&String(data.month)!==expectedMonth)||
+         data.schedules.some(row=>!row||!String(row.empId||'').trim()||row.month&&String(row.month)!==expectedMonth))return null;
       const overrides={},roleOptions={};
       for(const row of data.schedules){
         if(row.month&&String(row.month)!==expectedMonth)continue;
@@ -5195,6 +5197,7 @@ document.documentElement.dataset.p79SchedulePage=new URLSearchParams(location.se
         }
         p79ScheduleLastAppliedSnapshot=null;
         p79ApplySchedulePayload(data,requestMonth);
+        p79SchedulePendingGroupHistory=null;
         if(data.provisional===true){
           // 備援可看可匯出，但不取得正式雲端讀取回條，編輯／儲存一律封鎖。
           p79ScheduleOfficialMonth='';p79ScheduleOfficialToken='';p79ScheduleBaseDigest='';
@@ -5219,12 +5222,16 @@ document.documentElement.dataset.p79SchedulePage=new URLSearchParams(location.se
           // No save while history is unverified: an ungrouped snapshot could
           // otherwise permanently overwrite the previous group's assignments.
           p79ScheduleGroupHistoryUnverifiedMonth=requestMonth;
+          p79SchedulePendingGroupHistory={month:requestMonth,token,epoch:requestEpoch,roles:missingRoles.slice()};
           const {history,verified}=await p79ScheduleLoadPreviousGroups(requestMonth,token,missingRoles);
           if(requestMonth!==currentScheduleMonthKey()||requestEpoch!==p79SchedulePreviewEpoch||
              token!==currentPort79SsoToken()||requestMutationVersion!==p79ScheduleLocalMutationVersion||
              port79ScheduleDirty||scheduleSaveTimer||personnelSaveTimer||port79ScheduleWriteInFlight)return false;
-          p79ScheduleRestorePreviousGroups(requestMonth,history);
-          if(verified)p79ScheduleGroupHistoryUnverifiedMonth='';
+          if(verified){
+            p79ScheduleRestorePreviousGroups(requestMonth,history);
+            p79ScheduleGroupHistoryUnverifiedMonth='';
+            p79SchedulePendingGroupHistory=null;
+          }
         }else if(typeof p79ScheduleGroupHistoryUnverifiedMonth!=='undefined'&&
                  p79ScheduleGroupHistoryUnverifiedMonth===requestMonth){
           p79ScheduleGroupHistoryUnverifiedMonth='';
@@ -5547,6 +5554,31 @@ document.documentElement.dataset.p79SchedulePage=new URLSearchParams(location.se
       throw Error('排班已送出，但讀回驗證未通過（'+lastError+'）；請勿重新整理或重複覆蓋，先核對雲端資料');
     }
 
+    // Read history only; never reload the dirty current-month roster or bypass the guard.
+    async function p79ScheduleRetryGroupHistoryForSave(month){
+      const pending=p79SchedulePendingGroupHistory;
+      const token=currentPort79SsoToken(),epoch=p79SchedulePreviewEpoch,version=p79ScheduleLocalMutationVersion;
+      const current=()=>pending&&pending===p79SchedulePendingGroupHistory&&
+        pending.month===month&&pending.token===token&&pending.epoch===epoch&&
+        month===currentScheduleMonthKey()&&token===currentPort79SsoToken()&&
+        epoch===p79SchedulePreviewEpoch&&version===p79ScheduleLocalMutationVersion&&
+        p79ScheduleGroupHistoryUnverifiedMonth===month&&scheduleCanEditNow()&&
+        p79ScheduleSourceState.kind==='live'&&p79ScheduleSourceState.month===month;
+      if(!current()||!pending.roles.length||!p79ScheduleCloudRows.length)return false;
+      try{
+        const {history,verified}=await p79ScheduleLoadPreviousGroups(month,token,pending.roles);
+        if(!verified||!current())return false;
+        // Restore verified historical group metadata, preserving current-day edits.
+        p79ScheduleRestorePreviousGroups(month,history);
+        p79ScheduleGroupHistoryUnverifiedMonth='';
+        p79SchedulePendingGroupHistory=null;
+        return true;
+      }catch(error){
+        console.warn('儲存前自動核對歷史分組失敗',error);
+        return false;
+      }
+    }
+
     async function saveScheduleMonthToCloud(showAlert = true, saveIntent = 'background') {
       lastScheduleCloudError='';
       if(!requireScheduleEditLock(showAlert)){lastScheduleCloudError='尚未取得正式排班編輯權，或雲端資料尚未確認';return false;}
@@ -5564,9 +5596,11 @@ document.documentElement.dataset.p79SchedulePage=new URLSearchParams(location.se
         return false;
       }
       if(p79ScheduleGroupHistoryUnverifiedMonth===yearMonth){
-        lastScheduleCloudError='尚未確認上月分組資料，為避免把原組別覆蓋成不分組，請先重新讀取雲端班表。';
-        if(showAlert)alert(lastScheduleCloudError);
-        return false;
+        if(!await p79ScheduleRetryGroupHistoryForSave(yearMonth)){
+          lastScheduleCloudError='歷史分組自動核對尚未完成，已保留本次修改且未覆蓋原班表。請稍後再按儲存排班；單筆加班申報可使用該日的代班／加班設定獨立儲存。';
+          if(showAlert)alert(lastScheduleCloudError);
+          return false;
+        }
       }
       if(scheduleEditLockState.mine)await p79ApplyNoPunchRestFromOfficial(yearMonth);
       if (scheduleEditLockState.mine) p79ApplyAutomaticRestMetadata();
@@ -7874,7 +7908,7 @@ async function p79SaveScheduleOvertimeDraft(draft){
         return;
       }
       if (!requireScheduleEditLock(false)) return;
-      p79ApplyAutomaticRestMetadata();
+      // Automatic quota metadata is applied only inside the verified save path.
       p79ManualScheduleSaveBusy=true;
       p79SetScheduleSaving(true);
       try {
