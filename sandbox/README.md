@@ -48,3 +48,5 @@ docker run --rm --network none --read-only --cap-drop ALL --security-opt no-new-
 重試改用正式頁面可見的快速同步控制；新增公司、單位、組別實際篩選操作及第二個獨立登入／儲存 browser context，僅透過記憶體合成端點共享確認寫入，透過正式定期核對更新，不能接收同 context 的 storage 通知。保留先前全部斷言，仍不接觸正式 GAS 或正式資料。
 
 B-00-05 測試入口調整：現行組織篩選器已驗證總公司／單位／A組，B組也使用同一個可見篩選器，取代舊組別按鈕定位；補卡重試使用正式考勤紀錄工具列的 attendanceSyncCompactStatus（retryCloudOutboxNow），不新增產品按鈕、不移除任何資料及通知斷言。
+
+B-00-05 唯讀增量：getMonthRowDelta 是使用 POST 的唯讀月份查詢。合成端點僅接受查看排班之合成憑證、getScheduleDataSecure 讀取類型、合法月份及白名單雜湊欄位；回傳合成變更列。安全斷言仍拒絕所有其他 POST（包含被模擬邊界拒絕的寫入嘗試），不因傳輸方法誤判，正式 GAS 不接觸。

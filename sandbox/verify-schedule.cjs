@@ -43,17 +43,35 @@ async function verifyScheduleUi(browser,server,manual=false){
     localStorage.setItem('sp_employees_v5',JSON.stringify(people));
     localStorage.setItem('sp_records_v5',JSON.stringify(manualRecords()));
    }
+   const scheduleData=month=>({ok:true,month,employees:people,scheduleGroups:['A組','B組'],leaveRecords:[],leaveCoverAssignments:[],schedules:people.map(p=>({empId:p.empId,month,role:p.jobTitle,group:p.group,schedule:{[month+'-01']:'休',__personnel:{role:p.jobTitle,group:p.group,groupExplicit:true,lockType:'FIXED_LOCKED'}}}))});
    window.fetch=async(input,init)=>{
     const u=new URL(typeof input==='string'||input instanceof URL?String(input):input.url,location.href);
     const method=String(init?.method||input?.method||'GET').toUpperCase();
     if(u.origin===location.origin)return native(input,init);
     if(u.origin!=='https://script.google.com'||!/^\/macros\/s\/[^/]+\/exec$/.test(u.pathname))throw Error('QA external request blocked');
     const action=u.searchParams.get('action')||'',month=u.searchParams.get('month')||'';
-    calls.push({action,method,month});
+    if(method==='GET')calls.push({action,method,month});
     const reply=(data,status=200)=>new Response(JSON.stringify(data),{status,headers:{'Content-Type':'application/json'}});
     if(method!=='GET'){
      // Accept ONLY the exact synthetic manual punch, never a roster or bulk write.
-     let body;try{body=JSON.parse(String(init?.body||''))}catch(e){return reply({ok:false,error:'QA unsupported body',retryable:false},403)}
+     let body;try{body=JSON.parse(String(init?.body||''))}catch(e){calls.push({action:'invalid-body',method,result:'rejected'});return reply({ok:false,error:'QA unsupported body',retryable:false},403)}
+     // The schedule cache uses a POST for a read-only month manifest. Accept
+     // that exact authenticated read contract, never a roster mutation.
+     if(body?.action==='getMonthRowDelta'){
+      const trace={action:body.action,method,read:body.read,month:body.month,result:'rejected'};
+      calls.push(trace);
+      const fields=['employees','schedules','scheduleGroups','leaveRecords','leaveCoverAssignments','leaveCoverCancellations'];
+      if(attendancePage||method!=='POST'||body.token!==token||body.read!=='getScheduleDataSecure'||
+         !/^\d{4}-\d{2}$/.test(String(body.month||''))||!body.manifest||typeof body.manifest!=='object'||Array.isArray(body.manifest)||
+         !Object.keys(body.manifest).length||!Object.entries(body.manifest).every(([key,hashes])=>fields.includes(key)&&Array.isArray(hashes)&&hashes.length<=25000&&hashes.every(h=>typeof h==='string'&&/^[A-Za-z0-9_-]{43}$/.test(h))))
+        return reply({ok:false,error:'QA unauthorized read manifest',retryable:false},403);
+      const data=scheduleData(body.month),changes={};
+      // Return full replacement rows for declared fields; the candidate
+      // client decodes them through its genuine readMonthDelta implementation.
+      for(const key of Object.keys(body.manifest))changes[key]=data[key]||[];
+      trace.result='read-only';
+      return reply({...data,rowDelta:{version:1,changes}});
+     }
      const record=body?.record;
      const attempt={action:body?.action,method,empId:record?.empId,attNo:record?.attNo,status:record?.status,timeStr:record?.timeStr,source:record?.source,id:record?.id,syntheticTokenMatch:body?.token===token,replaceCount:(body?.replaceIds||[]).length};
      calls.push(attempt);
@@ -82,7 +100,7 @@ async function verifyScheduleUi(browser,server,manual=false){
     if(attendancePage&&['getAttendanceCoreData','getData'].includes(action))return reply({ok:true,month:month||'2026-10',employees:people,config,records:manualRecords(),leaveRecords:[],availableMonths:['2026-10']});
     if(action==='hrGetOrgOptions'||action==='getData')return reply({ok:true,config,employees:people});
     if(action==='scheduleGetEditLock')return reply({ok:true,locked:false,mine:false});
-    if(action==='getScheduleDataSecure')return reply({ok:true,month,employees:people,scheduleGroups:['A組','B組'],leaveRecords:[],leaveCoverAssignments:[],schedules:people.map(p=>({empId:p.empId,month,role:p.jobTitle,group:p.group,schedule:{[month+'-01']:'休',__personnel:{role:p.jobTitle,group:p.group,groupExplicit:true,lockType:'FIXED_LOCKED'}}}))});
+    if(action==='getScheduleDataSecure')return reply(scheduleData(month));
     if(action==='getScheduleAttendanceState')return reply({ok:true,today:'2026-10-04',activeEmpIds:[]});
     if(['getAttendanceMainDirect','getAttendanceMonthRaw','getAttendanceMonthData'].includes(action)){
      if(manual)return reply({ok:true,month,records:month==='2026-10'?[...manualRecords(),...(manual==='device'?await window.__qaReadFixturePunch():[])]:[],availableMonths:['2026-10']});
@@ -209,7 +227,7 @@ async function verifyScheduleUi(browser,server,manual=false){
   assert(proof.calls.some(c=>c.action==='gcGetSyncMeta'));
   assert(proof.calls.some(c=>c.action==='getScheduleDataSecure'));
   assert(proof.calls.filter(c=>c.action==='getAttendanceMainDirect'&&c.month==='2026-10').length>=2);
-  assert(!proof.calls.some(c=>c.method!=='GET'),'no GAS writes during UI refresh');
+  assert(proof.calls.every(c=>c.method==='GET'||(c.method==='POST'&&c.action==='getMonthRowDelta'&&c.read==='getScheduleDataSecure'&&c.result==='read-only')),'only authenticated read operations during UI refresh: '+JSON.stringify(proof.calls.filter(c=>c.method!=='GET')));
   if(manual){
    const detail=await page.evaluate(()=>p79ScheduleRestClient().status('2026-10').evidence.actualShiftDetails['QA-A|2026-10-01']);
    assert(detail.some(r=>r.start==='2026/10/01 08:00:17'),'original clock-in second precision survives supplemental punch');
@@ -222,7 +240,7 @@ async function verifyScheduleUi(browser,server,manual=false){
    await devicePage.clock.fastForward(71000);
    await devicePage.waitForFunction(()=>document.querySelector('tr[data-p79-drag-emp="QA-A"] td[data-rest-date="2026-10-01"]')?.dataset.displayShift==='早',null,{timeout:30000});
    const remote=await devicePage.evaluate(()=>({notices:window.__qaScheduleNotices.length,summary:p79ScheduleRestClient().status('2026-10').evidence.auditSummary,roster:monthlyScheduleData['QA-A']['2026-10-01'],calls:window.__qaScheduleCalls}));
-   assert.equal(remote.notices,0);assert.equal(remote.summary.restDayWorked,2);assert.equal(remote.summary.missingDays,0);assert.equal(remote.roster,'休');assert(!remote.calls.some(c=>c.method!=='GET'));
+   assert.equal(remote.notices,0);assert.equal(remote.summary.restDayWorked,2);assert.equal(remote.summary.missingDays,0);assert.equal(remote.roster,'休');assert(remote.calls.every(c=>c.method==='GET'||(c.method==='POST'&&c.action==='getMonthRowDelta'&&c.read==='getScheduleDataSecure'&&c.result==='read-only')),'only authenticated reads on independent viewer: '+JSON.stringify(remote.calls.filter(c=>c.method!=='GET')));
    console.log('PASS B-00-05 independent browser context: separate login/storage, real periodic attendance refresh, updated shift and counts without cross-tab notice or roster write.');
   }
   if(manual==='retry')console.log('PASS B-00-05 supplemental failure/retry UI: no premature attendance or notice, same record ID retried, one persisted record, roster unchanged.');
