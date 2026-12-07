@@ -4733,11 +4733,10 @@ document.documentElement.dataset.p79SchedulePage=new URLSearchParams(location.se
 
     function p79ScheduleGroupHistorySnapshot(data,expectedMonth) {
       if(data?.ok!==true||data.fromCache===true||data.retryable||data.provisional===true||!Array.isArray(data.schedules)||
-         (data.month&&String(data.month)!==expectedMonth)||
-         data.schedules.some(row=>!row||!String(row.empId||'').trim()||row.month&&String(row.month)!==expectedMonth))return null;
+         (data.month&&String(data.month)!==expectedMonth))return null;
       const overrides={},roleOptions={};
       for(const row of data.schedules){
-        if(row.month&&String(row.month)!==expectedMonth)continue;
+        if(!row||row.month&&String(row.month)!==expectedMonth)continue;
         const id=String(row.empId||'').trim().toUpperCase();
         if(!id)continue;
         const personnel=row.schedule?.__personnel&&typeof row.schedule.__personnel==='object'
@@ -4797,7 +4796,13 @@ document.documentElement.dataset.p79SchedulePage=new URLSearchParams(location.se
                 {redirect:'follow',cache:'no-store',signal:controller?.signal}
               );
               if(!res.ok)throw new Error('歷史月份讀取 HTTP '+res.status);
-              snapshot=p79ScheduleGroupHistorySnapshot(await res.json(),previous);
+              const historyData=await res.json();
+              // Historical network reads must be a complete single-month response.
+              // Current-roster export may intentionally contain other-month rows;
+              // its snapshot helper filters those rows rather than rejecting all.
+              if(!Array.isArray(historyData?.schedules)||historyData.schedules.some(row=>!row||!String(row.empId||'').trim()||row.month&&String(row.month)!==previous))
+                throw new Error('歷史月份 '+previous+' 含不完整或其他月份資料');
+              snapshot=p79ScheduleGroupHistorySnapshot(historyData,previous);
               if(!snapshot)throw new Error('歷史月份 '+previous+' 回傳資料不完整');
               if(token!==currentPort79SsoToken()||token!==p79ScheduleGroupHistoryToken)return {history,verified:false};
               p79ScheduleGroupHistoryCache.set(previous,snapshot);
