@@ -2008,6 +2008,7 @@ let groups=[], assignments=[], records=[], shipMasters=[], systemEmployees=[], c
 let p79EfficiencyCloudReadPromise=null;
 // 每次進站需經專用人資 API 核對；舊 localStorage / 船舶快照不可冒充最新在職名冊。
 let p79AqcHeadcountVerified=false;
+let p79AqcHeadcountScheduleSnapshot=null;
 // Authenticated, in-memory, singleflight HR roster fetch. Current employees
 // are never inferred from historical WORKING REPORT or persisted GC snapshots.
 let p79AqcRosterRequest=null,p79AqcRosterOwner='',p79AqcRosterVerifiedAt=0,p79AqcRosterVerifiedResponse=null;
@@ -2242,20 +2243,42 @@ function people(){
   // 雲端人資尚未核對時由 KPI 顯示「—」，不能把這段歷史作業當成現職人數。
   return [...map.values()];
 }
+// The KPI only needs verified employment status for AQC candidates in the
+// current organization scope, not unrelated employees from other units.
+function p79AqcHeadcountFromRoster(rows){
+  if(!Array.isArray(rows)||!rows.length)return null;
+  const ids=new Map();
+  for(const e of rows){
+    if(!e||!isAqcEmployee(e)||typeof window!=='undefined'&&window.p79OrgScope&&!window.p79OrgScope.matches(e))continue;
+    const name=String(e.name||e.employeeName||e['姓名']||'').trim();
+    const id=String(e.empId||e.employeeId||e.id||e['工號']||e.attNo||e.attendanceNo||e.attendanceId||e['考勤號碼']||'').trim().toUpperCase();
+    if(!name&&!id)continue;
+    const key=id||('NAME:'+normalizePersonName(name));
+    const known=p79AqcEmploymentKnown(e);
+    ids.set(key,ids.has(key)?ids.get(key)&&known:known);
+  }
+  return {count:[...ids.values()].filter(Boolean).length,unverified:[...ids.values()].filter(v=>!v).length};
+}
 function updateCurrentAqcHeadcount(){
   const el=document.getElementById('kpiPeople');if(!el)return;
-  if(p79AqcRosterStatusKnown()){
-    el.textContent=String(people().length);
-    el.title='依最新人資主檔計算在職 AQC 人數（不含離職與留停）';
+  const owner=String(gcToken||'');
+  const month=(typeof isoTodayLocal==='function'?isoTodayLocal():new Date().toISOString().slice(0,10)).slice(0,7);
+  const hr=owner&&p79AqcHeadcountVerified&&p79AqcRosterOwner===owner
+    ?p79AqcHeadcountFromRoster(systemEmployees):null;
+  const snapshot=p79AqcHeadcountScheduleSnapshot;
+  const schedule=owner&&snapshot?.owner===owner&&snapshot.month===month&&Date.now()-snapshot.at<300000
+    ?p79AqcHeadcountFromRoster(snapshot.employees):null;
+  // Prefer current HR; a complete authenticated schedule employee roster is
+  // a fallback. Incomplete status is explicitly labelled, never counted as active.
+  const value=hr&&!hr.unverified?hr:schedule&&!schedule.unverified?schedule:hr||schedule;
+  if(value){
+    el.textContent=String(value.count)+(value.unverified?'+':'');
+    el.title=(value===hr?'依最新人資主檔':'依當月正式排班員工主檔')+
+      '計算在職 AQC 人數（不含離職與留停）'+(value.unverified?'；另有 '+value.unverified+' 位在職狀態待核對，顯示已核對人數下限':'');
     return;
   }
-  // Employee status comes from the authenticated monthly schedule roster,
-  // never from old WORKING REPORT names or old local personnel caches.
-  const month=(typeof isoTodayLocal==='function'?isoTodayLocal():new Date().toISOString().slice(0,10)).slice(0,7),store=typeof currentOperationScheduleStore==='function'?currentOperationScheduleStore():null;
-  const verified=store?.has(month)&&store.hasEmploymentData?.(month)&&operationScheduleReads.get(month)?.status==='ready';
-  el.textContent=verified?String(store.personnel(month,{requireStatus:true}).length):'—';
-  el.title=verified?'依當月正式排班表 AQC 在職人員統計；人資端仍可另行核對':
-    '正在讀取當月正式排班編組，不以歷史作業紀錄推算人數';
+  el.textContent='—';
+  el.title='正在自動核對人資及當月正式排班員工名冊；不使用歷史作業紀錄推算';
 }
 function displayPersonName(v){
   return String(v||'')
@@ -4253,6 +4276,7 @@ function renderDashboard(){
   const arr=summaryRows();
   // 「現有人員」是即時人資在職名單；月份歷史作業人數不能讓離職員工復職。
   updateCurrentAqcHeadcount();
+  if(typeof p79EnsureFreshOfficialAqcRoster==='function')p79EnsureFreshOfficialAqcRoster();
   const h=arr.reduce((s,x)=>s+x.totalHours,0);
   const c=arr.reduce((s,x)=>s+x.containers,0);
   const hc=arr.reduce((s,x)=>s+x.hatches,0);
@@ -5163,6 +5187,10 @@ function pumpOperationScheduleGroups(){
         if(task.owner!==String(gcToken||''))return;
         const store=currentOperationScheduleStore();
         store.apply(task.month,data);
+        if(data?.ok===true&&!data.fromCache&&!data.retryable&&!data.provisional&&Array.isArray(data.employees)&&data.employees.length){
+          p79AqcHeadcountScheduleSnapshot={owner:task.owner,month:task.month,at:Date.now(),employees:data.employees.map(normalizeCloudEmployee).filter(Boolean)};
+          updateCurrentAqcHeadcount();
+        }
         let historyUnverified=false;
         if(store.needsHistory?.(task.month)){
           // Match the schedule page's verified group inheritance: search up to
@@ -7793,7 +7821,7 @@ function renderPersonnelGroupCards(persons){
 
 
 // Personnel overview must not infer current AQC membership from historical WORKING REPORT.
-let p79PersonnelRosterReadPromise=null,p79PersonnelRosterReadAt=0;
+let p79PersonnelRosterReadPromise=null,p79PersonnelRosterReadAt=0,p79PersonnelRosterReadOwner='',p79PersonnelRosterRetryTimer=null;
 // When the HR-only API is unavailable, show verified current schedule
 // personnel instead of leaving every A/B/C/D group blank. A historical report
 // alone is never treated as proof of current employment or group membership.
@@ -7911,29 +7939,55 @@ function p79VerifiedAqcReportView(sourceRows){
 }
 function p79EnsureFreshOfficialAqcRoster(){
   if(typeof requireEfficiencyAccess!=='function'||!requireEfficiencyAccess()||!String(gcToken||''))return;
+  const owner=String(gcToken||'');
+  if(p79PersonnelRosterReadOwner!==owner){
+    p79PersonnelRosterReadOwner=owner;p79PersonnelRosterReadAt=0;p79PersonnelRosterReadPromise=null;
+    clearTimeout(p79PersonnelRosterRetryTimer);p79PersonnelRosterRetryTimer=null;
+  }
   if(p79PersonnelRosterReadPromise)return;
-  // Revalidate the actual HR endpoint upon entering personnel statistics and periodically thereafter.
-  if(Date.now()-Math.max(p79PersonnelRosterReadAt,p79AqcHeadcountVerified?p79AqcRosterVerifiedAt:0)<(p79AqcHeadcountVerified?60000:10000))return;
+  const current=()=>owner===String(gcToken||'')&&p79PersonnelRosterReadOwner===owner&&requireEfficiencyAccess();
+  const fallback=()=>{
+    if(!current()||activeEfficiencyTabName()!=='dashboard')return;
+    const month=isoTodayLocal().slice(0,7);
+    ensureOperationScheduleGroups([{workDate:month+'-01'}]);
+  };
+  const retry=()=>{
+    if(!current()||p79PersonnelRosterRetryTimer!==null)return;
+    p79PersonnelRosterRetryTimer=setTimeout(()=>{
+      p79PersonnelRosterRetryTimer=null;
+      if(current()&&document.visibilityState==='visible')p79EnsureFreshOfficialAqcRoster();
+    },15000);
+  };
+  const fresh=p79AqcHeadcountVerified&&p79AqcRosterOwner===owner;
+  if(Date.now()-Math.max(p79PersonnelRosterReadAt,fresh?p79AqcRosterVerifiedAt:0)<(fresh?60000:10000)){
+    if(!fresh||p79AqcHeadcountFromRoster(systemEmployees)?.unverified)fallback();
+    return;
+  }
   p79PersonnelRosterReadAt=Date.now();
-  // Do not blank an already verified screen while a routine refresh is pending.
-  // If the refresh actually fails the catch branch still marks it unverified.
-  p79PersonnelRosterReadPromise=(async()=>{
+  const task=(async()=>{
     try{
       const result=await p79ReadOfficialAqcRoster();
+      if(!current())return false;
       if(!Array.isArray(result?.employees)||!result.employees.length)throw Error('人資 API 沒有回傳可驗證名冊');
       systemEmployees=result.employees.map(normalizeCloudEmployee).filter(Boolean);
       p79AqcHeadcountVerified=true;
       saveLocal();
       updateCurrentAqcHeadcount();
+      if(p79AqcHeadcountFromRoster(systemEmployees)?.unverified)fallback();
       if(activeEfficiencyTabName()==='weekly'){renderWeeklyEfficiency();renderMonthlyRanking();}
       return true;
     }catch(error){
+      if(!current())return false;
       p79AqcHeadcountVerified=false;
       console.warn('人員統計人資名冊核對失敗',error);
+      updateCurrentAqcHeadcount();
+      fallback();retry();
       if(activeEfficiencyTabName()==='weekly'){renderWeeklyEfficiency();renderMonthlyRanking();}
       return false;
-    }finally{p79PersonnelRosterReadPromise=null;}
+    }
   })();
+  p79PersonnelRosterReadPromise=task;
+  void task.finally(()=>{if(p79PersonnelRosterReadPromise===task)p79PersonnelRosterReadPromise=null;});
 }
 
 // Export exactly the rows and verified names used by the visible personnel dashboard.
@@ -16556,7 +16610,10 @@ async function autoRestoreVesselCloud(reason='auto',retryCount=3){
 function startShipFullAutoSync(){
   if(port79ShipAutoSyncTimer)clearInterval(port79ShipAutoSyncTimer);
   port79ShipAutoSyncTimer=setInterval(()=>{
-    if(document.visibilityState==='visible')autoRestoreVesselCloud('timer',2);
+    if(document.visibilityState==='visible'){
+      if(activeEfficiencyTabName()==='dashboard')p79EnsureFreshOfficialAqcRoster();
+      autoRestoreVesselCloud('timer',2);
+    }
   },60000);
   // Focus, visibility and online often arrive together. Register once and coalesce.
   if(startShipFullAutoSync.resumeBound)return;
@@ -16567,7 +16624,10 @@ function startShipFullAutoSync(){
     clearTimeout(resumeTimer);
     resumeTimer=setTimeout(()=>{
       resumeTimer=null;
-      if(document.visibilityState==='visible'&&!port79ShipAutoSyncBusy)autoRestoreVesselCloud(reason,2);
+      if(document.visibilityState==='visible'){
+        if(activeEfficiencyTabName()==='dashboard')p79EnsureFreshOfficialAqcRoster();
+        if(!port79ShipAutoSyncBusy)autoRestoreVesselCloud(reason,2);
+      }
     },400);
   };
   window.addEventListener('online',()=>resume('online'));
