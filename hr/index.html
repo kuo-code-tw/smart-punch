@@ -283,11 +283,21 @@ body[data-p79-system="hr"]>header.top{display:none!important}
     <div class="muted" id="sessionLogCount">共 0 筆</div>
     <div style="display:flex;gap:8px">
       <button class="btn" onclick="loadSessionLogs()">↻ 重新整理</button>
-      <button type="button" class="btn hidden" id="exportSessionLogsBtn" onclick="exportSessionLogs()" title="重新讀取雲端登入／登出紀錄並下載 Excel">⬇ 匯出 Excel</button>
+      <button type="button" class="btn hidden" id="exportSessionLogsBtn" onclick="exportSessionLogs()" title="重新讀取雲端紀錄，依目前篩選與排序匯出 Excel">⬇ 匯出 Excel</button>
       <button class="btn danger hidden" id="clearSessionLogsBtn" onclick="clearSessionLogs()">🗑 清除登入／登出紀錄</button>
     </div>
   </div>
-  <div class="tablewrap" style="max-height:62vh"><table style="min-width:1020px"><thead><tr><th>時間</th><th>工號</th><th>姓名</th><th>職稱</th><th>角色</th><th>動作</th><th>裝置</th></tr></thead><tbody id="sessionLogBody"></tbody></table></div>
+  <div id="sessionLogFilters" style="display:grid;grid-template-columns:repeat(auto-fit,minmax(145px,1fr));gap:8px;align-items:end;margin-bottom:10px">
+    <div class="field"><label for="sessionLogStart">開始日期</label><input id="sessionLogStart" type="date" onchange="renderSessionLogs()"></div>
+    <div class="field"><label for="sessionLogEnd">結束日期</label><input id="sessionLogEnd" type="date" onchange="renderSessionLogs()"></div>
+    <div class="field"><label for="sessionLogSearch">工號／姓名／裝置</label><input id="sessionLogSearch" type="search" placeholder="輸入關鍵字" oninput="renderSessionLogs()"></div>
+    <div class="field"><label for="sessionLogTitle">職稱</label><select id="sessionLogTitle" onchange="renderSessionLogs()"><option value="">全部職稱</option></select></div>
+    <div class="field"><label for="sessionLogRole">角色</label><select id="sessionLogRole" onchange="renderSessionLogs()"><option value="">全部角色</option></select></div>
+    <div class="field"><label for="sessionLogAction">動作</label><select id="sessionLogAction" onchange="renderSessionLogs()"><option value="">全部動作</option><option>登入</option><option>登出</option></select></div>
+    <div class="field"><label for="sessionLogSort">時間排序</label><select id="sessionLogSort" onchange="renderSessionLogs()"><option value="desc">最新時間優先</option><option value="asc">最早時間優先</option></select></div>
+    <button type="button" class="btn" onclick="resetSessionLogFilters()">清除篩選</button>
+  </div>
+  <div class="tablewrap" style="max-height:55vh"><table style="min-width:1020px"><thead><tr><th id="sessionLogTimeHeader" aria-sort="descending"><button type="button" class="thlink" id="sessionLogTimeSort" onclick="toggleSessionLogSort()">時間 ↓</button></th><th>工號</th><th>姓名</th><th>職稱</th><th>角色</th><th>動作</th><th>裝置</th></tr></thead><tbody id="sessionLogBody"></tbody></table></div>
 </div></dialog>
 
 <dialog id="permissionDialog" class="wide-dialog"><div class="modal">
@@ -1699,6 +1709,38 @@ async function openSessionLogs(){
   sessionLogDialog.showModal();
   await loadSessionLogs();
 }
+function p79SessionLogTime(value){
+  const raw=String(value??'').trim();
+  const local=raw.match(/^(\d{4})[/-](\d{1,2})[/-](\d{1,2})(?:[ T](\d{1,2}):(\d{2})(?::(\d{2})(?:\.(\d{1,3}))?)?)?$/);
+  if(local){
+    const [y,m,d,h,min,s]=local.slice(1,7).map(v=>Number(v||0));
+    const ms=Number((local[7]||'').padEnd(3,'0'));
+    const utc=Date.UTC(y,m-1,d,h,min,s,ms),check=new Date(utc);
+    if(check.getUTCFullYear()!==y||check.getUTCMonth()!==m-1||check.getUTCDate()!==d||check.getUTCHours()!==h||check.getUTCMinutes()!==min||check.getUTCSeconds()!==s)return NaN;
+    return utc-8*3600000;
+  }
+  if(/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d+)?(?:Z|[+-]\d{2}:\d{2})$/i.test(raw))return Date.parse(raw);
+  return NaN;
+}
+function p79SessionLogDisplayTime(value){
+  const t=p79SessionLogTime(value);
+  if(!Number.isFinite(t))return String(value??'');
+  const d=new Date(t+8*3600000),pad=n=>String(n).padStart(2,'0');
+  return d.getUTCFullYear()+'/'+pad(d.getUTCMonth()+1)+'/'+pad(d.getUTCDate())+' '+pad(d.getUTCHours())+':'+pad(d.getUTCMinutes())+':'+pad(d.getUTCSeconds());
+}
+function p79SessionLogFilterRows(rows,filters={}){
+  const {start='',end='',search='',title='',role='',action='',sort='desc'}=filters;
+  const q=search.trim().toLowerCase(),direction=sort==='asc'?1:-1;
+  const min=start?p79SessionLogTime(start):-Infinity,max=end?p79SessionLogTime(end)+86400000:Infinity;
+  return rows.map((row,i)=>({row,i,t:p79SessionLogTime(row[0])})).filter(({row,t})=>{
+    if((start||end)&&(!Number.isFinite(t)||!(t>=min&&t<max)))return false;
+    return (!q||[row[1],row[2],row[6]].some(v=>String(v).toLowerCase().includes(q)))&&(!title||row[3]===title)&&(!role||row[4]===role)&&(!action||row[5]===action);
+  }).sort((a,b)=>{
+    const av=Number.isFinite(a.t),bv=Number.isFinite(b.t);
+    if(av!==bv)return av?-1:1;
+    return (av?direction*(a.t-b.t):0)||a.i-b.i;
+  }).map(x=>x.row);
+}
 // Current HR title is not historical evidence; identify fallback explicitly.
 function p79SessionLogExportRows(logs,roster=[]){
   if(!Array.isArray(logs))throw Error('雲端登入紀錄格式不完整');
@@ -1711,11 +1753,11 @@ function p79SessionLogExportRows(logs,roster=[]){
     if(byId.has(id)&&byId.get(id)!==title)byId.set(id,'');
     else byId.set(id,title);
   }
-  return logs.slice().reverse().map(x=>{
+  return logs.map(x=>{
     const action=str(x.action).toLowerCase(),id=key(x.empId);
     const recorded=titleOf(x),current=byId.get(id);
     const title=recorded||(current?current+'（現職）':'—');
-    return [str(x.time),str(x.empId),str(x.name),title,roleLabel(str(x.role||'employee')),
+    return [p79SessionLogDisplayTime(x.time||x.timeStr),str(x.empId),str(x.name),title,roleLabel(str(x.role||'employee')),
       action==='login'?'登入':action==='logout'?'登出':str(x.action||'—'),str(x.deviceId)];
   });
 }
@@ -1728,20 +1770,56 @@ async function p79SessionLogTitleRoster(){
     return Array.isArray(data.employees)?data.employees:[];
   }catch(e){return [];}
 }
+let p79SessionLogRows=null,p79SessionLogRowsToken=null;
+function p79SessionLogFilters(){
+  return {start:$('sessionLogStart').value,end:$('sessionLogEnd').value,search:$('sessionLogSearch').value,title:$('sessionLogTitle').value,role:$('sessionLogRole').value,action:$('sessionLogAction').value,sort:$('sessionLogSort').value};
+}
+function p79SessionLogOptions(rows){
+  for(const [id,col,label] of [['sessionLogTitle',3,'全部職稱'],['sessionLogRole',4,'全部角色'],['sessionLogAction',5,'全部動作']]){
+    const select=$(id),prior=select.value;
+    const values=[...new Set(rows.map(r=>r[col]).filter(Boolean))];
+    if(id==='sessionLogAction')values.push('登入','登出');
+    select.replaceChildren(new Option(label,''));
+    for(const v of [...new Set(values)].sort((a,b)=>a.localeCompare(b,'zh-Hant')))select.add(new Option(v,v));
+    if(prior&&!Array.from(select.options).some(o=>o.value===prior))select.add(new Option(prior,prior));
+    select.value=prior;
+  }
+}
+function renderSessionLogs(){
+  if(!sessionLogDialog.open||!canHr('audit.view')||p79SessionLogRows===null||p79SessionLogRowsToken!==token)return;
+  const filters=p79SessionLogFilters(),body=$('sessionLogBody');
+  $('sessionLogTimeHeader').setAttribute('aria-sort',filters.sort==='asc'?'ascending':'descending');
+  $('sessionLogTimeSort').textContent=filters.sort==='asc'?'時間 ↑':'時間 ↓';
+  if(filters.start&&filters.end&&filters.start>filters.end){
+    $('sessionLogCount').textContent='日期區間不正確';
+    body.innerHTML='<tr><td colspan="7">開始日期不得晚於結束日期</td></tr>';return;
+  }
+  const rows=p79SessionLogFilterRows(p79SessionLogRows,filters);
+  $('sessionLogCount').textContent='顯示 '+rows.length+' 筆／共 '+p79SessionLogRows.length+' 筆';
+  body.innerHTML=rows.length?rows.map(row=>'<tr>'+row.map(value=>'<td>'+esc(value)+'</td>').join('')+'</tr>').join(''):'<tr><td colspan="7">'+(p79SessionLogRows.length?'沒有符合篩選條件的紀錄':'目前沒有登入／登出紀錄')+'</td></tr>';
+}
+function toggleSessionLogSort(){
+  const select=$('sessionLogSort');select.value=select.value==='asc'?'desc':'asc';renderSessionLogs();
+}
+function resetSessionLogFilters(){
+  for(const id of ['sessionLogStart','sessionLogEnd','sessionLogSearch','sessionLogTitle','sessionLogRole','sessionLogAction'])$(id).value='';
+  $('sessionLogSort').value='desc';renderSessionLogs();
+}
 let p79SessionLogReadEpoch=0;
 async function loadSessionLogs(){
   if(!canHr('audit.view'))return;
   const body=$('sessionLogBody'),epoch=++p79SessionLogReadEpoch,readToken=token;
   const valid=()=>epoch===p79SessionLogReadEpoch&&token===readToken&&canHr('audit.view')&&sessionLogDialog.open;
+  p79SessionLogRows=null;p79SessionLogRowsToken=null;
+  $('sessionLogCount').textContent='讀取中…';
   body.innerHTML='<tr><td colspan="7">載入中...</td></tr>';
   try{
     const [d,roster]=await Promise.all([apiGet('hrGetSessionLogs'),p79SessionLogTitleRoster()]);
     if(!valid())return;
     const rows=p79SessionLogExportRows(d.sessionLogs,canHr('people.view')?roster:[]);
-    $('sessionLogCount').textContent='共 '+rows.length+' 筆';
-    if(!rows.length){body.innerHTML='<tr><td colspan="7">目前沒有登入／登出紀錄</td></tr>';return}
-    body.innerHTML=rows.map(row=>'<tr>'+row.map(value=>'<td>'+esc(value)+'</td>').join('')+'</tr>').join('');
-  }catch(e){if(valid())body.innerHTML='<tr><td colspan="7">讀取失敗：'+esc(e.message||e)+'</td></tr>'}
+    p79SessionLogRows=rows;p79SessionLogRowsToken=readToken;
+    p79SessionLogOptions(rows);renderSessionLogs();
+  }catch(e){if(valid()){$('sessionLogCount').textContent='讀取失敗';body.innerHTML='<tr><td colspan="7">讀取失敗：'+esc(e.message||e)+'</td></tr>'}}
 }
 async function exportSessionLogs(){
   const allowed=()=>canHr('audit.view')&&canHr('audit.export');
@@ -1749,6 +1827,8 @@ async function exportSessionLogs(){
   const button=$('exportSessionLogsBtn'),exportToken=token,exportSession=session;
   if(!exportToken||!exportSession)return alert('登入狀態已失效，請重新登入');
   if(!button||button.disabled)return;
+  const filters=p79SessionLogFilters();
+  if(filters.start&&filters.end&&filters.start>filters.end)return alert('開始日期不得晚於結束日期');
   button.disabled=true;const oldLabel=button.textContent;button.textContent='正在匯出…';
   try{
     await window.p79EnsureXlsx();
@@ -1756,8 +1836,8 @@ async function exportSessionLogs(){
     const [data,roster]=await Promise.all([apiGet('hrGetSessionLogs',30000),p79SessionLogTitleRoster()]);
     if(token!==exportToken||session!==exportSession||!allowed()||!sessionLogDialog.open)
       throw Error('登入身分、權限或視窗已變更，已停止匯出');
-    const rows=p79SessionLogExportRows(data.sessionLogs,canHr('people.view')?roster:[]);
-    if(!rows.length)return alert('目前沒有登入／登出紀錄可匯出');
+    const rows=p79SessionLogFilterRows(p79SessionLogExportRows(data.sessionLogs,canHr('people.view')?roster:[]),filters);
+    if(!rows.length)return alert('沒有符合篩選條件的登入／登出紀錄可匯出');
     // String cells preserve leading zeroes and treat formula-like text as literal text.
     const sheet=XLSX.utils.aoa_to_sheet([['時間','工號','姓名','職稱','角色','動作','裝置'],...rows]);
     sheet['!cols']=[{wch:24},{wch:16},{wch:16},{wch:22},{wch:16},{wch:12},{wch:36}];
@@ -1771,7 +1851,7 @@ async function exportSessionLogs(){
 }
 async function clearSessionLogs(){
   if(!canHr('audit.clear'))return alert('只有被授予「清除登入/登出紀錄」權限的人員可以執行');
-  if(!confirm('確定清除全部登入／登出紀錄？\n\n這不會刪除人員、考勤、請假、排班或效率資料。'))return;
+  if(!confirm('確定清除全部登入／登出紀錄？（不受目前篩選條件限制）\n\n這不會刪除人員、考勤、請假、排班或效率資料。'))return;
   try{
     const d=await apiPost({action:'hrClearSessionLogs'});
     alert(`已清除 ${Number(d.cleared||0)} 筆登入／登出紀錄`);
