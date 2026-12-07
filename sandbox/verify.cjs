@@ -97,6 +97,7 @@ async function main(){
   await require('./verify-hr.cjs').verifyHr(browser,dev,await read(dev));
   await require('./verify-schedule.cjs').verifyScheduleUi(browser,dev);
   await require('./verify-schedule.cjs').verifyScheduleUi(browser,dev,true);
+  await require('./verify-schedule.cjs').verifyScheduleUi(browser,dev,'retry');
   const checks=await d.evaluate(async({uatOrigin})=>{
    const blocked=async url=>{try{await fetch(url);return false}catch(_){return true}};
    const xhr=await new Promise(resolve=>{const x=new XMLHttpRequest();x.open('POST','https://script.google.com/macros/s/production-probe/exec');x.onerror=()=>resolve(true);x.onload=()=>resolve(false);x.send('{}');});

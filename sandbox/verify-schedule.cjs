@@ -22,6 +22,8 @@ async function verifyScheduleUi(browser,server,manual=false){
    }
    const native=window.fetch.bind(window),calls=[];
    Object.defineProperty(window,'__qaScheduleCalls',{value:calls});
+   const notices=[];Object.defineProperty(window,'__qaScheduleNotices',{value:notices});
+   window.addEventListener('storage',e=>{if(e.key==='port79_attendance_sync_notice_v1'&&e.newValue){try{notices.push(JSON.parse(e.newValue))}catch(_){}}});
    const people=[
     {empId:'QA-A',attNo:'9001',name:'測試甲',company:'AP',dept:'測試單位一',section:'QA-A1',unit:'QA-A1',group:'A組',jobTitle:'ARMG',employmentStatus:'active',adminRole:'employee',startDate:'2026-01-01'},
     {empId:'QA-B',attNo:'9002',name:'測試乙',company:'AN',dept:'測試單位二',section:'QA-B1',unit:'QA-B1',group:'B組',jobTitle:'AQC',employmentStatus:'active',adminRole:'employee',startDate:'2026-01-01'}
@@ -46,14 +48,21 @@ async function verifyScheduleUi(browser,server,manual=false){
      // Accept ONLY the exact synthetic manual punch, never a roster or bulk write.
      let body;try{body=JSON.parse(String(init?.body||''))}catch(e){return reply({ok:false,error:'QA unsupported body',retryable:false},403)}
      const record=body?.record;
+     const attempt={action:body?.action,method,empId:record?.empId,attNo:record?.attNo,status:record?.status,timeStr:record?.timeStr,source:record?.source,id:record?.id,syntheticTokenMatch:body?.token===token,replaceCount:(body?.replaceIds||[]).length};
+     calls.push(attempt);
      if(!attendancePage||method!=='POST'||body?.token!==token||body.action!=='addRecord'||
         record?.empId!=='QA-A'||String(record.attNo)!=='9001'||record.status!=='下班簽退'||
         !/^2026[/-]10[/-]01 16:00(?::00)?$/.test(String(record.timeStr))||record.source!=='manual-admin'||
         (body.replaceIds||[]).length||record.id==null)
-      return reply({ok:false,error:'QA write outside explicit fixture contract',retryable:false},403);
+      {attempt.result='rejected';return reply({ok:false,error:'QA write outside explicit fixture contract',retryable:false},403);}
      const previous=JSON.parse(localStorage.getItem('qa-schedule-manual-added')||'[]');
      if(previous.some(r=>String(r.id)!==String(record.id)))return reply({ok:false,error:'QA only one supplemental record allowed',retryable:false},403);
+     if(manual==='retry'&&localStorage.getItem('qa-schedule-retry-enabled')!=='1'){
+      attempt.result='retryable-failure';
+      return reply({ok:false,error:'QA synthetic temporary write failure',retryable:true},503);
+     }
      localStorage.setItem('qa-schedule-manual-added',JSON.stringify([{...record}]));
+     attempt.result='confirmed';
      return reply({ok:true,id:record.id,deltaSeq:1});
     }
     const authenticated=['token','gcToken','adminToken','userToken'].some(k=>u.searchParams.get(k)===token);
@@ -114,12 +123,27 @@ async function verifyScheduleUi(browser,server,manual=false){
    await sender.locator('#addModalTimeMinute').selectOption('00');
    await sender.locator('[id="btnAddStatus-下班簽退"]').click();
    assert.equal(await sender.evaluate(()=>localStorage.getItem('port79_attendance_sync_notice_v1')),null,'no fake success notice before clicking save');
-   await sender.locator('#btnConfirmAddRecord').click();
-   await sender.waitForFunction(()=>{
-    const saved=JSON.parse(localStorage.getItem('qa-schedule-manual-added')||'[]');
-    const notice=JSON.parse(localStorage.getItem('port79_attendance_sync_notice_v1')||'null');
-    return saved.length===1&&notice?.action==='addRecord'&&String(notice.id)===String(saved[0].id);
-   },null,{timeout:30000});
+   await sender.waitForFunction(()=>typeof window.p79V5SubmitAttendanceWrite==='function'&&typeof window.p79V5ReadPendingQueue==='function');
+   const diagnose=async(error)=>{
+    const state=await sender.evaluate(()=>({calls:window.__qaScheduleCalls.filter(c=>c.method==='POST'||c.action==='getAttendanceMainDirect').slice(-25),queue:(window.p79V5ReadPendingQueue?.()||[]).map(q=>({action:q.payload?.action,id:q.payload?.record?.id,state:q.state,attempts:q.attempts,lastError:q.lastError,paused:q.paused})),notice:localStorage.getItem('port79_attendance_sync_notice_v1'),stored:JSON.parse(localStorage.getItem('qa-schedule-manual-added')||'[]').length,modalHidden:document.getElementById('addRecordModal')?.classList.contains('hidden'),cloudStatus:document.getElementById('cloudSyncStatus')?.textContent}));
+    console.error('QA manual add diagnostic',JSON.stringify({state,errors:errors.slice(0,10)}));throw error;
+   };
+   try{
+    await sender.locator('#btnConfirmAddRecord').click();
+    if(manual==='retry'){
+     await sender.waitForFunction(()=>window.__qaScheduleCalls.some(c=>c.result==='retryable-failure')&&(window.p79V5ReadPendingQueue?.()||[]).some(q=>q.payload?.action==='addRecord'&&q.attempts>0),null,{timeout:30000});
+     const rejected=await sender.evaluate(()=>({stored:JSON.parse(localStorage.getItem('qa-schedule-manual-added')||'[]').length,notice:localStorage.getItem('port79_attendance_sync_notice_v1'),id:window.__qaScheduleCalls.find(c=>c.result==='retryable-failure').id}));
+     assert.equal(rejected.stored,0);assert.equal(rejected.notice,null);
+     assert.equal(await cell('QA-A').getAttribute('data-display-shift'),'打卡待核');
+     assert.equal(await page.evaluate(()=>p79ScheduleRestClient().status('2026-10').evidence.auditSummary.restDayWorked),1);
+     await sender.evaluate(()=>localStorage.setItem('qa-schedule-retry-enabled','1'));
+     await sender.locator('#cloudSyncStatus').click();
+     await sender.waitForFunction(id=>window.__qaScheduleCalls.some(c=>c.result==='confirmed'&&String(c.id)===String(id)),rejected.id,{timeout:30000});
+    }
+    await sender.waitForFunction(()=>JSON.parse(localStorage.getItem('qa-schedule-manual-added')||'[]').length===1,null,{timeout:30000});
+    await page.waitForFunction(()=>{const saved=JSON.parse(localStorage.getItem('qa-schedule-manual-added')||'[]');return saved.length===1&&window.__qaScheduleNotices.some(n=>n.action==='addRecord'&&String(n.id)===String(saved[0].id));},null,{timeout:30000});
+    await sender.waitForFunction(()=>{const saved=JSON.parse(localStorage.getItem('qa-schedule-manual-added')||'[]');return saved.length===1&&!(window.p79V5ReadPendingQueue?.()||[]).some(q=>String(q.payload?.record?.id)===String(saved[0].id));},null,{timeout:30000});
+   }catch(error){await diagnose(error)}
    const stored=await sender.evaluate(()=>JSON.parse(localStorage.getItem('qa-schedule-manual-added')));
    assert.equal(stored.length,1);assert.equal(stored[0].empId,'QA-A');
    assert.match(stored[0].timeStr,/^2026[/-]10[/-]01 16:00(?::00)?$/);
@@ -142,6 +166,7 @@ async function verifyScheduleUi(browser,server,manual=false){
    assert(detail.some(r=>r.start==='2026/10/01 08:00:17'),'original clock-in second precision survives supplemental punch');
   }
   await sender.close();
+  if(manual==='retry')console.log('PASS B-00-05 supplemental failure/retry UI: no premature attendance or notice, same record ID retried, one persisted record, roster unchanged.');
   console.log(manual?'PASS B-00-05 actual attendance manual-add UI: synthetic authenticated addRecord receipt, real cross-tab write notification, schedule shift and counts updated without roster write, original seconds retained.':'PASS B-00-05 actual candidate schedule UI: view login, role filter, pending/actual shift cells, cross-tab synthetic attendance notice refresh, counts and original roster preserved; no write.');
  }finally{await ctx.close()}
 }
