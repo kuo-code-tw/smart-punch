@@ -14049,14 +14049,18 @@ async function p79ExportOvertimeComparison(printMode){
                 const date=normalizeScheduleDateKey(row.rosterDate||row.dateKey);
                 const empId=String(row.empId||'').trim().toUpperCase();
                 if(!empId||!date||date>todayKey||!p79WorkhoursEligibleEmployees().some(e=>String(e.empId||'').trim().toUpperCase()===empId))return null;
-                // Linked cover adjustments can require a separate choice. Leave them to individual review.
-                if(row.forEmpId||row.overtimeReport?.forEmpId||row.overtimeReport?.leaveId||row.p79ArrangedCovers?.length||
-                    row.coverCandidate||row.coverAlreadyArranged)return null;
+                // Verified plans use exactly the same candidate as the inline direct
+                // filing button. Linked plans keep their original ID/leave association;
+                // the existing planned writer revalidates them against the cloud.
                 if(row.reportVerified){
                     if(row.overtimeReport?.planned!==true)return null;
                     const item=p79PlannedBulkCandidate(row,todayKey);
                     return item?{...item,kind:'planned',empId}:null;
                 }
+                // Only NEW linked filings require a separate choice. Do not infer
+                // a leave association or create a second report for these rows.
+                if(row.forEmpId||row.overtimeReport?.forEmpId||row.overtimeReport?.leaveId||row.p79ArrangedCovers?.length||
+                    row.coverCandidate||row.coverAlreadyArranged)return null;
                 if(row.overtimeReport?.id||row.planned===true||row.electionConflict||row.specialPriorityReviewPart||row.splitHasMultipleReports)return null;
                 const api=window.P79Overtime,start=p79DirectAttendanceTimestamp(row.clockIn),end=p79DirectAttendanceTimestamp(row.clockOut);
                 if(!Number.isFinite(start)||!Number.isFinite(end)||end<=start||p79OvertimeAttendanceIssue(row,start,end))return null;
