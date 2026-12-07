@@ -15498,6 +15498,30 @@ function p79OvertimePeriodLabel(report){
                 const fits=r=>!!normal&&r?.[0]==='延'&&minute(r[4])===normal[0]&&minute(r[5])===normal[1]&&['before','after'].includes(r[8]);
                 if(!normal)throw Error('最新正式班表未確認早、中、晚班，保留原申報，未寫入。');
                 if(!fits(item.rule)){
+                    // A formally adjusted workday can differ from the stored roster.
+                    // Use the same authenticated punch pairing as the actual writer.
+                    // Explicit confirmation and the existing server capability are
+                    // required; never change the roster or bypass leave/date checks.
+                    const build=typeof buildDailyAttendanceRows==='function'?buildDailyAttendanceRows:undefined;
+                    const fmt=ms=>Number.isFinite(ms)?new Date(ms+8*3600000).toISOString().slice(0,16).replace('T',' '):'未確認';
+                    const originalPairs=typeof api.reportAttendancePairs==='function'?
+                        api.reportAttendancePairs(validation.cloud.records,draft.empId,draft.date,rule,build):[];
+                    const pair=originalPairs.length===1?originalPairs[0]:null;
+                    const expectedPair=pair&&pair.start===item.start&&pair.end===item.end;
+                    const coverage=expectedPair&&typeof api.manualPlannedReviewCovers==='function'&&
+                        api.manualPlannedReviewCovers(pair.start,pair.end,draft.date,item.rule);
+                    const eligibleManual=coverage&&saved.planned===true&&
+                        !['approvalStatus','approvedBy','approvedAt','reviewedBy','reviewedAt'].some(k=>saved[k]!=null&&saved[k]!=='')&&
+                        validation.cloud?.capabilities?.manualOvertimeCoverageV1===true&&
+                        (typeof p79OvertimeAttendanceIssue!=='function'||!p79OvertimeAttendanceIssue(pair.row,pair.start,pair.end))&&
+                        !api.ruleAttendanceIssue(pair.start,pair.end,draft.date,item.rule,freshRoster);
+                    if(eligibleManual){
+                        p79AssertDirectReportActive(operation);
+                        if(!window.confirm((item.row.name||item.row.empId)+' '+draft.date+'：雲端原班表為'+shift+'班，實際打卡 '+fmt(pair.start)+' ～ '+fmt(pair.end)+'。\\n已完整涵蓋所選 '+rule.code+'（'+rule.declaredHours+' 小時）。是否依實際調班核對，保留原申報編號及代班關聯？不修改原班表。'))
+                            throw Error('已保留原預排，未確認依實際調班申報。');
+                        p79AssertDirectReportActive(operation);
+                        draft.manualReviewCoverage=true;
+                    }else{
                     // Do not reuse stale punches or guess a different number of
                     // hours. Only a unique active rule and a complete cloud pair
                     // matching the server's adjusted-shift envelope may proceed.
@@ -15505,7 +15529,7 @@ function p79OvertimePeriodLabel(report){
                     for(const candidate of active.filter(fits)){
                         try{
                             const next=api.report(candidate);
-                            const pairs=api.reportAttendancePairs(validation.cloud.records,draft.empId,draft.date,next);
+                            const pairs=api.reportAttendancePairs(validation.cloud.records,draft.empId,draft.date,next,build);
                             if(pairs.length!==1)continue;
                             const pair=pairs[0];
                             if(pair.start!==item.start||pair.end!==item.end)continue;
@@ -15518,13 +15542,16 @@ function p79OvertimePeriodLabel(report){
                             valid.set(JSON.stringify(next),next);
                         }catch(_){/* invalid or ambiguous official rule is not eligible */}
                     }
-                    if(valid.size!==1)throw Error('最新正式班別為「'+shift+'班」，原選時段 '+rule.code+' 不符；完整打卡未能唯一確認新時段，原申報保留，請核對。');
+                    if(valid.size!==1)throw Error('雲端原班表為「'+shift+'班」，原選 '+rule.code+'；實際打卡 '+fmt(pair?.start)+' ～ '+fmt(pair?.end)+'。'+
+                        (!expectedPair?'正式打卡配對缺漏或已變更':!coverage?'打卡未完整涵蓋所選加班時段':validation.cloud?.capabilities?.manualOvertimeCoverageV1!==true?'正式後端未支援人工調班核對':'原申報尚未通過人工調班核對')+
+                        '；未寫入。請核對正式班表與實際打卡，不必改選不符實際出勤的時段。');
                     const next=[...valid.values()][0];
                     p79AssertDirectReportActive(operation);
                     if(!window.confirm((item.row.name||item.row.empId)+' '+draft.date+'：正式班別已更新為'+shift+'班。\n原選 '+rule.code+'，依最新班表及完整打卡核對為 '+next.code+'（'+next.declaredHours+' 小時，換算 '+next.convertedHours+'）。\n是否沿用原申報編號及代班關聯，改用此時段？'))
                         throw Error('已保留原預排，未變更加班時段');
                     p79AssertDirectReportActive(operation);
                     rule=next;draft.rule=next;
+                    }
                 }
             }
             if(item.electionReview){
