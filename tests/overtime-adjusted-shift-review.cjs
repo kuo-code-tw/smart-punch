@@ -50,7 +50,16 @@ async function frontend({capability=true,allow=true,message='調班後實際加�
  const rule={category:'延',code:'延16-20'},date=coverDay,credit=crossDate?'2026-11-20':date;
  const saved={id:'ORIGINAL',planned:true,code:'old',category:'延',leaveId:'L1',forEmpId:'L',coverDate:credit,overtimeDate:credit};
  let writes=[],prompts=0;
- const g={window:{confirm:()=>{prompts++;return allow},P79Overtime:{
+ // Simulate a real top-layer dialog; native confirm must not be used.
+ const makeNode=tag=>{
+  const events={};return {tag,style:{},children:[],open:false,setAttribute(){},append(...items){this.children.push(...items);},
+   addEventListener(name,callback){events[name]=callback;},remove(){this.removed=true;},focus(){},
+   showModal(){this.open=true;prompts++;Promise.resolve().then(()=>this.children[2].children[allow?1:0].click());},
+   close(){this.open=false;events.close?.();},click(){events.click?.();}};
+ };
+ const g={document:{body:{appendChild(){}},createElement:makeNode},
+ currentPort79SsoToken:()=> 'fixture-token',getActiveGasUrl:()=> 'https://fixture.invalid',p79CanReportOvertime:()=>true,
+ window:{confirm:()=>{throw Error('native confirm must not be used');},P79Overtime:{
   report:()=>rule,activeReportRows:()=>[early],prepareSaveValidation:async()=>({rules:{rows:[early],config:{}},cloud:{capabilities:{adjustedOvertimeReviewV1:capability},schedules:[{empId:'W',schedule:{[date]:'早',__meta:{[date]:{overtimeReport:saved}}}}]}}),
   verifySavedReport:(draft,result)=>{assert.equal(draft.id,result.id);assert.equal(draft.adjustedIndependentReview,true)}
  }},p79AssertDirectReportActive:()=>{},p79SaveWorkOvertimeDraft:async draft=>{
