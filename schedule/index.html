@@ -9920,6 +9920,23 @@ async function p79SaveScheduleOvertimeDraft(draft){
       if(roster&&!timeCode.test(roster)&&!parts(roster).some(x=>timeCode.test(x)))return roster;
       return '待排班'; // no regular shift available; never invent one from overtime hours
     }
+    // Only current authenticated roster rows can confirm group values when
+    // history is incomplete. Never export inferred/cached assignments as facts.
+    function p79ScheduleExportGroups(yearMonth,selectedEmployees){
+      if(p79ScheduleGroupHistoryUnverifiedMonth!==yearMonth||p79ScheduleSourceState.kind!=='live'||
+         !p79ScheduleHasOfficialData())return {people:selectedEmployees,warning:''};
+      const current=p79ScheduleGroupHistorySnapshot({ok:true,schedules:p79ScheduleCloudRows},yearMonth)?.overrides||{};
+      let unresolved=0;
+      const people=selectedEmployees.map(emp=>{
+        const ov=current[String(emp.id||'').trim().toUpperCase()];
+        if(ov&&(scheduleGroupIsMeaningful(ov.group)||ov.group==='不輪班'||ov.groupExplicit===true))
+          return {...emp,group:ov.group};
+        unresolved++;
+        return {...emp,group:'待核對'};
+      });
+      return {people,warning:unresolved?'歷史組別未完成核對：'+unresolved+' 人組別標示待核對；當月正式班表及加班時段保留。':''};
+    }
+
     function p79ScheduleOvertimeExportRows_(staff,month){
       const detail=[],totals=new Map(),seen=new Set();
       const attendanceSnapshot={attendanceEvidence:typeof p79ScheduleRestClient==='function'?p79ScheduleRestClient().status(month).evidence:{complete:false}};
@@ -9967,23 +9984,6 @@ async function p79SaveScheduleOvertimeDraft(draft){
         }
       }
       return {detail,totals:[...totals.values()]};
-    }
-
-    // Only current authenticated roster rows can confirm group values when
-    // history is incomplete. Never export inferred/cached assignments as facts.
-    function p79ScheduleExportGroups(yearMonth,selectedEmployees){
-      if(p79ScheduleGroupHistoryUnverifiedMonth!==yearMonth||p79ScheduleSourceState.kind!=='live'||
-         !p79ScheduleHasOfficialData())return {people:selectedEmployees,warning:''};
-      const current=p79ScheduleGroupHistorySnapshot({ok:true,schedules:p79ScheduleCloudRows},yearMonth)?.overrides||{};
-      let unresolved=0;
-      const people=selectedEmployees.map(emp=>{
-        const ov=current[String(emp.id||'').trim().toUpperCase()];
-        if(ov&&(scheduleGroupIsMeaningful(ov.group)||ov.group==='不輪班'||ov.groupExplicit===true))
-          return {...emp,group:ov.group};
-        unresolved++;
-        return {...emp,group:'待核對'};
-      });
-      return {people,warning:unresolved?'歷史組別未完成核對：'+unresolved+' 人組別標示待核對；當月正式班表及加班時段保留。':''};
     }
 
     // One canonical roster export model used by both systems. No writes.
