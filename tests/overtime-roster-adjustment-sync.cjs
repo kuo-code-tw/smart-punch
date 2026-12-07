@@ -25,6 +25,12 @@ for(const [out,ok] of [['19:44:59',false],['19:45:00',true],['19:46:00',true]]){
  if(!ok){assert.throws(()=>plan(x));assert.equal(x.rows[1].schedule[day],'中');continue;}
  r=plan(x);assert.equal(r.rows[1].schedule[day],'早');assert.equal(r.report.declaredHours,4);assert.equal(r.report.id,'ORIGINAL');assert.equal(r.report.actualMinutes,out==='19:45:00'?225:226);
 }
+// Explicit administrator-selected adjusted shift does not use minute cutoffs.
+for(const out of ['19:30:00','19:44:59','19:45:00','20:00:00']){
+ x=make();x.request.manualAdjustedPeriod=true;x.attendance.start=Date.parse(day+'T07:34:00+08:00');x.attendance.end=Date.parse(day+'T'+out+'+08:00');
+ r=plan(x);assert.equal(r.rows[1].schedule[day],'早');assert.equal(r.report.declaredHours,4);assert.equal(r.report.manualAdjustedPeriod,true);assert.equal(r.report.id,'ORIGINAL');assert.equal(r.report.leaveId,'L1');assert.equal(r.report.actualMinutes,Math.min(240,Math.floor((x.attendance.end-Date.parse(day+'T16:00:00+08:00'))/60000)));
+}
+for(const modify of [x=>delete x.request.adjustedRosterShift,x=>x.attendance.end=Date.parse(day+'T16:00:00+08:00'),x=>x.attendance.start=Date.parse(day+'T16:00:00+08:00'),x=>delete x.attendance.inId,x=>x.rows[1].schedule.__meta[day].overtimeReport.approvedBy='ADMIN']){x=make();x.request.manualAdjustedPeriod=true;modify(x);assert.throws(()=>plan(x));}
 const html=fs.readFileSync('work-hours/index.html','utf8');
 assert(html.includes('adjustedRosterShift={from:shift,to:target}'));assert(html.includes('result.rosterShift!==draft.adjustedRosterShift.to'));assert(html.includes("source:'adjusted-overtime-verified'"));
 console.log('PASS atomic adjusted roster and original overtime, leave link, full punches, aliases, idempotence and no-write guards');

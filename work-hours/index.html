@@ -8,7 +8,7 @@
 <script defer src="../assets/port79-hidden-job-titles.js?v=20261117-hr-hidden-v1&refresh=20261118-stable-v1&adminFilters=20261130-v1"></script>
 <script defer src="../assets/port79-workhours-hidden-job-ui.js?v=20261117-hr-filter-v1&refresh=20261118-stable-v1&compactNotice=20261127-v1&adminFilters=20261130-v1"></script>
 <script defer src="../assets/port79-overtime-upload-queue.js?v=20261125-local-outbox-v1"></script>
-<script src="../assets/port79-overtime-report.js?mixedCover=20261130&v=20261114-fix-date-validation-v3&recovery=20261113-r3&monthlyPlan=20261124-v7-write-priority&outbox=20261125-v1&bulkReview=20261125-v2&pendingEdit=20261125-v1&punchTime=20261126-v1&eightHourAlert=20261127-v1&electionPunch=20261129-v146&configGuard=v147&ruleAudit=v164&electionReview=v167&mixedShared=v171&manualDateRange=20261130-v2&manualPreplanShift=20261130-v1&manualFormalDate=20261130-v1&manualPunchPriority=20261130-v1&sharedSpecialState=20261130-v2&roundedCoverage=20261207-v1"></script>
+<script src="../assets/port79-overtime-report.js?mixedCover=20261130&v=20261114-fix-date-validation-v3&recovery=20261113-r3&monthlyPlan=20261124-v7-write-priority&outbox=20261125-v1&bulkReview=20261125-v2&pendingEdit=20261125-v1&punchTime=20261126-v1&eightHourAlert=20261127-v1&electionPunch=20261129-v146&configGuard=v147&ruleAudit=v164&electionReview=v167&mixedShared=v171&manualDateRange=20261130-v2&manualPreplanShift=20261130-v1&manualFormalDate=20261130-v1&manualPunchPriority=20261130-v1&sharedSpecialState=20261130-v2&roundedCoverage=20261207-v1&manualAdjustedPeriod=20261207-v1"></script>
 <script src="../assets/port79-overtime-shift-match.js?v=20261124-planned-review-v3"></script>
 <script src="../assets/port79-leave-cover-suggest.js?v=20261108-night-cover-credit-prev-day-v1"></script>
 <!-- 2026-10-27: 班別改變時先暫估，完整打卡與雲端覆核後以原申報 ID 修改；列表、統計、匯出共享正式申報。 -->
@@ -15281,6 +15281,18 @@ function p79OvertimePeriodLabel(report){
                 });
                 if(originalMatches.length===1)selected=originalMatches[0];
             }
+            if(!selected&&report.category==='延'&&typeof api.manualAdjustedPeriodOverlaps==='function'){
+                // A complete pair can request manual adjusted-period review, but
+                // never automatically select a different rule or write without consent.
+                const oldRules=rules.filter(r=>{const v=api.report(r);return v.category===report.category&&v.code===report.code&&
+                    v.typeName===report.typeName&&Number(v.declaredHours)===Number(report.declaredHours)&&
+                    String(v.convertedHours??'')===String(report.convertedHours??'')&&matcher.sameReport(report,r)&&
+                    api.manualAdjustedPeriodOverlaps(start,end,date,r);});
+                const unique=[...new Map(oldRules.map(r=>[keyFor(r),r])).values()];
+                const anchor={早:[480,960],中:[960,0],晚:[0,480]}[String(roster[date]||'').trim()];
+                if(unique.length===1&&anchor&&(matcher.minute(unique[0][4])%1440!==anchor[0]||matcher.minute(unique[0][5])%1440!==anchor[1]))
+                    return {row,date,report,start,end,rule:unique[0],key:p79PlannedBulkKey(row),manualAdjustedCandidate:true};
+            }
             if(!selected)return null;
             // A changed linked extension can be rechecked in bulk only
             // when the actual period is unambiguous and the latest roster
@@ -15516,7 +15528,24 @@ function p79OvertimePeriodLabel(report){
                         validation.cloud?.capabilities?.manualOvertimeCoverageV1===true&&
                         (typeof p79OvertimeAttendanceIssue!=='function'||!p79OvertimeAttendanceIssue(pair.row,pair.start,pair.end))&&
                         !api.ruleAttendanceIssue(pair.start,pair.end,draft.date,item.rule,freshRoster);
-                    if(eligibleManual){
+                    const selectedShift=Object.keys({早:1,中:1,晚:1}).find(k=>{const anchor={早:[480,960],中:[960,0],晚:[0,480]}[k];return minute(item.rule[4])===anchor[0]&&minute(item.rule[5])===anchor[1];});
+                    const manualSelected=validation.cloud?.capabilities?.manualAdjustedPeriodV1===true&&
+                        validation.cloud?.capabilities?.adjustedRosterSyncV1===true&&validation.cloud?.capabilities?.manualOvertimeCoverageV1===true&&
+                        selectedShift&&selectedShift!==shift&&expectedPair&&saved.planned===true&&
+                        !['approvalStatus','approvedBy','approvedAt','reviewedBy','reviewedAt'].some(k=>saved[k]!=null&&saved[k]!=='')&&
+                        (typeof p79OvertimeAttendanceIssue!=='function'||!p79OvertimeAttendanceIssue(pair.row,pair.start,pair.end))&&
+                        api.manualAdjustedPeriodOverlaps?.(pair.start,pair.end,draft.date,item.rule);
+                    if(manualSelected){
+                        p79AssertDirectReportActive(operation);
+                        if(!window.confirm((item.row.name||item.row.empId)+' '+draft.date+'：確認正式班別由'+shift+'班調整為'+selectedShift+'班，依選定 '+rule.code+' 申報 '+rule.declaredHours+' 小時。\n實際打卡 '+fmt(pair.start)+' ～ '+fmt(pair.end)+' 原樣保留，申報不等於主管核准。是否確認？'))
+                            throw Error('已保留原預排，未確認人工調班申報');
+                        p79AssertDirectReportActive(operation);
+                        draft.manualReviewCoverage=true;
+                        draft.manualAdjustedPeriod=true;
+                        draft.adjustedRosterShift={from:shift,to:selectedShift};
+                    }else if(item.manualAdjustedCandidate){
+                        throw Error('正式後端未支援人工指定調班時段，或完整打卡尚未確認；保留原申報，未寫入。');
+                    }else if(eligibleManual){
                         if(!api.manualPlannedReviewCovers(pair.start,pair.end,draft.date,item.rule,false)&&validation.cloud?.capabilities?.roundedManualCoverageV1!==true)
                             throw Error('下班45分進位已符合申報時段，但正式 GAS 尚未支援人工核對進位規則，未送出；請更新後端。');
                         const target=Object.keys({早:1,中:1,晚:1}).find(key=>{
@@ -18628,6 +18657,7 @@ async function p79SaveWorkOvertimeDraft(draft,batch=null,lockRetry=0){
  const employeeId=String(draft.empId).trim().toUpperCase();
  const officialRoster=cloud.schedules?.find(row=>String(row.empId).trim().toUpperCase()===employeeId)?.schedule||{};
  const existingMeta=officialRoster.__meta?.[draft.date]||{};
+ if(draft.manualAdjustedPeriod===true&&(!draft.adjustedRosterShift||cloud?.capabilities?.manualAdjustedPeriodV1!==true))throw Error('正式 GAS 尚未支援人工指定調班時段，未送出');
  if(draft.adjustedRosterShift&&(cloud?.capabilities?.adjustedRosterSyncV1!==true||
    draft.manualReviewCoverage!==true||!draft.plannedReview||!draft.preventReplace))
   throw Error('正式 GAS 尚未支援調班與加班同步，原申報保留');
@@ -18733,15 +18763,15 @@ async function p79SaveWorkOvertimeDraft(draft,batch=null,lockRetry=0){
   const manualCoverage=draft.manualReviewCoverage===true&&cloud?.capabilities?.manualOvertimeCoverageV1===true&&
     existingReport?.planned===true&&draft.preventReplace===true&&
     !p79OvertimeAttendanceIssue(pair.row,pair.start,pair.end)&&
-    P79Overtime.manualPlannedReviewCovers(pair.start,pair.end,draft.date,picked);
+    (draft.manualAdjustedPeriod===true?P79Overtime.manualAdjustedPeriodOverlaps(pair.start,pair.end,draft.date,picked):P79Overtime.manualPlannedReviewCovers(pair.start,pair.end,draft.date,picked));
   if(draft.manualReviewCoverage===true&&!manualCoverage)throw Error('實際打卡或原預排已變更，請重新核對完整加班時段。');
-  if(manualCoverage&&!P79Overtime.manualPlannedReviewCovers(pair.start,pair.end,draft.date,picked,false)&&cloud?.capabilities?.roundedManualCoverageV1!==true)
+  if(manualCoverage&&draft.manualAdjustedPeriod!==true&&!P79Overtime.manualPlannedReviewCovers(pair.start,pair.end,draft.date,picked,false)&&cloud?.capabilities?.roundedManualCoverageV1!==true)
    throw Error('正式 GAS 尚未支援人工核對45分進位，未寫入原申報');
   if(!electionRule&&!manualCoverage&&(matched?.state!=='completed'||!matched.confirmed||
      matched?.suggested?.code!==draft.rule.code||matched?.suggested?.category!==draft.rule.category))
      throw Error('申報時段與最新完整打卡不符，請重新核對。');
  }
- if(!planned){const issue=P79Overtime.ruleAttendanceIssue(pairs[0].start,pairs[0].end,draft.date,[draft.rule.category,draft.rule.code,draft.rule.declaredHours,draft.rule.convertedHours??'',draft.rule.normalStart||'',draft.rule.normalEnd||'',draft.rule.overtimeStart,draft.rule.overtimeEnd,draft.rule.position||'full',draft.rule.typeName||''],draft.manualMonthlyFormal===true?null:cloud.schedules?.find(row=>String(row.empId).trim().toUpperCase()===employeeId)?.schedule);if(issue)throw Error(P79Overtime.reportAttendanceIssueDetail?.(issue,pairs[0].start,pairs[0].end,draft.date,draft.rule)||issue);}
+ if(!planned&&draft.manualAdjustedPeriod!==true){const issue=P79Overtime.ruleAttendanceIssue(pairs[0].start,pairs[0].end,draft.date,[draft.rule.category,draft.rule.code,draft.rule.declaredHours,draft.rule.convertedHours??'',draft.rule.normalStart||'',draft.rule.normalEnd||'',draft.rule.overtimeStart,draft.rule.overtimeEnd,draft.rule.position||'full',draft.rule.typeName||''],draft.manualMonthlyFormal===true?null:cloud.schedules?.find(row=>String(row.empId).trim().toUpperCase()===employeeId)?.schedule);if(issue)throw Error(P79Overtime.reportAttendanceIssueDetail?.(issue,pairs[0].start,pairs[0].end,draft.date,draft.rule)||issue);}
  const previous=cloud.schedules?.find(row=>String(row.empId).trim().toUpperCase()===employeeId)?.schedule?.__meta?.[draft.date]?.overtimeReport;
  const roster=cloud.schedules?.find(row=>String(row.empId).trim().toUpperCase()===employeeId)?.schedule||{},dayMeta=roster.__meta?.[draft.date]||{},normal=dayMeta.reportOriginalShift??dayMeta.overtimeOriginalShift??roster[draft.date];
  const segments=splitAppendCandidate&&pairs.length===1?
@@ -18762,7 +18792,7 @@ async function p79SaveWorkOvertimeDraft(draft,batch=null,lockRetry=0){
  const originalNote=String(draft.note||'').trim(),reasonNote=reason?.exempt?reason.label:'';
  const finalNote=reasonNote&&!originalNote.includes(reasonNote)
    ?[reasonNote,originalNote].filter(Boolean).join('／'):originalNote;
- const body={action:'saveOvertimeReportDirect',token,gcToken:token,id:draft.id,empId:draft.empId,date:draft.date,workDate:draft.date,overtimeDate,category:draft.rule.category,code:draft.rule.code,typeName:draft.rule.typeName,forEmpId:draft.forEmpId||'',leaveHandoffId:draft.leaveHandoffId||'',note:finalNote,coverDate:draft.coverDate||draft.date,expectedRevision:cloud.revision,replaceReportId:orphanId||appendSpecial?'':previous?.id||'',orphanPlannedReportId:orphanId,planned,editPlannedOnly:draft.editPlannedOnly===true,manualReviewCoverage:draft.manualReviewCoverage===true,...(draft.adjustedRosterShift?{adjustedRosterShift:draft.adjustedRosterShift}:{}),attendanceInId:planned?'':pairs[0]?.row.clockIn.id||'',attendanceOutId:planned?'':pairs[0]?.row.clockOut.id||'',...(independentAdjusted?{adjustedIndependentReview:true,sourceLeaveHandoffId:draft.sourceLeaveHandoffId,sourceForEmpId:draft.sourceForEmpId}:{})};
+ const body={action:'saveOvertimeReportDirect',token,gcToken:token,id:draft.id,empId:draft.empId,date:draft.date,workDate:draft.date,overtimeDate,category:draft.rule.category,code:draft.rule.code,typeName:draft.rule.typeName,forEmpId:draft.forEmpId||'',leaveHandoffId:draft.leaveHandoffId||'',note:finalNote,coverDate:draft.coverDate||draft.date,expectedRevision:cloud.revision,replaceReportId:orphanId||appendSpecial?'':previous?.id||'',orphanPlannedReportId:orphanId,planned,editPlannedOnly:draft.editPlannedOnly===true,manualReviewCoverage:draft.manualReviewCoverage===true,...(draft.manualAdjustedPeriod===true?{manualAdjustedPeriod:true}:{}),...(draft.adjustedRosterShift?{adjustedRosterShift:draft.adjustedRosterShift}:{}),attendanceInId:planned?'':pairs[0]?.row.clockIn.id||'',attendanceOutId:planned?'':pairs[0]?.row.clockOut.id||'',...(independentAdjusted?{adjustedIndependentReview:true,sourceLeaveHandoffId:draft.sourceLeaveHandoffId,sourceForEmpId:draft.sourceForEmpId}:{})};
  const ctl=new AbortController(),timer=setTimeout(()=>ctl.abort(),draft.directRow?30000:45000);
  try{
   p79AssertDirectReportActive(draft.directOperation);
@@ -18807,6 +18837,7 @@ async function p79SaveWorkOvertimeDraft(draft,batch=null,lockRetry=0){
   }
   if(!response.ok||result.ok!==true||result.directOvertimeSaved!==true||result.id!==draft.id||(draft.preventReplace&&result.report?.id!==draft.id))throw Error(result.error||'原申報身分或加班寫入尚未確認');
   window.P79Overtime?.verifySavedReport?.(draft,result);
+  if(draft.manualAdjustedPeriod===true&&result.report?.manualAdjustedPeriod!==true)throw Error('雲端未確認人工指定時段，請核對原申報ID');
   if(draft.adjustedRosterShift&&(result.rosterShift!==draft.adjustedRosterShift.to||
      result.report?.adjustedRosterShift?.from!==draft.adjustedRosterShift.from||result.report?.adjustedRosterShift?.to!==draft.adjustedRosterShift.to))
    throw Error('雲端尚未確認正式班別與加班一起儲存，請核對原申報ID');
