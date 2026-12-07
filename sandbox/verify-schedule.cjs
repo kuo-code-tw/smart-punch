@@ -118,9 +118,9 @@ async function verifyScheduleUi(browser,server,manual=false){
   assert.equal(await cell('QA-A').count(),1);assert.equal(await cell('QA-B').count(),0);
   await page.locator('#p79OrganizationScope [data-org-clear]').click();
   assert.equal(await cell('QA-A').count(),1);assert.equal(await cell('QA-B').count(),1);
-  await page.locator('#app-main-container button').filter({hasText:/^B組 \(/}).click();
+  await page.locator('#p79OrganizationScope [data-org-level="groups"]').selectOption('B組');
   assert.equal(await cell('QA-A').count(),0);assert.equal(await cell('QA-B').count(),1);
-  await page.locator('#app-main-container button[onclick="setGroupFilter(\'ALL\')"]').click();
+  await page.locator('#p79OrganizationScope [data-org-clear]').click();
   assert.equal(await cell('QA-A').count(),1);
   // A separately authenticated browser context has its own storage and no
   // same-origin storage event from the first context. Only the synthetic
@@ -184,7 +184,8 @@ async function verifyScheduleUi(browser,server,manual=false){
      assert.equal(await cell('QA-A').getAttribute('data-display-shift'),'打卡待核');
      assert.equal(await page.evaluate(()=>p79ScheduleRestClient().status('2026-10').evidence.auditSummary.restDayWorked),1);
      await sender.evaluate(()=>localStorage.setItem('qa-schedule-retry-enabled','1'));
-     await sender.locator('#btnAttendanceCloudSync').click();
+     // The records toolbar's compact status is the visible retry control.
+     await sender.locator('#attendanceSyncCompactStatus').click();
      await sender.waitForFunction(id=>window.__qaScheduleCalls.some(c=>c.result==='confirmed'&&String(c.id)===String(id)),rejected.id,{timeout:30000});
     }
     await sender.waitForFunction(()=>JSON.parse(localStorage.getItem('qa-schedule-manual-added')||'[]').length===1,null,{timeout:30000});
