@@ -118,7 +118,7 @@ async function save(){if(busy||!draft?.plan.changes.length)return;const ctx=glob
  else{
   const [source,target]=await Promise.all([ctx.read(d.sourceMonth),ctx.read(d.targetMonth)]);
   if(JSON.stringify(source.employees)!==JSON.stringify(d.source.employees)||JSON.stringify(source.schedules)!==JSON.stringify(d.source.schedules)||JSON.stringify(target.schedules)!==JSON.stringify(d.target.schedules)||JSON.stringify(source.leaveRecords)!==JSON.stringify(d.source.leaveRecords)||JSON.stringify(target.leaveRecords)!==JSON.stringify(d.target.leaveRecords)||JSON.stringify(source.leaveCoverAssignments)!==JSON.stringify(d.source.leaveCoverAssignments)||JSON.stringify(target.leaveCoverAssignments)!==JSON.stringify(d.target.leaveCoverAssignments))throw Error('班表或請假資料已變更，請重新產生預覽');
-  d.requestId=d.requestId||ctx.requestId();d.uncertain=true;await ctx.persist(d.targetMonth,d.plan.rows,d.requestId);
+  d.requestId=d.requestId||ctx.requestId();d.uncertain=true;await ctx.persist(d.targetMonth,d.plan.rows,d.requestId,target.revision);
  }
  const verified=await ctx.read(d.targetMonth),index=new Map((verified.schedules||[]).map(r=>[id(r.empId),r.schedule||{}]));
  if(d.plan.changes.some(c=>index.get(c.empId)?.[c.date]!==c.shift))throw Error('雲端尚未讀回完整延續結果，請保留視窗再核對');

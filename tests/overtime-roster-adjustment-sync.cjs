@@ -34,3 +34,49 @@ for(const modify of [x=>delete x.request.adjustedRosterShift,x=>x.attendance.end
 const html=fs.readFileSync('work-hours/index.html','utf8');
 assert(html.includes('adjustedRosterShift={from:shift,to:target}'));assert(html.includes('result.rosterShift!==draft.adjustedRosterShift.to'));assert(html.includes("source:'adjusted-overtime-verified'"));
 console.log('PASS atomic adjusted roster and original overtime, leave link, full punches, aliases, idempotence and no-write guards');
+
+x=make();
+const punches=[
+ {empId:'W',id:'I',kind:'IN',epoch:x.attendance.start},
+ {empId:'W',id:'O',kind:'OUT',epoch:x.attendance.end}
+];
+const properties=new Map();
+const session={empId:'ADMIN',name:'管理員',systemPermissions:{schedule:'manage'}};
+let cloudRows=x.rows,hasWriteLock=false,canManageEmployee=false,writes=0;
+Object.assign(ctx,{
+ SHEET_LEAVE:'leave',P79_LEAVE_DELETE_PERMIT_:{},
+ gcRequireActionPermission_:()=>session,
+ normalizeSystemPermissionLevel_:v=>v||'none',
+ p79DateOnly_:v=>String(v||'').slice(0,10),
+ p79GetEmployeeMasterCached_:()=>[{empId:'W'}],
+ p79CanReadScopedEmployee_:(_actor,system)=>system==='workhours'||canManageEmployee,
+ readScheduleMonthOnly_:()=>JSON.parse(JSON.stringify(cloudRows)),
+ getScheduleSyncRevision_:()=> 'S',getLeaveSyncRevision_:()=> 'L',getEmployeeAuthRevision_:()=> 'A',
+ scheduleReadEditLock_:()=>{throw Error('申報不應讀取班表編輯鎖');},
+ LockService:{getScriptLock:()=>({hasLock:()=>hasWriteLock})},
+ PropertiesService:{getScriptProperties:()=>({setProperty:(key,value)=>properties.set(key,value)})},
+ getSystemConfig_:()=>({overtimeConversionRowsV1:[x.rule]}),
+ Utilities:{formatDate:()=>day},
+ getAttendanceMonthData_:()=>({records:punches}),
+ p79MergeAttendanceV108_:records=>records,
+ attendanceCanonicalEpoch_:record=>record.epoch,
+ attendanceRecordTypeCode_:record=>record.kind,
+ p79ReadLeaveCoverAssignments_:()=>x.covers,readLeaveRecords_:()=>x.leaves,
+ syncSchedules_:(_ss,payload)=>{writes++;cloudRows=payload.schedules;}
+});
+const ss={getSheetByName:()=>({getLastRow:()=>2})};
+const request={...x.request,category:rule[0],code:rule[1],expectedRevision:'S:L:A:2026-12'};
+assert.throws(()=>ctx.p79SaveDirectOvertimeReport_(ss,request),/正式調班權限/);
+canManageEmployee=true;
+assert.throws(()=>ctx.p79SaveDirectOvertimeReport_(ss,request),/雲端寫入鎖/);
+assert.equal(writes,0);
+assert.equal(properties.size,0);
+hasWriteLock=true;
+const saved=ctx.p79SaveDirectOvertimeReport_(ss,request);
+assert.equal(writes,1);
+assert.equal(saved.rosterShift,'早');
+assert.equal(saved.report.id,'ORIGINAL');
+assert.equal(properties.get('P79_DIRECT_OVERTIME_ROSTER_CAS_2026-12'),'1');
+assert.equal(punches[0].epoch,x.attendance.start);
+assert.equal(punches[1].epoch,x.attendance.end);
+console.log('PASS adjusted filing uses official punches and write lock without consulting the schedule editing lock');

@@ -183,7 +183,7 @@ function p79SaveDirectOvertimeReport_(ss,data){
  // Retries of the exact committed request succeed even after the revision changed.
  let retry=false;
  const revision=[getScheduleSyncRevision_(),getLeaveSyncRevision_(),getEmployeeAuthRevision_(),month].join(':');
- const lease=scheduleReadEditLock_();
+
  const config=getSystemConfig_(),rules=config.overtimeConversionRowsV1;
  if(!Array.isArray(rules))throw Error('請先儲存雲端加班選項');
  const matches=rules.filter(function(r){return Array.isArray(r)&&r[0]===data.category&&r[1]===data.code&&(!data.typeName||!r[9]||r[9]===data.typeName);});
@@ -191,7 +191,10 @@ function p79SaveDirectOvertimeReport_(ss,data){
  const rule=p79DirectResolvedRule_(matches[0]);p79DirectRuleEnvelope_(date,rule);
  retry=!!(meta&&meta.overtimeReport&&meta.overtimeReport.id===data.id&&p79DirectReportSameRequest_(meta,data,rule));
  if(!retry&&(!data.expectedRevision||data.expectedRevision!==revision))throw Error('班表或請假資料已更新，請重新讀取再申報');
- if(!retry&&lease&&(normalizeEmpId_(lease.ownerEmpId)!==normalizeEmpId_(session.empId)||String(lease.clientId)!==String(data.scheduleClientId||'')))throw Error('班表正在編輯，請待儲存完成後再申報');
+ if(data.adjustedRosterShift!=null&&
+    (normalizeSystemPermissionLevel_(session.systemPermissions?.schedule,'none')!=='manage'||
+     !p79CanReadScopedEmployee_(session,'schedule',employee)))
+  throw Error('此帳號沒有該人員的正式調班權限');
  if(!(Number(rule[2])>0&&Number(rule[2])<=24)||rule[3]!==''&&!(Number.isFinite(Number(rule[3]))&&Number(rule[3])>=0&&Number(rule[3])<=100))throw Error('雲端換算選項時數無效');
  const today=Utilities.formatDate(new Date(),'Asia/Taipei','yyyy-MM-dd');
  if(data.editPlannedOnly===true)p79AssertPlannedEditV1_(meta,{...data,date:date});
@@ -220,6 +223,8 @@ function p79SaveDirectOvertimeReport_(ss,data){
  const coverRows=request.leaveHandoffId&&coverMonth!==month?readScheduleMonthOnly_(ss,coverMonth)||[]:[];
  const plan=p79PlanDirectReport_(rows,request,rule,attendance,covers,leaves,coverRows);
  {
+  if(!LockService.getScriptLock().hasLock())throw Error('尚未取得雲端寫入鎖');
+  PropertiesService.getScriptProperties().setProperty('P79_DIRECT_OVERTIME_ROSTER_CAS_'+month,'1');
   P79_OT_HISTORY_ACTOR_={empId:session.empId,name:session.name};
   syncSchedules_(ss,{month:month,schedules:plan.rows,expectedEmployeeCount:plan.rows.length},P79_LEAVE_DELETE_PERMIT_);
   const verify=readScheduleMonthOnly_(ss,month).find(function(r){return normalizeEmpId_(r.empId)===empId;});
