@@ -9790,7 +9790,8 @@ async function p79SaveScheduleOvertimeDraft(draft){
           // 職稱仍以人資主檔為唯一來源，不從 試算表 覆蓋。
           if (groupKey) {
             const importedGroup = String(row[groupKey] ?? '').trim();
-            if (importedGroup && importedGroup !== emp.group) {
+            // A read-only export may mark an unresolved group; never import that label as an assignment.
+            if (importedGroup && importedGroup !== '待核對' && importedGroup !== emp.group) {
               emp.group = importedGroup;
               if (!availableGroups.includes(importedGroup) && importedGroup !== '不輪班') {
                 availableGroups.push(importedGroup);
@@ -9991,6 +9992,7 @@ async function p79SaveScheduleOvertimeDraft(draft){
       const [year,month]=yearMonth.split('-').map(Number);
       const totalDays=getDaysInMonth(year,month);
       const groupAudit=p79ScheduleExportGroups(yearMonth,selectedEmployees);
+      const displayEmployees=new Map(selectedEmployees.map(emp=>[emp.id,emp]));
       const sortedEmps = [...groupAudit.people].sort((a, b) => {
         const rDiff = getRolePriority(a.role) - getRolePriority(b.role);
         if (rDiff !== 0) return rDiff;
@@ -10014,7 +10016,9 @@ async function p79SaveScheduleOvertimeDraft(draft){
       const exportRows = [];
       const exportTyphoonNotes=[];
       sortedEmps.forEach(emp => {
-        const displayContext=p79ScheduleDisplayContext(emp,yearMonth);
+        // The group audit only changes exported labels, never shift calculation.
+        const displayEmp=displayEmployees.get(emp.id)||emp;
+        const displayContext=p79ScheduleDisplayContext(displayEmp,yearMonth);
         const row = {
           '工號': String(emp.id || ''),
           '姓名': String(emp.name || ''),
@@ -10025,7 +10029,7 @@ async function p79SaveScheduleOvertimeDraft(draft){
 
         for (let d = 1; d <= totalDays; d++) {
           const dayStr = `${yearMonth}-${String(d).padStart(2, '0')}`;
-          const selected=p79ScheduleDisplayDay(emp,dayStr,displayContext);
+          const selected=p79ScheduleDisplayDay(displayEmp,dayStr,displayContext);
           row[String(d)]=p79ScheduleExportCellCode(selected,showOvertime);
           const typhoonMarked=(displayContext.typhoonDays.has(dayStr)&&dayStr<=displayContext.typhoonToday)||
             selected.rosterShift==='颱'||selected.approvedLeaveCode==='颱';
