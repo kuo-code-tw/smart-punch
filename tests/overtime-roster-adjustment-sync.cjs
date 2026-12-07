@@ -1,0 +1,23 @@
+'use strict';
+const fs=require('node:fs'),vm=require('node:vm'),assert=require('node:assert/strict');
+const backend=fs.readFileSync('backend/night-cover-dual-date-v108-core.gs','utf8');
+const ctx={normalizeEmpId_:v=>String(v||'').trim().toUpperCase(),p79AssertOvertimeReportNotRevoked_:()=>{}};
+vm.createContext(ctx);vm.runInContext(backend,ctx);
+const day='2026-12-06',rule=['延','延16-20',4,6.02,'08','16','16','20','after','平日延時加班'];
+const make=()=>{const original={id:'ORIGINAL',planned:true,code:rule[1],category:'延',workDate:day,overtimeDate:day,leaveId:'L1',coverDate:day};return {
+ rows:[{empId:'L',schedule:{[day]:'中',__meta:{[day]:{leaveOriginalShift:'中'}}}},{empId:'W',schedule:{[day]:'中', '06':'中',__meta:{[day]:{forEmpId:'L',reportOriginalShift:'中',manualRosterShift:'中',overtimeReport:original}}}},{empId:'OTHER',schedule:{[day]:'晚'}}],
+ request:{id:'ORIGINAL',replaceReportId:'ORIGINAL',empId:'W',date:day,month:day.slice(0,7),workDate:day,coverDate:day,overtimeDate:day,planned:false,forEmpId:'L',leaveHandoffId:'L1',manualReviewCoverage:true,adjustedRosterShift:{from:'中',to:'早'},attendanceInId:'I',attendanceOutId:'O'},
+ attendance:{start:Date.parse(day+'T07:50:00+08:00'),end:Date.parse(day+'T20:02:00+08:00'),inId:'I',outId:'O'},
+ covers:[{leaveId:'L1',leaveEmpId:'L',workerIds:['W','OTHER'],mode:'two',startDate:day,endDate:day}],
+ leaves:[{id:'L1',empId:'L',status:'已核准',startDate:day,endDate:day}],rule};};
+const plan=x=>ctx.p79PlanDirectReport_(x.rows,x.request,x.rule,x.attendance,x.covers,x.leaves,[]);
+let x=make(),r=plan(x),m=r.rows[1].schedule.__meta[day];
+assert.equal(r.rows[1].schedule[day],'早');assert.equal(r.rows[1].schedule['06'],'早');assert.equal(m.manualRosterShift,'早');assert.equal(m.reportOriginalShift,'早');assert.equal(m.overtimeOriginalShift,'早');assert.equal(m.overtimeAssignedShift,'早');
+assert.equal(r.report.id,'ORIGINAL');assert.equal(r.report.planned,false);assert.equal(r.report.leaveId,'L1');assert.equal(m.forEmpId,'L');assert.equal(r.report.adjustedRosterShift.from,'中');assert.equal(r.report.adjustedRosterShift.to,'早');
+assert.equal(JSON.stringify(r.rows[0]),JSON.stringify(x.rows[0]));assert.equal(JSON.stringify(r.rows[2]),JSON.stringify(x.rows[2]));assert.equal(x.rows[1].schedule[day],'中');
+x.rows=r.rows;x.attendance=null;assert.equal(plan(x).duplicate,true);
+x=make();delete x.request.adjustedRosterShift;assert.equal(plan(x).rows[1].schedule[day],'中','legacy manual filing must not change roster');
+for(const modify of [x=>x.request.adjustedRosterShift.to='晚',x=>x.request.adjustedRosterShift.from='晚',x=>x.rows[1].schedule['06']='晚',x=>x.attendance.start=Date.parse(day+'T12:00:00+08:00'),x=>x.attendance.end-=3600000,x=>x.rows[1].schedule.__meta[day].overtimeReport.approvedBy='ADMIN',x=>x.request.manualReviewCoverage=false,x=>x.request.replaceReportId='wrong',x=>x.leaves[0].status='已取消']){x=make();modify(x);assert.throws(()=>plan(x));assert.equal(x.rows[1].schedule[day],'中');}
+const html=fs.readFileSync('work-hours/index.html','utf8');
+assert(html.includes('adjustedRosterShift={from:shift,to:target}'));assert(html.includes('result.rosterShift!==draft.adjustedRosterShift.to'));assert(html.includes("source:'adjusted-overtime-verified'"));
+console.log('PASS atomic adjusted roster and original overtime, leave link, full punches, aliases, idempotence and no-write guards');

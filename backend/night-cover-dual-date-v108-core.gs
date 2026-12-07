@@ -44,7 +44,7 @@ function p79DirectConversionReceipt_(saved,id,rule){
 function p79DirectReportSameRequest_(meta,request,rule){
  rule=p79DirectResolvedRule_(rule);
  var r=meta.overtimeReport;if(!r)return false;
- return r.id===request.id&&String(r.workDate||request.date)===String(request.workDate||request.date)&&(!request.overtimeDate||String(r.overtimeDate||request.date)===String(request.overtimeDate))&&r.category===rule[0]&&r.code===rule[1]&&String(r.typeName||'')===String(rule[9]||'')&&Number(r.declaredHours)===Number(rule[2])&&String(r.convertedHours==null?'':r.convertedHours)===String(rule[3])&&[4,5,6,7,8].every(function(i){return String(r[['normalStart','normalEnd','overtimeStart','overtimeEnd','position'][i-4]]||'')===String(rule[i]||'');})&&String(meta.forEmpId||'')===String(request.forEmpId||'')&&String(r.leaveId||'')===String(request.leaveHandoffId||'')&&(!request.leaveHandoffId||String(r.coverDate||request.date)===String(request.coverDate||r.coverDate||request.date))&&String(meta.note||r.note||'')===String(request.note||'')&&r.planned===(request.planned===true)&&(request.planned===true||(String(r.attendanceInId||'')===String(request.attendanceInId||'')&&String(r.attendanceOutId||'')===String(request.attendanceOutId||'')));
+ return (!request.adjustedRosterShift||r.adjustedRosterShift?.from===request.adjustedRosterShift.from&&r.adjustedRosterShift?.to===request.adjustedRosterShift.to)&&r.id===request.id&&String(r.workDate||request.date)===String(request.workDate||request.date)&&(!request.overtimeDate||String(r.overtimeDate||request.date)===String(request.overtimeDate))&&r.category===rule[0]&&r.code===rule[1]&&String(r.typeName||'')===String(rule[9]||'')&&Number(r.declaredHours)===Number(rule[2])&&String(r.convertedHours==null?'':r.convertedHours)===String(rule[3])&&[4,5,6,7,8].every(function(i){return String(r[['normalStart','normalEnd','overtimeStart','overtimeEnd','position'][i-4]]||'')===String(rule[i]||'');})&&String(meta.forEmpId||'')===String(request.forEmpId||'')&&String(r.leaveId||'')===String(request.leaveHandoffId||'')&&(!request.leaveHandoffId||String(r.coverDate||request.date)===String(request.coverDate||r.coverDate||request.date))&&String(meta.note||r.note||'')===String(request.note||'')&&r.planned===(request.planned===true)&&(request.planned===true||(String(r.attendanceInId||'')===String(request.attendanceInId||'')&&String(r.attendanceOutId||'')===String(request.attendanceOutId||'')));
 }
 
 // Edit an existing unapproved plan in place; never turn a real report back into a plan.
@@ -62,6 +62,28 @@ function p79AssertPlannedEditV1_(old,request){
     normalizeEmpId_(old.forEmpId||r.forEmpId||'')!==normalizeEmpId_(request.forEmpId||''))
   throw Error('原預排日期或代班關聯已變更，請重新讀取原預排');
 }
+// Explicitly confirmed adjusted normal shift; validate again inside the same
+// revision-checked write as the existing original overtime report.
+function p79DirectRosterAdjustmentV1_(schedule,old,request,rule,attendance){
+ const change=request.adjustedRosterShift;
+ if(change==null)return null;
+ const date=String(request.date),from=String(change.from||''),to=String(change.to||'');
+ const anchors={早:[480,960],中:[960,0],晚:[0,480]};
+ const keys=[...new Set([date,date.slice(-2),String(Number(date.slice(-2)))])];
+ const stored=keys.filter(k=>schedule[k]!=null&&String(schedule[k]).trim()!=='');
+ if(!anchors[from]||!anchors[to]||from===to||!stored.length||stored.some(k=>String(schedule[k]).trim()!==from)||
+    request.manualReviewCoverage!==true||request.editPlannedOnly===true||!p79DirectOriginalPlannedReviewV1_(old,request)||
+    old.overtimeExcluded===true||old.overtimeReports?.length||rule[0]!=='延'||!attendance?.inId||!attendance?.outId)
+  throw Error('正式調班資料或原預排已變更，未同步班別');
+ if(p79DirectMinute_(rule[4])%1440!==anchors[to][0]||p79DirectMinute_(rule[5])%1440!==anchors[to][1])
+  throw Error('選定加班正常班與調整班別不符');
+ const env=p79DirectRuleEnvelope_(date,rule),tol=45*60000;
+ if(!(attendance.end>attendance.start)||Math.abs(attendance.start-env.start)>tol||
+    Math.abs(attendance.end-env.end)>tol||attendance.start>env.overtime[0]||attendance.end<env.overtime[1]||
+    env.overtime[1]-env.overtime[0]!==Number(rule[2])*3600000)
+  throw Error('實際打卡未完整符合調整後正常班及加班，未同步班別');
+ return {from,to};
+}
 function p79PlanDirectReport_(rows,request,rule,attendance,leaveCovers,leaveRecords,coverRows){
  rule=p79DirectResolvedRule_(rule);
  const next=JSON.parse(JSON.stringify(rows||[]));
@@ -77,7 +99,8 @@ function p79PlanDirectReport_(rows,request,rule,attendance,leaveCovers,leaveReco
  if(next.some(r=>Object.entries(r.schedule?.__meta||{}).some(([d,m])=>m?.overtimeReport?.id===request.id&&(d!==date||String(r.empId).toUpperCase()!==String(request.empId).toUpperCase()))))throw Error('此申報識別碼已用於其他人員或日期');
  // Editing an existing linked declaration preserves its verified leave coverage.
  // Do not infer from employee names or unrelated leave on the same date.
- if(old.overtimeReport?.id===request.id&&(old.overtimeReport.adjustedCoverReview===true||old.overtimeReport.adjustedIndependentFrom)&&p79DirectReportSameRequest_(old,request,rule))return {rows:next,duplicate:true,report:old.overtimeReport};
+ if(old.overtimeReport?.id===request.id&&(old.overtimeReport.adjustedCoverReview===true||old.overtimeReport.adjustedIndependentFrom||old.overtimeReport.adjustedRosterShift)&&p79DirectReportSameRequest_(old,request,rule))return {rows:next,duplicate:true,report:old.overtimeReport};
+ const rosterAdjustment=p79DirectRosterAdjustmentV1_(schedule,old,request,rule,attendance);
  const independentAdjusted=request.adjustedIndependentReview===true?p79DirectIndependentAdjustedV1_(next,request,rule,attendance,old):null;
  if(old.forEmpId&&rule[0]!=='代'&&!request.leaveHandoffId&&!independentAdjusted){
   if(!old.overtimeReport||!(request.replaceReportId===old.overtimeReport.id||request.id===old.overtimeReport.id))throw Error('當日已有請假代班連結，請先選取原申報修改');
@@ -97,7 +120,7 @@ function p79PlanDirectReport_(rows,request,rule,attendance,leaveCovers,leaveReco
  const planned=request.planned===true;
  if(!planned&&(!attendance||!(attendance.end>attendance.start)))throw Error('當日尚無完整出勤紀錄，未生成加班');
  if(leaveRecords.some(l=>String(l.empId).toUpperCase()===String(request.empId).toUpperCase()&&l.status==='已核准'&&date>=String(l.startDate||l.startTime).slice(0,10).replace(/\//g,'-')&&date<=String(l.endDate||l.endTime||l.startDate||l.startTime).slice(0,10).replace(/\//g,'-')))throw Error('加班人員當日有核准請假');
- const original=(independentAdjusted&&independentAdjusted.shift||accounting.adjustedShift)||(old.reportOriginalShift??old.overtimeOriginalShift??schedule[date]??'');
+ const original=rosterAdjustment?.to||(independentAdjusted&&independentAdjusted.shift||accounting.adjustedShift)||(old.reportOriginalShift??old.overtimeOriginalShift??schedule[date]??'');
  let assigned=original;
  if(rule[0]==='代'||request.leaveHandoffId){
   const cover=leaveCovers.find(c=>String(c.leaveId)===String(request.leaveHandoffId)&&String(c.leaveEmpId)===String(request.forEmpId)&&(c.workerIds||[]).map(String).includes(String(request.empId))&&coverDate>=c.startDate&&coverDate<=c.endDate);
@@ -113,6 +136,7 @@ function p79PlanDirectReport_(rows,request,rule,attendance,leaveCovers,leaveReco
  const report={version:1,id:request.id,category:rule[0],typeName:rule[9]||'',code:rule[1],declaredHours:Number(rule[2]),convertedHours:rule[3]===''?null:Number(rule[3]),normalStart:rule[4],normalEnd:rule[5],overtimeStart:rule[6],overtimeEnd:rule[7],position:rule[8],note:String(request.note||''),leaveId:request.leaveHandoffId||'',coverDate:request.leaveHandoffId?coverDate:'',workDate:date,overtimeDate:accounting.overtimeDate,actualMinutes,planned,status:planned?'預排待出勤':'已核對出勤',attendanceInId:attendance?.inId||'',attendanceOutId:attendance?.outId||''};
  if(accounting.adjustedShift||accounting.adjustedReview)report.adjustedCoverReview=true;
  if(independentAdjusted)report.adjustedIndependentFrom=independentAdjusted.source;
+ if(rosterAdjustment)report.adjustedRosterShift={...rosterAdjustment};
  const canonical=t=>p79DirectMinute_(t)===1440?'00:00':String(t).includes(':')?t:t+':00';
  const value={...old,overtimeDate:accounting.overtimeDate,type:rule[0]==='代'?'substitute':'overtime',overtime:true,overtimeType:isRest?'rest':'extended',overtimeOriginalShift:isRest?'休':original,reportOriginalShift:original,overtimeAssignedShift:assigned,overtimeStart:canonical(rule[6]),overtimeEnd:canonical(rule[7]),overtimeReport:report,note:String(request.note||''),forEmpId:rule[0]==='代'||request.leaveHandoffId?request.forEmpId||'':''};
  delete value.overtimeExcluded;delete value.overtimeDeletedAt;
@@ -120,7 +144,12 @@ function p79PlanDirectReport_(rows,request,rule,attendance,leaveCovers,leaveReco
  if(planned&&rule[0]==='休'&&String(request.note||'')==='每月未休假加班預排（正式配休）'&&['早','中','晚'].includes(String(original)))value.plannedRestOriginalCategory='休';
  // 同日兩位代班只記錄申報，不把原來的排班班別改掉。
  // Changing a pending plan must not rewrite the employee's actual normal roster.
- if(request.editPlannedOnly!==true&&request.manualReviewCoverage!==true){if(request.coverPeriodMode!=='same-day')schedule[date]=assigned;}
+ if(rosterAdjustment){
+  schedule[date]=rosterAdjustment.to;
+  for(const key of new Set([date.slice(-2),String(Number(date.slice(-2)))]))
+   if(Object.prototype.hasOwnProperty.call(schedule,key))schedule[key]=rosterAdjustment.to;
+  value.manualRosterShift=rosterAdjustment.to;
+ }else if(request.editPlannedOnly!==true&&request.manualReviewCoverage!==true){if(request.coverPeriodMode!=='same-day')schedule[date]=assigned;}
  meta[date]=value;schedule.__meta=meta;row.schedule=schedule;
  return {rows:next,duplicate:false,report};
 }
@@ -183,9 +212,16 @@ function p79SaveDirectOvertimeReport_(ss,data){
   if(data.editPlannedOnly===true&&(saved.planned!==true||String(saved.leaveId||'')!==String(data.leaveHandoffId||'')||String(saved.coverDate||date)!==String(data.coverDate||date)||String(saved.note||'')!==String(data.note||'')))throw Error('預排修改尚未通過讀回核對，請保留原預排ID');
   if(plan.report.adjustedCoverReview===true&&saved.adjustedCoverReview!==true)throw Error('調班核對標記未通過正式讀回確認');
   if(plan.report.adjustedIndependentFrom&&['leaveId','forEmpId','coverDate','overtimeDate'].some(k=>String(saved.adjustedIndependentFrom?.[k]||'')!==String(plan.report.adjustedIndependentFrom[k]||'')))throw Error('本人加班原代班稽核未通過正式讀回確認');
+  if(data.adjustedRosterShift){
+   const expected=data.adjustedRosterShift,actual=saved.adjustedRosterShift,day=verify.schedule.__meta[date];
+   if(!actual||actual.from!==expected.from||actual.to!==expected.to||verify.schedule[date]!==expected.to||
+      day.manualRosterShift!==expected.to||day.reportOriginalShift!==expected.to||day.overtimeOriginalShift!==expected.to||
+      day.overtimeAssignedShift!==expected.to)
+    throw Error('正式調班與加班讀回不一致，請保留原申報ID核對，勿重複送出');
+  }
   plan.report=saved;
  }
- return {ok:true,id:data.id,empId:empId,date:date,workDate:date,overtimeDate:plan.report.overtimeDate,report:plan.report,duplicate:plan.duplicate,directOvertimeSaved:true};
+ return {ok:true,id:data.id,empId:empId,date:date,workDate:date,overtimeDate:plan.report.overtimeDate,report:plan.report,duplicate:plan.duplicate,directOvertimeSaved:true,...(data.adjustedRosterShift?{rosterShift:plan.report.adjustedRosterShift.to}:{})};
 }
 
 function p79GetOvertimeReportContext_(p){
@@ -206,7 +242,7 @@ function p79GetOvertimeReportContext_(p){
  const coverDate=p79DateOnly_(p.coverDate||date),coverMonth=coverDate.slice(0,7);
  if(/^\d{4}-\d{2}-\d{2}$/.test(coverDate)&&coverMonth!==month)(readScheduleMonthOnly_(ss,coverMonth)||[]).filter(function(r){return allowed.has(normalizeEmpId_(r.empId));}).forEach(function(r){var existing=schedules.find(function(x){return normalizeEmpId_(x.empId)===normalizeEmpId_(r.empId);});if(existing){existing.schedule=Object.assign({},r.schedule||{},existing.schedule||{},{__meta:Object.assign({},r.schedule&&r.schedule.__meta||{},existing.schedule&&existing.schedule.__meta||{})});}else schedules.push(r);});
  const config=getSystemConfig_(),options={overtimeConversionRowsV1:config.overtimeConversionRowsV1,overtimeReportTypesV1:config.overtimeReportTypesV1};
- return {ok:true,action:'getOvertimeReportContext',empId:empId,date:date,month:month,records:records,config:options,schedules:schedules,capabilities:{nightCoverOvertimeAccountingV1:true,sameDayCoverFourHourV1:true,adjustedOvertimeReviewV1:true,plannedOvertimeEditV1:true,manualOvertimeCoverageV1:true},report:(schedules.find(function(r){return normalizeEmpId_(r.empId)===empId;})||{}).schedule?.__meta?.[date]?.overtimeReport||null,leaveCoverAssignments:covers,revision:[getScheduleSyncRevision_(),getLeaveSyncRevision_(),getEmployeeAuthRevision_(),month].join(':'),apiVersion:API_VERSION};
+ return {ok:true,action:'getOvertimeReportContext',empId:empId,date:date,month:month,records:records,config:options,schedules:schedules,capabilities:{nightCoverOvertimeAccountingV1:true,sameDayCoverFourHourV1:true,adjustedOvertimeReviewV1:true,plannedOvertimeEditV1:true,manualOvertimeCoverageV1:true,adjustedRosterSyncV1:true},report:(schedules.find(function(r){return normalizeEmpId_(r.empId)===empId;})||{}).schedule?.__meta?.[date]?.overtimeReport||null,leaveCoverAssignments:covers,revision:[getScheduleSyncRevision_(),getLeaveSyncRevision_(),getEmployeeAuthRevision_(),month].join(':'),apiVersion:API_VERSION};
 }
 
 function p79DirectCoverDateV107_(request,old){return String(request.coverDate||old&&old.overtimeReport&&old.overtimeReport.coverDate||request.date||'');}
@@ -373,7 +409,7 @@ function p79OtHistoryFilingContent_(snapshot){
  if(!snapshot)return null;
  var report=snapshot.report||{},fields=['version','id','category','typeName','code',
   'declaredHours','convertedHours','normalStart','normalEnd','overtimeStart',
-  'overtimeEnd','position','note','leaveId','leaveHandoffId','forEmpId','coverDate','workDate','overtimeDate','adjustedCoverReview','adjustedIndependentFrom'];
+  'overtimeEnd','position','note','leaveId','leaveHandoffId','forEmpId','coverDate','workDate','overtimeDate','adjustedCoverReview','adjustedIndependentFrom','adjustedRosterShift'];
  var declared={};fields.forEach(function(k){if(report[k]!==undefined)declared[k]=report[k];});
  return {report:declared,forEmpId:String(snapshot.forEmpId||''),excluded:snapshot.excluded===true};
 }
