@@ -13946,9 +13946,9 @@ async function p79ExportOvertimeComparison(printMode){
         // Use the same eligibility and authoritative cloud save as bulk review.
         async function p79OpenMainPlannedOvertimeRow(index,button){
             if(p79PlannedBulkBusy||!p79CanReportOvertime())return;
-            return p79SubmitPlannedOvertimeRow(p79WorkOvertimeDisplayedRows[Number(index)],button);
+            return p79SubmitPlannedOvertimeRow(p79WorkOvertimeDisplayedRows[Number(index)],button,true);
         }
-        async function p79SubmitPlannedOvertimeRow(row,button){
+        async function p79SubmitPlannedOvertimeRow(row,button,fromMain=false){
             if(p79PlannedBulkBusy||!p79CanReportOvertime())return;
             const today=new Intl.DateTimeFormat('sv-SE',{timeZone:'Asia/Taipei'}).format(new Date());
             const item=p79PlannedBulkCandidate(row,today);
@@ -13993,6 +13993,7 @@ async function p79ExportOvertimeComparison(printMode){
                 p79OvertimeCalculationCache=null;
                 modal.finish(verified?1:0,failure);
                 if(verified)modal.update(identity+'\n雲端已確認正式申報 1 筆。',1);
+                if(verified&&fromMain){const source=document.getElementById('overtimeSourceFilter');if(source){source.value='pending';overtimeCurrentPage=1;}}
                 setTimeout(()=>{try{renderOvertimeStats();}catch(error){console.warn('統計畫面更新失敗',error);}finally{try{p79RefreshPlannedBulkControls();}catch(error){console.warn(error);}}},0);
             }
         }
@@ -14141,7 +14142,7 @@ async function p79ExportOvertimeComparison(printMode){
                                 expectedPunchStart:item.start,expectedPunchEnd:item.end,
                                 expectedInId:String(item.row.clockIn.id||''),expectedOutId:String(item.row.clockOut.id||''),
                                 leaveHandoffId:'',forEmpId:'',note:'',autoSave:true,onProgress:progress,batchNotifyMonth:markMonth};
-                            const validation=await api.prepareSaveValidation(draft,true,undefined,{maxAttempts:2,rulesTimeout:15000,contextTimeout:25000,onStage:progress});
+                            const validation=await api.prepareSaveValidation(draft,true,undefined,{maxAttempts:4,maxDelay:6500,rulesTimeout:15000,contextTimeout:25000,onStage:progress});
                             if(currentPort79SsoToken()!==token||getActiveGasUrl()!==url||!p79CanReportOvertime())throw Error('登入或權限已變更');
                             const roster=validation.cloud.schedules.find(r=>String(r.empId).trim().toUpperCase()===item.empId)?.schedule;
                             const rules=api.activeReportRows(validation.rules.rows,validation.rules.config);
@@ -14162,6 +14163,10 @@ async function p79ExportOvertimeComparison(printMode){
             finally{
                 p79PlannedBulkBusy=false;p79OvertimeWritePriority=Math.max(0,p79OvertimeWritePriority-1);
                 p79OvertimeCalculationCache=null;
+                // Only switch the display; formal reports and audit history stay intact.
+                if(done>0&&currentPort79SsoToken()===token&&getActiveGasUrl()===url&&p79CanReportOvertime()){
+                    const source=document.getElementById('overtimeSourceFilter');if(source){source.value='pending';overtimeCurrentPage=1;}
+                }
                 try{renderOvertimeStats();p79RefreshMainBulkReport(p79WorkOvertimeFilteredRows);}catch(error){failures.push('畫面更新：'+String(error?.message||error));}
                 const message='全部申報完成：成功 '+done+'／'+items.length+' 筆；尚未確認 '+(items.length-done)+' 筆。'+(failures.length?'\n'+failures.join('\n'):'');
                 for(const month of changedMonths){try{localStorage.setItem('p79_schedule_overtime_changed_v1',JSON.stringify({month,at:Date.now(),source:'main-bulk-report-verified'}));}catch(_){}}
@@ -15362,7 +15367,7 @@ function p79OvertimePeriodLabel(report){
             });
             p79RefreshPlannedBulkControls();
         }
-        async function p79ConfirmMixedOvertime(item,progress,operation,batchNotifyMonth){
+        async function p79ConfirmMixedOvertime(item,progress,operation,batchNotifyMonth,lockRetry=0){
             const api=window.P79Overtime, token=currentPort79SsoToken(), url=getActiveGasUrl();
             const {row,date,report,mixed}=item, id=String(report.id);
             const empId=String(row.empId).trim().toUpperCase(), month=date.slice(0,7);
@@ -15455,6 +15460,17 @@ function p79OvertimePeriodLabel(report){
                 response={ok:true};result={ok:true,directOvertimeSaved:true,id,day,revision:latest.revision};
             }finally{clearTimeout(timer);}
             active();
+            // Mixed reports use the same bounded, explicit pre-write refusal
+            // policy. Rebuild official context on every retry, preserving ID.
+            const rosterRefused=String(result?.error||'')==='班表正在編輯，請待儲存完成後再申報';
+            if(!operation&&response.ok&&result?.ok===false&&!result.queued&&!result.localOnly&&
+                (rosterRefused||(result.retryable===true&&/雲端目前正在處理其他資料/.test(String(result.error||''))))){
+                if(lockRetry>=4)throw Error('雲端鎖仍被占用，已自動重試4次；原預排保留，未儲存。');
+                const delay=Math.min(15000,Math.max(3000*(lockRetry+1),Number(result.retryAfterMs)||0));
+                progress?.('等待'+(rosterRefused?'班表儲存':'寫入鎖')+' '+(lockRetry+1)+'/4');
+                await new Promise(resolve=>setTimeout(resolve,delay));active();
+                return p79ConfirmMixedOvertime(item,progress,operation,batchNotifyMonth,lockRetry+1);
+            }
             if(!response.ok||result?.ok!==true||result.directOvertimeSaved!==true||result.id!==id)
                 throw Error(result?.error||'正式混合加班寫入未確認');
             verify(result.day);
@@ -15544,7 +15560,7 @@ function p79OvertimePeriodLabel(report){
             // conversion-table check as the individual report editor.
             // Batch confirmation gets bounded retries without the short direct-row deadline.
             if(progress){draft.onProgress=progress;if(operation){draft.directRow=true;draft.directOperation=operation;}else draft.batchReview=true;}
-            const policy=operation?{maxAttempts:3,maxDelay:2500,rulesTimeout:10000,contextTimeout:12000,onStage:progress}:draft.batchReview?{maxAttempts:2,maxDelay:2500,rulesTimeout:15000,contextTimeout:25000,onStage:progress}:{};
+            const policy=operation?{maxAttempts:3,maxDelay:2500,rulesTimeout:10000,contextTimeout:12000,onStage:progress}:draft.batchReview?{maxAttempts:4,maxDelay:6500,rulesTimeout:15000,contextTimeout:25000,onStage:progress}:{};
             const validation=await api.prepareSaveValidation(draft,true,progress?()=>progress('雲端忙碌，重試'):undefined,policy);
             p79AssertDirectReportActive(operation);
             const active=api.activeReportRows(validation.rules.rows,validation.rules.config);
@@ -18683,7 +18699,7 @@ async function p79SaveWorkOvertimeDraft(draft,batch=null,lockRetry=0){
  const token=currentPort79SsoToken();if(!token||!p79CanReportOvertime())throw Error('沒有申報權限');
  const month=draft.date.slice(0,7),url=getActiveGasUrl();
  const read=async (action,label)=>{
-  const maxAttempts=draft.deferPreplanNotice===true?4:(draft.directRow||draft.batchReview)?2:4;
+  const maxAttempts=draft.deferPreplanNotice===true?4:draft.directRow?2:4;
   for(let attempt=1;attempt<=maxAttempts;attempt++){
    const ctl=new AbortController(),timer=setTimeout(()=>ctl.abort(),draft.directRow?12000:draft.batchReview?20000:45000);
    try{
@@ -18691,7 +18707,7 @@ async function p79SaveWorkOvertimeDraft(draft,batch=null,lockRetry=0){
     const data=await response.json();
     if(!response.ok||data.ok!==true){
      const failure=new Error(label+'：'+(data.error||'雲端回應失敗'));
-     failure.retryable=(data?.retryable===true&&/正在處理其他資料|目前正在更新|雲端.*忙碌/.test(String(data.error||'')))||(draft.deferPreplanNotice===true&&/雲端(?:目前)?正在處理其他(?:資料|操作)|雲端正處理其他操作|排班讀取等[待候]|未取得(?:讀取)?鎖/.test(String(data.error||'')));
+     failure.retryable=(draft.batchReview===true&&String(data.error||'')==='班表正在編輯，請待儲存完成後再申報')||(data?.retryable===true&&/正在處理其他資料|目前正在更新|雲端.*忙碌/.test(String(data.error||'')))||(draft.deferPreplanNotice===true&&/雲端(?:目前)?正在處理其他(?:資料|操作)|雲端正處理其他操作|排班讀取等[待候]|未取得(?:讀取)?鎖/.test(String(data.error||'')));
      throw failure;
     }
     return data;
@@ -18699,9 +18715,11 @@ async function p79SaveWorkOvertimeDraft(draft,batch=null,lockRetry=0){
     const transport=error?.name==='AbortError'||error?.name==='TimeoutError'||error instanceof TypeError||/Failed to fetch|NetworkError|signal is aborted|operation was aborted/i.test(error?.message||'');
     if(!transport&&!error?.retryable)throw error;
     if(attempt===maxAttempts)throw Error(error?.retryable?'雲端仍在處理其他資料，本次修改尚未送出；請重新開啟原申報核對。':label+'連線失敗或逾時，已保留內容，請重試核對。');
-    const delay=draft.deferPreplanNotice===true&&error?.retryable?2500*attempt:600*attempt;
+    const delay=(draft.deferPreplanNotice===true||draft.batchReview===true)&&error?.retryable?2500*attempt:600*attempt;
     if(draft.deferPreplanNotice===true&&error?.retryable)draft.onProgress?.('雲端讀取鎖忙碌，自動重試 '+attempt+'/'+(maxAttempts-1)+'（'+delay/1000+' 秒後）');
+    if(draft.batchReview===true&&error?.retryable)draft.onProgress?.('等待雲端讀取鎖 '+attempt+'/'+(maxAttempts-1));
     await new Promise(resolve=>setTimeout(resolve,delay));
+    if(currentPort79SsoToken()!==token||getActiveGasUrl()!==url||!p79CanReportOvertime())throw Error('登入、權限或資料來源已變更，停止重試');
    }finally{clearTimeout(timer)}
   }
  };
@@ -18884,13 +18902,19 @@ async function p79SaveWorkOvertimeDraft(draft,batch=null,lockRetry=0){
   if(result?.ok===true&&overtimeDate!==draft.date&&(result.report?.workDate!==draft.date||result.report?.overtimeDate!==overtimeDate))throw Error('正式雙日期讀回不符，保留原ID待核對');
   // The GAS lock-contention reply occurs before writing. Re-read the report and
   // its revision before retrying; do not replay ambiguous network failures.
-  if(response.ok&&result?.ok===false&&result?.retryable===true&&/雲端目前正在處理其他資料/.test(String(result.error||''))){
+  // Batch review may also safely retry the exact roster-edit refusal used by
+  // the individual editor. Never replay timeouts or ambiguous POST results.
+  const batchRosterRefused=draft.batchReview===true&&String(result?.error||'')==='班表正在編輯，請待儲存完成後再申報';
+  if(response.ok&&result?.ok===false&&!result.queued&&!result.localOnly&&
+     (batchRosterRefused||(result?.retryable===true&&/雲端目前正在處理其他資料/.test(String(result.error||''))))){
    if(draft.directOperation)draft.directOperation.writeStarted=false;
-   if(lockRetry>=3)throw Error('雲端寫入鎖仍被占用，本次修改尚未儲存；原預排保留，可直接再次申報。');
-   draft.onProgress?.('等待寫入鎖 '+(lockRetry+1)+'/3');
-   const delay=draft.directRow?Math.min(7500,Math.max(2500*(lockRetry+1),Number(result.retryAfterMs)||0)):750*(lockRetry+1);
+   if(draft.batchReview?lockRetry>=4:lockRetry>=3)throw Error(batchRosterRefused?'班表正在編輯，已自動重試4次仍未儲存；原預排保留。':'雲端寫入鎖仍被占用，本次修改尚未儲存；原預排保留，可直接再次申報。');
+   draft.onProgress?.('等待'+(batchRosterRefused?'班表儲存':'寫入鎖')+' '+(lockRetry+1)+'/'+(draft.batchReview?4:3));
+   const delay=draft.batchReview?Math.min(15000,Math.max(3000*(lockRetry+1),Number(result.retryAfterMs)||0)):
+     draft.directRow?Math.min(7500,Math.max(2500*(lockRetry+1),Number(result.retryAfterMs)||0)):750*(lockRetry+1);
    await new Promise(resolve=>setTimeout(resolve,delay));
    p79AssertDirectReportActive(draft.directOperation);
+   if(currentPort79SsoToken()!==token||getActiveGasUrl()!==url||!p79CanReportOvertime())throw Error('登入、權限或資料來源已變更，停止重試');
    return p79SaveWorkOvertimeDraft(draft,null,lockRetry+1);
   }
   if(!response.ok||result.ok!==true||result.directOvertimeSaved!==true||result.id!==draft.id||(draft.preventReplace&&result.report?.id!==draft.id))throw Error(result.error||'原申報身分或加班寫入尚未確認');
