@@ -21,16 +21,71 @@ async function sync(account,rows){
  if(data?.ok!==true||data?.version!==1||!Array.isArray(data.rows))throw Error(data?.error||'正式儲量同步尚未啟用');
  return data.rows;
 }
-function merge(account,cloud){
- const key='p79_yard_private_v1_'+account;
- const prior=JSON.parse(g.localStorage.getItem(key)||'null');
- const rows=new Map((prior?.rows||[]).map(row=>[row.date,row]));
- cloud.forEach(row=>rows.set(row.date,row));
- if(rows.size)g.localStorage.setItem(key,JSON.stringify({
-  rows:[...rows.values()].sort((a,b)=>a.date.localeCompare(b.date)),
-  fileName:prior?.fileName||'雲端同步',
-  updatedAt:new Date().toISOString()
- }));
+// Daily histories belong in IndexedDB, not the origin's small Web Storage quota.
+const prefix='p79_yard_private_v1_';
+function legacy(account){
+ const raw=g.localStorage.getItem(prefix+account);
+ return {raw,data:raw===null?null:JSON.parse(raw)};
 }
-g.Port79YardAccountSync={sync,merge};
+function db(){
+ return new Promise((resolve,reject)=>{
+  if(!g.indexedDB)return reject(Error('此瀏覽器不支援 IndexedDB 儲量儲存'));
+  const req=g.indexedDB.open('P79YardDaily',1);
+  req.onupgradeneeded=()=>{if(!req.result.objectStoreNames.contains('accounts'))req.result.createObjectStore('accounts');};
+  req.onerror=()=>reject(req.error||Error('儲量資料庫無法開啟'));
+  req.onblocked=()=>reject(Error('儲量資料庫更新被其他分頁阻擋'));
+  req.onsuccess=()=>resolve(req.result);
+ });
+}
+function checked(data){
+ if(data===null||data===undefined)return null;
+ if(!Array.isArray(data.rows)||data.rows.length>3000||data.rows.some(r=>!r||!/^20\d\d-\d\d-\d\d$/.test(r.date)))throw Error('本機儲量資料格式無法核對');
+ return data;
+}
+async function read(account){
+ if(!account)throw Error('帳號未驗證');
+ const conn=await db();
+ try{
+  const data=await new Promise((resolve,reject)=>{
+   const req=conn.transaction('accounts','readonly').objectStore('accounts').get(account);
+   req.onsuccess=()=>resolve(req.result);
+   req.onerror=()=>reject(req.error||Error('儲量資料讀取失敗'));
+  });
+  return checked(data===undefined?legacy(account).data:data);
+ }finally{conn.close();}
+}
+async function save(account,incoming){
+ if(!account)throw Error('帳號未驗證');
+ checked(incoming);
+ const previous=legacy(account);
+ const conn=await db();
+ let result;
+ try{
+  await new Promise((resolve,reject)=>{
+   const tx=conn.transaction('accounts','readwrite'),store=tx.objectStore('accounts');
+   let failure;
+   tx.oncomplete=resolve;
+   tx.onerror=()=>reject(failure||tx.error||Error('儲量資料儲存失敗'));
+   tx.onabort=()=>reject(failure||tx.error||Error('儲量資料儲存中斷'));
+   const req=store.get(account);
+   req.onsuccess=()=>{
+    try{
+     const prior=checked(req.result===undefined?previous.data:req.result);
+     const rows=new Map((prior?.rows||[]).map(row=>[row.date,row]));
+     incoming.rows.forEach(row=>rows.set(row.date,row));
+     result={rows:[...rows.values()].sort((a,b)=>a.date.localeCompare(b.date)),
+      fileName:incoming.fileName||prior?.fileName||'雲端同步',
+      updatedAt:incoming.updatedAt||new Date().toISOString()};
+     checked(result);store.put(result,account);
+    }catch(error){failure=error;tx.abort();}
+   };
+  });
+ }finally{conn.close();}
+ // Never delete the old account record before the new transaction has committed.
+ // Avoid deleting a record changed by an older open tab while this write ran.
+ try{if(previous.raw!==null&&g.localStorage.getItem(prefix+account)===previous.raw)g.localStorage.removeItem(prefix+account);}catch(_){}
+ return result;
+}
+async function merge(account,cloud){return save(account,{rows:cloud});}
+g.Port79YardAccountSync={sync,merge,read,save};
 })(window);

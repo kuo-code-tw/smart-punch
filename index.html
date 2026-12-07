@@ -25,11 +25,11 @@
 <link rel="stylesheet" href="assets/port79-all-backup.css?v=20261203-download-lock">
 <link rel="stylesheet" href="assets/port79-home-drop-import.css?v=20261115-auto-dispatch-v1">
 <script defer src="https://cdn.sheetjs.com/xlsx-0.20.3/package/dist/xlsx.full.min.js"></script>
-<script defer src="assets/port79-yard-account-sync.js?v=1"></script>
+<script defer src="assets/port79-yard-account-sync.js?v=1&daily=20261207-idb-v1"></script>
 <script defer src="assets/port79-home-drop-import.js?v=20261204-original-vessel-import-v2"></script>
 <script defer src="https://cdnjs.cloudflare.com/ajax/libs/jszip/3.10.1/jszip.min.js"></script>
 <script defer src="assets/port79-backup-excel.js?v=20261203-monthly-progress-download-lock"></script>
-<script defer src="assets/port79-all-backup.js?v=20261116-receipt-recovery-v123&trim=20261203-dialog-cloud-sync"></script>
+<script defer src="assets/port79-all-backup.js?v=20261116-receipt-recovery-v123&trim=20261203-dialog-cloud-sync&yard=20261207-idb-v1"></script>
 <script defer src="assets/port79-all-backup-shared-status.js?v=20261203-dialog-cloud-sync"></script>
 <script src="./assets/port79-vessel-name-directory.js?v=20261110-all-vessels-v1"></script>
 <style>
@@ -1466,7 +1466,7 @@ function showSession(session){
    const badge=yardCard.querySelector('.badge');if(badge)badge.textContent=canUseYard?permissionLabel(session.systemPermissions.efficiency||'view'):'';
   }
   $('p79HomeYardPanel').hidden=!canUseYard;
-  if(canUseYard){renderHomeYardSummary(session);void refreshHomeYardCloud(session);}
+  if(canUseYard){void refreshHomeYardSummary(session);void refreshHomeYardCloud(session);}
 }
 
 async function punchLogin(){
@@ -1730,7 +1730,7 @@ function p79SetHomeYardDonut(kind,used,capacity,color){
  }
  return ratio;
 }
-function renderHomeYardSummary(session){
+function renderHomeYardSummary(session,savedOverride){
   for(const [kind,sizes] of Object.entries({Heavy:['20','40','45','Total'],Empty:['20','40','45','Total'],Reefer:['20','40','Total'],Capacity:['20','40','45','Reefer20','Reefer40'],EmptyCapacity:['20','40','45','Reefer20','Reefer40']}))for(const size of sizes)for(const fld of ['Count','Teu'])$('p79HomeYard'+kind+'Size'+size+fld).textContent='—';
  const ids=['p79HomeYardHeavy','p79HomeYardEmpty','p79HomeYardHeavyCap','p79HomeYardEmptyCap','p79HomeYardEmptyCapTop','p79HomeYardHeavyPct','p79HomeYardEmptyPct','p79HomeYardHeavyCount','p79HomeYardEmptyCount','p79HomeYardReeferCount','p79HomeYardReeferTop','p79HomeYardReeferTopTeu','p79HomeYardHeavyCapChart'];
  ids.forEach(id=>{const el=$(id);if(el)el.textContent='—';});
@@ -1748,7 +1748,7 @@ function renderHomeYardSummary(session){
  if(!id){note.textContent='管理員帳號無法識別，不顯示任何儲位資料。';return;}
  try{
   const name=encodeURIComponent(id.slice(0,120));
-  const saved=JSON.parse(localStorage.getItem(YARD_HOME_STORAGE_PREFIX+name)||'null');
+  const saved=arguments.length>1?savedOverride:JSON.parse(localStorage.getItem(YARD_HOME_STORAGE_PREFIX+name)||'null');
   const rows=Array.isArray(saved?.rows)?saved.rows:[];
   const latest=rows.filter(r=>r&&/^20\d\d-\d\d-\d\d$/.test(String(r.date))&&Number(r.heavyCap)>0&&Number(r.emptyCap)>0&&Number(r.heavyTotal)>=0&&Number(r.emptyTotal)>=0).sort((a,b)=>a.date.localeCompare(b.date)).at(-1);
   if(!latest){note.textContent='此帳號尚未在本瀏覽器匯入 Excel。請進入「碼頭儲量管理」匯入後查看；不使用示意數字。';return;}
@@ -1832,6 +1832,22 @@ function renderHomeYardSummary(session){
   note.textContent='';
  }catch(error){note.textContent='本機儲位資料暫時無法讀取，請進入碼頭儲量管理確認 Excel 與容量設定。';}
 }
+let homeYardReadSequence=0;
+async function refreshHomeYardSummary(session){
+ if(!canViewHomeYard(session)||!window.Port79YardAccountSync?.read){renderHomeYardSummary(session);return;}
+ const seq=++homeYardReadSequence,token=getToken();
+ const id=String(session.empId||session.employeeId||session.id||session.accountId||session.email||session.username||'').trim();
+ if(!id){renderHomeYardSummary(session,null);return;}
+ try{
+  const saved=await window.Port79YardAccountSync.read(encodeURIComponent(id.slice(0,120)));
+  if(seq!==homeYardReadSequence||getToken()!==token||!canViewHomeYard(currentSession))return;
+  renderHomeYardSummary(currentSession,saved);
+ }catch(error){
+  if(seq!==homeYardReadSequence||getToken()!==token||!canViewHomeYard(currentSession))return;
+  renderHomeYardSummary(currentSession,null);
+  $('p79HomeYardSource').textContent='本機儲量資料讀取未完成，請進入碼頭儲量管理確認。';
+ }
+}
 async function refreshHomeYardCloud(session){
  if(!window.Port79YardAccountSync||!canViewHomeYard(session))return;
  const id=String(session.empId||session.employeeId||session.id||session.accountId||session.email||session.username||'').trim();
@@ -1842,24 +1858,26 @@ async function refreshHomeYardCloud(session){
   if(getToken()!==token||!canViewHomeYard(currentSession))return;
   if(!data.length&&location.hostname==='kuo-code-tw.github.io'&&
      (session.adminRole==='superadmin'||session.systemPermissions?.efficiency==='manage')){
-   const local=JSON.parse(localStorage.getItem(YARD_HOME_STORAGE_PREFIX+account)||'null');
+   const local=await window.Port79YardAccountSync.read(account);
+   if(getToken()!==token||!canViewHomeYard(currentSession))return;
    if(Array.isArray(local?.rows)&&local.rows.length){
     const latest=local.rows.slice().sort((a,b)=>a.date.localeCompare(b.date)).slice(-366);
     data=await window.Port79YardAccountSync.sync(account,latest);
    }
   }
   if(getToken()!==token||!canViewHomeYard(currentSession))return;
-  window.Port79YardAccountSync.merge(account,data);
-  renderHomeYardSummary(currentSession);
+  await window.Port79YardAccountSync.merge(account,data);
+  if(getToken()!==token||!canViewHomeYard(currentSession))return;
+  await refreshHomeYardSummary(currentSession);
  }catch(error){
   console.warn('雲端儲量讀取未完成',String(error?.message||error));
  }
 }
 window.addEventListener('p79-home-import-complete',event=>{
  if(event?.detail?.kinds?.includes('yard')&&currentSession&&canViewHomeYard(currentSession))
-  renderHomeYardSummary(currentSession);
+  void refreshHomeYardSummary(currentSession);
 });
-window.addEventListener('pageshow',()=>{if(currentSession&&canViewHomeYard(currentSession)){renderHomeYardSummary(currentSession);void refreshHomeYardCloud(currentSession);}});
+window.addEventListener('pageshow',()=>{if(currentSession&&canViewHomeYard(currentSession)){void refreshHomeYardSummary(currentSession);void refreshHomeYardCloud(currentSession);}});
 /* A backup batch currently runs on this page. Preserve its page lifetime when a
  * manager opens another system; server-owned background jobs are still required
  * for backups to survive closing the original browser tab. */

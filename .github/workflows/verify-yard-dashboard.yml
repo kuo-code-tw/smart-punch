@@ -4,6 +4,8 @@ on:
     paths:
       - 'yard-dashboard/**'
       - 'aqc-efficiency/index.html'
+      - 'tests/yard-indexeddb-quota.cjs'
+      - 'assets/port79-yard-account-sync.js'
       - 'tests/yard-dashboard-module.cjs'
       - 'tests/yard-drag-drop.cjs'
       - 'tests/yard-home-manual-capacity.cjs'
@@ -14,6 +16,8 @@ on:
     paths:
       - 'yard-dashboard/**'
       - 'aqc-efficiency/index.html'
+      - 'tests/yard-indexeddb-quota.cjs'
+      - 'assets/port79-yard-account-sync.js'
       - 'tests/yard-dashboard-module.cjs'
       - 'tests/yard-drag-drop.cjs'
       - 'tests/yard-home-manual-capacity.cjs'
@@ -28,6 +32,7 @@ jobs:
         uses: actions/checkout@v4
       - name: Test spreadsheet totals, privacy and navigation
         run: |
+          node tests/yard-indexeddb-quota.cjs
           node tests/yard-dashboard-module.cjs
           node tests/yard-drag-drop.cjs
           node tests/yard-home-manual-capacity.cjs

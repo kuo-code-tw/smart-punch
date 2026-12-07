@@ -31,7 +31,7 @@ let rows=[],selectedDate='',view='overview',fileName='',updatedAt='',accountId='
 let capacityOverrides=Object.create(null);
 let allowedCounts={heavy:null,empty:null};
 let allowanceEditable=false;
-let importBusy=false;
+let importBusy=false,restoreReady=Promise.resolve();
 function identity(){
  let s=null,admin=null;
  try{s=JSON.parse(g.sessionStorage.getItem('port79_user_session')||'null')}catch(_){}
@@ -420,9 +420,9 @@ function saveAllowedFromInputs(){
  }catch(e){message('容許櫃量／TEU 設定失敗：'+String(e.message||e),'error')}
 }
 
-function restore(){
+function restore(saved){
  try{
-  const obj=JSON.parse(g.localStorage.getItem(storageKey)||'null');
+  const obj=arguments.length?saved:JSON.parse(g.localStorage.getItem(storageKey)||'null');
   if(!obj||!Array.isArray(obj.rows)||obj.rows.length>3000)return;
   const unique=new Map();
   obj.rows.forEach(r=>{if(r&&typeof r.date==='string'&&/^20\d\d-\d\d-\d\d$/.test(r.date))unique.set(r.date,validateRecord(r));});
@@ -431,10 +431,12 @@ function restore(){
   updatedAt=String(obj.updatedAt||'');
  }catch(err){rows=[];message('本機資料無法驗證，請重新匯入 Excel：'+String(err.message||err),'error');}
 }
-function persist(){
- const data={rows,fileName,updatedAt};
- try{g.localStorage.setItem(storageKey,JSON.stringify(data));return true}
- catch(err){message('資料已載入目前畫面，但無法保存在此瀏覽器：'+String(err.message||err),'error');return false}
+async function persist(data){
+ try{
+  if(g.Port79YardAccountSync?.save)return await g.Port79YardAccountSync.save(accountId,data);
+  g.localStorage.setItem(storageKey,JSON.stringify(data));return data;
+ }
+ catch(err){message('本機儲量保存未完成，請保留 Excel 並重試：'+String(err.message||err),'error');return false}
 }
 async function confirmHomeYardOverwrite(messageText){
  // Use the same parent confirmation panel as Gate and Vessel on homepage imports.
@@ -458,6 +460,8 @@ async function importFile(file){
  importBusy=true;
  message('正在核對 Excel 的每日櫃數、TEU、容量及使用率…');
  try{
+  await restoreReady;
+  if(identity()!==accountId)throw Error('登入已變更，已停止匯入');
   // Normalize homepage-owned buffers in this iframe before SheetJS reads them.
   const book=g.XLSX.read(new Uint8Array(await file.arrayBuffer()),{type:'array',cellDates:false,cellHTML:false});
   const imported=parseBook(book),existing=new Map(rows.map(r=>[r.date,r]));
@@ -465,19 +469,24 @@ async function importFile(file){
   if(changed.length&&!(await confirmHomeYardOverwrite('這份報表有 '+changed.length+' 個已儲存日期的數字不同。確認以新 Excel 的原始資料覆蓋這些日期？\n（其他日期會保留，不會累加。）'))){
     message('已取消覆蓋，原資料保持不變');return;
   }
+  let cloudConfirmed=false;
   if(g.Port79YardAccountSync){
    const cloud=await g.Port79YardAccountSync.sync(accountId,imported);
    if(identity()!==accountId)throw Error('登入已變更，已停止匯入');
-   cloud.forEach(r=>existing.set(r.date,validateRecord(r)));
+   const confirmed=new Map(cloud.map(r=>[r.date,validateRecord(r)]));
+   if(imported.some(r=>!confirmed.has(r.date)||Object.keys(FIELD_ROWS).some(k=>Number(confirmed.get(r.date)[k])!==Number(r[k]))))throw Error('雲端回傳未核對全部匯入日期，請保留 Excel 並重試');
+   cloud.forEach(r=>existing.set(r.date,validateRecord(r)));cloudConfirmed=true;
   }else imported.forEach(r=>existing.set(r.date,r));
-  rows=[...existing.values()].sort((a,b)=>a.date.localeCompare(b.date));
-  fileName=file.name;updatedAt=new Date().toISOString();selectedDate=imported[imported.length-1].date;
-  const saved=persist();render();
+  if(identity()!==accountId)throw Error('登入已變更，已停止匯入');
+  const next={rows:[...existing.values()].sort((a,b)=>a.date.localeCompare(b.date)),fileName:file.name,updatedAt:new Date().toISOString()};
+  const saved=await persist(next);
+  if(identity()!==accountId)throw Error('登入已變更，已停止顯示匯入結果');
   if(saved){
+   restore(saved);selectedDate=imported[imported.length-1].date;render();
    let originalSaved=false;
    try{if(g.Port79AllBackup?.rememberYardImport){await g.Port79AllBackup.rememberYardImport(file);originalSaved=true;}}
    catch(error){message('每日資料已匯入，但Excel原檔未保存：'+String(error.message||error)+'。請保留原檔並重新匯入。','error');return;}
-   message('Excel 核對通過：已匯入 '+imported.length+' 天（'+imported[0].date+' 至 '+imported[imported.length-1].date+'）。資料已存此瀏覽器'+(originalSaved?'，原始Excel也已保存':'')+'；如需另外備份歷史版本，請回首頁按「備份資料庫」（雲端功能須另行驗證）。','success');
+   message('Excel 核對通過：已匯入 '+imported.length+' 天（'+imported[0].date+' 至 '+imported[imported.length-1].date+'）。資料已存此瀏覽器'+(originalSaved?'，原始Excel也已保存':'')+(cloudConfirmed?'，雲端每日資料已核對':'')+'；如需另外備份歷史版本，請回首頁按「備份資料庫」。','success');
   }
  }catch(err){message('匯入失敗：'+String(err.message||err),'error')}
  finally{importBusy=false;if($('yardFile'))$('yardFile').value='';}
@@ -741,12 +750,22 @@ function init(){
  }
  storageKey=STORAGE_PREFIX+accountId;
  restore();restoreAllowedCounts();render();
- if(g.Port79YardAccountSync)void g.Port79YardAccountSync.sync(accountId).then(cloud=>{
-  if(identity()!==accountId||importBusy)return;
-  cloud.forEach(validateRecord);
-  g.Port79YardAccountSync.merge(accountId,cloud);
-  restore();render();
- }).catch(error=>message('雲端儲量讀取未完成：'+error.message,'error'));
+ if(g.Port79YardAccountSync?.read){
+  restoreReady=(async()=>{
+   const local=await g.Port79YardAccountSync.read(accountId);
+   if(identity()!==accountId)throw Error('登入已變更，已停止讀取');
+   restore(local);render();
+   try{
+    const cloud=await g.Port79YardAccountSync.sync(accountId);
+    if(identity()!==accountId)return;
+    cloud.forEach(validateRecord);
+    const merged=await g.Port79YardAccountSync.merge(accountId,cloud);
+    if(identity()!==accountId)return;
+    restore(merged);render();
+   }catch(error){message('雲端儲量讀取未完成：'+error.message,'error');}
+  })();
+  void restoreReady.catch(error=>message('本機儲量讀取未完成：'+error.message,'error'));
+ }
  if(rows.length)message('已載入目前登入帳號在本瀏覽器儲存的 '+rows.length+' 天資料（'+safe(fileName)+'）。尚未同步雲端。','success');
  $('yardImport').addEventListener('click',()=>$('yardFile').click());
  $('yardEmptyImport').addEventListener('click',()=>$('yardFile').click());

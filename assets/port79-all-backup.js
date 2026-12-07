@@ -88,7 +88,7 @@ async function backupWithRetry(c,item,payload){
 async function digest(bytes){const hash=await g.crypto.subtle.digest('SHA-256',bytes);return Array.from(new Uint8Array(hash),n=>n.toString(16).padStart(2,'0')).join('');}
 async function yardSnapshot(actor){
  const suffix=encodeURIComponent(String(actor).slice(0,120));let data=null,capacity={},allowance={};
- try{data=JSON.parse(g.localStorage.getItem('p79_yard_private_v1_'+suffix)||'null');capacity=JSON.parse(g.localStorage.getItem('p79_yard_capacity_overrides_v1_'+suffix)||'{}');allowance=JSON.parse(g.localStorage.getItem('p79_yard_allowed_container_counts_v1_'+suffix)||'{}');}catch(_){throw Error('本機儲量資料無法讀取，請先重新匯入並核對');}
+ try{data=g.Port79YardAccountSync?.read?await g.Port79YardAccountSync.read(suffix):JSON.parse(g.localStorage.getItem('p79_yard_private_v1_'+suffix)||'null');capacity=JSON.parse(g.localStorage.getItem('p79_yard_capacity_overrides_v1_'+suffix)||'{}');allowance=JSON.parse(g.localStorage.getItem('p79_yard_allowed_container_counts_v1_'+suffix)||'{}');}catch(_){throw Error('本機儲量資料無法讀取，請先重新匯入並核對');}
  if(!data)return null;if(!Array.isArray(data.rows)||data.rows.length>3000)throw Error('本機儲量格式不正確，尚未備份');return {rows:data.rows,fileName:String(data.fileName||''),updatedAt:String(data.updatedAt||''),capacity,allowance};
 }
 function db(){return new Promise((resolve,reject)=>{if(!g.indexedDB)return reject(Error('此瀏覽器不支援原始Excel保存'));const r=g.indexedDB.open('P79YardOriginals',1);r.onupgradeneeded=()=>{if(!r.result.objectStoreNames.contains('imports'))r.result.createObjectStore('imports',{keyPath:'id'});};r.onerror=()=>reject(r.error);r.onsuccess=()=>resolve(r.result);});}
