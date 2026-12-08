@@ -1,4 +1,5 @@
 'use strict';
+const {displayDependencies,quotaDependencies}=require('./helpers/schedule-functions.cjs');
 // Production regression 2026-11: a historical 國 (no national quota this month)
 // was automatically assigned 例, but the month grid forced it back to 休.
 // This checks the rendered day, left counters, Excel export and all-staff copy.
@@ -34,6 +35,7 @@ function extract(name) {
 function makeRenderer(raw,meta,workDate='') {
  const empId='AQC-C',scope={
   window:null,Date,Set,Map,JSON,Math,Array,String,Number,Object,
+  employees:[{id:empId}],approvedLeaveRecordsOnDate:()=>[],p79ScheduleRestClient:()=>({status:()=>({evidence:{complete:false,days:{}}})}),
   p79RestQuota:funcs.p79RestQuota,p79EmployeeDateEligible:()=>true,
   monthlyScheduleData:{[empId]:raw},monthlyScheduleMeta:{[empId]:meta},
   approvedLeaveForEmployee:()=>null,p79LeaveCoverOnDay:()=>[],
@@ -52,6 +54,7 @@ function makeRenderer(raw,meta,workDate='') {
  scope.P79RestAttendance={state:()=> 'unknown',verifiedNoWork:()=>false};
  scope.P79ScheduleRestSummary={confirmedDates:()=>[]};
  vm.createContext(scope);
+ vm.runInContext(displayDependencies(html)+'\n'+extract('p79ScheduleRestLeaveDates')+'\n'+quotaDependencies(fs.readFileSync('assets/port79-rest-allocation.js','utf8')),scope);
  for(const n of ['p79VisibleRestKind','p79ScheduleDisplayDay','p79ScheduleExportDay','p79ScheduleRestCountCells'])
   vm.runInContext(extract(n),scope);
  const emp={id:empId},view={

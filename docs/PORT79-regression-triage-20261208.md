@@ -11,8 +11,8 @@
 
 ## 排班共同依賴複驗
 
-- 11 支腳本原先都因缺少同一個排班正式函式而提前中止。補載實際正式函式後，6 支通過專項驗收（不修改正式排班邏輯）。
-- 其中 3 支改為執行正式 Excel 匯出轉換，驗證同樣的顯示與隱藏加班選項。其餘 5 支暫不改斷言：2 支缺少休假統計依賴、1 支卡在考勤與原排衝突提示、1 支卡在例休國稽核筆數、1 支卡在單筆打卡待核與原休假標記。逐項比對業務規則後再修。
+- 11 支腳本原先都因缺少同一個排班正式函式而提前中止。補載實際正式函式後，8 支通過專項驗收（不修改正式排班邏輯）。
+- 其中 3 支改為執行正式 Excel 匯出轉換，驗證同樣的顯示與隱藏加班選項。另 2 支補載正式請假與選舉例休國統計函式，驗證格子、統計及匯出。其餘 3 支暫不改斷言：1 支卡在考勤與原排衝突提示、1 支卡在例休國稽核筆數、1 支卡在單筆打卡待核與原休假標記。逐項比對業務規則後再修。
 
 ## 優先排查的共同錯誤
 
@@ -89,13 +89,13 @@
 - [`schedule-screen-export-parity.cjs`](../tests/schedule-screen-export-parity.cjs)：缺少測試執行環境名稱：`performance`；待排查
 - [`schedule-short-paired-rest-attendance.cjs`](../tests/schedule-short-paired-rest-attendance.cjs)：缺少測試執行環境名稱：`p79SpecialAttendanceDecision`；待排查
 - [`schedule-short-punch-date-display.cjs`](../tests/schedule-short-punch-date-display.cjs)：缺少測試執行環境名稱：`p79SpecialAttendanceDecision`；已補齊正式共用函式並通過專項
-- [`schedule-timed-rest-quota-visible.cjs`](../tests/schedule-timed-rest-quota-visible.cjs)：缺少測試執行環境名稱：`p79SpecialAttendanceDecision`；待排查
+- [`schedule-timed-rest-quota-visible.cjs`](../tests/schedule-timed-rest-quota-visible.cjs)：缺少測試執行環境名稱：`p79SpecialAttendanceDecision`；已補齊正式請假及例休國統計依賴並通過專項
 - [`schedule-typhoon-all-staff-event.cjs`](../tests/schedule-typhoon-all-staff-event.cjs)：缺少測試執行環境名稱：`p79ScheduleSpecialSummaryColumns`；待排查
 - [`schedule-typhoon-national-dedup.cjs`](../tests/schedule-typhoon-national-dedup.cjs)：缺少測試執行環境名稱：`p79ScheduleSpecialSummaryColumns`；待排查
 - [`schedule-typhoon-overtime-count.cjs`](../tests/schedule-typhoon-overtime-count.cjs)：缺少測試執行環境名稱：`p79ScheduleSpecialSummaryColumns`；待排查
 - [`schedule-typhoon-separate-count.cjs`](../tests/schedule-typhoon-separate-count.cjs)：缺少測試執行環境名稱：`p79ScheduleSpecialSummaryColumns`；待排查
 - [`schedule-verified-no-work-overtime-rest.cjs`](../tests/schedule-verified-no-work-overtime-rest.cjs)：缺少測試執行環境名稱：`p79SpecialAttendanceDecision`；已補齊正式共用函式並通過專項
-- [`schedule-zero-national-allocated-visible.cjs`](../tests/schedule-zero-national-allocated-visible.cjs)：缺少測試執行環境名稱：`p79SpecialAttendanceDecision`；待排查
+- [`schedule-zero-national-allocated-visible.cjs`](../tests/schedule-zero-national-allocated-visible.cjs)：缺少測試執行環境名稱：`p79SpecialAttendanceDecision`；已補齊正式請假及例休國統計依賴並通過專項
 - [`schedule-zero-punch-dual-source.cjs`](../tests/schedule-zero-punch-dual-source.cjs)：缺少測試執行環境名稱：`p79SpecialNightDisplayCode`；待排查
 
 ### 工時／加班（48）

@@ -1,4 +1,5 @@
 'use strict';
+const {displayDependencies,quotaDependencies}=require('./helpers/schedule-functions.cjs');
 const assert=require('node:assert/strict');
 const fs=require('node:fs'),vm=require('node:vm');
 const asset=fs.readFileSync('assets/port79-rest-allocation.js','utf8');
@@ -23,6 +24,7 @@ function extract(name){
 function visibleCells(raw,meta,allocated){
  const ctx={
   window:null,Date,Set,Map,JSON,Math,Array,String,Number,Object,
+  employees:[{id:'AQC_UNGROUPED'}],approvedLeaveRecordsOnDate:()=>[],p79ScheduleRestClient:()=>({status:()=>({evidence:{complete:false,days:{}}})}),
   p79RestQuota,p79EmployeeDateEligible:()=>true,
   monthlyScheduleData:{AQC_UNGROUPED:{...raw}},monthlyScheduleMeta:{AQC_UNGROUPED:copy(meta)},
   approvedLeaveForEmployee:()=>null,p79ScheduleHasVerifiedPunch:()=>false,
@@ -37,6 +39,7 @@ function visibleCells(raw,meta,allocated){
  ctx.window=ctx;ctx.P79RestAttendance={state:()=> 'unknown'};
  ctx.P79ScheduleRestSummary={confirmedDates:()=>[]};
  vm.createContext(ctx);
+ vm.runInContext(displayDependencies(html)+'\n'+extract('p79ScheduleRestLeaveDates')+'\n'+quotaDependencies(fs.readFileSync('assets/port79-rest-allocation.js','utf8')),ctx);
  for(const name of ['p79VisibleRestKind','p79ScheduleDisplayDay','p79ScheduleRestCountCells'])
   vm.runInContext(extract(name),ctx);
  const view={
