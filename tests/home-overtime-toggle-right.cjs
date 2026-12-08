@@ -46,3 +46,11 @@ assert(equalHeight.includes('box-sizing:border-box!important')&&equalHeight.incl
 assert(html.includes('layout=20261113-equal-attendance-kpi-v4'),'new stylesheet version reaches browser');
 assert(html.includes('class="p79d-kpi p79d-early-alert"'),'fourth alert card receives the same shared KPI rule');
 console.log('PASS home overtime KPI layout: number on left, actual/converted controls on right, unreported summary below, existing mode logic intact');
+
+const pill=css.slice(css.lastIndexOf('/* 2026-12-08: compact pill segmented control'));
+assert(pill.includes('#p79DashOvertimeMode')&&pill.includes('border-radius:999px!important'),'scoped pill control');
+assert(pill.includes('appearance:none!important')&&pill.includes('border:0!important'),'native button border removed');
+assert(pill.includes('[aria-pressed="true"]')&&pill.includes('box-shadow:var(--p79-ot-shadow)!important'),'selected state has clear contrast and subtle shadow');
+assert(pill.includes(':focus-visible')&&pill.includes('prefers-reduced-motion'),'accessible focus and reduced motion');
+assert(pill.includes('html[data-theme="dark"]'),'dark mode tokens');
+assert(html.includes('otPill=20261208-v1'),'new style cache key');
