@@ -1716,7 +1716,7 @@ html[data-p79-home-vessel-import="1"] #p79WorkspaceTopbar{display:none!important
         <div id="p79prGroups" class="p79pr-groups" aria-live="polite"></div>
         <div id="p79prGroupWarning" class="p79pr-group-alert" role="status" hidden></div>
         <div class="p79pr-panels">
-          <section class="p79pr-panel"><div class="p79pr-panel-title">▥ 每日人員作業量與效率趨勢 <span class="sub">所選日期區間</span></div><div id="p79prDailyChart"></div></section>
+          <section class="p79pr-panel"><div class="p79pr-panel-title">▥ 個人每月作業量與效率趨勢 <span class="sub" id="p79prTrendYear">所選年度</span></div><div class="p79pr-trend-filters"><label for="p79prTrendGroup">組別<select id="p79prTrendGroup" class="p79pr-select"><option value="">全部組別</option></select></label><label for="p79prTrendPerson">人員<select id="p79prTrendPerson" class="p79pr-select"><option value="">請選擇人員</option></select></label><button type="button" id="p79prTrendReload" class="p79pr-action" aria-label="重新讀取年度個人作業資料">↻ 更新</button></div><div id="p79prTrendStatus" class="p79pr-trend-status" role="status" aria-live="polite"></div><div id="p79prDailyChart"></div></section>
           <section class="p79pr-panel"><div class="p79pr-panel-title">▥ A／B／C／D／組長 效率比較 <span class="sub">組別加權效率</span></div><div id="p79prCompareChart"></div></section>
           <section class="p79pr-panel"><div class="p79pr-panel-title">♟ 人員效率排行 <span class="sub">TOP 5｜同分並列</span></div><table class="p79pr-rank-table"><thead><tr><th>排名</th><th>姓名</th><th>組別</th><th>作業櫃數</th><th>效率</th></tr></thead><tbody id="p79prRankBody"></tbody></table></section>
         </div>
@@ -17394,7 +17394,7 @@ body[data-p79-system="efficiency"] #summaryDashboardTable :is(th,td):nth-child(1
 <script defer src="../assets/port79-aqc-daily-active.js?v=20261111-active-days-desc-v3"></script>
 <link rel="stylesheet" href="../assets/port79-management-workspace.css?v=20261030-compact-content-v1&menu=20261112-clean-v1&nav=20261117-dark-original-v2&harbor=20261117-restored-v1&brand=20261117-restore-v2&ui=20261117-white-reference-v2&theme=20261117-dark-sidebar-coherent-v1">
 <link rel="stylesheet" href="./vessel-tab-palette.css?v=20261109-v115">
-<link rel="stylesheet" href="./personnel-reference-dashboard.css?v=20261126-remark-v1&leader=20261202-v1">
+<link rel="stylesheet" href="./personnel-reference-dashboard.css?v=20261126-remark-v1&leader=20261202-v1&personTrend=20261208-month-v1">
 <script src="../assets/port79-management-workspace.js?v=20261115-shared-user-activity-v3&nav=20261117-dark-original-v1&brand=20261117-restore-v2&contrast=20261117-inline-v2&ui=20261117-white-reference-v1&sidebar=20261130-settings-role-v1"></script>
 <script>
 /* Gate management shows the designed dashboard and keeps the original importer. */
@@ -17443,7 +17443,7 @@ window.addEventListener('load',function(){
 #p79GateImportDialogStatus[data-kind="success"]{color:#047857}
 .p79-gate-dialog-actions{display:flex;justify-content:flex-end}
 </style>
-<script src="./personnel-reference-dashboard.js?v=20261117-schedule-roster-v3&dates=20261118-full-month-v2&leader=20261202-v2"></script>
+<script src="./personnel-reference-dashboard.js?v=20261117-schedule-roster-v3&dates=20261118-full-month-v2&leader=20261202-v2&personTrend=20261208-month-v1"></script>
 <script src="../assets/port79-gate-dialog.js?v=20261110-parent-dialog-v6"></script>
 <link rel="stylesheet" href="./driver-workstation-dashboard.css?v=20261117-trend-v3">
 <script src="../assets/port79-working-clock.js?v=20261125-v1"></script>

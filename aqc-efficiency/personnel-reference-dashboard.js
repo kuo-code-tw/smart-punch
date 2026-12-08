@@ -49,44 +49,108 @@
     const warning=document.getElementById('p79prGroupWarning');
     if(warning){warning.hidden=!extra.length;warning.textContent=extra.length?'組別待核對：'+extra.length+' 人尚未能對應正式 A／B／C／D／組長 排班組別，仍納入上方總數與作業明細。':'';}
   }
-  function renderTrend(rows,metric,period){
-    const host=document.getElementById('p79prDailyChart');if(!host)return;
-    const days=new Map();
-    rows.forEach(r=>{
-      const day=String(r.workDate||'').slice(0,10);
-      if(!/^\d{4}-\d{2}-\d{2}$/.test(day))return;
-      const v=metric(r);if(!days.has(day))days.set(day,{day,containers:0,hc:0,hours:0});
-      const d=days.get(day);d.containers+=n(v.containers);d.hc+=n(v.hc);d.hours+=n(v.hours);
-    });
-    if(!rows.length){host.innerHTML='<div class="p79pr-chart" style="text-align:center;color:#8aa0b7;padding:70px 12px">此日期區間尚無 WORKING REPORT 作業資料</div>';return;}
-    let sorted=[...days.values()].sort((a,b)=>a.day.localeCompare(b.day));
-    const start=String(period?.start||''),end=String(period?.end||'');
-    if(/^\d{4}-\d{2}-\d{2}$/.test(start)&&/^\d{4}-\d{2}-\d{2}$/.test(end)&&start<=end){
-      const cursor=new Date(start+'T00:00:00Z'),last=new Date(end+'T00:00:00Z');
-      const full=[];
-      for(let count=0;cursor<=last&&count<370;count++,cursor.setUTCDate(cursor.getUTCDate()+1)){
-        const day=cursor.toISOString().slice(0,10);
-        full.push(days.get(day)||{day,containers:0,hc:0,hours:0});
-      }
-      if(cursor>last)sorted=full;
+  // Separate annual chart: never aggregate different people or depend on the page's monthly filters.
+  const annual={owner:'',year:'',state:'idle',rows:[],error:'',epoch:0,loadedAt:0};
+  const trendKey=p=>p.empId?'EMP:'+String(p.empId).trim().toUpperCase():'NAME:'+String(p.name||'').trim().normalize('NFKC');
+  function trendPeople(persons,code,group){
+    const unique=new Map(),ambiguous=new Set();
+    for(const p of persons||[]){
+      if(!p||!String(p.name||'').trim()||!Array.isArray(p.rows))continue;
+      const key=trendKey(p),g=code(p.group)||'unverified';
+      if(unique.has(key)){ambiguous.add(key);continue;}
+      unique.set(key,{key,person:p,group:g});
     }
-    const data=sorted.map(x=>({...x,eff:x.hours>0?(x.containers+x.hc)/x.hours:0}));
-    if(!data.length)return;
-    const W=520,H=205,L=37,R=12,T=19,B=28,w=W-L-R,h=H-T-B;
-    const maxC=Math.max(1,...data.map(d=>d.containers)),maxE=Math.max(1,...data.map(d=>d.eff)),step=w/data.length,barW=Math.max(1.5,Math.min(27,step*.58));
-    let svg='<svg viewBox="0 0 '+W+' '+H+'" aria-label="每日櫃數與人員效率趨勢" role="img">';
-    for(let k=0;k<=4;k++){const yy=T+h*k/4;svg+='<line x1="'+L+'" y1="'+yy+'" x2="'+(W-R)+'" y2="'+yy+'" stroke="#e5edf7"/><text x="'+(L-6)+'" y="'+(yy+3)+'" fill="#8496ae" font-size="10" text-anchor="end">'+fmt.format(Math.round(maxC*(1-k/4)))+'</text>';}
-    const points=[],labelStep=Math.max(1,Math.ceil(data.length/9));
+    return [...unique.values()].filter(x=>!ambiguous.has(x.key)&&(!group||x.group===group)).sort((a,b)=>String(a.person.name).localeCompare(String(b.person.name),'zh-Hant')||a.key.localeCompare(b.key));
+  }
+  function monthlyTrendData(rows,metric,year){
+    const months=Array.from({length:12},(_,i)=>({month:year+'-'+String(i+1).padStart(2,'0'),count:0,containers:0,hc:0,hours:0}));
+    for(const row of rows||[]){
+      const date=String(row.workDate||'').slice(0,10);
+      if(!/^\d{4}-(0[1-9]|1[0-2])-\d{2}$/.test(date)||!date.startsWith(year+'-'))continue;
+      const m=months[Number(date.slice(5,7))-1],v=metric(row);
+      m.count++;m.containers+=n(v.containers);m.hc+=n(v.hc);m.hours+=n(v.hours);
+    }
+    return months.map(m=>({...m,eff:m.count&&m.hours>0?(m.containers+m.hc)/m.hours:null}));
+  }
+  function renderTrend(rows,metric,year,personName){
+    const host=document.getElementById('p79prDailyChart');if(!host)return;
+    const data=monthlyTrendData(rows,metric,year),W=520,H=220,L=46,R=47,T=24,B=31,w=W-L-R,h=H-T-B;
+    const maxC=Math.max(1,...data.map(d=>d.containers)),maxE=Math.max(1,...data.map(d=>d.eff??0)),step=w/12,barW=Math.min(26,step*.60);
+    let svg='<svg viewBox="0 0 '+W+' '+H+'" role="img" aria-label="'+safe(personName)+' '+year+' 年個人每月作業櫃數及效率">';
+    svg+='<text x="'+L+'" y="12" fill="#527da5" font-size="10">櫃數</text><text x="'+(W-R)+'" y="12" text-anchor="end" fill="#14845d" font-size="10">效率</text>';
+    for(let k=0;k<=4;k++){const y=T+h*k/4;svg+='<line x1="'+L+'" y1="'+y+'" x2="'+(W-R)+'" y2="'+y+'" stroke="#e5edf7"/><text x="'+(L-6)+'" y="'+(y+3)+'" fill="#527da5" font-size="10" text-anchor="end">'+fmt.format(Math.round(maxC*(1-k/4)))+'</text><text x="'+(W-R+5)+'" y="'+(y+3)+'" fill="#14845d" font-size="10">'+f(maxE*(1-k/4))+'</text>';}
+    let segment=[];
+    const flush=()=>{if(segment.length>1)svg+='<polyline points="'+segment.map(p=>p.x.toFixed(1)+','+p.y.toFixed(1)).join(' ')+'" fill="none" stroke="#13a36d" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"/>';segment=[];};
+    const points=[];
     data.forEach((d,i)=>{
-      const x=L+(i+.5)*step,barH=d.containers/maxC*h,y=T+h-d.eff/maxE*h;
-      svg+='<rect x="'+(x-barW/2).toFixed(1)+'" y="'+(T+h-barH).toFixed(1)+'" width="'+barW.toFixed(1)+'" height="'+Math.max(0,barH).toFixed(1)+'" rx="2" fill="#86bceb"><title>'+safe(d.day)+'：'+d.containers+' 櫃</title></rect>';
-      if(i%labelStep===0||i===data.length-1)
-        svg+='<text x="'+x.toFixed(1)+'" y="'+(H-8)+'" fill="#72859c" text-anchor="middle" font-size="9">'+safe(d.day.slice(5).replace('-','/'))+'</text>';
-      points.push({x,y,eff:d.eff,day:d.day});
-    });
-    svg+='<polyline points="'+points.map(p=>p.x.toFixed(1)+','+p.y.toFixed(1)).join(' ')+'" fill="none" stroke="#13a36d" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"/>';
-    points.forEach(p=>{svg+='<circle cx="'+p.x.toFixed(1)+'" cy="'+p.y.toFixed(1)+'" r="2.6" fill="#12a16a" stroke="#fff" stroke-width=".8"><title>'+safe(p.day)+'：效率 '+f(p.eff)+'</title></circle>';});
-    host.innerHTML='<div class="p79pr-legend"><span><i></i>作業櫃數</span><span><i class="line"></i>效率（含 H/C）</span></div><div class="p79pr-chart">'+svg+'</svg></div>';
+      const x=L+(i+.5)*step,bh=d.containers/maxC*h;
+      const label=(i+1)+'月';
+      if(d.count)svg+='<rect x="'+(x-barW/2).toFixed(1)+'" y="'+(T+h-bh).toFixed(1)+'" width="'+barW+'" height="'+Math.max(d.containers===0?1:0,bh).toFixed(1)+'" rx="2" fill="#86bceb"><title>'+label+'：'+fmt.format(d.containers)+' 櫃｜H/C '+fmt.format(d.hc)+'｜'+hText(d.hours)+' 小時</title></rect>';
+      svg+='<text x="'+x.toFixed(1)+'" y="'+(H-9)+'" fill="#72859c" text-anchor="middle" font-size="10">'+label+'</text>';
+      if(d.eff===null){flush();return;}
+      const p={x,y:T+h-d.eff/maxE*h,eff:d.eff,label};segment.push(p);points.push(p);
+    });flush();
+    points.forEach(p=>{svg+='<circle cx="'+p.x.toFixed(1)+'" cy="'+p.y.toFixed(1)+'" r="3" fill="#12a16a" stroke="#fff" stroke-width=".8"><title>'+p.label+'：效率 '+f(p.eff)+'</title></circle>';});
+    host.innerHTML='<div class="p79pr-legend"><span><i></i>作業櫃數（左軸）</span><span><i class="line"></i>效率含 H/C（右軸）</span></div><div class="p79pr-chart">'+svg+'</svg></div>';
+  }
+  const hText=v=>n(v).toFixed(2);
+  function renderPersonalTrend(metric,code,force=false){
+    const group=document.getElementById('p79prTrendGroup'),person=document.getElementById('p79prTrendPerson'),host=document.getElementById('p79prDailyChart'),reload=document.getElementById('p79prTrendReload');
+    if(!group||!person||!host)return;
+    const status=document.getElementById('p79prTrendStatus');
+    const year=typeof getPort79Year==='function'?String(getPort79Year()):'',owner=typeof gcToken==='undefined'?'':String(gcToken||'');
+    put('p79prTrendYear',year?year+' 年（1～12月）':'所選年度');
+    const empty=(msg)=>{if(status)status.textContent=msg;host.innerHTML='<div class="p79pr-trend-empty">'+safe(msg)+'</div>';};
+    const freeze=(msg,loading=false)=>{group.disabled=true;person.disabled=true;if(reload)reload.disabled=loading;group.onchange=null;person.onchange=null;empty(msg);};
+    if(!owner||!/^20\d{2}$/.test(year)||typeof requireEfficiencyAccess!=='function'||!requireEfficiencyAccess()){annual.epoch++;annual.owner='';annual.year='';annual.rows=[];annual.state='idle';person.replaceChildren(new Option('請選擇人員',''));freeze('尚未取得年度資料查閱權限');return;}
+    if(annual.owner!==owner||annual.year!==year){annual.epoch++;annual.owner=owner;annual.year=year;annual.state='idle';annual.rows=[];annual.error='';annual.loadedAt=0;person.replaceChildren(new Option('請選擇人員',''));}
+    if(reload)reload.onclick=()=>renderPersonalTrend(metric,code,true);
+    if(annual.state!=='loading'&&(force||annual.state==='idle')){
+      const epoch=++annual.epoch;annual.state='loading';annual.rows=[];
+      freeze('正在讀取 '+year+' 年完整 WORKING REPORT…',true);
+      Promise.resolve().then(()=>apiGetQuick('gcGetData',{year},GC_FULL_READ_TIMEOUT_MS)).then(d=>{
+        if(annual.epoch!==epoch||String(gcToken||'')!==owner||String(getPort79Year())!==year||!requireEfficiencyAccess())return;
+        if(!d?.ok||!Array.isArray(d.records))throw Error('年度明細回傳不完整');
+        const source=d.records.filter(r=>r?.source==='working-report'&&String(r.workDate||'').startsWith(year+'-'));
+        // Reuse official version/duplicate handling before identifying people.
+        const masters=Array.isArray(d.shipMasters)?d.shipMasters:[];
+        annual.rows=typeof p79PruneVerifiedCorrectedVesselRecords==='function'?p79PruneVerifiedCorrectedVesselRecords(masters,source).records:source;
+        annual.state='ready';annual.loadedAt=Date.now();annual.error='';
+      }).catch(err=>{if(annual.epoch===epoch){annual.state='error';annual.error=String(err?.message||err);annual.rows=[];}}).finally(()=>{
+        if(annual.epoch!==epoch||String(gcToken||'')!==owner||String(getPort79Year())!==year)return;
+        if(typeof activeEfficiencyTabName==='function'&&activeEfficiencyTabName()!=='weekly')return;
+        renderPersonalTrend(metric,code);
+      });
+      return;
+    }
+    if(annual.state==='loading'){freeze('正在讀取 '+year+' 年完整 WORKING REPORT…',true);return;}
+    if(annual.state==='error'){freeze('年度資料讀取未完成，請按更新重新讀取。');return;}
+    if(reload)reload.disabled=false;
+    const source=canonicalOperationalRecords(annual.rows.filter(r=>!window.p79OrgScope||window.p79OrgScope.matches(r)));
+    if(!source.length){freeze('此年度尚無符合權限範圍的 WORKING REPORT 資料');return;}
+    ensureOperationScheduleGroups(source);
+    const view=p79VerifiedAqcReportView(source);
+    if(!view.verified){freeze('年度正式人員名冊尚待核對，暫不顯示個人效率');return;}
+    group.disabled=false;person.disabled=false;
+    const persons=view.persons||[],priorGroup=group.value,priorPerson=person.value,groups=['A','B','C','D','組長'];
+    if(persons.some(p=>!code(p.group)))groups.push('unverified');
+    group.replaceChildren(new Option('全部組別',''),...groups.map(g=>new Option(g==='unverified'?'組別待核對':groupLabel(g),g)));
+    group.value=groups.includes(priorGroup)?priorGroup:'';
+    const redraw=()=>{
+      const item=trendPeople(persons,code,group.value).find(x=>x.key===person.value);
+      if(!item){empty('此組別無符合的個人年度作業資料');return;}
+      const p=item.person,g=item.group==='unverified'?'組別待核對':groupLabel(item.group);
+      if(status)status.textContent=g+'｜'+p.name+'｜'+p.rows.length+' 筆｜依年度最近已核對組別分類'+(view.partial?'｜部分月份名冊待核對':'');
+      renderTrend(p.rows,metric,year,p.name);
+    };
+    const populate=preferred=>{
+      const list=trendPeople(persons,code,group.value);
+      person.replaceChildren(new Option('請選擇人員',''),...list.map(x=>new Option(x.person.name+(list.some(y=>y.key!==x.key&&y.person.name===x.person.name)&&x.person.empId?'（'+x.person.empId+'）':''),x.key)));
+      person.value=list.some(x=>x.key===preferred)?preferred:(list[0]?.key||'');
+      person.disabled=!list.length;redraw();
+    };
+    group.onchange=()=>populate(person.value);person.onchange=redraw;
+    populate(priorPerson);
   }
   function renderCompare(persons,groupCode){
     const host=document.getElementById('p79prCompareChart');if(!host)return;
@@ -120,7 +184,7 @@
     put('p79prHC',fmt.format(total.hc));
     put('p79prContainers',fmt.format(containers));
     put('p79prEff',eff===null?'—':f(eff));
-    renderTrend(original,metric,period);
+    renderPersonalTrend(metric,code);
     if(!rosterVerified){
       const groups=document.getElementById('p79prGroups');
       if(groups)groups.innerHTML='<div class="p79pr-group-alert" role="status">歷史 WORKING REPORT 作業量已正常顯示。正在核對當月正式排班 AQC 編組與在職人員，暫不顯示未經確認的名單。</div>';
@@ -135,7 +199,7 @@
     renderGroups(ps,code);renderCompare(ps,code);renderRanking(ps,code);
     if(fresh)fresh.textContent=(rosterSource==='schedule'?'已核對正式排班表 AQC ':'已核對人資在職 AQC ')+fmt.format(rosterCount)+' 人｜現職期間有作業 '+fmt.format(ps.length)+' 人｜WORKING REPORT 歷史資料 '+fmt.format(original.length)+' 筆'+(excludedRows?'｜已排除 '+fmt.format(excludedRows)+' 筆非現職或身分待核對紀錄，不列入現職人員名單（原始作業統計保留）':'');
   }
-  window.P79PersonnelReference={render};
+  window.P79PersonnelReference={render,monthlyTrendData,trendPeople};
   window.addEventListener('load',function(){
     if(document.querySelector('#view-weekly:not(.hidden)') && typeof window.renderWeeklyEfficiency==='function')
       window.renderWeeklyEfficiency();
