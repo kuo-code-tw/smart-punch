@@ -1138,7 +1138,7 @@ async function readAttendanceDatabase(targetSys='attendance',onProgress,readOpti
  const workerCount=window.chrome?.webview?.postMessage?2:1;
  const hashPattern=/^[A-Za-z0-9_-]{43}$/;
  async function pairDigest(pair){
-  const digest=async rows=>{const bytes=new Uint8Array(await window.crypto.subtle.digest('SHA-256',new TextEncoder().encode(monthRowCanonical(rows))));return btoa(String.fromCharCode(...bytes)).replace(/\\+/g,'-').replace(/\\//g,'_').replace(/=+$/,'');};
+  const digest=async rows=>{const bytes=new Uint8Array(await window.crypto.subtle.digest('SHA-256',new TextEncoder().encode(monthRowCanonical(rows))));return btoa(String.fromCharCode(...bytes)).replace(/\+/g,'-').replace(/\//g,'_').replace(/=+$/,'');};
   return {history:await digest(pair.history),direct:await digest(pair.direct)};
  }
  const samePair=(a,b)=>!!a&&!!b&&a.history===b.history&&a.direct===b.direct;
