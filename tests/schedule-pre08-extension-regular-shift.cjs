@@ -1,4 +1,5 @@
 'use strict';
+const {displayDependencies}=require('./helpers/schedule-functions.cjs');
 // Huang Xin-Xing pattern: 11/07 extension 04–08 remains on the 7th,
 // 11/08 03:38–15:53 spans extension 04–08 and regular 08–16.
 const assert=require('node:assert/strict'),fs=require('node:fs'),vm=require('node:vm');
@@ -55,7 +56,7 @@ vm.runInContext(html.slice(confirmStart,confirmEnd),env);
 const resolveStart=html.indexOf('    function p79ScheduleDisplayDay(');
 const resolveEnd=html.indexOf('    // On-demand full staff check',resolveStart);
 assert(resolveStart>=0&&resolveEnd>resolveStart);
-vm.runInContext(html.slice(resolveStart,resolveEnd),env);
+vm.runInContext(displayDependencies(html)+'\n'+html.slice(resolveStart,resolveEnd),env);
 const evidence={complete:true,actualShifts:{['E1|'+date8]:'早'},
  actualWorkedMinutes:{['E1|'+date8]:735}};
 const context={automaticRestMeta:{},restBalance:{ledger:[]},attendanceEvidence:evidence,
@@ -75,7 +76,9 @@ assert(html.includes("const showMainShiftSelection=!visibleSubstituteLabel||earl
  'when both exist, early main shift stays selected in the day dropdown');
 assert(html.includes('earlyExtensionWithRegularShift?')&&html.includes('延04-08</span>'),
  'the filed overtime is visibly shown as a second line');
-assert(html.includes('row[String(d)]=selected.visibleCode'),
+assert.equal(env.p79ScheduleExportCellCode(d8,true),'早＋延04-08');
+assert.equal(env.p79ScheduleExportCellCode(d8,false),'早');
+assert(html.includes('row[String(d)]=p79ScheduleExportCellCode(selected,showOvertime)'),
  'Excel uses the same both-interval day code');
 
 // Unconfirmed/revoked/moved reports cannot create a second overtime label.

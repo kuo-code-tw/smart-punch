@@ -1,4 +1,5 @@
 'use strict';
+const {displayDependencies}=require('./helpers/schedule-functions.cjs');
 const fs=require('node:fs'),vm=require('node:vm'),assert=require('node:assert/strict');
 const html=fs.readFileSync('schedule/index.html','utf8');
 const getFunction=(name)=>{
@@ -42,7 +43,7 @@ const mock={
  monthlyScheduleMeta:{[id]:{[day]:{}}}
 };
 const context=vm.createContext(mock);
-vm.runInContext(noPunchCode+'\n'+displayCode,context);
+vm.runInContext(displayDependencies(html)+'\n'+noPunchCode+'\n'+displayCode,context);
 const emp={id,name:'測試',role:'AQC'};
 const get=()=>{
  mock.monthlyScheduleData[id][day]=shift;
@@ -67,7 +68,9 @@ assert.match(html,/const noPunchRest=\(!hasOfficialOvertimeReport\|\|verifiedNoW
  'formal overtime is protected until its zero-punch status is verified');
 assert.match(html,/p79ScheduleNoPunchRest\(emp.id,dayStr,rosterShift/,
  'screen still invokes the shared no-card resolution');
-assert.match(html,/row\[String\(d\)\]=selected\.visibleCode/,'Excel uses exactly the same resolved day code');
+assert.equal(context.p79ScheduleExportCellCode(get(),true),get().visibleCode);
+assert.equal(context.p79ScheduleExportCellCode({visibleCode:'打卡待核'},true),'打卡待核');
+assert.match(html,/row\[String\(d\)\]=p79ScheduleExportCellCode\(selected,showOvertime\)/,'Excel uses exactly the same resolved day code');
 const scripts=[...html.matchAll(/<script\b[^>]*>([\s\S]*?)<\/script>/gi)].map(m=>m[1]).filter(Boolean);
 scripts.forEach(code=>new vm.Script(code));
 console.log('PASS: 10/31 no-punch rest, real punches, single-sided, unverified, official holidays, approved leave, overtime precedence, ongoing night shift, counts and export');

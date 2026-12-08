@@ -11,8 +11,8 @@
 
 ## 排班共同依賴複驗
 
-- 11 支腳本原先都因缺少同一個排班正式函式而提前中止。補載實際正式函式後，3 支通過專項驗收（不修改正式排班邏輯）。
-- 其餘 8 支暫不改斷言：3 支卡在 Excel 匯出契約、2 支缺少休假統計依賴、1 支卡在考勤與原排衝突提示、1 支卡在例休國稽核筆數、1 支卡在單筆打卡待核與原休假標記。逐項比對業務規則後再修。
+- 11 支腳本原先都因缺少同一個排班正式函式而提前中止。補載實際正式函式後，6 支通過專項驗收（不修改正式排班邏輯）。
+- 其中 3 支改為執行正式 Excel 匯出轉換，驗證同樣的顯示與隱藏加班選項。其餘 5 支暫不改斷言：2 支缺少休假統計依賴、1 支卡在考勤與原排衝突提示、1 支卡在例休國稽核筆數、1 支卡在單筆打卡待核與原休假標記。逐項比對業務規則後再修。
 
 ## 優先排查的共同錯誤
 
@@ -70,13 +70,13 @@
 - [`schedule-emergency-no-mass-rest.cjs`](../tests/schedule-emergency-no-mass-rest.cjs)：缺少測試執行環境名稱：`p79SpecialAttendanceDecision`；已補齊正式共用函式並通過專項
 - [`schedule-export-special-days.cjs`](../tests/schedule-export-special-days.cjs)：斷言失敗；待排查
 - [`schedule-manual-start-guard.cjs`](../tests/schedule-manual-start-guard.cjs)：其他錯誤或逾時；待排查
-- [`schedule-navigation-punch-loading.cjs`](../tests/schedule-navigation-punch-loading.cjs)：缺少測試執行環境名稱：`p79SpecialAttendanceDecision`；待排查
+- [`schedule-navigation-punch-loading.cjs`](../tests/schedule-navigation-punch-loading.cjs)：缺少測試執行環境名稱：`p79SpecialAttendanceDecision`；已用正式匯出轉換驗證並通過專項
 - [`schedule-night-work-date.cjs`](../tests/schedule-night-work-date.cjs)：缺少測試執行環境名稱：`p79ScheduleAttendanceHasSynced`；待排查
-- [`schedule-no-punch-rest-display.cjs`](../tests/schedule-no-punch-rest-display.cjs)：缺少測試執行環境名稱：`p79SpecialAttendanceDecision`；待排查
+- [`schedule-no-punch-rest-display.cjs`](../tests/schedule-no-punch-rest-display.cjs)：缺少測試執行環境名稱：`p79SpecialAttendanceDecision`；已用正式匯出轉換驗證並通過專項
 - [`schedule-no-punch-rest.cjs`](../tests/schedule-no-punch-rest.cjs)：其他錯誤或逾時；待排查
 - [`schedule-november-early-month-no-punch.cjs`](../tests/schedule-november-early-month-no-punch.cjs)：缺少測試執行環境名稱：`p79SpecialNightDisplayCode`；待排查
 - [`schedule-null-meta-manual-refresh.cjs`](../tests/schedule-null-meta-manual-refresh.cjs)：斷言失敗；待排查
-- [`schedule-pre08-extension-regular-shift.cjs`](../tests/schedule-pre08-extension-regular-shift.cjs)：缺少測試執行環境名稱：`p79SpecialAttendanceDecision`；待排查
+- [`schedule-pre08-extension-regular-shift.cjs`](../tests/schedule-pre08-extension-regular-shift.cjs)：缺少測試執行環境名稱：`p79SpecialAttendanceDecision`；已用正式匯出轉換驗證並通過專項
 - [`schedule-punch-restore.cjs`](../tests/schedule-punch-restore.cjs)：斷言失敗；待排查
 - [`schedule-rest-full-staff-audit.cjs`](../tests/schedule-rest-full-staff-audit.cjs)：斷言失敗；待排查
 - [`schedule-rest-national-from-rest.cjs`](../tests/schedule-rest-national-from-rest.cjs)：缺少測試執行環境名稱：`p79EmploymentEndDate`；待排查
