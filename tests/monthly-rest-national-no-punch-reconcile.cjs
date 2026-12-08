@@ -1,3 +1,4 @@
+const {displayDependencies,quotaDependencies}=require('./helpers/schedule-functions.cjs');
 // Reproduce the reported 2026-10 例4 / 休6 / 國1 mismatch:
 // ten raw 休 days plus a cloud-checked, no-punch work shift shown as 休.
 // All categories must share the same allocator and the same overtime ledger.
@@ -21,8 +22,8 @@ for(const emp of people){
 }
 const c={window:null,Date,Intl,Set,Map,Array,Math,Object,String,Number,JSON,console,
  employees:people,monthlyScheduleData,monthlyScheduleMeta,
- p79TyphoonDates:()=>[],p79EmploymentStartDate:()=>'',p79EmployeeDateEligible:()=>true,
- approvedLeaveForEmployee:()=>null,p79LeaveCoverOnDay:()=>[],
+ p79TyphoonDates:()=>[],
+ approvedLeaveRecordsOnDate:()=>[],approvedLeaveForEmployee:()=>null,p79LeaveCoverOnDay:()=>[],
  p79MonthlyRestContext:{employmentStart:()=>''},
  p79ScheduleRestClient:()=>({status:()=>({evidence})}),
  p79CoverageShift:()=>'',p79SubstituteShiftLabel:()=>'',p79ScheduleSpecialNoPunchCode:()=> '',
@@ -38,6 +39,8 @@ const extract=name=>{
  const i=html.indexOf('    function '+name+'('),j=html.indexOf('\n    }',i);
  a(i>=0&&j>i,'missing real '+name);return html.slice(i,j+6);
 };
+for(const name of ['p79ScheduleEmploymentDate','p79EmploymentStartDate','p79EmploymentEndDate','p79EmployeeDateEligible','p79ScheduleRestLeaveDates'])vm.runInContext(extract(name),c);
+vm.runInContext(displayDependencies(html)+'\n'+quotaDependencies(fs.readFileSync('assets/port79-rest-allocation.js','utf8')),c);
 for(const name of ['p79ScheduleHasVerifiedPunch','p79RestAutomaticExcludedDates','p79RestAutomaticPlan',
  'p79AutomaticRestMetadata','p79VisibleRestKind','p79ScheduleDisplayContext',
  'p79ScheduleDisplayDay','p79VisibleRestDayAudit','p79DailyRestCount',

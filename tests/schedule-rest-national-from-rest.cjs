@@ -1,3 +1,4 @@
+const {displayDependencies,quotaDependencies}=require('./helpers/schedule-functions.cjs');
 const fs=require('fs'),vm=require('vm'),a=require('node:assert/strict');
 const html=fs.readFileSync('schedule/index.html','utf8');
 const extract=n=>{
@@ -10,12 +11,14 @@ const employees=Array.from({length:83},(_,i)=>({id:'E'+i,name:'員工'+i,role:i%
 const monthlyScheduleData={},monthlyScheduleMeta={};
 const c={window:null,Date,Set,Map,Array,Math,Object,String,Number,JSON,
  employees,monthlyScheduleData,monthlyScheduleMeta,
- p79TyphoonDates:()=>[typhoon],p79EmploymentStartDate:()=>'',p79EmployeeDateEligible:()=>true,
- approvedLeaveForEmployee:()=>null,p79LeaveCoverOnDay:()=>[]};
+ p79TyphoonDates:()=>[typhoon],
+ approvedLeaveRecordsOnDate:()=>[],approvedLeaveForEmployee:()=>null,p79LeaveCoverOnDay:()=>[]};
 c.window=c;c.P79SpecialOvertime={electionDates:()=>[]};
 c.p79ScheduleRestClient=()=>({status:()=>({evidence:{complete:false,days:{}}})});
 vm.createContext(c);
 vm.runInContext(fs.readFileSync('assets/port79-rest-allocation.js','utf8'),c);
+for(const name of ['p79ScheduleEmploymentDate','p79EmploymentStartDate','p79EmploymentEndDate','p79EmployeeDateEligible','p79ScheduleRestLeaveDates'])vm.runInContext(extract(name),c);
+vm.runInContext(displayDependencies(html)+'\n'+quotaDependencies(fs.readFileSync('assets/port79-rest-allocation.js','utf8')),c);
 for(const name of ['p79ScheduleHasVerifiedPunch','p79RestAutomaticExcludedDates','p79RestAutomaticPlan'])vm.runInContext(extract(name),c);
 for(let i=0;i<employees.length;i++){
  const id=employees[i].id;

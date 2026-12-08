@@ -1,3 +1,4 @@
+const {displayDependencies,quotaDependencies}=require('./helpers/schedule-functions.cjs');
 // Regression: incomplete roster annotations are not formal/pending overtime reports.
 // All employees are checked; no cloud record is mutated by this test.
 const fs=require('node:fs'),vm=require('node:vm'),assert=require('node:assert/strict');
@@ -8,8 +9,8 @@ const people=Array.from({length:83},(_,i)=>({id:'E'+i,empId:'E'+i,name:'員工'+
 const restDays=[1,4,7,10,13,16,19,22,23,25,28];
 const c={
  console,employees:people,monthlyScheduleData:{},monthlyScheduleMeta:{},
- p79TyphoonDates:()=>[typhoon],p79EmploymentStartDate:()=>'',p79EmployeeDateEligible:()=>true,
- approvedLeaveForEmployee:()=>null,p79LeaveCoverOnDay:()=>[],
+ p79TyphoonDates:()=>[typhoon],
+ approvedLeaveRecordsOnDate:()=>[],approvedLeaveForEmployee:()=>null,p79LeaveCoverOnDay:()=>[],
  p79MonthlyRestContext:{employmentStart:()=>''},
  P79SpecialOvertime:{electionDates:()=>[]},
  P79RestAttendance:{
@@ -27,6 +28,8 @@ const extract=n=>{
  const i=html.indexOf('    function '+n+'('),j=html.indexOf('\n    }',i);
  assert(i>=0&&j>i,'missing function '+n);return html.slice(i,j+6);
 };
+for(const n of ['p79ScheduleEmploymentDate','p79EmploymentStartDate','p79EmploymentEndDate','p79EmployeeDateEligible','p79ScheduleRestLeaveDates'])vm.runInContext(extract(n),c);
+vm.runInContext(displayDependencies(html)+'\n'+quotaDependencies(fs.readFileSync('assets/port79-rest-allocation.js','utf8')),c);
 for(const n of ['p79CompactOvertimeCode','p79OvertimePeriodLabel','p79SubstituteShiftLabel',
  'p79ConfirmedOvertimeReport','p79ConfirmedRestOvertime','p79ScheduleConfirmedOvertime',
  'p79RestAutomaticExcludedDates','p79RestAutomaticPlan','p79ScheduleHasVerifiedPunch','p79VisibleRestKind',
