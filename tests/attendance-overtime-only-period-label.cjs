@@ -53,6 +53,9 @@ p=plan(report({normalStart:'',overtimeStart:'24'}));
 assert.equal(c.p79AttendanceOvertimeOnlyCode(p),'延16-04','missing normal shift evidence refuses auto relabel');
 p=plan(report({overtimeStart:'24',overtimeEnd:'25'}));
 assert.equal(c.p79AttendanceOvertimeOnlyCode(p),'延16-04','invalid time refuses auto relabel');
+c.p79AttendanceReportedOvertime=()=>({label:'代08-12',minutes:240,report:null,pending:true});
+const pendingCell=c.attendanceRowOvertimeText({empId:'CHEN'},{token:'T'});
+assert.doesNotMatch(pendingCell,/代08-12|已申報/,'pending coverage never appears as a saved overtime code');
 for(const script of html.matchAll(/<script\b([^>]*)>([\s\S]*?)<\/script>/gi))
  if(!/\bsrc=|application\/json|importmap/.test(script[1])&&script[2].trim())new vm.Script(script[2]);
 console.log('PASS attendance display: Chen 16-24 normal + 24-04 overtime, Huang 04-08, valid 4h labels, original codes and payroll data untouched.');

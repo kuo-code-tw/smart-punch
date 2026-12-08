@@ -16001,9 +16001,22 @@ function getManualPairRecordAnchor(record) {
             const report=activeReport(reportDate)?reportMeta.overtimeReport:null;
             const cover=(state.covers||[]).find(a=>date>=a.startDate && date<=a.endDate && (a.workerIds||[]).some(x=>String(x).trim().toUpperCase()===id));
             const substitute=!!cover || !!report&&(!!reportMeta.forEmpId||reportMeta.type==='substitute');
-            // Quota allocation and legacy overtime flags are not saved declarations.
-            // Only an active saved overtime report may display a code in the overtime column. Leave-cover arrangements alone are not overtime.
-            if(!report)return null;
+            // Keep a verified two-worker arrangement available as a pending
+            // candidate. The overtime cell below only renders saved reports.
+            if(!report){
+                if(cover?.mode!=='two'||!cover.leaveEmpId||meta.overtimeReport||meta.overtimeExcluded)return null;
+                const workers=(cover.workerIds||[]).map(value=>String(value||'').trim().toUpperCase());
+                if(workers.length!==2||workers.some(worker=>!worker)||new Set(workers).size!==2)return null;
+                const workerIndex=workers.indexOf(id);
+                const targets=p79AttendanceRosterRows(state,cover.leaveEmpId,view);
+                if(workerIndex<0||targets.length!==1)return null;
+                const targetShift=targets[0].schedule?.[date];
+                const halves={早:['08-12','12-16'],中:['16-20','20-24'],晚:['24-04','04-08']};
+                const period=cover.periodMode==='same-day'
+                    ?['16-20','20-24'][workerIndex]
+                    :halves[targetShift]?.[workerIndex];
+                return period?{label:'代'+period,minutes:240,report:null,pending:true}:null;
+            }
             const extension=(reportMeta.overtimeReports||[]).find(part=>part?.id&&
                 part.id===report.mixedOvertimeExtensionId&&part.mixedOvertimeOriginalId===report.id);
             const isRevoked=extension&&(reportMeta.overtimeRevocations||[]).some(a=>
@@ -16018,12 +16031,7 @@ function getManualPairRecordAnchor(record) {
             const ranges={早:['08:00','16:00'],中:['16:00','00:00'],晚:['00:00','08:00']};
             const target=state.rows.find(r=>String(r.empId||'').trim().toUpperCase()===String(cover?.leaveEmpId||meta.forEmpId||'').trim().toUpperCase())?.schedule||{};
             const shift=ranges[roster[date]]?roster[date]:target[date];
-            let times=report?.overtimeStart&&report?.overtimeEnd?[report.overtimeStart,report.overtimeEnd]:meta.overtimeStart && meta.overtimeEnd?[meta.overtimeStart,meta.overtimeEnd]:ranges[shift];
-            if(cover?.mode==='two' && !meta.overtimeStart && !report && times){
-                const index=cover.workerIds.findIndex(x=>String(x).trim().toUpperCase()===id);
-                const halves={早:[['08:00','12:00'],['12:00','16:00']],中:[['16:00','20:00'],['20:00','00:00']],晚:[['00:00','04:00'],['04:00','08:00']]};
-                times=halves[shift]?.[index===1?1:0];
-            }
+            const times=report?.overtimeStart&&report?.overtimeEnd?[report.overtimeStart,report.overtimeEnd]:meta.overtimeStart && meta.overtimeEnd?[meta.overtimeStart,meta.overtimeEnd]:ranges[shift];
             const category=substitute?'代':report?.category||meta.overtimeReport?.category||(meta.restQuotaOvertime?meta.restCategory:'加');
             if(!times)return {label:category+'班',minutes:null,report};
             const minutes=t=>{const m=String(t).match(/^(\d{1,2})(?::(\d{2}))?$/);return m?Number(m[1])*60+Number(m[2]||0):NaN;};
@@ -16081,7 +16089,7 @@ function getManualPairRecordAnchor(record) {
             const token=view?.token||getAttendanceEmployeeMasterToken();
             const states=months.map(key=>p79AttendanceOvertimeMonths.get(key)).filter(state=>state?.ready&&state.token===token);
             const plans=states.map(state=>p79AttendanceReportedOvertime(row,state,view));
-            const planned=plans.find(value=>value?.report)||plans.find(Boolean)||null;
+            const planned=plans.find(value=>value?.report)||null;
             const estimate=Number.isFinite(actual)&&actual>0?actual:0;
             const escapeText=value=>String(value??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
             // 沒有雲端加班代碼時，仍辨識真正打卡超時，不將未申報視為已申報。
