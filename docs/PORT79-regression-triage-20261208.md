@@ -54,6 +54,13 @@
 - 本輪最後一次完整回歸在已提交 Git 樹 `13c09c40958fca5630306d6ea273ed71fc0b1032` 實跑 654 支，498 通過、156 失敗（Node.js v24.22.3、每支 30 秒）。較交接時 491/654 增加 7 支。逐檔比對雙人代班修正前的 497/654，本次新增通過 `attendance-overtime-phantom.cjs`，無新增失敗。版型測試依賴 Git HEAD，使用相同已提交 Git 樹重跑通過。
 - 下批可從 `aqc-dashboard-live-headcount.cjs`、`aqc-schedule-roster-hr-outage.cjs` 接續。已重現兩支缺少測試登入狀態 `gcToken`。本輪的專項、完整回歸及寫回紀錄均已完成，未執行下一批。正式 GAS、正式資料與部署未操作。
 
+
+- Nana AQC 登入夾具，提交 `a869eb5038744fcb57bf269fe1fdbfaf165378b3`。只在 Node VM 提供合成登入識別、名冊擁有者與合成排班快照，保留兩支的全部原斷言。實跑 `node tests/aqc-dashboard-live-headcount.cjs` 與 `node tests/aqc-schedule-roster-hr-outage.cjs`，兩支都越過 `gcToken` 錯誤，但仍各有第一個提示文字斷言失敗。前者預期「正在讀取當月正式排班編組」，實際「正在自動核對人資及當月正式排班員工名冊」。後者已先通過排班備援人數 2，舊提示預期「正式排班表」，實際「依當月正式排班員工主檔」。待確認是否調整歷史文字契約，後續斷言未宣稱通過。
+- Nana 跨日重複打卡整理，提交 `d1478653d4bd1d502b8d7bacb2f9b0b8436e4c2e`。補齊測試的進度狀態與模擬畫面回呼，原有確認刪除、取消、排隊、身分與待同步斷言通過。實跑 `node tests/attendance-single-pair-cleanup.cjs`。
+- Nana 工時快取與隔離整合副本，提交 `7aaec0a645caadaa1e7ba809d364716073becdcf`。載入正式的無損合併及核算月份函式，補足模擬版本狀態，將 integration-test 快取副本同步到目前分支的正式資產位元組。實跑 `node tests/workhours-verified-cache.cjs`（33 案例）、`node tests/management-production-wiring.cjs`、`node tests/management-stage-navigation.cjs`，三支通過。
+- 本輪完整回歸 654 支，502 通過、152 未通過（Node.js v24.22.3，每支 30 秒上限）。依上一輪清單逐支比對，新增通過上述重複打卡整理及工時快取三支，無新增失敗。
+- 可接續 `schedule-screen-export-parity.cjs`。補入 Node 的 `performance` 後，下一個缺失是測試夾具的 `p79ScheduleLeavePolicy`。另一個獨立項目是 `attendance-month-partial-pull.cjs`，缺少正式 `p79MonthWriteBusy` 依賴。這兩支未納入通過數。
+
 ## 第一批已開始修復
 
 - 背景同步若拿不到雲端版本，只能顯示「版本待核對」並保留快取，不得顯示完成；單一系統下載也同樣適用。已重現並通過專項。有異動才抓明細的考勤續傳專項也通過。
@@ -300,7 +307,7 @@
 - [`personnel-trend-and-excel.cjs`](../tests/personnel-trend-and-excel.cjs)：型別／讀取錯誤；待排查
 
 
-## 本輪完整回歸尚未通過清單（156 支）
+## 本輪完整回歸尚未通過清單（152 支）
 
 - [`approved-leave-chart.cjs`](../tests/approved-leave-chart.cjs)
 - [`aqc-compact-overview.cjs`](../tests/aqc-compact-overview.cjs)
@@ -324,7 +331,6 @@
 - [`attendance-review-fresh-gas.cjs`](../tests/attendance-review-fresh-gas.cjs)
 - [`attendance-roster-group.cjs`](../tests/attendance-roster-group.cjs)
 - [`attendance-shift-assessment.cjs`](../tests/attendance-shift-assessment.cjs)
-- [`attendance-single-pair-cleanup.cjs`](../tests/attendance-single-pair-cleanup.cjs)
 - [`attendance-time-integrity.cjs`](../tests/attendance-time-integrity.cjs)
 - [`attendance-transient-recovery.cjs`](../tests/attendance-transient-recovery.cjs)
 - [`cache-attendance-download.cjs`](../tests/cache-attendance-download.cjs)
@@ -355,8 +361,6 @@
 - [`leave-readonly-no-cover-save.cjs`](../tests/leave-readonly-no-cover-save.cjs)
 - [`leave-saved-cover-overtime-period.cjs`](../tests/leave-saved-cover-overtime-period.cjs)
 - [`leave-unified-smart-picker.cjs`](../tests/leave-unified-smart-picker.cjs)
-- [`management-production-wiring.cjs`](../tests/management-production-wiring.cjs)
-- [`management-stage-navigation.cjs`](../tests/management-stage-navigation.cjs)
 - [`monthly-report-batch.cjs`](../tests/monthly-report-batch.cjs)
 - [`monthly-report-checkbox-state.cjs`](../tests/monthly-report-checkbox-state.cjs)
 - [`monthly-rest-approved-dashboard.cjs`](../tests/monthly-rest-approved-dashboard.cjs)
@@ -454,7 +458,6 @@
 - [`workhours-no-spurious-refresh.cjs`](../tests/workhours-no-spurious-refresh.cjs)
 - [`workhours-overtime-department-summary.cjs`](../tests/workhours-overtime-department-summary.cjs)
 - [`workhours-rest-all-roles.cjs`](../tests/workhours-rest-all-roles.cjs)
-- [`workhours-verified-cache.cjs`](../tests/workhours-verified-cache.cjs)
 - [`yard-dashboard-module.cjs`](../tests/yard-dashboard-module.cjs)
 - [`yard-drag-drop.cjs`](../tests/yard-drag-drop.cjs)
 - [`yard-home-manual-capacity.cjs`](../tests/yard-home-manual-capacity.cjs)
