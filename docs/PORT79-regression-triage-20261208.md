@@ -1,5 +1,7 @@
 # PORT79 完整回歸修復清單
 
+最新完整回歸：`f7b7085` 在乾淨 Git worktree 實跑 654 支，472 支通過、182 支失敗。相比 `1e7e93f`，少 10 支失敗、無新增失敗。8 支排班腳本已補齊正式共用函式；背景進度及 Windows 下載連結腳本也在最新完整回歸通過。下列保留原 192 支作追蹤基準，已複驗項目有標記。
+
 基準：`1e7e93f`；同一測試分支重跑 654 支 Node.js 測試，462 支通過、192 支失敗。每一列是一支失敗腳本，不等於一個獨立缺陷。
 
 只在修正分支工作。禁止合併到 main、部署 Pages／Windows／GAS、讀寫正式考勤或清除既有快取。背景同步先處理最新有異動月份；不重抓一致的月份，不下載已驗證的未來空月份。
@@ -196,7 +198,7 @@
 - [`native-cloud-background-navigation.cjs`](../tests/native-cloud-background-navigation.cjs)：缺少測試執行環境名稱：`window`；待排查
 - [`native-cloud-batch-stall.cjs`](../tests/native-cloud-batch-stall.cjs)：缺少測試執行環境名稱：`window`；待排查
 - [`windows-cache-incremental-resume.cjs`](../tests/windows-cache-incremental-resume.cjs)：缺少測試執行環境名稱：`window`；待排查
-- [`windows-download-link.cjs`](../tests/windows-download-link.cjs)：斷言失敗；待排查
+- [`windows-download-link.cjs`](../tests/windows-download-link.cjs)：斷言失敗；最新全量回歸通過，未單獨確認根因
 
 ### 共用及其他（14）
 
