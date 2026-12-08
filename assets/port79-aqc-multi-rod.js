@@ -55,7 +55,7 @@
   section.innerHTML=[
   '<div class="card p-2 space-y-2">',
   '<div id="multiRodToolbarScroll" class="overflow-x-auto" role="region" aria-label="AQC 單行工具列" tabindex="0"><div id="multiRodToolbar" class="flex w-full min-w-max items-center gap-2 whitespace-nowrap">',
-  '<h2 class="shrink-0 text-sm font-bold text-slate-900">⚓ AQC 多桿作業管理</h2>',
+  '<h2 class="shrink-0 text-sm font-bold text-slate-900">⚓ AQC 協同作業</h2>',
   '<label class="flex shrink-0 items-center gap-1 text-xs font-medium">日期<input id="multiRodDate" type="date" class="border rounded-md px-1.5 py-1 text-xs w-[128px] h-8"></label>',
   '<label class="flex shrink-0 items-center gap-1 text-xs font-medium">最低桿數<input id="multiRodMin" type="number" min="1" step="1" value="4" class="border rounded-md px-1.5 py-1 text-xs w-[48px] h-8"></label>',
   '<label class="flex shrink-0 items-center gap-1 text-xs font-medium">顯示<select id="multiRodMode" class="border rounded-md px-1.5 py-1 text-xs w-[98px] h-8"><option value="day">指定日期</option><option value="month">整個月份</option><option value="all">全部紀錄</option></select></label>',

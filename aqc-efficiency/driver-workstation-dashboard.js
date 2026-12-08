@@ -123,7 +123,7 @@
     if (section.firstElementChild) section.firstElementChild.classList.add('p79driver-old-heading');
     var head = document.createElement('header');
     head.className = 'p79driver-header'; head.setAttribute('data-p79driver-head', '');
-    head.innerHTML = '<div class="p79driver-title"><span class="p79driver-ship" aria-hidden="true">⚓</span><div><h2>司機作業統計</h2><p>船舶作業工作台 <b>｜</b> WORKING REPORT <b>｜</b> AQC 作業明細</p></div></div>' +
+    head.innerHTML = '<div class="p79driver-title"><span class="p79driver-ship" aria-hidden="true">⚓</span><div><h2>司機作業分析</h2><p>船舶作業工作台 <b>｜</b> WORKING REPORT <b>｜</b> AQC 作業明細</p></div></div>' +
       '<div class="p79driver-head-status" id="p79driverHeadStatus" role="status">資料核對中</div>';
     section.insertBefore(head, card);
     var toolbar = card.firstElementChild;

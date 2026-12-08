@@ -786,31 +786,31 @@ html[data-p79-home-vessel-import="1"] #p79WorkspaceTopbar{display:none!important
   </div>
   <section id="efficiencyMainTabs" class="card p-3 sm:p-4">
     <div class="p79-efficiency-tab-scroll flex flex-nowrap overflow-x-auto gap-2 items-center">
-      <button class="tab active btn bg-slate-100" data-tab="dashboard" onclick="switchTab('dashboard',this)">📊 碼頭船舶作業管理</button>
-      <button class="tab btn bg-slate-100" data-tab="compare" onclick="switchTab('compare',this)">🧭 碼頭航線管理</button>
-      <button class="tab btn bg-slate-100" data-tab="terminal" onclick="switchTab('terminal',this)">🏗️ 碼頭營運統計</button>
-      <button class="tab btn bg-slate-100" data-tab="yard" onclick="switchTab('yard',this)">▥ 碼頭儲量管理</button>
-      <button class="tab btn bg-emerald-50 text-emerald-800" data-tab="gate" onclick="switchTab('gate',this)">🚛 碼頭進出站管理</button>
-      <button class="tab btn bg-slate-100" data-tab="multi-rod" onclick="switchTab('multi-rod',this)">⚓ AQC 多桿作業</button>
-      <button class="tab btn bg-slate-100" data-tab="personstats" onclick="switchTab('personstats',this)">📝 司機作業</button>
-      <button class="tab btn bg-slate-100" data-tab="weekly" onclick="switchTab('weekly',this)">👥 人員統計</button>
-      <button class="tab btn bg-slate-100" data-tab="dispatch" onclick="switchTab('dispatch',this)">⚖️ 人員調度與月均效率</button>
+      <button class="tab active btn bg-slate-100" data-tab="dashboard" onclick="switchTab('dashboard',this)">📊 船舶作業管理</button>
+      <button class="tab btn bg-slate-100" data-tab="compare" onclick="switchTab('compare',this)">🧭 航線營運管理</button>
+      <button class="tab btn bg-slate-100" data-tab="terminal" onclick="switchTab('terminal',this)">🏗️ 碼頭營運分析</button>
+      <button class="tab btn bg-slate-100" data-tab="yard" onclick="switchTab('yard',this)">▥ 櫃場儲量管理</button>
+      <button class="tab btn bg-emerald-50 text-emerald-800" data-tab="gate" onclick="switchTab('gate',this)">🚛 貨櫃進出站管理</button>
+      <button class="tab btn bg-slate-100" data-tab="multi-rod" onclick="switchTab('multi-rod',this)">⚓ AQC 協同作業</button>
+      <button class="tab btn bg-slate-100" data-tab="personstats" onclick="switchTab('personstats',this)">📝 司機作業分析</button>
+      <button class="tab btn bg-slate-100" data-tab="weekly" onclick="switchTab('weekly',this)">👥 人員績效分析</button>
+      <button class="tab btn bg-slate-100" data-tab="dispatch" onclick="switchTab('dispatch',this)">⚖️ 人力調度與效率最佳化</button>
     </div>
     <label class="p79-efficiency-tab-year" for="efficiencySharedYear">年份 <select id="efficiencySharedYear" aria-label="效率系統年份" class="port79-year-select" onchange="setPort79Year(this.value)"></select></label>
   </section>
 
-  <section id="view-yard" class="hidden space-y-3" aria-label="碼頭儲量管理">
-    <iframe id="p79YardDashboardFrame" title="碼頭儲量管理：場存、使用率、冷凍插座及Long-Stay"
+  <section id="view-yard" class="hidden space-y-3" aria-label="櫃場儲量管理">
+    <iframe id="p79YardDashboardFrame" title="櫃場儲量管理：場存、使用率、冷凍插座及Long-Stay"
       class="w-full" loading="lazy"
       style="display:block;width:100%;height:1000px;min-height:740px;border:0;background:transparent"
-      data-src="../yard-dashboard/?embed=1&v=20261113-yard-home-size-cards-v1-excel-a1-v2"></iframe>
+      data-src="../yard-dashboard/?embed=1&v=20261208-menu-names-v1"></iframe>
   </section>
 
-  <section id="view-gate" class="hidden space-y-3" aria-label="碼頭進出站管理（日／月／年）">
-    <iframe id="p79GateDashboardFrame" title="碼頭進出站管理：空重櫃、每日每月每年統計"
+  <section id="view-gate" class="hidden space-y-3" aria-label="貨櫃進出站管理（日／月／年）">
+    <iframe id="p79GateDashboardFrame" title="貨櫃進出站管理：空重櫃、每日每月每年統計"
       class="p79-gate-redesign-frame w-full" loading="eager"
       style="display:block;width:100%;height:900px;min-height:840px;border:0;background:transparent"
-      data-src="../gate-dashboard/?embed=1&v=20261111-official-redesign-v3"></iframe>
+      data-src="../gate-dashboard/?embed=1&v=20261208-menu-names-v1"></iframe>
     <details id="p79GateImportDisclosure" class="p79-gate-import-fold">
       <summary>📥 匯入／更新 Gate Excel <small>展開上傳檔案、逐日核對與儲存到正式資料庫</small></summary>
       <iframe id="p79GateImportFrame" title="Gate Excel 匯入與歷史資料管理"
@@ -820,7 +820,7 @@ html[data-p79-home-vessel-import="1"] #p79WorkspaceTopbar{display:none!important
     </details>
   </section>
 
-  <section id="view-dashboard" class="space-y-4">
+  <section id="view-dashboard" class="space-y-4" aria-label="船舶作業管理">
 
     <div id="p79EfficiencyKpis" class="grid grid-cols-2 lg:grid-cols-4 gap-3">
       <div class="card p-4"><div class="text-xs text-slate-500">現有人員</div><div id="kpiPeople" class="text-2xl font-black">0</div></div>
@@ -949,7 +949,7 @@ html[data-p79-home-vessel-import="1"] #p79WorkspaceTopbar{display:none!important
     </div>
   </section>
 
-  <section id="view-personstats" class="hidden space-y-4">
+  <section id="view-personstats" class="hidden space-y-4" aria-label="司機作業分析">
     <div class="p79-section" data-section-key="view-records-1"><div><span>船舶作業工作台</span></div>
 <div class="card p-4 space-y-4">
       <div class="flex flex-wrap gap-3 items-end">
@@ -1136,12 +1136,12 @@ html[data-p79-home-vessel-import="1"] #p79WorkspaceTopbar{display:none!important
 @media(max-width:670px){#view-compare .p79-route-board{padding:13px}#view-compare .p79-route-grid{grid-template-columns:1fr;gap:12px}#view-compare .p79-route-toolbar label{width:100%}#view-compare .p79-route-toolbar input,#view-compare .p79-route-toolbar select{width:100%}}
 </style>
 <link rel="stylesheet" href="./route-management-dashboard.css?v=20261206-b11-shared-header-v1">
-<section id="view-compare" class="hidden" aria-label="碼頭航線管理">
+<section id="view-compare" class="hidden" aria-label="航線營運管理">
   <div class="p79-rm-app">
-    <div class="p79-rm-topbar" role="region" aria-label="碼頭航線管理工具列">
+    <div class="p79-rm-topbar" role="region" aria-label="航線營運管理工具列">
       <div class="p79-rm-heading">
         <div class="p79-rm-heading-icon" aria-hidden="true"><svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 2v17M8 6h8M4 13a8 8 0 0 0 16 0M4 13l-2 3M20 13l2 3"/><circle cx="12" cy="4" r="2"/></svg></div>
-        <h2>碼頭航線管理</h2>
+        <h2>航線營運管理</h2>
       </div>
       <div class="p79-rm-topnav" role="group" aria-label="航線查詢與報表">
         <button type="button" id="routeManagerCompareNav"><span class="p79-rm-nav-icon"><svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 20V13h4v7M10 20V5h4v15M17 20V10h4v10M2 20h20"/></svg></span>航線對照統計</button>
@@ -1370,12 +1370,12 @@ html[data-p79-home-vessel-import="1"] #p79WorkspaceTopbar{display:none!important
  #view-terminal .p79-ter-columns{grid-template-columns:1fr}
 }
 </style>
-<section id="view-terminal" class="hidden space-y-4" aria-label="碼頭營運統計">
+<section id="view-terminal" class="hidden space-y-4" aria-label="碼頭營運分析">
  <div id="terminalDashboardRoot" class="p79-ter-board">
   <div class="p79-ter-head">
    <div>
     <div class="p79-ter-eyebrow">TERMINAL OPERATIONS</div>
-    <h2 class="p79-ter-title">⚓ 碼頭營運統計</h2>
+    <h2 class="p79-ter-title">⚓ 碼頭營運分析</h2>
     <div class="p79-ref-nav">船舶作業｜吊桿（AQC）｜作業量｜班別統計</div>
     <p class="p79-ter-lead">把船舶完工量、每日／班別 AQC 明細、停工原因集中在同一頁。數字依來源區分，不會將人員回報櫃數誤當成船舶作業量。</p>
    </div>
@@ -1669,12 +1669,12 @@ html[data-p79-home-vessel-import="1"] #p79WorkspaceTopbar{display:none!important
   </form>
 </dialog>
 
-  <section id="view-weekly" class="hidden space-y-4 p79pr-root">
+  <section id="view-weekly" class="hidden space-y-4 p79pr-root" aria-label="人員績效分析">
     <div class="p79-section p79pr-section" data-section-key="personnel-groups">
-      <div class="p79pr-legacy-header"><span>人員統計</span></div>
+      <div class="p79pr-legacy-header"><span>人員績效分析</span></div>
       <div class="p79pr-shell">
         <div class="p79pr-toolbar">
-          <div class="p79pr-heading"><span class="p79pr-heading-icon">👥</span>人員統計</div>
+          <div class="p79pr-heading"><span class="p79pr-heading-icon">👥</span>人員績效分析</div>
           <span class="p79pr-lead">人員作業量｜A・B・C・D 組別｜效率排名</span>
           <div class="p79pr-toolbar-right">
             <details id="weeklyDateRangePicker">
@@ -1693,7 +1693,7 @@ html[data-p79-home-vessel-import="1"] #p79WorkspaceTopbar{display:none!important
                 </div>
               </div>
             </details>
-            <div class="flex items-center gap-1"><label for="weeklyMonthFilter" class="text-xs font-bold text-slate-600">月份</label><select id="weeklyMonthFilter" class="p79pr-select" aria-label="人員統計月份" title="選擇月份後自動更新統計" onchange="setPersonnelStatisticsMonth(this.value)"><option value="">載入月份中</option></select></div>
+            <div class="flex items-center gap-1"><label for="weeklyMonthFilter" class="text-xs font-bold text-slate-600">月份</label><select id="weeklyMonthFilter" class="p79pr-select" aria-label="人員績效分析月份" title="選擇月份後自動更新統計" onchange="setPersonnelStatisticsMonth(this.value)"><option value="">載入月份中</option></select></div>
             <select id="weeklyGroupFilter" class="p79pr-select" aria-label="組別" onchange="renderPersonnelAndRanking()"><option value="">全部組別</option></select>
             <select id="personStatPerson" class="p79pr-select" aria-label="姓名" onchange="renderPersonnelAndRanking()"><option value="">全部人員</option></select>
             <button type="button" class="p79pr-action" onclick="renderPersonnelAndRanking()">↻ 更新統計</button>
@@ -1825,8 +1825,8 @@ html[data-p79-home-vessel-import="1"] #p79WorkspaceTopbar{display:none!important
   </section>
   </section>
 
-<section id="view-dispatch" class="hidden space-y-4 p79d">
-  <div class="p79d-kpis" aria-label="人員調度統計摘要">
+<section id="view-dispatch" class="hidden space-y-4 p79d" aria-label="人力調度與效率最佳化">
+  <div class="p79d-kpis" aria-label="人力調度與效率最佳化統計摘要">
     <div class="p79d-kpi"><span class="p79d-kpi-label">在職名冊人數</span><strong id="dispatchKpiPeople">—</strong><small>本月對照人員</small></div>
     <div class="p79d-kpi"><span class="p79d-kpi-label">有效作業櫃數</span><strong id="dispatchKpiContainers">—</strong><small>DISC + LOAD，不含 H/C</small></div>
     <div class="p79d-kpi"><span class="p79d-kpi-label">有效作業時數</span><strong id="dispatchKpiHours">—</strong><small>零效率紀錄時數不列入</small></div>
@@ -12951,7 +12951,7 @@ async function handleExcelDrop(e){
     const frame=document.getElementById('p79GateImportFrame');
     const importDisclosure=document.getElementById('p79GateImportDisclosure');
     if(importDisclosure)importDisclosure.open=true;
-    if(!frame){toast('Gate 匯入頁尚未載入，請重新開啟碼頭進出站管理');return;}
+    if(!frame){toast('Gate 匯入頁尚未載入，請重新開啟貨櫃進出站管理');return;}
     toast('已收到 Gate 檔案，正在讀取與核對…');
     try{
       const importer=frame.contentWindow?.P79GateImport;
@@ -17391,7 +17391,7 @@ body[data-p79-system="efficiency"] #summaryDashboardTable :is(th,td):nth-child(1
 <link rel="stylesheet" href="./terminal-data-audit.css?v=20261208-vessel-reconcile-v1">
 <script src="./terminal-data-audit.js?v=20261208-vessel-reconcile-v1"></script>
 <script defer src="../assets/port79-aqc-concurrent.js?v=20261028-ship-pair-groups-v8"></script>
-<script defer src="../assets/port79-aqc-multi-rod.js?v=20261028-one-line-toolbar-v11"></script>
+<script defer src="../assets/port79-aqc-multi-rod.js?v=20261208-menu-names-v1"></script>
 <link rel="stylesheet" href="./aqc-daily-active.css?v=20261111-daily-v1">
 <script defer src="../assets/port79-aqc-daily-active.js?v=20261111-active-days-desc-v3"></script>
 <link rel="stylesheet" href="../assets/port79-management-workspace.css?v=20261030-compact-content-v1&menu=20261112-clean-v1&nav=20261117-dark-original-v2&harbor=20261117-restored-v1&brand=20261117-restore-v2&ui=20261117-white-reference-v2&theme=20261117-dark-sidebar-coherent-v1">
@@ -17449,7 +17449,7 @@ window.addEventListener('load',function(){
 <script src="../assets/port79-gate-dialog.js?v=20261110-parent-dialog-v6"></script>
 <link rel="stylesheet" href="./driver-workstation-dashboard.css?v=20261117-trend-v3">
 <script src="../assets/port79-working-clock.js?v=20261125-v1"></script>
-<script src="./driver-workstation-dashboard.js?v=20261117-trend-v3"></script>
+<script src="./driver-workstation-dashboard.js?v=20261208-menu-names-v1"></script>
 <script>window.Port79OrgContext.configure({system:'efficiency',people:()=>systemEmployees,catalogRequest:()=>({gasUrl:GAS_URL,token:currentPort79SsoToken()}),render:()=>renderAll()});</script>
 </body></html>
 
