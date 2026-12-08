@@ -7,12 +7,15 @@ const to=html.indexOf('    function p79RefreshScheduleRestCounts(',from);
 assert(from>=0&&to>from,'official roster summary renderer must be present');
 let ledger={quota:{例:4,休:5,國:2},remaining:{例:0,休:1,國:1},reported:{例:0,休:0,國:0},reserved:{例:0,休:0,國:0},ledger:[]};
 const ctx={
- p79RestQuota:()=>({counts:{例:4,休:5,國:2}}),
+ p79RestQuota:()=>({days:31,counts:{例:4,休:5,國:2}}),
  p79DailyRestCount:()=>({dates:{例:['01','02','03','04'],休:['05','06','07'],國:['10','25']}}),
  p79ScheduleRestBalance:()=>ledger,p79ScheduleTyphoonDays:()=>[],
  scheduleEscapeHtml:x=>String(x||'')
 };
-vm.createContext(ctx);vm.runInContext(html.slice(from,to),ctx);
+Object.assign(ctx,{window:ctx,employees:[],approvedLeaveRecordsOnDate:()=>[],p79ScheduleRestClient:()=>({status:()=>({evidence:{complete:false,days:{}}})})});
+vm.createContext(ctx);
+const {productionFunction,quotaDependencies}=require('./helpers/schedule-functions.cjs');
+vm.runInContext(productionFunction(html,'p79ScheduleRestLeaveDates')+'\n'+quotaDependencies(fs.readFileSync('assets/port79-rest-allocation.js','utf8')),ctx);vm.runInContext(html.slice(from,to),ctx);
 const selected={例:[date(1),date(2),date(3),date(4)],休:[date(5),date(6),date(7)],國:[date(10),date(25)]};
 const render=(person=0,typhoon=[])=>ctx.p79ScheduleRestCountCells({id:'E'+person,name:person===1?'胡毓麒':'測試員工'+person},month,{},typhoon,[],selected,{typhoon:typhoon.length>0,election:false});
 const span=(html,category)=>html.match(new RegExp('data-rest-category="'+category+'"[^>]*><span>([^<]+)<\/span>'))?.[1];
@@ -49,7 +52,22 @@ const c=ec.P79ScheduleRestEvidence.create({
  assert.equal((await c.refresh(month)).complete,true);
  offline=true;time+=61000;await c.refresh(month);
  assert.equal(c.status(month).evidence.complete,false,'a failed official read cannot retain verified=true');
- assert(html.includes('if(!state.error)renderRoleScheduleView();'),'the screen preserves its last rendered counts during failed refresh');
+ let options, paints=0, writes=0;
+ const ui={p79ScheduleRestEvidenceClient:null,p79ScheduleLastRenderedEvidence:null,
+  currentPort79SsoToken:()=>token,currentScheduleMonthKey:()=>month,
+  employees:[],p79DirectAttendanceTimestamp:()=>0,p79ScheduleRestLeaveDates:()=>[],
+  document:{getElementById:()=>null},scheduleEditLockState:{mine:true},port79ScheduleDirty:false,
+  p79ScheduleEvidenceRenderKey:()=> 'verified',renderRoleScheduleView:()=>{paints++;},
+  p79QueueScheduleNoPunchReconcile:()=>{writes++;}};
+ ui.window={P79ScheduleRestEvidence:{create:value=>{options=value;return {};}}};
+ vm.createContext(ui);
+ vm.runInContext(productionFunction(html,'p79ScheduleRestClient')+'\np79ScheduleRestClient();',ui);
+ options.update(month,{evidence:{complete:true}});
+ assert.equal(paints,1,'verified read repaints the roster');
+ assert.equal(writes,1,'verified read may request reconciliation with the edit lock');
+ options.update(month,c.status(month));
+ assert.equal(paints,1,'the screen preserves its last rendered counts during failed refresh');
+ assert.equal(writes,1,'failed refresh does not request reconciliation');
  assert.match(c.status(month).error,/temporary offline/);
  shift='早';time+=61000;await c.refresh(month);
  assert.equal(c.status(month).evidence.complete,false,'changed roster cannot reuse an earlier attendance classification');

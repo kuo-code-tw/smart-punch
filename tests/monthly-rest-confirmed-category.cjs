@@ -6,11 +6,14 @@ const start=html.indexOf('    function p79ScheduleRestCountCells(');
 const end=html.indexOf('    function p79RefreshScheduleRestCounts(',start);
 assert(start>=0&&end>start,'production rest summary renderer exists');
 const c={window:null,Set,Map,JSON,Number,String,
- p79RestQuota:()=>({counts:{例:4,休:5,國:2}}),
+ p79RestQuota:()=>({days:31,counts:{例:4,休:5,國:2}}),
  p79DailyRestCount:()=>({dates:{例:[],休:[],國:[]}}),
  p79ScheduleRestBalance:()=>({quota:{例:4,休:5,國:2},remaining:{例:4,休:2,國:2},reported:{例:0,休:0,國:0},reserved:{例:0,休:0,國:0},ledger:[]}),
  p79ScheduleTyphoonDays:()=>[],scheduleEscapeHtml:x=>String(x||'')};
-c.window=c;vm.createContext(c);
+c.window=c;Object.assign(c,{window:c,employees:[],approvedLeaveRecordsOnDate:()=>[],p79ScheduleRestClient:()=>({status:()=>({evidence:{complete:false,days:{}}})})});
+vm.createContext(c);
+const {productionFunction,quotaDependencies}=require('./helpers/schedule-functions.cjs');
+vm.runInContext(productionFunction(html,'p79ScheduleRestLeaveDates')+'\n'+quotaDependencies(fs.readFileSync('assets/port79-rest-allocation.js','utf8')),c);
 vm.runInContext(fs.readFileSync('assets/port79-schedule-rest-summary.js','utf8'),c);
 vm.runInContext(html.slice(start,end),c);
 const selected={例:[],休:[day(5),day(11),day(22)],國:[day(6),day(24)]};
