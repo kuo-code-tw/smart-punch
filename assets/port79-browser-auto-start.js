@@ -28,7 +28,7 @@
  function read(){try{return JSON.parse(localStorage.getItem(KEY)||'null')}catch(_){return null}}
  function publish(phase,detail){
   if(!job)return;
-  const row={phase,detail:String(detail||'').replace(/(?:userToken|adminToken|token)=[^&\s]+/gi,'憑證=已隱藏').slice(0,180),
+  const row={phase,detail:String(detail||'').replace(/(?:userToken|adminToken|token)=[^&\s]+/gi,'憑證=已隱藏').slice(0,1000),
    viewer:job.viewer,startedAt:job.startedAt,updatedAt:Date.now(),system:job.system,
    completed:Object.values(job.states).filter(x=>x==='done'||x==='reused'||x==='deferred').length,total:job.total,
    monthCompleted:job.monthCompleted,monthTotal:job.monthTotal,states:{...job.states},historyOnDemand:job.historyOnDemand};

@@ -957,18 +957,25 @@ async function readMonthDelta(action,month,prior,{url,credential,signal,allowMis
   const response=await rawFetch(url,{method:'POST',cache:'no-store',redirect:'follow',signal:controller.signal,
    headers:{'Content-Type':'text/plain;charset=UTF-8'},
    body:JSON.stringify({action:'getMonthRowDelta',read:action,month,token:credential,manifest})});
-  if(!response.ok)throw Error('雲端增量同步 HTTP '+response.status);
+  if(!response.ok)throw Object.assign(Error('雲端增量同步 HTTP '+response.status),{code:response.status===401?'P79_AUTH':response.status===403?'P79_PERMISSION':'P79_TRANSPORT',retryable:[408,429,500,502,503,504].includes(response.status)});
   const data=await response.json();
   assertContext();
   if(data?.ok===false&&/未知操作:\s*\[getMonthRowDelta\]/i.test(String(data.error||''))){
    monthDeltaUnsupported.add(url);return null;
   }
-  if(data?.ok!==true||data.retryable||data.month!==month||data.rowDelta?.version!==1)
-   throw Error(data?.error||'增量同步回應不完整，已保留原有快取');
+  if(data?.ok!==true||data.retryable){
+   const message=String(data?.error||'增量同步回應未完成');
+   const auth=/登入.*(?:過期|失效|逾時|重新)|請.*登入|(?:token|憑證).*(?:過期|失效)/i.test(message);
+   const denied=/沒有.*權限|無權|禁止|拒絕|未授權|permission denied/i.test(message);
+   throw Object.assign(Error(message),{code:auth?'P79_AUTH':denied?'P79_PERMISSION':'P79_CLOUD',retryable:!auth&&!denied&&(data?.retryable===true||/忙碌|更新中|處理中|正在(?:處理|更新)|逾時/i.test(message))});
+  }
+  // A successful but incompatible delta is not authority to apply changes.
+  // Caller may read the exact current month through its established safe GET.
+  if(data.month!==month||data.rowDelta?.version!==1)return null;
   const changes=data.rowDelta.changes;
-  if(!changes||typeof changes!=='object'||Array.isArray(changes))throw Error('增量同步格式不正確');
+  if(!changes||typeof changes!=='object'||Array.isArray(changes))return null;
   for(const [field,entries] of Object.entries(changes)){
-   if(!fields.includes(field)||!Array.isArray(entries)||!manifest[field])throw Error('增量同步欄位不正確');
+   if(!fields.includes(field)||!Array.isArray(entries)||!manifest[field])return null;
    data[field]=entries.map(entry=>{
     if(typeof entry!=='number'||entry>=0)return entry;
     const index=-entry-1;
@@ -980,7 +987,7 @@ async function readMonthDelta(action,month,prior,{url,credential,signal,allowMis
   return data;
  }catch(error){
   if(error?.name==='AbortError'||error instanceof TypeError)
-   throw Object.assign(Error('雲端增量同步連線未完成，已保留原有快取'),{code:'P79_TRANSPORT'});
+   throw Object.assign(Error('雲端增量同步連線未完成，已保留原有快取'),{code:'P79_TRANSPORT',retryable:true});
   throw error;
  }finally{
   clearTimeout(timeout);
@@ -1374,7 +1381,7 @@ async function reuseLocalFirstSystem(sys,readOptions,ctx,onCheck){
   onCheck?.('核對當月排班逐筆異動，不重抓完整班表');
   const data=await readMonthDelta('getScheduleDataSecure',ctx.month,row.data);assertContext();
   if(!data)return pending();
-  if(!localFirstCandidate({...row,data},sys,ctx))throw Error('增量排班回應不完整，已保留原有快取');
+  if(!localFirstCandidate({...row,data},sys,ctx))return null; // Revalidate this month via the established scoped read.
   await storeSchedulePreview(ctx.month,data,ctx.viewer,ctx.token,Date.now());assertContext();
   await saveSystemSnapshot(sys,data);assertContext();
   return {reused:false,detail:'當月排班已核對並同步異動資料'};
@@ -1584,8 +1591,8 @@ function backgroundDownloadRetryable(row){
  if(!row||row.ok||backgroundDownloadContextFailure(row))return false;
  const message=String(row.error||'');
  if(/沒有.*權限|無權|禁止|拒絕|未授權|權限.*失效|permission denied|HTTP 403\b|本機保存|資料夾|磁碟|QuotaExceeded|GAS 網址不正確/i.test(message))return false;
- if(row.retryable===false)return false;
- return row.retryable===true||
+ if(row.retryable===false||row.code==='P79_PERMISSION')return false;
+ return row.retryable===true||row.code==='P79_TRANSPORT'||
   /雲端.*(?:逾時|忙碌|正在|持續更新|讀取未完成|暫時無法)|(?:資料|版本).*(?:更新中|處理中)|無法連接雲端|網路.*(?:中斷|失敗)|Failed to fetch|NetworkError|AbortError|HTTP (?:408|429|500|502|503|504)\b|加班月份資料尚未確認|原始考勤月份不完整|主考勤資料尚未讀齊|跨月歷史考勤尚未讀齊|跨月考勤尚未讀齊|完整班表或跨月考勤尚未讀齊/i.test(message);
 }
 async function downloadAllWithAutoResume(onProgress,options={}){

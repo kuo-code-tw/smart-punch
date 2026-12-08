@@ -24,8 +24,8 @@ a{color:#1265bd}
 <small>進度只計算已成功完成的項目；考勤會另外顯示月份進度。離開或關閉此下載分頁會中止未完成的工作。網頁背景分頁可能受到瀏覽器節電限制。</small>
 </main>
 <script>window.__p79BrowserBackgroundWorker=true;</script>
-<script src="./port79-data-cache.js?v=20261123-browser-background-progress-v1&workhours=20261125-prewarm-v1&retry=20261126-v1&manualBg=20261126-v1&componentSync=20261127-v1&rowDelta=20261127-v2&autoResume=20261207-v1&localFirst=20261207-v2"></script>
-<script src="./port79-workhours-cache.js?v=20261125-workhours-prewarm-v1&componentSync=20261127-v1&rowDelta=20261127-v1"></script>
+<script src="./port79-data-cache.js?v=20261123-browser-background-progress-v1&workhours=20261125-prewarm-v1&retry=20261126-v1&manualBg=20261126-v1&componentSync=20261127-v1&rowDelta=20261127-v2&autoResume=20261207-v1&localFirst=20261207-v2&retryFix=20261208-v1"></script>
+<script src="./port79-workhours-cache.js?v=20261125-workhours-prewarm-v1&componentSync=20261127-v1&rowDelta=20261127-v1&retryFix=20261208-v1"></script>
 <script>
 (function(){
  'use strict';
@@ -41,7 +41,7 @@ a{color:#1265bd}
  try{if(typeof BroadcastChannel==='function')channel=new BroadcastChannel(CHANNEL)}catch(_){}
  function viewer(){try{return api?.viewerKey?.()||''}catch(_){return ''}}
  function publish(phase,message,completed=done.size,total=6,extra={}){
-  const record={phase,detail:String(message||'').slice(0,180),viewer:viewer(),system:current,
+  const record={phase,detail:String(message||'').slice(0,1000),viewer:viewer(),system:current,
    completed, total, monthCompleted,monthTotal,startedAt,updatedAt:Date.now(),...extra};
   const ratio=total>0?Math.max(0,Math.min(1,completed/total)):0;
   status.textContent=({downloading:'下載中',complete:'下載完成',partial:'部分完成',failed:'下載失敗',interrupted:'下載中斷'})[phase]||'確認中';

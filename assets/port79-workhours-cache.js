@@ -36,7 +36,23 @@ async function request(s,action,month,prior,params={}){
  }
  assert(s);const u=new URL(s.url);u.searchParams.set('action',action);u.searchParams.set('month',month);u.searchParams.set('token',s.token);u.searchParams.set('gcToken',s.token);Object.entries(params).forEach(([k,v])=>u.searchParams.set(k,String(v)));u.searchParams.set('_',String(Date.now()));
  const ctl=new AbortController(),timer=setTimeout(()=>ctl.abort(),45000);
- try{const r=await g.fetch(u.toString(),{cache:'no-store',signal:ctl.signal}),d=await r.json();assert(s);if(r.ok===false||d?.ok!==true||d.retryable)throw Error(d?.error||'雲端讀取未完成');return d;}catch(e){if(e?.name==='AbortError')throw Error('雲端版本或月份讀取逾時，已保留本機資料，請重新核對');throw e;}finally{clearTimeout(timer);}
+ try{
+  const r=await g.fetch(u.toString(),{cache:'no-store',signal:ctl.signal});
+  assert(s);
+  if(r.ok===false)throw Object.assign(Error(action+' '+month+'｜HTTP '+r.status),{code:r.status===401?'P79_AUTH':r.status===403?'P79_PERMISSION':'P79_TRANSPORT',retryable:[408,429,500,502,503,504].includes(r.status)});
+  const d=await r.json();assert(s);
+  if(d?.ok!==true||d.retryable){
+   const message=String(d?.error||'雲端讀取未完成');
+   const auth=/登入.*(?:過期|失效|逾時|重新)|請.*登入|(?:token|憑證).*(?:過期|失效)/i.test(message);
+   const denied=/沒有.*權限|無權|禁止|拒絕|未授權|permission denied/i.test(message);
+   throw Object.assign(Error(action+' '+month+'｜'+message),{code:auth?'P79_AUTH':denied?'P79_PERMISSION':'P79_CLOUD',retryable:!auth&&!denied&&(d?.retryable===true||/忙碌|更新中|處理中|正在(?:處理|更新)|逾時|暫時無法/i.test(message))});
+  }
+  return d;
+ }catch(e){
+  if(e?.name==='AbortError'||e?.name==='TypeError')throw Object.assign(Error(action+' '+month+'｜雲端連線或讀取逾時，已保留本機資料'),{code:'P79_TRANSPORT',retryable:true});
+  if(e?.name==='SyntaxError')throw Object.assign(Error(action+' '+month+'｜雲端回傳格式錯誤，請確認正式 GAS 版本'),{code:'P79_FORMAT',retryable:false});
+  throw e;
+ }finally{clearTimeout(timer);}
 }
 // Keep the raw API revision and scope contract, but reconcile the same direct
 // attendance source used by attendance management. Archived neighboring
@@ -44,11 +60,11 @@ async function request(s,action,month,prior,params={}){
 async function readAttendanceSources(s,month,center){
  const raw=await request(s,'getAttendanceMonthRaw',month);
  if(raw.month!==month||!Array.isArray(raw.records))throw Error('原始考勤月份不完整：'+month);
- const direct=await request(s,'getAttendanceMainDirect',month).catch(()=>request(s,'getAttendanceMonthData',month));
+ const direct=await request(s,'getAttendanceMainDirect',month).catch(e=>{if(['P79_AUTH','P79_PERMISSION','P79_SCOPE','P79_TRANSPORT'].includes(e?.code)||e?.retryable)throw e;return request(s,'getAttendanceMonthData',month);});
  if(!Array.isArray(direct.records)||(direct.month!=null&&String(direct.month)!==month))throw Error('主考勤資料尚未讀齊：'+month);
  let rows=[...raw.records,...direct.records];
  {
-  const history=await request(s,'historyGetMonthData',month,null,{type:'attendance'}).catch(()=>request(s,'getAttendanceMonthData',month));
+  const history=await request(s,'historyGetMonthData',month,null,{type:'attendance'}).catch(e=>{if(['P79_AUTH','P79_PERMISSION','P79_SCOPE','P79_TRANSPORT'].includes(e?.code)||e?.retryable)throw e;return request(s,'getAttendanceMonthData',month);});
   if(!Array.isArray(history.records)||(history.month!=null&&String(history.month)!==month))throw Error('跨月歷史考勤尚未讀齊：'+month);
   // A physical month must contain identical boundary punches whether it is
   // the selected month or is read for another month's overnight shifts.
