@@ -63,6 +63,7 @@
     job.operation=/增量|逐筆|補核異動/.test(detail||'')?'incremental':/核對|版本|沿用|按需/.test(detail||'')||state==='reused'?'checking':state==='loading'?'download':job.operation||'checking';
     if(state!=='detail')job.states[sys]=state==='loading'&&job.operation!=='download'?'checking':state;
     if(month){job.monthCompleted=Number(month.monthCompleted)||0;job.monthTotal=Number(month.monthTotal)||0;}
+    if(state==='reused'||state==='deferred'){job.monthCompleted=0;job.monthTotal=0;}
     const status={loading:'下載中',done:'下載完成',reused:'沿用本機資料',deferred:'按需讀取',error:'未完成',skipped:'尚未下載',detail:'處理月份'};
     publish('downloading',(names[sys]||sys)+'｜'+(detail||status[state]||state)+(error?'｜'+String(error.message||error):''));
    },{quickFirst:true,resumeExisting:true,historyOnDemand:true,prepareWorkhours:true,automaticStartup:true,autoResume:true,localFirst:true,systems:ctx.systems,startupGuard:()=>same(ctx)});
