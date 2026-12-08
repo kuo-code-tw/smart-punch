@@ -1,4 +1,5 @@
 'use strict';
+const {displayDependencies}=require('./helpers/schedule-functions.cjs');
 const assert=require('node:assert/strict');
 const fs=require('node:fs');
 const html=fs.readFileSync('schedule/index.html','utf8');
@@ -26,7 +27,7 @@ const env={
  p79ScheduleLeaveExportCode:()=> '',scheduleLeaveTypeText:()=> '',
  p79ScheduleSpecialNoPunchCode:()=>'',p79VisibleRestKind:()=> ''
 };
-const get=Function('env','with(env){'+getNoPunch+getResolver+';return {noPunch:p79ScheduleNoPunchRest,day:p79ScheduleDisplayDay}}')(env);
+const get=Function('env','with(env){'+displayDependencies(html)+'\n'+getNoPunch+getResolver+';return {noPunch:p79ScheduleNoPunchRest,day:p79ScheduleDisplayDay}}')(env);
 const ctx={automaticRestMeta:{},restBalance:{ledger:[]},attendanceEvidence:{complete:true,days:{}},
  attendanceSnapshot:{attendanceEvidence:{complete:true,days:{}}},typhoonDays:new Set(),electionDays:new Set(),typhoonToday:'2026-11-01'};
 assert.equal(get.noPunch('E1','2026-10-01','早',{},null,'rest'),false,'no raw punches may not rewrite scheduled early to rest');

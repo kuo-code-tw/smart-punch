@@ -9,6 +9,11 @@
 - 背景同步若拿不到雲端版本，只能顯示「版本待核對」並保留快取，不得顯示完成；單一系統下載也同樣適用。已重現並通過專項。有異動才抓明細的考勤續傳專項也通過。
 - 後續先查排班／工時共用函式缺失。載入正式函式重測，不用空函式掩蓋失敗，也不放寬原斷言。
 
+## 排班共同依賴複驗
+
+- 11 支腳本原先都因缺少同一個排班正式函式而提前中止。補載實際正式函式後，3 支通過專項驗收（不修改正式排班邏輯）。
+- 其餘 8 支暫不改斷言：3 支卡在 Excel 匯出契約、2 支缺少休假統計依賴、1 支卡在考勤與原排衝突提示、1 支卡在例休國稽核筆數、1 支卡在單筆打卡待核與原休假標記。逐項比對業務規則後再修。
+
 ## 優先排查的共同錯誤
 
 下列為同一個錯誤名稱的初步分組，需逐群驗證是否為測試缺少依賴或實際程式問題。
@@ -62,7 +67,7 @@
 - [`schedule-attendance-first-auto.cjs`](../tests/schedule-attendance-first-auto.cjs)：斷言失敗；待排查
 - [`schedule-cache-first.cjs`](../tests/schedule-cache-first.cjs)：缺少測試執行環境名稱：`scheduleManualEditIntent`；待排查
 - [`schedule-cloud-group-inheritance.cjs`](../tests/schedule-cloud-group-inheritance.cjs)：缺少測試執行環境名稱：`currentPort79SsoToken`；待排查
-- [`schedule-emergency-no-mass-rest.cjs`](../tests/schedule-emergency-no-mass-rest.cjs)：缺少測試執行環境名稱：`p79SpecialAttendanceDecision`；待排查
+- [`schedule-emergency-no-mass-rest.cjs`](../tests/schedule-emergency-no-mass-rest.cjs)：缺少測試執行環境名稱：`p79SpecialAttendanceDecision`；已補齊正式共用函式並通過專項
 - [`schedule-export-special-days.cjs`](../tests/schedule-export-special-days.cjs)：斷言失敗；待排查
 - [`schedule-manual-start-guard.cjs`](../tests/schedule-manual-start-guard.cjs)：其他錯誤或逾時；待排查
 - [`schedule-navigation-punch-loading.cjs`](../tests/schedule-navigation-punch-loading.cjs)：缺少測試執行環境名稱：`p79SpecialAttendanceDecision`；待排查
@@ -83,13 +88,13 @@
 - [`schedule-save-receipt-recovery.cjs`](../tests/schedule-save-receipt-recovery.cjs)：斷言失敗；待排查
 - [`schedule-screen-export-parity.cjs`](../tests/schedule-screen-export-parity.cjs)：缺少測試執行環境名稱：`performance`；待排查
 - [`schedule-short-paired-rest-attendance.cjs`](../tests/schedule-short-paired-rest-attendance.cjs)：缺少測試執行環境名稱：`p79SpecialAttendanceDecision`；待排查
-- [`schedule-short-punch-date-display.cjs`](../tests/schedule-short-punch-date-display.cjs)：缺少測試執行環境名稱：`p79SpecialAttendanceDecision`；待排查
+- [`schedule-short-punch-date-display.cjs`](../tests/schedule-short-punch-date-display.cjs)：缺少測試執行環境名稱：`p79SpecialAttendanceDecision`；已補齊正式共用函式並通過專項
 - [`schedule-timed-rest-quota-visible.cjs`](../tests/schedule-timed-rest-quota-visible.cjs)：缺少測試執行環境名稱：`p79SpecialAttendanceDecision`；待排查
 - [`schedule-typhoon-all-staff-event.cjs`](../tests/schedule-typhoon-all-staff-event.cjs)：缺少測試執行環境名稱：`p79ScheduleSpecialSummaryColumns`；待排查
 - [`schedule-typhoon-national-dedup.cjs`](../tests/schedule-typhoon-national-dedup.cjs)：缺少測試執行環境名稱：`p79ScheduleSpecialSummaryColumns`；待排查
 - [`schedule-typhoon-overtime-count.cjs`](../tests/schedule-typhoon-overtime-count.cjs)：缺少測試執行環境名稱：`p79ScheduleSpecialSummaryColumns`；待排查
 - [`schedule-typhoon-separate-count.cjs`](../tests/schedule-typhoon-separate-count.cjs)：缺少測試執行環境名稱：`p79ScheduleSpecialSummaryColumns`；待排查
-- [`schedule-verified-no-work-overtime-rest.cjs`](../tests/schedule-verified-no-work-overtime-rest.cjs)：缺少測試執行環境名稱：`p79SpecialAttendanceDecision`；待排查
+- [`schedule-verified-no-work-overtime-rest.cjs`](../tests/schedule-verified-no-work-overtime-rest.cjs)：缺少測試執行環境名稱：`p79SpecialAttendanceDecision`；已補齊正式共用函式並通過專項
 - [`schedule-zero-national-allocated-visible.cjs`](../tests/schedule-zero-national-allocated-visible.cjs)：缺少測試執行環境名稱：`p79SpecialAttendanceDecision`；待排查
 - [`schedule-zero-punch-dual-source.cjs`](../tests/schedule-zero-punch-dual-source.cjs)：缺少測試執行環境名稱：`p79SpecialNightDisplayCode`；待排查
 

@@ -1,4 +1,5 @@
 'use strict';
+const {displayDependencies}=require('./helpers/schedule-functions.cjs');
 const assert=require('node:assert/strict'),fs=require('node:fs'),vm=require('node:vm');
 const html=fs.readFileSync('schedule/index.html','utf8');
 const rest=fs.readFileSync('assets/port79-rest-attendance.js','utf8');
@@ -39,7 +40,7 @@ const c={Date,Set,Map,Intl,console,monthlyScheduleData:{[id]:fullRoster},monthly
  p79RestQuota:()=>({days:30,slots:[{category:'休',sourceDate:day}]}),
  p79MonthlyRestContext:{employmentStart:()=>''},
  p79AllocateRestMonth:()=>({meta:{}})};
-c.window=c;vm.createContext(c);vm.runInContext(rest,c);vm.runInContext(ledger,c);
+c.window=c;vm.createContext(c);vm.runInContext(rest,c);vm.runInContext(ledger,c);vm.runInContext(displayDependencies(html),c);
 for(const name of ['p79CompactOvertimeCode','p79ConfirmedOvertimeReport','p79ScheduleHasVerifiedPunch',
  'p79ScheduleNoPunchRest','p79VisibleRestKind','p79ScheduleDisplayDay','p79ScheduleOvertimeExportRows_'])
  vm.runInContext(extract(name),c);

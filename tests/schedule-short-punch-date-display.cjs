@@ -1,4 +1,5 @@
 'use strict';
+const {displayDependencies}=require('./helpers/schedule-functions.cjs');
 const fs=require('node:fs'),vm=require('node:vm'),assert=require('node:assert/strict');
 const restoreCode=fs.readFileSync('assets/port79-schedule-punch-restore.js','utf8');
 const schedule=fs.readFileSync('schedule/index.html','utf8');
@@ -28,7 +29,7 @@ const testCtx={
  p79ScheduleNoPunchRest:()=>false,p79LeaveCoverOnDay:()=>[],p79CoverageShift:()=>'',p79SubstituteShiftLabel:()=>'',p79ScheduleSpecialNoPunchCode:()=>'',p79VisibleRestKind:()=>'',p79ConfirmedRestOvertime:()=>false,
  window:{P79RestAttendance:{state:()=> 'worked'}}
 };
-const fn=new Function(...Object.keys(testCtx),schedule.slice(begin,end+6)+';return p79ScheduleDisplayDay')(...Object.values(testCtx));
+const fn=new Function(...Object.keys(testCtx),displayDependencies(schedule)+'\n'+schedule.slice(begin,end+6)+';return p79ScheduleDisplayDay')(...Object.values(testCtx));
 const display=fn({id:'E1',name:'李家和'},'2026-10-11');
 assert.equal(display.shownShift,'中','date cell displays real middle shift');
 assert.equal(display.shortWorkMinutes,146,'short duration labeled separately');
