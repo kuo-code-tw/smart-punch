@@ -50,7 +50,7 @@
     if(warning){warning.hidden=!extra.length;warning.textContent=extra.length?'組別待核對：'+extra.length+' 人尚未能對應正式 A／B／C／D／組長 排班組別，仍納入上方總數與作業明細。':'';}
   }
   // Separate annual chart: never aggregate different people or depend on the page's monthly filters.
-  const annual={owner:'',year:'',state:'idle',rows:[],error:'',epoch:0,loadedAt:0};
+  const annual={owner:'',year:'',state:'idle',rows:[],error:'',epoch:0,loadedAt:0,missingMonths:[]};
   const trendKey=p=>p.empId?'EMP:'+String(p.empId).trim().toUpperCase():'NAME:'+String(p.name||'').trim().normalize('NFKC');
   function trendPeople(persons,code,group){
     const unique=new Map(),ambiguous=new Set();
@@ -61,6 +61,74 @@
       unique.set(key,{key,person:p,group:g});
     }
     return [...unique.values()].filter(x=>!ambiguous.has(x.key)&&(!group||x.group===group)).sort((a,b)=>String(a.person.name).localeCompare(String(b.person.name),'zh-Hant')||a.key.localeCompare(b.key));
+  }
+  // Identity and monthly group assignment are separate. Historical work for a
+  // positively identified employee must not disappear when the old roster is unavailable.
+  function completeAnnualPeople(source,view,official,metric,code,groupFor,normalizeName,eligible,monthLookup){
+    const normId=v=>String(v||'').trim().toUpperCase(),normName=v=>normalizeName(String(v||''));
+    const realId=v=>{const id=normId(v);return id&&!id.startsWith('NAME:')?id:'';};
+    const identity=e=>realId(e?.empId||e?.employeeId||e?.id||e?.['工號']||e?.attNo||e?.attendanceNo);
+    const aliases=e=>[identity(e),e?.attNo,e?.attendanceNo,e?.attendanceId,e?.['考勤號碼']].map(realId).filter(Boolean);
+    const byId=new Map(),byName=new Map(),approved=new Map(),people=new Map();
+    const add=(map,key,id)=>{if(!key)return;if(!map.has(key))map.set(key,new Set());map.get(key).add(id);};
+    for(const e of official||[]){
+      const id=identity(e),name=normName(e?.name||e?.employeeName||e?.['姓名']);
+      if(!id||!name)continue;
+      for(const alias of aliases(e))add(byId,alias,id);
+      add(byName,name,id);
+      if(!approved.has(id))approved.set(id,{name,display:e.name||e.employeeName||e['姓名'],ok:!!eligible(e)});
+      else{const prev=approved.get(id);if(prev.name!==name||prev.ok!==!!eligible(e))prev.ok=false;}
+    }
+    for(const p of view?.persons||[]){
+      const id=realId(p.empId);if(!id)continue;
+      // An explicit current inactive/other-job employee is never inferred to be active.
+      if(approved.has(id)&&!approved.get(id).ok)continue;
+      const name=normName(p.name);
+      if(approved.has(id)&&approved.get(id).name!==name)continue;
+      people.set(id,{...p,rows:[],groupDate:String(p.groupDate||''),hasVerifiedGroup:!!code(p.group)});
+      add(byId,id,id);
+    }
+    for(const [id,e] of approved)if(e.ok&&!people.has(id))
+      people.set(id,{empId:id,name:e.display,group:'',groupDate:'',hasVerifiedGroup:false,rows:[]});
+    const known=new Set(),claimed=new Map(),unmatchedMonths=new Set();
+    const recordKey=r=>String(r.id||'').trim()||JSON.stringify([r.workingNo,r.wharf,r.workDate,r.number||r.gcNo,r.name,r.empId,r.startTime,r.endTime,r.disc,r.load,r.hatches]);
+    // The existing verified monthly view has priority; it resolves attendance aliases safely.
+    for(const p of view?.persons||[]){
+      const id=realId(p.empId);if(!people.has(id))continue;
+      for(const row of p.rows||[]){const k=recordKey(row);if(!claimed.has(k))claimed.set(k,id);else if(claimed.get(k)!==id)claimed.set(k,null);}
+    }
+    for(const r of source||[]){
+      const k=recordKey(r);if(known.has(k))continue;known.add(k);
+      const month=String(r.workDate||'').slice(0,7),name=normName(r.name);
+      const raw=realId(r.empId||r.employeeId),candidate=raw?byId.get(raw):byName.get(name);
+      let id=claimed.get(k);
+      if(claimed.has(k)&&!id){unmatchedMonths.add(month);continue;}
+      if(!id&&candidate?.size===1)id=[...candidate][0];
+      // Never use a same-name guess to replace a real but different employee ID.
+      const p=people.get(id);
+      if(!p||normName(p.name)!==name||(raw&&byId.has(raw)&&byId.get(raw).size!==1)){
+        unmatchedMonths.add(month);continue;
+      }
+      const monthly=monthLookup?monthLookup(r):null;
+      if(monthly&&(['conflict','ambiguous','not-aqc'].includes(monthly.status)||(monthly.status==='ok'&&realId(monthly.empId)&&realId(monthly.empId)!==id))){
+        unmatchedMonths.add(month);continue;
+      }
+      const row={...r,empId:id,name:p.name},g=groupFor(row),date=String(row.workDate||'');
+      if(code(g)&&(!p.hasVerifiedGroup||date>=p.groupDate)){p.group=g;p.groupDate=date;p.hasVerifiedGroup=true;}
+      p.rows.push(row);
+    }
+    // Keep actual source quantities, not inferred employment or guessed group assignments.
+    const persons=[...people.values()].filter(p=>p.rows.length).map(p=>{
+      const totals=p.rows.reduce((a,r)=>{const m=metric(r);a.containers+=n(m.containers);a.hc+=n(m.hc);a.hours+=n(m.hours);return a;},{containers:0,hc:0,hours:0});
+      return {...p,...totals,eff:totals.hours>0?(totals.containers+totals.hc)/totals.hours:0};
+    });
+    // Name-only identities from a verified roster with no employee ID retain their existing verified rows.
+    for(const p of view?.persons||[])if(!realId(p.empId)&&p.rows?.length)persons.push(p);
+    return {...view,verified:!!(view?.verified||persons.length),persons,unmatchedMonths:[...unmatchedMonths].filter(Boolean).sort()};
+  }
+  function annualMonthsToRead(year,rows,today){
+    const have=new Set((rows||[]).map(r=>String(r.workDate||'').slice(0,7)));
+    return Array.from({length:12},(_,i)=>year+'-'+String(i+1).padStart(2,'0')).filter(m=>m<=today.slice(0,7)&&!have.has(m));
   }
   function monthlyTrendData(rows,metric,year){
     const months=Array.from({length:12},(_,i)=>({month:year+'-'+String(i+1).padStart(2,'0'),count:0,containers:0,hc:0,hours:0}));
@@ -103,19 +171,41 @@
     const empty=(msg)=>{if(status)status.textContent=msg;host.innerHTML='<div class="p79pr-trend-empty">'+safe(msg)+'</div>';};
     const freeze=(msg,loading=false)=>{group.disabled=true;person.disabled=true;if(reload)reload.disabled=loading;group.onchange=null;person.onchange=null;empty(msg);};
     if(!owner||!/^20\d{2}$/.test(year)||typeof requireEfficiencyAccess!=='function'||!requireEfficiencyAccess()){annual.epoch++;annual.owner='';annual.year='';annual.rows=[];annual.state='idle';person.replaceChildren(new Option('請選擇人員',''));freeze('尚未取得年度資料查閱權限');return;}
-    if(annual.owner!==owner||annual.year!==year){annual.epoch++;annual.owner=owner;annual.year=year;annual.state='idle';annual.rows=[];annual.error='';annual.loadedAt=0;person.replaceChildren(new Option('請選擇人員',''));}
+    if(annual.owner!==owner||annual.year!==year){annual.epoch++;annual.owner=owner;annual.year=year;annual.state='idle';annual.rows=[];annual.error='';annual.loadedAt=0;annual.missingMonths=[];person.replaceChildren(new Option('請選擇人員',''));}
     if(reload)reload.onclick=()=>renderPersonalTrend(metric,code,true);
     if(annual.state!=='loading'&&(force||annual.state==='idle')){
-      const epoch=++annual.epoch;annual.state='loading';annual.rows=[];
+      const epoch=++annual.epoch;annual.state='loading';annual.rows=[];annual.missingMonths=[];
       freeze('正在讀取 '+year+' 年完整 WORKING REPORT…',true);
-      Promise.resolve().then(()=>apiGetQuick('gcGetData',{year},GC_FULL_READ_TIMEOUT_MS)).then(d=>{
-        if(annual.epoch!==epoch||String(gcToken||'')!==owner||String(getPort79Year())!==year||!requireEfficiencyAccess())return;
-        if(!d?.ok||!Array.isArray(d.records))throw Error('年度明細回傳不完整');
-        const source=d.records.filter(r=>r?.source==='working-report'&&String(r.workDate||'').startsWith(year+'-'));
-        // Reuse official version/duplicate handling before identifying people.
-        const masters=Array.isArray(d.shipMasters)?d.shipMasters:[];
+      const current=()=>annual.epoch===epoch&&String(gcToken||'')===owner&&String(getPort79Year())===year&&requireEfficiencyAccess();
+      Promise.resolve().then(async()=>{
+        let d=null;try{d=await apiGetQuick('gcGetData',{year},GC_FULL_READ_TIMEOUT_MS);}catch(e){if(!current())return;}
+        if(!current())return;
+        const validRows=rows=>(Array.isArray(rows)?rows:[]).filter(r=>r?.source==='working-report'&&String(r.workDate||'').startsWith(year+'-'));
+        let source=validRows(d?.records),masters=Array.isArray(d?.shipMasters)?d.shipMasters.slice():[];
+        const today=typeof isoTodayLocal==='function'?isoTodayLocal():new Date().toISOString().slice(0,10);
+        const missing=annualMonthsToRead(year,source,today),failed=[];
+        // Archived files can exist even when gcGetData returns a nonempty current month.
+        for(let i=0;i<missing.length;i+=3){
+          if(!current())return;
+          if(status)status.textContent='補讀歷史月份 '+Math.min(i+3,missing.length)+'／'+missing.length+'…';
+          const batch=missing.slice(i,i+3);
+          const results=await Promise.allSettled(batch.map(async month=>{
+            let archive=null,live=null;
+            try{archive=await apiGetQuick('historyGetMonthData',{type:'vessel',month},GC_FULL_READ_TIMEOUT_MS);}catch(e){}
+            if(!current())return null;
+            if(!validRows(archive?.records).some(r=>String(r.workDate).startsWith(month)))try{live=await apiGetQuick('gcGetData',{month},GC_FULL_READ_TIMEOUT_MS);}catch(e){}
+            if(!archive&&!live)throw Error('月份未取得');
+            const rs=[...validRows(archive?.records),...validRows(live?.records)].filter(r=>String(r.workDate).startsWith(month));
+            const ms=[...(Array.isArray(archive?.shipMasters)?archive.shipMasters:[]),...(Array.isArray(live?.shipMasters)?live.shipMasters:[])];
+            if(!rs.length&&!Array.isArray(live?.records)&&!Array.isArray(archive?.records))throw Error('月份格式未確認');
+            return {rs,ms};
+          }));
+          if(!current())return;
+          results.forEach((result,k)=>{if(result.status==='fulfilled'&&result.value){source.push(...result.value.rs);masters.push(...result.value.ms);}else failed.push(batch[k]);});
+        }
+        if(!current())return;
         annual.rows=typeof p79PruneVerifiedCorrectedVesselRecords==='function'?p79PruneVerifiedCorrectedVesselRecords(masters,source).records:source;
-        annual.state='ready';annual.loadedAt=Date.now();annual.error='';
+        annual.missingMonths=failed;annual.state='ready';annual.loadedAt=Date.now();annual.error='';
       }).catch(err=>{if(annual.epoch===epoch){annual.state='error';annual.error=String(err?.message||err);annual.rows=[];}}).finally(()=>{
         if(annual.epoch!==epoch||String(gcToken||'')!==owner||String(getPort79Year())!==year)return;
         if(typeof activeEfficiencyTabName==='function'&&activeEfficiencyTabName()!=='weekly')return;
@@ -128,8 +218,18 @@
     if(reload)reload.disabled=false;
     const source=canonicalOperationalRecords(annual.rows.filter(r=>!window.p79OrgScope||window.p79OrgScope.matches(r)));
     if(!source.length){freeze('此年度尚無符合權限範圍的 WORKING REPORT 資料');return;}
+    const todayMonth=(typeof isoTodayLocal==='function'?isoTodayLocal():new Date().toISOString().slice(0,10)).slice(0,7);
+    const monthStore=typeof currentOperationScheduleStore==='function'?currentOperationScheduleStore():null;
+    // Prioritize the current roster before enqueuing historical assignments.
+    ensureOperationScheduleGroups([{workDate:todayMonth+'-01'}]);
     ensureOperationScheduleGroups(source);
-    const view=p79VerifiedAqcReportView(source);
+    const baseView=p79VerifiedAqcReportView(source);
+    const hr=typeof p79AqcRosterOwner!=='undefined'&&p79AqcRosterOwner===owner&&typeof p79AqcRosterVerifiedResponse!=='undefined'?p79AqcRosterVerifiedResponse?.employees:null;
+    const snap=typeof p79AnnualTrendCurrentRoster!=='undefined'?p79AnnualTrendCurrentRoster:null;
+    const official=Array.isArray(hr)&&hr.length?hr.map(normalizeCloudEmployee).filter(Boolean):snap?.owner===owner&&snap.month===todayMonth?snap.employees:[];
+    const view=completeAnnualPeople(source,baseView,official,metric,code,operationGroupForRecord,
+      v=>normalizePersonName(displayPersonName(v)),e=>p79AqcEmploymentKnown(e)&&isAqcEmployee(e)&&(!window.p79OrgScope||window.p79OrgScope.matches(e)),
+      r=>{const m=String(r.workDate||'').slice(0,7);return operationScheduleReads.get(m)?.status==='ready'?monthStore?.lookup(m,{empId:String(r.empId||r.employeeId||''),name:r.name}):null;});
     if(!view.verified){freeze('年度正式人員名冊尚待核對，暫不顯示個人效率');return;}
     group.disabled=false;person.disabled=false;
     const persons=view.persons||[],priorGroup=group.value,priorPerson=person.value,groups=['A','B','C','D','組長'];
@@ -140,7 +240,10 @@
       const item=trendPeople(persons,code,group.value).find(x=>x.key===person.value);
       if(!item){empty('此組別無符合的個人年度作業資料');return;}
       const p=item.person,g=item.group==='unverified'?'組別待核對':groupLabel(item.group);
-      if(status)status.textContent=g+'｜'+p.name+'｜'+p.rows.length+' 筆｜依年度最近已核對組別分類'+(view.partial?'｜部分月份名冊待核對':'');
+      if(status){
+        const actual=monthlyTrendData(p.rows,metric,year).filter(m=>m.count).length;
+        status.textContent=g+'｜'+p.name+'｜'+p.rows.length+' 筆｜'+actual+' 個月有作業'+(annual.missingMonths.length?'｜來源讀取待核：'+annual.missingMonths.map(m=>m.slice(5)+'月').join('、'):'')+(view.unmatchedMonths.length?'｜部分歷史人員身分待核對':'');
+      }
       renderTrend(p.rows,metric,year,p.name);
     };
     const populate=preferred=>{
@@ -199,7 +302,7 @@
     renderGroups(ps,code);renderCompare(ps,code);renderRanking(ps,code);
     if(fresh)fresh.textContent=(rosterSource==='schedule'?'已核對正式排班表 AQC ':'已核對人資在職 AQC ')+fmt.format(rosterCount)+' 人｜現職期間有作業 '+fmt.format(ps.length)+' 人｜WORKING REPORT 歷史資料 '+fmt.format(original.length)+' 筆'+(excludedRows?'｜已排除 '+fmt.format(excludedRows)+' 筆非現職或身分待核對紀錄，不列入現職人員名單（原始作業統計保留）':'');
   }
-  window.P79PersonnelReference={render,monthlyTrendData,trendPeople};
+  window.P79PersonnelReference={render,monthlyTrendData,trendPeople,completeAnnualPeople,annualMonthsToRead};
   window.addEventListener('load',function(){
     if(document.querySelector('#view-weekly:not(.hidden)') && typeof window.renderWeeklyEfficiency==='function')
       window.renderWeeklyEfficiency();

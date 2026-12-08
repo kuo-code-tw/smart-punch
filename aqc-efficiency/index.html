@@ -2008,6 +2008,7 @@ let p79EfficiencyCloudReadPromise=null;
 // 每次進站需經專用人資 API 核對；舊 localStorage / 船舶快照不可冒充最新在職名冊。
 let p79AqcHeadcountVerified=false;
 let p79AqcHeadcountScheduleSnapshot=null;
+let p79AnnualTrendCurrentRoster=null;
 // Authenticated, in-memory, singleflight HR roster fetch. Current employees
 // are never inferred from historical WORKING REPORT or persisted GC snapshots.
 let p79AqcRosterRequest=null,p79AqcRosterOwner='',p79AqcRosterVerifiedAt=0,p79AqcRosterVerifiedResponse=null;
@@ -5188,6 +5189,7 @@ function pumpOperationScheduleGroups(){
         store.apply(task.month,data);
         if(data?.ok===true&&!data.fromCache&&!data.retryable&&!data.provisional&&Array.isArray(data.employees)&&data.employees.length){
           p79AqcHeadcountScheduleSnapshot={owner:task.owner,month:task.month,at:Date.now(),employees:data.employees.map(normalizeCloudEmployee).filter(Boolean)};
+          if(task.month===isoTodayLocal().slice(0,7))p79AnnualTrendCurrentRoster=p79AqcHeadcountScheduleSnapshot;
           updateCurrentAqcHeadcount();
         }
         let historyUnverified=false;
@@ -17443,7 +17445,7 @@ window.addEventListener('load',function(){
 #p79GateImportDialogStatus[data-kind="success"]{color:#047857}
 .p79-gate-dialog-actions{display:flex;justify-content:flex-end}
 </style>
-<script src="./personnel-reference-dashboard.js?v=20261117-schedule-roster-v3&dates=20261118-full-month-v2&leader=20261202-v2&personTrend=20261208-month-v1"></script>
+<script src="./personnel-reference-dashboard.js?v=20261117-schedule-roster-v3&dates=20261118-full-month-v2&leader=20261202-v2&personTrend=20261208-month-v2"></script>
 <script src="../assets/port79-gate-dialog.js?v=20261110-parent-dialog-v6"></script>
 <link rel="stylesheet" href="./driver-workstation-dashboard.css?v=20261117-trend-v3">
 <script src="../assets/port79-working-clock.js?v=20261125-v1"></script>
