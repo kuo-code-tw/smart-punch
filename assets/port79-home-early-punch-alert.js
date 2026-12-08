@@ -123,7 +123,8 @@ function analyze(attendanceData,scheduleData,month,options={}){
   if(!leaveIndex.has(key))leaveIndex.set(key,[]);
   leaveIndex.get(key).push(item);
  }
- const details=[],seen=new Set();let unknownDays=0;
+ const details=[],unknownDetails=[],seen=new Set();let unknownDays=0;
+ const markUnknown=(person,date,shift,reason)=>{unknownDays++;unknownDetails.push({date,name:String(person.name||person.empName||'姓名未提供'),empId:String(person.empId||person.id||''),shift,reason});};
  for(const person of roster){
   const dates=person?.schedule||{};
   const keys=[id(person.empId||person.id),att(person.attNo||person.attendanceNo),personName(person.name||person.empName)];
@@ -142,7 +143,6 @@ function analyze(attendanceData,scheduleData,month,options={}){
    if(excused(meta))continue;
    const leave=leaveEvidence(person,date,scheduleData,leaveData,leaveIndex);
    if(leave==='full')continue;
-   if(leave==='partial-or-unspecified'){unknownDays++;continue;} // Never label approved leave as missing punches.
    const base=Date.parse(date+'T00:00:00+08:00');
    if(!Number.isFinite(base))continue;
    const started=base+period.start*HOUR,regularEnd=base+period.end*HOUR,finished=base+overtimeFinish(meta,period.start,period.end)*HOUR;
@@ -164,6 +164,7 @@ function analyze(attendanceData,scheduleData,month,options={}){
    const outEvents=[...new Map(outs.map(s=>s.clockOut).filter(Boolean).map(p=>[String(p.id||'')+'|'+String(p.timeStr||''),p])).values()];
    const hasIn=ins.length>0,hasOut=outs.length>0;
    if(hasIn&&hasOut)continue;
+   if(leave==='partial-or-unspecified'){markUnknown(person,date,period.label,'部分核准請假，尚需核對應出勤時段');continue;} // Never label approved leave as missing punches.
    // Share the scheduling calendar's independently confirmed rest status.
    // A saved old 早/中/晚 label is not proof that a zero-punch day was duty.
    const rest=options.restEvidence,restKey=workerId+'|'+date;
@@ -172,14 +173,14 @@ function analyze(attendanceData,scheduleData,month,options={}){
     // At regular shift end, a zero-punch day is no longer a current duty alert.
     // Absence still needs official confirmation; never modify the roster here.
     // Keep the overtime/checkout grace for actual one-sided attendance.
-    if(now>=regularEnd){unknownDays++;continue;}
+    if(now>=regularEnd){markUnknown(person,date,period.label,'整班無卡，待正式休息日核對');continue;}
    }
    const startDay=taipeiToday(started),finishDay=taipeiToday(finished);
    const hasCoverage=coverage.has(startDay)||(coverage.has(date)&&period.start<24);
-   if(!hasCoverage&&!hasIn&&!hasOut){unknownDays++;continue;}
+   if(!hasCoverage&&!hasIn&&!hasOut){markUnknown(person,date,period.label,'當日正式打卡資料覆蓋不足');continue;}
    if(now>=endGrace&&finishDay!==date&&!coverage.has(finishDay)&&!hasOut){
     // A missing next-day feed cannot prove that a valid checkout did not happen.
-    unknownDays++;continue;
+    markUnknown(person,date,period.label,'跨日下班卡來源尚未讀齊');continue;
    }
    const missingIn=!hasIn,missingOut=now>=endGrace&&!hasOut;
    if(!missingIn&&!missingOut)continue;
@@ -200,9 +201,9 @@ function analyze(attendanceData,scheduleData,month,options={}){
   }
  }
  details.sort((a,b)=>b.date.localeCompare(a.date)||a.shift.localeCompare(b.shift,'zh-TW')||a.name.localeCompare(b.name,'zh-TW'));
- return {count:details.length,details,unknownDays,reason:unknownDays?'部分日期尚待核對':''};
+ return {count:details.length,details,unknownDetails,unknownDays,reason:unknownDays?'部分日期尚待核對':''};
 }
-let last=null,refresh=null,bound=false,expiryTimer=null;
+let last=null,refresh=null,bound=false,expiryTimer=null,renderEpoch=0;
 const $=key=>root.document?.getElementById(key);
 function status(message){const el=$('p79EarlyPunchDialogStatus');if(el){el.textContent=message||'';el.hidden=!message;}}
 // Only reuse the original attendance page, with its own cloud preflight,
@@ -260,8 +261,8 @@ async function recheck(){
  const next=await refresh();
  if(!next||!Array.isArray(next.attendance?.records)||!Array.isArray(next.schedule?.schedules)||!Array.isArray(next.leaveData?.leaveRecords))
   throw Error('正式考勤、排班或核准請假資料未讀齊');
- render(next.attendance,next.schedule,next.month,{leaveData:next.leaveData,restEvidence:next.restEvidence,preview:next.schedule.p79HomeScheduleSource==='history-fallback',provisionalReason:next.schedule.p79HomeLiveWarning});
- status(last?.preview||last?.count===null?last?.reason||'':'');
+ render(next.attendance,next.schedule,next.month,{leaveData:next.leaveData,restEvidence:next.restEvidence,resolveRestEvidence:next.resolveRestEvidence,preview:next.schedule.p79HomeScheduleSource==='history-fallback',provisionalReason:next.schedule.p79HomeLiveWarning});
+ status(last?.preview||last?.count===null||last?.unknownDays?last?.reason||'':'');
 }
 
 function renderDialog(){
@@ -270,11 +271,13 @@ function renderDialog(){
  const add=$('p79DashEarlyPunchDialog')?.querySelector('[data-early-add]');
  if(add)add.hidden=!editable;
  if(!last||!Array.isArray(last.details)){host.innerHTML='<p>'+html(last?.reason||'正式考勤、班表或核准請假資料尚未讀齊；不會將資料不足誤判為零筆。')+'</p>';return;}
- if(!last.details.length){host.innerHTML='<p>'+(last.preview?'初步資料未找到待核候選，正式班表或請假仍待核對。':'目前沒有可確認的班表出勤待核紀錄。')+'</p>';return;}
+ const unknownRows=()=>{if(!last.unknownDetails?.length)return;host.insertAdjacentHTML('beforeend','<p>另有 '+last.unknownDays+' 筆人員／日期尚需核對：</p><div class="p79-early-table-scroll"><table><thead><tr><th>日期</th><th>姓名</th><th>工號</th><th>班別</th><th>待核原因</th></tr></thead><tbody>'+last.unknownDetails.slice(0,200).map(r=>'<tr><td>'+html(r.date)+'</td><td>'+html(r.name)+'</td><td>'+html(r.empId)+'</td><td>'+html(r.shift)+'</td><td>'+html(r.reason)+'</td></tr>').join('')+'</tbody></table></div>');};
+ if(!last.details.length){host.innerHTML='<p>'+(last.preview?'初步資料未找到待核候選，正式班表或請假仍待核對。':last.unknownDays?'目前沒有確認的漏卡紀錄，以下日期仍需核對。':'目前出勤正常，無漏卡待核。')+'</p>';unknownRows();return;}
  host.innerHTML=(last.preview?'<p class="p79-early-provisional" role="status">'+html(last.reason)+'</p>':'')+'<div class="p79-early-table-scroll"><table><thead><tr><th>日期</th><th>姓名</th><th>工號／考勤號</th><th>組別</th><th>班別</th><th>應出勤時段</th><th>上班卡</th><th>下班卡</th><th>待核原因</th></tr></thead><tbody>'+
   last.details.slice(0,200).map((r,index)=>'<tr><td>'+html(r.date)+'</td><td>'+html(r.name)+'</td><td>'+html(r.empId||r.attNo||'—')+'</td><td>'+html(r.group||'—')+'</td><td>'+html(r.shift)+'</td><td>'+html(r.scheduled)+'</td><td>'+pencilCell(r,index,'IN',editable)+'</td><td>'+pencilCell(r,index,'OUT',editable)+'</td><td class="p79-early-reason">'+html(r.reason)+'</td></tr>').join('')+
  '</tbody></table></div>';
  if(last.details.length>200)host.insertAdjacentHTML('beforeend','<p>畫面先顯示前 200 筆，完整資料請至考勤系統核對。</p>');
+ unknownRows();
 }
 function clearExpiry(){
  if(expiryTimer!==null){root.clearTimeout?.(expiryTimer);expiryTimer=null;}
@@ -295,7 +298,9 @@ function scheduleExpiry(){
   const details=snapshot.details.filter(row=>!Number.isFinite(row.expiresAt)||row.expiresAt>now);
   if(details.length!==snapshot.details.length){
    const unknownDays=snapshot.unknownDays+snapshot.details.length-details.length;
-   last={...snapshot,details,count:details.length,unknownDays,reason:snapshot.preview?snapshot.reason:'部分日期尚待核對'};
+   const expired=snapshot.details.filter(row=>Number.isFinite(row.expiresAt)&&row.expiresAt<=now);
+   const unknownDetails=[...(snapshot.unknownDetails||[]),...expired.map(row=>({...row,reason:'整班無卡，待正式休息日核對'}))];
+   last={...snapshot,details,count:details.length,unknownDays,unknownDetails,reason:snapshot.preview?snapshot.reason:'部分日期尚待核對'};
    paint();
   }
   scheduleExpiry();
@@ -303,6 +308,7 @@ function scheduleExpiry(){
 }
 function render(attendanceData,scheduleData,month,options={}){
  clearExpiry();
+ const epoch=++renderEpoch;
  last=analyze(attendanceData,scheduleData,month,options);
  if((options.preview||scheduleData?.p79HomeScheduleSource==='history-fallback')&&Array.isArray(last.details)){
   const warning=String(options.provisionalReason||'正式來源還在核對').slice(0,400);
@@ -311,6 +317,16 @@ function render(attendanceData,scheduleData,month,options={}){
    details:last.details.map(row=>({...row,reason:row.reason+'（候選）',
     explanation:'候選資料尚未完成正式班表與核准請假核對，不能視為已認定缺勤。'}))
   };
+ }
+ // Only the authenticated, non-preview result may start the shared rest audit.
+ // Publish known missing punches immediately, then settle unresolved dates automatically.
+ if(!last.preview&&last.unknownDays>0&&typeof options.resolveRestEvidence==='function'){
+  last={...last,checkingRest:true};
+  void Promise.resolve().then(()=>options.resolveRestEvidence()).then(evidence=>{
+   if(epoch!==renderEpoch)return;
+   if(evidence?.complete===true){render(attendanceData,scheduleData,month,{...options,restEvidence:evidence,resolveRestEvidence:null});return;}
+   last={...last,checkingRest:false};paint();
+  }).catch(()=>{if(epoch===renderEpoch){last={...last,checkingRest:false};paint();}});
  }
  paint();
  if(!Number.isFinite(options.now))scheduleExpiry();
@@ -322,25 +338,27 @@ function paint(){
  const mode=last.preview?'unverified':last.count===null?'unverified':last.count>0?'pending':last.unknownDays?'unverified':'clear';
  btn.dataset.alertState=mode;
  const unknown=last.preview||last.count===null||(last.count===0&&last.unknownDays>0);
- if(value){value.textContent=unknown?'待核對':String(last.count);value.classList.toggle('p79-count-status',!!unknown);}
- const unit=value?.nextElementSibling;if(unit)unit.hidden=!!unknown;
+ const normal=mode==='clear';
+ if(value){value.textContent=normal?'正常':unknown?(last.checkingRest?'核對中':'待核對'):String(last.count);value.classList?.toggle('p79-count-status',!!(unknown||normal));}
+ const unit=value?.nextElementSibling;if(unit)unit.hidden=!!(unknown||normal);
+ const icon=btn.querySelector?.('.p79d-kpi-icon');if(icon)icon.textContent=normal?'✓':'⚠';
  if(hint){
-  hint.textContent=last.preview?'正式來源待核對，點擊查看 ›':last.count===null?'資料待核對，點擊查看原因 ›':last.count>0?(last.unknownDays?'已確認待核班次，另有日期待核 ›':'點擊核對人員 ›'):last.unknownDays?'部分日期待核 ›':'目前無漏卡待核 ›';
+  hint.textContent=last.preview?'正式來源待核對，點擊查看 ›':last.count===null?'資料待核對，點擊查看原因 ›':last.count>0?(last.unknownDays?'已確認待核班次，另有日期待核 ›':'點擊核對人員 ›'):last.unknownDays?(last.checkingRest?'正在核對休息日 ›':'部分日期待核，查看原因 ›'):'目前無出勤異常 ›';
   hint.title=last.reason||'';
  }
- btn.setAttribute('aria-label','班表出勤待核：'+(unknown?'尚未確認':last.count+' 筆待核')+'，點擊查看明細');
- if($('p79DashEarlyPunchDialog')?.open){status(last.preview?'目前為快取初步比對，雲端尚未確認。':last.count===null?last.reason:'');renderDialog();}
+ btn.setAttribute('aria-label','班表出勤待核：'+(normal?'正常':unknown?'尚未確認':last.count+' 筆待核')+'，點擊查看明細');
+ if($('p79DashEarlyPunchDialog')?.open){status(last.preview?'目前為快取初步比對，雲端尚未確認。':last.count===null||last.unknownDays?last.reason:'');renderDialog();}
  return last;
 }
 // The status card must never sit on an unexplained dash for minutes.
 // Incomplete sources are displayed as *unverified*, never as 0 missing cards.
 function unavailable(reason){
- clearExpiry();
+ ++renderEpoch;clearExpiry();
  const message=String(reason||'正式考勤、班表或核准請假尚未完成核對').slice(0,600);
  last={count:null,details:null,unknownDays:0,reason:message};
  const btn=$('p79DashEarlyPunchTrigger'),value=$('p79DashEarlyPunchCount'),hint=$('p79DashEarlyPunchHint');
- if(btn){btn.dataset.alertState='unverified';btn.setAttribute('aria-label','班表出勤待核：'+message);}
- if(value){value.textContent=/正在|讀取中|核對中/.test(message)?'核對中':'待核對';value.classList.add('p79-count-status');if(value.nextElementSibling)value.nextElementSibling.hidden=true;}
+ if(btn){btn.dataset.alertState='unverified';btn.setAttribute('aria-label','班表出勤待核：'+message);const icon=btn.querySelector?.('.p79d-kpi-icon');if(icon)icon.textContent='⚠';}
+ if(value){value.textContent=/正在|讀取中|核對中/.test(message)?'核對中':'待核對';value.classList?.add('p79-count-status');if(value.nextElementSibling)value.nextElementSibling.hidden=true;}
  if(hint){
   hint.textContent=(/正在|讀取中|核對中/.test(message)?'核對中，點擊查看進度 ›':
    /權限/.test(message)?'資料權限不足，查看原因 ›':
@@ -351,12 +369,12 @@ function unavailable(reason){
  return last;
 }
 function reset(){
- clearExpiry();
+ ++renderEpoch;clearExpiry();
  root.P79HomeAuditInlineEditor?.close();
  last=null;
  const btn=$('p79DashEarlyPunchTrigger');
- if(btn)btn.dataset.alertState='unverified';
- const value=$('p79DashEarlyPunchCount');if(value){value.textContent='核對中';value.classList.add('p79-count-status');if(value.nextElementSibling)value.nextElementSibling.hidden=true;}
+ if(btn){btn.dataset.alertState='unverified';const icon=btn.querySelector?.('.p79d-kpi-icon');if(icon)icon.textContent='⚠';}
+ const value=$('p79DashEarlyPunchCount');if(value){value.textContent='核對中';value.classList?.add('p79-count-status');if(value.nextElementSibling)value.nextElementSibling.hidden=true;}
  if($('p79DashEarlyPunchHint'))$('p79DashEarlyPunchHint').textContent='等待考勤資料 ›';
 }
 function bind(recheckCallback){

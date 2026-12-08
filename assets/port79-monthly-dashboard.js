@@ -904,14 +904,11 @@ async function verifiedHomeRestEvidence(scheduleData,ym,token){
  }catch(error){return null;} // Unknown evidence never becomes missing or writes.
 }
 async function renderVerifiedHomePunch(attendance,schedule,ym,leaveData,token){
- // A full-month rest audit reads separate official punch sources and can take
- // tens of seconds. Do not block the punch KPI on that secondary audit.
- // Unknown zero-punch/rest days remain explicitly unverified instead.
- const restEvidence=null;
+ // Publish known punch pairs immediately; the shared rest proof settles unknown days asynchronously.
  if(month()!==ym||!session()||!permissions().attendance||!permissions().schedule)return;
  if((root.sessionStorage.getItem('port79_user_token')||
      root.sessionStorage.getItem('port79_admin_token')||'')!==token)return;
- root.P79HomeEarlyPunchAlert?.render(attendance,schedule,ym,{leaveData,restEvidence});
+ root.P79HomeEarlyPunchAlert?.render(attendance,schedule,ym,{leaveData,resolveRestEvidence:()=>verifiedHomeRestEvidence(schedule,ym,token)});
 }
 async function refreshImportedVessels(){
  const s=session(),p=permissions();if(!s||!p.vessel||!$('systems')?.classList.contains('show'))return;
@@ -1027,7 +1024,7 @@ async function load(forceCloud=false){
    if(!leave)reasons.push('核准請假未核實');
    if(errors.length)reasons.push(errors.join('；'));
    root.P79HomeEarlyPunchAlert?.render(attendance,schedule,ym,{
-    leaveData:leave||{leaveRecords:[]},restEvidence:null,
+    leaveData:leave||{leaveRecords:[]},resolveRestEvidence:()=>validPunchRun()?verifiedHomeRestEvidence(schedule,ym,token):null,
     preview:provisional,provisionalReason:reasons.join('；')
    });
    // If fallback arrived first, automatically upgrade to verified live roster
@@ -1036,7 +1033,7 @@ async function load(forceCloud=false){
     void liveRosterRetry.then(live=>{
      if(!validPunchRun())return;
      root.P79HomeEarlyPunchAlert?.render(attendance,live,ym,{
-      leaveData:leave||{leaveRecords:[]},restEvidence:null,
+      leaveData:leave||{leaveRecords:[]},resolveRestEvidence:()=>validPunchRun()?verifiedHomeRestEvidence(live,ym,token):null,
       preview:!leave,provisionalReason:leave?'':'核准請假未核實'
      });
     }).catch(()=>{});
@@ -1154,7 +1151,7 @@ function init(){
     throw Error('月份或登入身分已變更，請重新開啟警示');
   // Live records are sufficient to show the real punch pairs immediately.
   // A slow full-month rest audit must never blank the operator's table.
-  return {attendance,schedule,leaveData,restEvidence:null,month:ym};
+  return {attendance,schedule,leaveData,resolveRestEvidence:()=>verifiedHomeRestEvidence(schedule,ym,token),month:ym};
  });
  root.addEventListener?.('p79-home-import-complete',onHomeVesselImportComplete);
  root.addEventListener?.('pageshow',event=>{if(event.persisted)void refreshImportedVessels();});

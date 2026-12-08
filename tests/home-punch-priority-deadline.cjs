@@ -32,7 +32,7 @@ const audit=require('../assets/port79-home-early-punch-alert.js');
 let result=audit.unavailable('核准請假：目前帳號沒有正式請假紀錄檢視權限');
 assert.equal(result.count,null);
 assert.equal(result.details,null,'No fabricated missing-shift rows');
-assert.equal(count.textContent,'—','Unknown count must never become zero');
+assert.equal(count.textContent,'待核對','Unknown count must never become normal');
 assert.match(hint.textContent,/權限不足/);
 assert.match(hint.title,/核准請假/);
 assert.equal(card.dataset.alertState,'unverified');

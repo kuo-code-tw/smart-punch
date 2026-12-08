@@ -297,3 +297,7 @@ html body.p79-workspace:has(#systems.show):has(#p79Dashboard) #p79Dashboard .p79
  #p79Dashboard #p79EarlyInlineEditor .p79-early-inline-head{padding:8px;font-size:11px}
  #p79Dashboard #p79EarlyInlineEditor [data-early-inline-close]{padding:7px;font-size:11px}
 }
+
+/* Verified zero missing punches: normal, not an alert. */
+html body.p79-workspace:has(#systems.show):has(#p79Dashboard) #p79Dashboard .p79d-attendance .p79d-early-alert[data-alert-state="clear"] strong{color:#047857!important;}
+html body.p79-workspace:has(#systems.show):has(#p79Dashboard) #p79Dashboard .p79d-attendance .p79d-early-alert[data-alert-state="clear"]{border-color:#b9e7d2!important;}

@@ -13,9 +13,9 @@ let r=api.render({records:[punch]},{schedules:[roster]},'2026-11',{
  preview:true,provisionalReason:'核准請假資料權限不足'
 });
 assert.equal(r.count,1,'Provisional report may show a real one-sided pair');
-assert.equal(count.textContent,'1?','Tentative count cannot be mistaken for confirmed');
+assert.equal(count.textContent,'待核對','Tentative count cannot be mistaken for confirmed');
 assert.equal(card.dataset.alertState,'unverified','Preview must not use red confirmed warning');
-assert.match(hint.textContent,/初步候選/);
+assert.match(hint.textContent,/正式來源待核對/);
 assert.match(hint.title,/請假資料權限不足/);
 assert.match(details.innerHTML,/候選/);
 assert.match(details.innerHTML,/核准請假資料權限不足/);
