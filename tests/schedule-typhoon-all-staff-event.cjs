@@ -26,6 +26,12 @@ c.window=c;c.P79RestAttendance={state:(_snap,id,date)=>{
  return Number(id.slice(1))<41?'rest':'worked';
 }};
 vm.createContext(c);
+c.employees=people;
+c.approvedLeaveRecordsOnDate=()=>[];
+if(!c.p79ScheduleRestClient)c.p79ScheduleRestClient=()=>({status:()=>({evidence:{complete:false,days:{}}})});
+const {productionFunction,quotaDependencies}=require('./helpers/schedule-functions.cjs');
+vm.runInContext(['p79ScheduleSpecialSummaryColumns','p79ScheduleElectionSummaryDates','p79ScheduleRestLeaveDates'].map(name=>productionFunction(html,name)).join('\n'),c);
+vm.runInContext(quotaDependencies(fs.readFileSync('assets/port79-rest-allocation.js','utf8')),c);
 for(const name of ['p79ScheduleTyphoonHasWork','p79ScheduleTyphoonDays','p79ScheduleRestCountCells'])
  vm.runInContext(extract(name),c);
 let counted=0,restCounted=0,workCounted=0,skipped=[];
@@ -37,7 +43,7 @@ for(const e of people){
  else skipped.push(e.id);
  const summary=c.p79ScheduleRestCountCells(e,month,{},off,work);
  a(summary.includes('data-rest-category="颱"'));
- a(summary.includes('<span>'+total+' 天</span>'));
+ a(summary.includes('<span>'+total+'</span>'));
 }
 a.equal(counted,80,'all active people on marked day, including original 休, are counted');
 a.equal(restCounted,41,'41 originally scheduled rests count as typhoon calendar days');

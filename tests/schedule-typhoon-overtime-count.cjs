@@ -26,6 +26,11 @@ const c={window:null,Date,Intl,Map,Set,Array,Object,String,Number,Math,JSON,
  approvedLeaveForEmployee:(_,d)=>d===date(9)?'年假':d===date(10)?'颱風假':null,
  scheduleLeaveTypeText:x=>x,p79ScheduleLeaveExportCode:x=>x==='颱風假'?'颱':'年'};
 c.window=c;vm.createContext(c);
+c.approvedLeaveRecordsOnDate=()=>[];
+if(!c.p79ScheduleRestClient)c.p79ScheduleRestClient=()=>({status:()=>({evidence:{complete:false,days:{}}})});
+const {productionFunction,quotaDependencies}=require('./helpers/schedule-functions.cjs');
+vm.runInContext(['p79ScheduleSpecialSummaryColumns','p79ScheduleElectionSummaryDates','p79ScheduleRestLeaveDates'].map(name=>productionFunction(html,name)).join('\n'),c);
+vm.runInContext(quotaDependencies(fs.readFileSync('assets/port79-rest-allocation.js','utf8')),c);
 vm.runInContext(fs.readFileSync('assets/port79-rest-attendance.js','utf8'),c);
 const schedule={...roster,__meta:meta};
 const evidence=c.P79RestAttendance.build({
@@ -52,14 +57,14 @@ assert(!worked.includes(date(9)),'annual leave without work does not count');
 assert(!worked.includes(date(13)),'unpaired attendance alone cannot be marked worked');
 assert.equal(new Set([...worked,...off]).size,9,'one employee-date is never double counted');
 let htmlCells=c.p79ScheduleRestCountCells(emp,month,{},off,worked);
-assert.match(htmlCells,/>9 天<\/span>/);
+assert.match(htmlCells,/>9<\/span>/);
 assert.doesNotMatch(htmlCells,/停4／勤5|停\d+／勤\d+|出勤／加班 \d+天/);
 assert.match(htmlCells,/有出勤、加班或颱風停班同一天都只算 1 筆/);
 assert.equal([...htmlCells.matchAll(/<td\b/g)].length,4,'only one additional summary column');
-assert.match(c.p79ScheduleRestCountCells(emp,month,{}),/>9 天<\/span>/,'async refresh recomputes both groups without visible row');
+assert.match(c.p79ScheduleRestCountCells(emp,month,{}),/>9<\/span>/,'async refresh recomputes both groups without visible row');
 assert.equal(c.p79ScheduleTyphoonHasWork('EMP1',date(4),meta[date(4)],'rest',evidence),false);
 assert.equal(c.p79ScheduleTyphoonHasWork('EMP1',date(3),meta[date(3)],'rest',evidence),true);
-assert(html.includes('p79ScheduleRestCountCells(emp,yearMonth,automaticRestMeta,typhoonShownDates,typhoonWorkedDates,visibleRestDates)'));
+assert(html.includes('p79ScheduleRestCountCells(emp,yearMonth,automaticRestMeta,typhoonShownDates,typhoonWorkedDates,visibleRestDates,specialSummaryColumns)'));
 const before=JSON.stringify({roster,meta});c.p79ScheduleRestCountCells(emp,month,{});assert.equal(JSON.stringify({roster,meta}),before,'read-only tally');
 for(const m of html.matchAll(/<script\b[^>]*>([\s\S]*?)<\/script>/gi))if(m[1].trim())new vm.Script(m[1]);
 console.log('PASS typhoon total includes marked-date attendance and overtime, saved/assigned/overnight, excludes revoked/leave/unpaired and deduplicates dates without changing quotas');
