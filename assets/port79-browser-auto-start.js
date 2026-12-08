@@ -2,7 +2,12 @@
 (function(){
  'use strict';
  if(window.chrome?.webview?.postMessage||window.P79BrowserStartup)return;
- const KEY='p79BrowserCacheProgressV1',CHANNEL='p79-browser-cache-progress';
+ const KEY='p79BrowserCacheProgressV1',CHANNEL='p79-browser-cache-progress',RECEIPT='p79-auto-start-receipt-v2';
+ // Navigation is not a new login. A short receipt is scoped to this tab, account, cloud endpoint, month and edit stamp.
+ const RECHECK_MS=5*60*1000;
+ function receiptKey(ctx){const s=window.Port79DataCache?.startupContext?.();return s?.endpoint?JSON.stringify([ctx.viewer,ctx.scope,ctx.systems,s.endpoint,s.month,s.stamp]):'';}
+ function recentReceipt(ctx){try{const key=receiptKey(ctx),r=JSON.parse(sessionStorage.getItem(RECEIPT)||'null');return !!key&&r?.key===key&&Date.now()-r.at>=0&&Date.now()-r.at<RECHECK_MS;}catch(_){return false;}}
+ function saveReceipt(ctx){try{const key=receiptKey(ctx);if(key)sessionStorage.setItem(RECEIPT,JSON.stringify({key,at:Date.now()}));}catch(_){}}
  // History uses direct month requests in history-data/index.html. Its optional
  // catalog is not required by that page or the six startup modules.
  const ORDER=['leave','schedule','efficiency','hr','attendance','workhours'];
@@ -31,7 +36,7 @@
   const row={phase,detail:String(detail||'').replace(/(?:userToken|adminToken|token)=[^&\s]+/gi,'憑證=已隱藏').slice(0,1000),
    viewer:job.viewer,startedAt:job.startedAt,updatedAt:Date.now(),system:job.system,
    completed:Object.values(job.states).filter(x=>x==='done'||x==='reused'||x==='deferred').length,total:job.total,
-   monthCompleted:job.monthCompleted,monthTotal:job.monthTotal,states:{...job.states},historyOnDemand:job.historyOnDemand};
+   monthCompleted:job.monthCompleted,monthTotal:job.monthTotal,operation:job.operation||'checking',states:{...job.states},historyOnDemand:job.historyOnDemand};
   job.last=row;
   try{localStorage.setItem(KEY,JSON.stringify(row))}catch(_){}
   try{channel?.postMessage(row)}catch(_){}
@@ -41,7 +46,7 @@
   const prior=read();
   if(prior?.viewer===ctx.viewer&&['downloading','starting'].includes(prior.phase)&&Date.now()-Number(prior.updatedAt||0)<90000)return;
   const key=ctx.token+'|'+ctx.viewer+'|'+ctx.scope;
-  if(startedKey===key)return;
+  if(startedKey===key||recentReceipt(ctx))return;
   startedKey=key;running=true;
   job={viewer:ctx.viewer,startedAt:Date.now(),system:'',total:ctx.systems.length,historyOnDemand:ctx.historyOnDemand,
    states:Object.fromEntries(ctx.systems.map(sys=>[sys,'waiting'])),monthCompleted:0,monthTotal:0,last:null};
@@ -55,7 +60,8 @@
     if(!same(ctx)||!job)return;
     if(job.system!==sys){job.monthCompleted=0;job.monthTotal=0;}
     job.system=sys;
-    if(state!=='detail')job.states[sys]=state;
+    job.operation=/增量|逐筆|補核異動/.test(detail||'')?'incremental':/核對|版本|沿用|按需/.test(detail||'')||state==='reused'?'checking':state==='loading'?'download':job.operation||'checking';
+    if(state!=='detail')job.states[sys]=state==='loading'&&job.operation!=='download'?'checking':state;
     if(month){job.monthCompleted=Number(month.monthCompleted)||0;job.monthTotal=Number(month.monthTotal)||0;}
     const status={loading:'下載中',done:'下載完成',reused:'沿用本機資料',deferred:'按需讀取',error:'未完成',skipped:'尚未下載',detail:'處理月份'};
     publish('downloading',(names[sys]||sys)+'｜'+(detail||status[state]||state)+(error?'｜'+String(error.message||error):''));
@@ -66,6 +72,7 @@
    const storage=await api.getFolderSyncStatus?.();
    if(!same(ctx))return;
    const failures=rows.filter(x=>!x.ok);
+   if(!failures.length)saveReceipt(ctx);
    const storageWarning=['permission','error'].includes(storage?.state);
    job.system='';job.monthCompleted=0;job.monthTotal=0;
    publish(failures.length||storageWarning?'partial':'complete',failures.length?

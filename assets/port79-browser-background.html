@@ -24,7 +24,7 @@ a{color:#1265bd}
 <small>進度計算已下載或沿用本機的項目；考勤另顯示月份進度及最新版本核對狀態。離開或關閉此下載分頁會中止未完成的工作。網頁背景分頁可能受到瀏覽器節電限制。</small>
 </main>
 <script>window.__p79BrowserBackgroundWorker=true;</script>
-<script src="./port79-data-cache.js?v=20261123-browser-background-progress-v1&workhours=20261125-prewarm-v1&retry=20261126-v1&manualBg=20261126-v1&componentSync=20261127-v1&rowDelta=20261127-v2&autoResume=20261207-v1&localFirst=20261207-v2&retryFix=20261208-v1&attendanceResume=20261208-v2"></script>
+<script src="./port79-data-cache.js?v=20261123-browser-background-progress-v1&workhours=20261125-prewarm-v1&retry=20261126-v1&manualBg=20261126-v1&componentSync=20261127-v1&rowDelta=20261127-v2&autoResume=20261207-v1&localFirst=20261207-v2&retryFix=20261208-v1&attendanceResume=20261208-v2&localResume=20261208-v3"></script>
 <script src="./port79-workhours-cache.js?v=20261125-workhours-prewarm-v1&componentSync=20261127-v1&rowDelta=20261127-v1&retryFix=20261208-v1"></script>
 <script>
 (function(){
@@ -36,15 +36,15 @@ a{color:#1265bd}
  const args=new URLSearchParams(location.search),mode=args.get('mode')||'all';
  const selected=args.get('system')||'attendance',resume=args.get('resume')==='1';
  const startedAt=Date.now();
- let finished=false,current='',monthCompleted=0,monthTotal=0,channel=null;
+ let finished=false,current='',monthCompleted=0,monthTotal=0,channel=null,operation='checking';
  const done=new Set();
  try{if(typeof BroadcastChannel==='function')channel=new BroadcastChannel(CHANNEL)}catch(_){}
  function viewer(){try{return api?.viewerKey?.()||''}catch(_){return ''}}
  function publish(phase,message,completed=done.size,total=6,extra={}){
   const record={phase,detail:String(message||'').slice(0,1000),viewer:viewer(),system:current,
-   completed, total, monthCompleted,monthTotal,startedAt,updatedAt:Date.now(),...extra};
+   completed, total, monthCompleted,monthTotal,operation,startedAt,updatedAt:Date.now(),...extra};
   const ratio=total>0?Math.max(0,Math.min(1,completed/total)):0;
-  status.textContent=({downloading:'下載中',complete:'下載完成',verificationPending:'下載完成・版本待核對',partial:'部分完成',failed:'下載失敗',interrupted:'下載中斷'})[phase]||'確認中';
+  status.textContent=({downloading:operation==='incremental'?'增量同步中':operation==='checking'?'版本核對中':'下載中',complete:'下載完成',verificationPending:'下載完成・版本待核對',partial:'部分完成',failed:'下載失敗',interrupted:'下載中斷'})[phase]||'確認中';
   bar.max=1;bar.value=ratio;
   detail.textContent='已完成 '+completed+'/'+(total||'--')+' 項'+
    (current?'\n目前系統：'+(labels[current]||current):'')+
@@ -87,8 +87,10 @@ a{color:#1265bd}
    if(mode==='all'){
     publish('downloading','正在讀取六項基本資料；歷史月份依需要另行讀取。');
     const rows=await api.downloadAll((sys,index,total,state,error,message,month)=>{
+     if(current!==sys){monthCompleted=0;monthTotal=0;}
      current=sys;
-     if(state==='done'||state==='reused'||state==='downloaded')done.add(sys);
+     operation=/增量|逐筆|補核異動/.test(message||'')?'incremental':/核對|版本|沿用|按需/.test(message||'')||state==='reused'?'checking':state==='loading'?'download':operation;
+     if(state==='done'||state==='reused'||state==='downloaded'||state==='deferred')done.add(sys);
      if(month&&Number.isFinite(Number(month.monthTotal))){monthTotal=Math.max(0,Number(month.monthTotal));monthCompleted=Math.max(0,Number(month.monthCompleted)||0)}
      const note=message||({loading:'正在讀取雲端',done:'完成',reused:'沿用已保存快取',error:'未完成',skipped:'略過',detail:'整理資料中'})[state]||state;
      publish('downloading',(labels[sys]||sys)+'｜'+note+(error?'｜'+String(error.message||error):''),done.size,total);

@@ -74,8 +74,9 @@
   const key=jobKey(record),notice=readNotice(record);
   if(!['starting','downloading'].includes(record.phase)&&(notice.dismissed===key||dismissedJob===key)){panel.hidden=true;panel.p79Collapse();return}
   const active=['downloading','starting'].includes(record.phase),stalled=active&&Date.now()-record.updatedAt>90000;
-  const state=active?(stalled?'進度暫未更新':record.phase==='starting'?'準備中':'下載中'):
-    ({complete:'已完成',partial:'部分完成',failed:'失敗',interrupted:'已中斷'})[record.phase]||'待確認';
+  const operation=record.operation||(/增量|逐筆|補核異動/.test(record.detail||'')?'incremental':/核對|版本|沿用/.test(record.detail||'')?'checking':'download');
+  const state=active?(stalled?'進度暫未更新':record.phase==='starting'?'檢查本機':operation==='incremental'?'增量同步中':operation==='checking'?'版本核對中':'下載中'):
+    ({complete:'已完成',verificationPending:'版本待核對',partial:'部分完成',failed:'失敗',interrupted:'已中斷'})[record.phase]||'待確認';
   const completed=Math.max(0,Number(record.completed)||0),total=Math.max(0,Number(record.total)||0);
   // Completion time belongs to the shared job, not to the page displaying it.
   if(record.phase==='complete'){
@@ -86,21 +87,21 @@
    }
   }else visibleCompletion='';
   const names={attendance:'考勤',workhours:'工時統計',leave:'請假',schedule:'排班',efficiency:'效率',hr:'人資',history:'歷史資料'};
-  panel.querySelector('[data-p79-title]').textContent='☁ 背景資料下載｜'+state;
+  panel.querySelector('[data-p79-title]').textContent='☁ 背景資料同步｜'+state;
   const short=active?(total?Math.round(Math.min(1,completed/total)*100)+'%':'準備中'):state;
   panel.querySelector('[data-p79-compact-text]').textContent=short;
-  panel.querySelector('[data-p79-compact]').setAttribute('aria-label','背景資料下載｜'+state+(total?' '+completed+'/'+total:''));
+  panel.querySelector('[data-p79-compact]').setAttribute('aria-label','背景資料同步｜'+state+(total?' '+completed+'/'+total:''));
   panel.querySelector('[data-p79-count]').textContent=total?completed+'/'+total+'（'+Math.round(Math.min(1,completed/total)*100)+'%）':'預載中';
   panel.querySelector('[data-p79-bar]').value=total?Math.min(1,completed/total):0;
   panel.querySelector('[data-p79-summary]').textContent=(record.system?'目前：'+(names[record.system]||record.system):'')+
     (record.monthTotal?'　月份 '+record.monthCompleted+'/'+record.monthTotal:'')+
     (stalled?'｜請查看下載分頁':'');
-  const systemText={waiting:'等待',loading:'下載中',done:'已下載',reused:'沿用本機',deferred:'按需讀取',error:'失敗',skipped:'未下載'};
+  const systemText={waiting:'等待',loading:'下載中',checking:'版本核對',done:'已同步',reused:'沿用本機',deferred:'按需讀取',downloaded:'已保存・版本待核',error:'失敗',skipped:'未下載'};
   const statuses=Object.entries(record.states||{}).map(([sys,state])=>(names[sys]||sys)+'：'+(systemText[state]||state));
   if(record.historyOnDemand===true)statuses.push('歷史資料：按月讀取（未預載）');
   panel.querySelector('[data-p79-systems]').textContent=statuses.join('　');
   const month=panel.querySelector('[data-p79-month]');month.hidden=!record.monthTotal;
-  panel.querySelector('[data-p79-month-count]').textContent='考勤月份 '+(record.monthCompleted||0)+'/'+(record.monthTotal||0);
+  panel.querySelector('[data-p79-month-count]').textContent=(operation==='download'?'下載月份 ':'考勤核對月份 ')+(record.monthCompleted||0)+'/'+(record.monthTotal||0);
   panel.querySelector('[data-p79-month-bar]').value=record.monthTotal?Math.min(1,(record.monthCompleted||0)/record.monthTotal):0;
   panel.querySelector('[data-p79-detail]').textContent=String(record.detail||'');
   panel.querySelector('[data-p79-dismiss]').hidden=active;
