@@ -18,6 +18,11 @@
   - 在同一 Node.js v24.22.3 環境獨立重跑基準 `d48a113c` 與修復內容，各執行 654 支（每支 30 秒上限）。基準 473 通過、181 失敗。修復後 476 通過、178 失敗。逐支比對新增通過上述 3 支，無新增失敗。原交接紀錄的 472/182 保留作歷史參考。
   - 下一項：`schedule-rest-priority-after-typhoon.cjs` 補依賴後觸及 2026-10 整月覆寫保護。先查保護月份與可編輯月份各自的預期，再補測試。接著查 `p79ScheduleSpecialSummaryColumns` 群組。測試副本 GAS 的合成資料驗證仍待後續處理。
 
+- Nana 第二批（2026-12-09），前端測試提交 `e348eebc97d4624012977c0714de1e138a9bd998`。以 83 位合成人員執行現行排班入口、例休國分配及儲存分類函式。2026-10 按鈕提示保護，排班和分類資料不變，零重繪、零本機異動、零雲端排隊。可編輯的合成 2026-12 首次只排入一次儲存，再按不重送，原始班別保留。
+  - 專項 3/3 通過：`node tests/schedule-rest-priority-after-typhoon.cjs`、`node tests/schedule-auto-rest-persist-safe.cjs`、`node tests/october-system-roster-overtime.cjs`。完整回歸 654 支，477 通過、177 失敗（Node.js v24.22.3，每支上限 30 秒）。
+  - 前端回歸完成後，以第 160 版備份的離線 GAS 副本執行 `node --check < ../nana-gas-offline/程式碼.gs` 及 `node tests/helpers/schedule-gas-october-probe.cjs ../nana-gas-offline/程式碼.gs`，兩項通過。模擬寫入層拒絕空批次及筆數不符，格式有效的 10 月合成歷史批次可到達模擬寫入點。這只驗證舊備份的內部寫入函式，未涵蓋正式版本、外層權限及實際 Apps Script 服務。未修改 GAS 邏輯。
+  - 下一項：若要把自動整月覆寫限制加到 GAS，先在隔離測試副本確認能辨識自動配對來源，並保留已授權的歷史修正。回歸清單接著查 `p79ScheduleSpecialSummaryColumns` 群組。
+
 ## 第一批已開始修復
 
 - 背景同步若拿不到雲端版本，只能顯示「版本待核對」並保留快取，不得顯示完成；單一系統下載也同樣適用。已重現並通過專項。有異動才抓明細的考勤續傳專項也通過。
@@ -94,7 +99,7 @@
 - [`schedule-punch-restore.cjs`](../tests/schedule-punch-restore.cjs)：斷言失敗；待排查
 - [`schedule-rest-full-staff-audit.cjs`](../tests/schedule-rest-full-staff-audit.cjs)：斷言失敗；待排查
 - [`schedule-rest-national-from-rest.cjs`](../tests/schedule-rest-national-from-rest.cjs)：已補齊正式共用函式，專項與完整回歸通過
-- [`schedule-rest-priority-after-typhoon.cjs`](../tests/schedule-rest-priority-after-typhoon.cjs)：缺少測試執行環境名稱：`p79EmploymentEndDate`；待排查
+- [`schedule-rest-priority-after-typhoon.cjs`](../tests/schedule-rest-priority-after-typhoon.cjs)：已驗證 2026-10 保護與可編輯月份的儲存行為
 - [`schedule-rest-remainder-formal-report.cjs`](../tests/schedule-rest-remainder-formal-report.cjs)：缺少測試執行環境名稱：`p79ScheduleSpecialSummaryColumns`；待排查
 - [`schedule-rest-summary.cjs`](../tests/schedule-rest-summary.cjs)：缺少測試執行環境名稱：`p79ScheduleSpecialSummaryColumns`；待排查
 - [`schedule-rest-unverified-overtime.cjs`](../tests/schedule-rest-unverified-overtime.cjs)：已補齊正式共用函式，專項與完整回歸通過
