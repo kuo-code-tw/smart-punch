@@ -276,7 +276,7 @@ body[data-p79-system="hr"]>header.top{display:none!important}
 
 <dialog id="sessionLogDialog" class="wide-dialog"><div class="modal">
   <div class="modalhead">
-    <div><b>🧾 登入／登出紀錄</b><div class="muted">查看管理員與員工的登入、登出紀錄。職稱優先使用紀錄原值，未保存時依工號顯示人資現職（標記「現職」）。清除只會刪除這張紀錄表內容，不會刪除人員、考勤、請假、排班或效率資料。</div></div>
+    <div><b>🧾 登入／登出紀錄</b><div class="muted">查看管理員與員工的登入、登出紀錄。職稱優先使用紀錄原值，未保存時依工號帶入人資主檔職稱（不代表歷史職稱）。清除只會刪除這張紀錄表內容，不會刪除人員、考勤、請假、排班或效率資料。</div></div>
     <button class="btn" onclick="sessionLogDialog.close()">關閉</button>
   </div>
   <div style="display:flex;gap:8px;justify-content:space-between;align-items:center;flex-wrap:wrap;margin-bottom:10px">
@@ -1741,11 +1741,15 @@ function p79SessionLogFilterRows(rows,filters={}){
     return (av?direction*(a.t-b.t):0)||a.i-b.i;
   }).map(x=>x.row);
 }
-// Current HR title is not historical evidence; identify fallback explicitly.
+// Strip the legacy display-only suffix without changing stored audit or HR data.
+function p79SessionLogCleanTitle(value){
+  return String(value??'').trim().replace(/(?:\s*[（(]\s*現職\s*[）)])+\s*$/u,'').trim();
+}
+// Current HR title is only a fallback, not historical evidence.
 function p79SessionLogExportRows(logs,roster=[]){
   if(!Array.isArray(logs))throw Error('雲端登入紀錄格式不完整');
   const str=v=>String(v??''),key=v=>str(v).trim().toUpperCase();
-  const titleOf=e=>str(e?.jobTitle||e?.deptDetail||'').trim();
+  const titleOf=e=>p79SessionLogCleanTitle(e?.jobTitle||e?.deptDetail||'');
   const byId=new Map();
   for(const e of roster){
     const id=key(e.empId),title=titleOf(e);
@@ -1756,7 +1760,7 @@ function p79SessionLogExportRows(logs,roster=[]){
   return logs.map(x=>{
     const action=str(x.action).toLowerCase(),id=key(x.empId);
     const recorded=titleOf(x),current=byId.get(id);
-    const title=recorded||(current?current+'（現職）':'—');
+    const title=recorded||current||'—';
     return [p79SessionLogDisplayTime(x.time||x.timeStr),str(x.empId),str(x.name),title,roleLabel(str(x.role||'employee')),
       action==='login'?'登入':action==='logout'?'登出':str(x.action||'—'),str(x.deviceId)];
   });
@@ -1776,13 +1780,21 @@ function p79SessionLogFilters(){
 }
 function p79SessionLogOptions(rows){
   for(const [id,col,label] of [['sessionLogTitle',3,'全部職稱'],['sessionLogRole',4,'全部角色'],['sessionLogAction',5,'全部動作']]){
-    const select=$(id),prior=select.value;
-    const values=[...new Set(rows.map(r=>r[col]).filter(Boolean))];
+    const select=$(id),isTitle=id==='sessionLogTitle';
+    const prior=isTitle?p79SessionLogCleanTitle(select.value):select.value;
+    let values=[...new Set(rows.map(r=>isTitle?p79SessionLogCleanTitle(r[col]):r[col]).filter(Boolean))];
+    if(isTitle){
+      // Prefer the authoritative visible HR choices; if unavailable, only use
+      // titles already visible in the authorized audit rows, never a new HR read.
+      const known=p79CanonicalOrgOptions!==null||(p79HrCloudDataReady&&orgSettings.jobTitles.length>0);
+      const allowed=known?new Set(mergedOrgValues('jobTitles').map(p79SessionLogCleanTitle).filter(Boolean)):null;
+      values=values.filter(v=>v!=='—'&&(!allowed||allowed.has(v))&&!p79IsJobTitleHidden(v));
+    }
     if(id==='sessionLogAction')values.push('登入','登出');
     select.replaceChildren(new Option(label,''));
     for(const v of [...new Set(values)].sort((a,b)=>a.localeCompare(b,'zh-Hant')))select.add(new Option(v,v));
-    if(prior&&!Array.from(select.options).some(o=>o.value===prior))select.add(new Option(prior,prior));
-    select.value=prior;
+    if(!isTitle&&prior&&!Array.from(select.options).some(o=>o.value===prior))select.add(new Option(prior,prior));
+    select.value=Array.from(select.options).some(o=>o.value===prior)?prior:'';
   }
 }
 function renderSessionLogs(){
