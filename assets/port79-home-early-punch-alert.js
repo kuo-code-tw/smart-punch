@@ -260,13 +260,13 @@ async function recheck(){
  const next=await refresh();
  if(!next||!Array.isArray(next.attendance?.records)||!Array.isArray(next.schedule?.schedules)||!Array.isArray(next.leaveData?.leaveRecords))
   throw Error('正式考勤、排班或核准請假資料未讀齊');
- render(next.attendance,next.schedule,next.month,{leaveData:next.leaveData,restEvidence:next.restEvidence});
+ render(next.attendance,next.schedule,next.month,{leaveData:next.leaveData,restEvidence:next.restEvidence,preview:next.schedule.p79HomeScheduleSource==='history-fallback',provisionalReason:next.schedule.p79HomeLiveWarning});
  status(last?.preview||last?.count===null?last?.reason||'':'');
 }
 
 function renderDialog(){
  const host=$('p79EarlyPunchRows');if(!host)return;
- const editable=!!officialEditorUrl();
+ const editable=!!officialEditorUrl()&&!last?.preview;
  const add=$('p79DashEarlyPunchDialog')?.querySelector('[data-early-add]');
  if(add)add.hidden=!editable;
  if(!last||!Array.isArray(last.details)){host.innerHTML='<p>'+html(last?.reason||'正式考勤、班表或核准請假資料尚未讀齊；不會將資料不足誤判為零筆。')+'</p>';return;}
@@ -304,7 +304,7 @@ function scheduleExpiry(){
 function render(attendanceData,scheduleData,month,options={}){
  clearExpiry();
  last=analyze(attendanceData,scheduleData,month,options);
- if(options.preview&&Array.isArray(last.details)){
+ if((options.preview||scheduleData?.p79HomeScheduleSource==='history-fallback')&&Array.isArray(last.details)){
   const warning=String(options.provisionalReason||'正式來源還在核對').slice(0,400);
   last={...last,preview:true,
    reason:'以下只是待核候選，並非確認缺勤：'+warning,
@@ -321,12 +321,14 @@ function paint(){
  if(!btn)return last;
  const mode=last.preview?'unverified':last.count===null?'unverified':last.count>0?'pending':last.unknownDays?'unverified':'clear';
  btn.dataset.alertState=mode;
- if(value)value.textContent=last.count===null?'—':last.preview?String(last.count)+'?':last.count===0&&last.unknownDays?'—':String(last.count);
+ const unknown=last.preview||last.count===null||(last.count===0&&last.unknownDays>0);
+ if(value){value.textContent=unknown?'待核對':String(last.count);value.classList.toggle('p79-count-status',!!unknown);}
+ const unit=value?.nextElementSibling;if(unit)unit.hidden=!!unknown;
  if(hint){
-  hint.textContent=last.preview?'初步候選，點擊核對 ›':last.count===null?'資料待核對，點擊查看原因 ›':last.count>0?'點擊核對人員 ›':last.unknownDays?'部分日期待核 ›':'目前無漏卡待核 ›';
+  hint.textContent=last.preview?'正式來源待核對，點擊查看 ›':last.count===null?'資料待核對，點擊查看原因 ›':last.count>0?(last.unknownDays?'已確認待核班次，另有日期待核 ›':'點擊核對人員 ›'):last.unknownDays?'部分日期待核 ›':'目前無漏卡待核 ›';
   hint.title=last.reason||'';
  }
- btn.setAttribute('aria-label','班表出勤待核：'+(last.count===null?'尚未確認':last.count+' 筆待核')+'，點擊查看明細');
+ btn.setAttribute('aria-label','班表出勤待核：'+(unknown?'尚未確認':last.count+' 筆待核')+'，點擊查看明細');
  if($('p79DashEarlyPunchDialog')?.open){status(last.preview?'目前為快取初步比對，雲端尚未確認。':last.count===null?last.reason:'');renderDialog();}
  return last;
 }
@@ -338,7 +340,7 @@ function unavailable(reason){
  last={count:null,details:null,unknownDays:0,reason:message};
  const btn=$('p79DashEarlyPunchTrigger'),value=$('p79DashEarlyPunchCount'),hint=$('p79DashEarlyPunchHint');
  if(btn){btn.dataset.alertState='unverified';btn.setAttribute('aria-label','班表出勤待核：'+message);}
- if(value)value.textContent='—';
+ if(value){value.textContent=/正在|讀取中|核對中/.test(message)?'核對中':'待核對';value.classList.add('p79-count-status');if(value.nextElementSibling)value.nextElementSibling.hidden=true;}
  if(hint){
   hint.textContent=(/正在|讀取中|核對中/.test(message)?'核對中，點擊查看進度 ›':
    /權限/.test(message)?'資料權限不足，查看原因 ›':
@@ -354,7 +356,7 @@ function reset(){
  last=null;
  const btn=$('p79DashEarlyPunchTrigger');
  if(btn)btn.dataset.alertState='unverified';
- if($('p79DashEarlyPunchCount'))$('p79DashEarlyPunchCount').textContent='—';
+ const value=$('p79DashEarlyPunchCount');if(value){value.textContent='核對中';value.classList.add('p79-count-status');if(value.nextElementSibling)value.nextElementSibling.hidden=true;}
  if($('p79DashEarlyPunchHint'))$('p79DashEarlyPunchHint').textContent='等待考勤資料 ›';
 }
 function bind(recheckCallback){
@@ -390,7 +392,7 @@ function bind(recheckCallback){
  });
  $('p79EarlyPunchRows')?.addEventListener('click',event=>{
   const action=event.target.closest?.('[data-early-edit]');
-  if(!action||!last?.details)return;
+  if(!action||!last?.details||last.preview)return;
   const position=Number(action.dataset.earlyEdit);
   if(!Number.isInteger(position)||position<0||position>=Math.min(200,last.details.length))return;
   showEditor(last.details[position],String(action.dataset.earlySide||''));

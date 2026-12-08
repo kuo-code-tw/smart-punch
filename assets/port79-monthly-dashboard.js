@@ -956,6 +956,11 @@ async function load(forceCloud=false){
   request('attendance',ym,token,true,18000):Promise.reject(Error('缺少正式考勤檢視權限'));
  const rosterChecks=p.schedule?pendingAuditSchedule(ym,token):null;
  const scheduleAuditPromise=rosterChecks?rosterChecks.initial:Promise.reject(Error('缺少正式班表檢視權限'));
+ const liveRosterRetry=rosterChecks?.live?rosterChecks.live.catch(error=>{
+  if(!validPunchRun())throw error;
+  return requestHomeCurrentSchedule(ym,token,45000);
+ }):null;
+ if(liveRosterRetry)void liveRosterRetry.catch(()=>{});
  const leavePromise=requestApprovedLeave(token,16000);
  // Overtime must not be stranded on the first (possibly historical) roster.
  // Keep the audit's fast preview independent of the authoritative overtime report.
@@ -979,10 +984,7 @@ async function load(forceCloud=false){
   if(rosterChecks.live){
    // The audit uses a short 12s deadline. Retry the read-only official source
    // once with a longer deadline instead of freezing the chart on a snapshot.
-   void rosterChecks.live.catch(error=>{
-    if(!validOvertimeRun())throw error;
-    return requestHomeCurrentSchedule(ym,token,45000);
-   }).then(publishOvertime).catch(()=>{});
+   void liveRosterRetry.then(publishOvertime).catch(()=>{});
   }
   void leavePromise.then(data=>{
    if(!validOvertimeRun())return;
@@ -1031,7 +1033,7 @@ async function load(forceCloud=false){
    // If fallback arrived first, automatically upgrade to verified live roster
    // without asking the operator to reopen the dashboard.
    if(fallback&&rosterChecks?.live){
-    void rosterChecks.live.then(live=>{
+    void liveRosterRetry.then(live=>{
      if(!validPunchRun())return;
      root.P79HomeEarlyPunchAlert?.render(attendance,live,ym,{
       leaveData:leave||{leaveRecords:[]},restEvidence:null,

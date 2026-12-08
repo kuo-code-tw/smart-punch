@@ -395,6 +395,7 @@ html[data-theme="dark"] .p79-yard-count-line>span{color:#18314e}
 #p79BackupDialogCategories li[data-backup-state="pending"]{background:#f4f7fa;color:#394d63;border-color:#dce5ee}
 #p79HistoryArchiveEntries{padding-inline-start:20px;margin:8px 0 0;font-size:13px}
 </style>
+<style>#p79DashEarlyPunchCount.p79-count-status{font-size:18px!important;line-height:1.3;white-space:nowrap}#p79DashEarlyPunchCount+small[hidden]{display:none!important}</style>
 </head>
 <body>
 <!-- v2026.09.27.7.8：五大系統入口 SSO 快速交接版；入口驗證一次後完整傳送 Token／角色／工號／姓名／GAS URL。 -->
@@ -667,7 +668,7 @@ html[data-theme="dark"] .p79-yard-count-line>span{color:#18314e}
         <div class="p79d-kpi-icon" aria-hidden="true">⚠</div>
         <div class="p79d-early-body">
           <span>班表出勤待核</span>
-          <strong id="p79DashEarlyPunchCount">—</strong><small>待核班次</small>
+          <strong id="p79DashEarlyPunchCount" class="p79-count-status">核對中</strong><small hidden>待核班次</small>
           <div class="p79d-early-hint" id="p79DashEarlyPunchHint">點擊查看明細 ›</div>
         </div>
       </button>
@@ -2320,8 +2321,8 @@ if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',
 <script src="./assets/port79-vessel-versions.js?v=20261208-shared-shift-v1"></script>
 <script src="./assets/port79-approved-leave-summary.js?v=20261101-unit-leave-v1"></script>
 <script src="./assets/port79-home-audit-inline-editor.js?v=20261123-webview2-ready-v1"></script>
-<script src="./assets/port79-home-early-punch-alert.js?v=20261121-punch-visible-v6&shiftEnd=20261208-v1"></script>
-<script src="./assets/port79-monthly-dashboard.js?v=20261121-punch-visible-v6&prior=20261111-overtime-live-and-json-v1&ot=20261112-converted-home-v2&ot=20261112-switch-leave-donut-v1&compact=20261113-single-line-v1&precision=20261113-converted-two-decimals-v1&trim=20261202-backup-progress&vesselRestore=20261202-v1&otLiveUpgrade=20261203-v1&vesselWarning=20261208-v2"></script>
+<script src="./assets/port79-home-early-punch-alert.js?v=20261121-punch-visible-v6&shiftEnd=20261208-v1&countStatus=20261208-v1"></script>
+<script src="./assets/port79-monthly-dashboard.js?v=20261121-punch-visible-v6&prior=20261111-overtime-live-and-json-v1&ot=20261112-converted-home-v2&ot=20261112-switch-leave-donut-v1&compact=20261113-single-line-v1&precision=20261113-converted-two-decimals-v1&trim=20261202-backup-progress&vesselRestore=20261202-v1&otLiveUpgrade=20261203-v1&vesselWarning=20261208-v2&countStatus=20261208-v1"></script>
 <link rel="stylesheet" href="./assets/port79-reference-dashboard.css?v=20261109-home-overtime-name-center-v1&donut=20261112-v1&ot=20261112-switch-leave-donut-v1&compact=20261113-single-line-v1&layout=20261113-equal-attendance-kpi-v4&panels=20261203-equal-height-v1&vesselWarning=20261208-v2">
 <link rel="stylesheet" href="./assets/port79-gate-home.css?v=20261107-gate-equal-height-v2-six-metrics-visible-v3">
 <script src="./assets/port79-reference-dashboard.js?v=20261111-overtime-no-false-empty-v1&donut=20261112-v1&ot=20261112-converted-home-v2&ot=20261112-switch-leave-donut-v1&precision=20261113-converted-two-decimals-v1&trim=20261202-backup-progress&vesselRestore=20261202-v1&leaveFirst=20261203-v1&vesselWarning=20261208-v2"></script>
