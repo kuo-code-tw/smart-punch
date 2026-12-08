@@ -73,11 +73,11 @@ function verifyNoticeNavigation(){
  now+=1000;put('complete',now);assert.equal(page().panel.hidden,false,'new job announces completion');
 }
 
-async function executeWorker({role='admin',mode='all',session=true}={}){
+async function executeWorker({role='admin',mode='all',session=true,result=null,currentResult=null}={}){
  const scripts=[...worker.matchAll(/<script(?:\s[^>]*)?>([\s\S]*?)<\/script>/g)].map(x=>x[1]).filter(Boolean);
  const code=scripts.at(-1);
  new vm.Script(code);
- const mem=new Map(),events=new Map(),calls=[];
+ const mem=new Map(),events=new Map(),calls=[],reports=[];
  const panel={summary:{textContent:''},detail:{textContent:''},bar:{max:1,value:0}};
  const doc={getElementById:id=>({summary:panel.summary,detail:panel.detail,bar:panel.bar})[id]};
  const saved=new Map(),sessionStorage={getItem:k=>saved.get(k)||null};
@@ -87,6 +87,7 @@ async function executeWorker({role='admin',mode='all',session=true}={}){
   Port79DataCache:{viewerKey:()=> 'QA@'+role,
    flushFolder:async()=>{},
    getFolderSyncStatus:async()=>({state:'idle',label:'未連接'}),
+   downloadSystem:async()=>currentResult,
    downloadAll:async callback=>{
     for(const [i,sys] of ['leave','schedule','efficiency','hr','attendance','workhours'].entries()){
      callback(sys,i,6,'loading',null,'正在讀取');
@@ -94,16 +95,16 @@ async function executeWorker({role='admin',mode='all',session=true}={}){
      callback(sys,i,6,'done');
      calls.push(sys);
     }
-    return calls.map(system=>({system,ok:true}));
+    return calls.map(system=>system==='attendance'&&result?{system,...result}:{system,ok:true});
    }}
  };
- const context={window:win,document:doc,localStorage:{setItem:(k,v)=>mem.set(k,v)},
+ const context={window:win,document:doc,localStorage:{setItem:(k,v)=>{mem.set(k,v);reports.push(JSON.parse(v));}},
   sessionStorage,location:{search:'?mode='+mode},URLSearchParams,Date,JSON,Set,Number,String,
   BroadcastChannel:class{postMessage(){}},Error,Promise};
  vm.createContext(context);vm.runInContext(code,context);
  await new Promise(resolve=>setImmediate(resolve));
  await new Promise(resolve=>setImmediate(resolve));
- return {calls,progress:JSON.parse(mem.get('p79BrowserCacheProgressV1')),events,panel,stored:mem};
+ return {calls,progress:JSON.parse(mem.get('p79BrowserCacheProgressV1')),events,panel,stored:mem,reports};
 }
 (async()=>{
  launch();
@@ -113,10 +114,22 @@ async function executeWorker({role='admin',mode='all',session=true}={}){
  assert.equal(manager.progress.phase,'complete');
  assert.equal(manager.progress.completed,6);
  assert.equal(manager.progress.total,6);
- assert.equal(manager.progress.monthCompleted,3);
- assert.equal(manager.progress.monthTotal,10);
+ assert(manager.reports.some(r=>r.system==='attendance'&&r.monthCompleted===3&&r.monthTotal===10));
+ assert.equal(manager.progress.monthTotal,0,'work-hours completion must not show a stale attendance counter');
  assert.equal(manager.panel.bar.value,1);
  assert(!JSON.stringify([...manager.stored]).includes('SECRET_ACCESS_TOKEN'),'Never share login credentials in status storage');
+ const deferred=await executeWorker({result:{ok:true,deferred:true}});
+ assert.equal(deferred.progress.phase,'verificationPending','cache retained is not the same as verified cloud attendance');
+ assert.equal(deferred.progress.completed,5);
+ assert.match(deferred.progress.detail,/待核對/);
+ const single=await executeWorker({mode:'current',currentResult:{deferred:true,monthVersionsUnavailable:true}});
+ assert.equal(single.progress.phase,'verificationPending');
+ assert.equal(single.progress.completed,0);
+ assert.match(single.progress.detail,/保留/);
+ const rolling=await executeWorker({mode:'current',currentResult:{ok:true,verificationPending:true}});
+ assert.equal(rolling.progress.phase,'verificationPending');
+ const verified=await executeWorker({mode:'current',currentResult:{ok:true,fullDatabase:true}});
+ assert.equal(verified.progress.phase,'complete');
  const employee=await executeWorker({role:'employee'});
  assert.equal(employee.calls.length,0);
  assert.equal(employee.progress.phase,'failed');

@@ -44,7 +44,7 @@ a{color:#1265bd}
   const record={phase,detail:String(message||'').slice(0,1000),viewer:viewer(),system:current,
    completed, total, monthCompleted,monthTotal,operation,startedAt,updatedAt:Date.now(),...extra};
   const ratio=total>0?Math.max(0,Math.min(1,completed/total)):0;
-  status.textContent=({downloading:operation==='incremental'?'增量同步中':operation==='checking'?'版本核對中':'下載中',complete:'下載完成',verificationPending:'下載完成・版本待核對',partial:'部分完成',failed:'下載失敗',interrupted:'下載中斷'})[phase]||'確認中';
+  status.textContent=({downloading:operation==='incremental'?'增量同步中':operation==='checking'?'版本核對中':'下載中',complete:'下載完成',verificationPending:'版本待核對',partial:'部分完成',failed:'下載失敗',interrupted:'下載中斷'})[phase]||'確認中';
   bar.max=1;bar.value=ratio;
   detail.textContent='已完成 '+completed+'/'+(total||'--')+' 項'+
    (current?'\n目前系統：'+(labels[current]||current):'')+
@@ -90,18 +90,18 @@ a{color:#1265bd}
      if(current!==sys){monthCompleted=0;monthTotal=0;}
      current=sys;
      operation=/增量|逐筆|補核異動/.test(message||'')?'incremental':/核對|版本|沿用|按需/.test(message||'')||state==='reused'?'checking':state==='loading'?'download':operation;
-     if(state==='done'||state==='reused'||state==='downloaded'||state==='deferred')done.add(sys);
+     if(state==='done'||state==='reused')done.add(sys);
      if(month&&Number.isFinite(Number(month.monthTotal))){monthTotal=Math.max(0,Number(month.monthTotal));monthCompleted=Math.max(0,Number(month.monthCompleted)||0)}
      if(state==='reused'||state==='deferred'){monthTotal=0;monthCompleted=0;}
      const note=message||({loading:'正在讀取雲端',done:'完成',reused:'沿用已保存快取',error:'未完成',skipped:'略過',detail:'整理資料中'})[state]||state;
      publish('downloading',(labels[sys]||sys)+'｜'+note+(error?'｜'+String(error.message||error):''),done.size,total);
     },{quickFirst:true,historyOnDemand:true,prepareWorkhours:true,resumeExisting:resume,autoResume:true,localFirst:resume});
-    const failures=rows.filter(x=>!x.ok),pending=rows.filter(x=>x.verificationPending),success=rows.filter(x=>x.ok).length;
+    const failures=rows.filter(x=>!x.ok),pending=rows.filter(x=>x.ok&&(x.verificationPending||x.deferred)),success=rows.length-failures.length-pending.length;
     publish('downloading','基本資料已處理，正在確認所選電腦資料夾的檔案寫入…',success,rows.length);
     const storage=await savedWhere();
-    finished=true;publish(failures.length||storage.warning?(success?'partial':'failed'):pending.length?'verificationPending':'complete',failures.length?
-      '未完成：'+failures.map(x=>(labels[x.system]||x.system)+' '+x.error).join('；')+'｜'+(pending.length?'另有考勤已下載、最新版本待核對。':'')+storage.text:
-      pending.length?'全部項目已下載或沿用本機；考勤月份已另存，雲端仍有異動，最新版本尚待核對。原正式快取未覆蓋。再次同步時沿用逐月資料。'+storage.text:
+    finished=true;publish(failures.length||storage.warning?(success||pending.length?'partial':'failed'):pending.length?'verificationPending':'complete',failures.length?
+      '未完成：'+failures.map(x=>(labels[x.system]||x.system)+' '+x.error).join('；')+'｜'+(pending.length?'另有項目仍待核對。':'')+storage.text:
+      pending.length?'尚待核對：'+pending.map(x=>labels[x.system]||x.system).join('、')+'。未標記為最新，保留已保存的本機資料，不重新掃描舊月份。'+storage.text:
       '六項基本資料已完成或沿用本機快取。'+storage.text,success,rows.length);
    }else if(mode==='quick'){
     publish('downloading','快速預載有權限的常用系統資料。',0,0);
@@ -120,13 +120,17 @@ a{color:#1265bd}
     if(!['attendance','workhours','leave','schedule','efficiency','hr'].includes(selected))throw Error('此系統不支援完整下載');
     current=selected;
     publish('downloading','正在下載 '+(labels[current]||current),0,1);
-    await api.downloadSystem(current,(sys,number,total,state,message)=>{
+    const result=await api.downloadSystem(current,(sys,number,total,state,message)=>{
      if(Number.isFinite(Number(total))){monthTotal=Math.max(0,Number(total));monthCompleted=Math.max(0,Number(number)||0)}
      publish('downloading',message||'正在讀取 '+(labels[current]||current),0,1);
     },{interactive:true});
-    publish('downloading','系統已下載，正在確認本機資料夾…',1,1);
+    const pending=result?.deferred===true||result?.verificationPending===true;
+    if(!pending&&result?.ok!==true)throw Error('沒有取得可確認的下載結果');
+    const completed=pending?0:1;
+    publish('downloading',pending?'雲端版本待核對，正在確認本機資料夾…':'系統已下載，正在確認本機資料夾…',completed,1);
     const storage=await savedWhere();
-    finished=true;publish(storage.warning?'partial':'complete',(labels[current]||current)+'下載已完成。'+storage.text,1,1);
+    finished=true;publish(storage.warning?'partial':pending?'verificationPending':'complete',
+      (labels[current]||current)+(pending?'版本待核對，保留本機快取。':'下載已完成。')+storage.text,completed,1);
    }
   }catch(error){finished=true;publish('failed','下載失敗：'+String(error?.message||error),done.size,mode==='all'?6:mode==='current'?1:0)}
  }

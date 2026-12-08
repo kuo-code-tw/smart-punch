@@ -1,0 +1,245 @@
+# PORT79 完整回歸修復清單
+
+基準：`1e7e93f`；同一測試分支重跑 654 支 Node.js 測試，462 支通過、192 支失敗。每一列是一支失敗腳本，不等於一個獨立缺陷。
+
+只在修正分支工作。禁止合併到 main、部署 Pages／Windows／GAS、讀寫正式考勤或清除既有快取。背景同步先處理最新有異動月份；不重抓一致的月份，不下載已驗證的未來空月份。
+
+## 第一批已開始修復
+
+- 背景同步若拿不到雲端版本，只能顯示「版本待核對」並保留快取，不得顯示完成；單一系統下載也同樣適用。已重現並通過專項。有異動才抓明細的考勤續傳專項也通過。
+- 後續先查排班／工時共用函式缺失。載入正式函式重測，不用空函式掩蓋失敗，也不放寬原斷言。
+
+## 優先排查的共同錯誤
+
+下列為同一個錯誤名稱的初步分組，需逐群驗證是否為測試缺少依賴或實際程式問題。
+
+- `p79SpecialAttendanceDecision`：11 支
+- `p79ScheduleSpecialSummaryColumns`：6 支
+- `p79EmploymentEndDate`：4 支
+- `p79WorkOvertimeScopedPunches`：4 支
+- `window`：4 支
+- `p79SpecialNightDisplayCode`：3 支
+- `gcToken`：2 支
+- `p79AttendanceMixedDisplay`：2 支
+- `p79ExplicitPrewriteBusy`：2 支
+- `p79ScheduleRestLeaveDates`：2 支
+- `p79WorkOvertimeMonths`：2 支
+- `selectedRow`：2 支
+
+## 全部失敗腳本
+
+### 排班／例休國（62）
+
+- [`monthly-report-batch.cjs`](../tests/monthly-report-batch.cjs)：斷言失敗；待排查
+- [`monthly-report-checkbox-state.cjs`](../tests/monthly-report-checkbox-state.cjs)：缺少測試執行環境名稱：`personQuotaProgress`；待排查
+- [`monthly-rest-approved-dashboard.cjs`](../tests/monthly-rest-approved-dashboard.cjs)：斷言失敗；待排查
+- [`monthly-rest-auto-plan-selection.cjs`](../tests/monthly-rest-auto-plan-selection.cjs)：斷言失敗；待排查
+- [`monthly-rest-confirmed-category.cjs`](../tests/monthly-rest-confirmed-category.cjs)：缺少測試執行環境名稱：`p79ScheduleRestLeaveDates`；待排查
+- [`monthly-rest-cover-all-staff.cjs`](../tests/monthly-rest-cover-all-staff.cjs)：斷言失敗；待排查
+- [`monthly-rest-cutoff-references.cjs`](../tests/monthly-rest-cutoff-references.cjs)：其他錯誤或逾時；待排查
+- [`monthly-rest-daily-rows.cjs`](../tests/monthly-rest-daily-rows.cjs)：其他錯誤或逾時；待排查
+- [`monthly-rest-dashboard-observer-init.cjs`](../tests/monthly-rest-dashboard-observer-init.cjs)：缺少測試執行環境名稱：`originalDept`；待排查
+- [`monthly-rest-eight-hour-guard.cjs`](../tests/monthly-rest-eight-hour-guard.cjs)：斷言失敗；待排查
+- [`monthly-rest-existing-submissions-display.cjs`](../tests/monthly-rest-existing-submissions-display.cjs)：缺少測試執行環境名稱：`leaveOverlapQuotaState`；待排查
+- [`monthly-rest-footer-plan-action.cjs`](../tests/monthly-rest-footer-plan-action.cjs)：其他錯誤或逾時；待排查
+- [`monthly-rest-forward-weekly.cjs`](../tests/monthly-rest-forward-weekly.cjs)：斷言失敗；待排查
+- [`monthly-rest-fresh-unresolved-issues.cjs`](../tests/monthly-rest-fresh-unresolved-issues.cjs)：斷言失敗；待排查
+- [`monthly-rest-local-first-preplan.cjs`](../tests/monthly-rest-local-first-preplan.cjs)：斷言失敗；待排查
+- [`monthly-rest-manual-checkbox.cjs`](../tests/monthly-rest-manual-checkbox.cjs)：斷言失敗；待排查
+- [`monthly-rest-national-no-punch-reconcile.cjs`](../tests/monthly-rest-national-no-punch-reconcile.cjs)：缺少測試執行環境名稱：`p79EmploymentEndDate`；待排查
+- [`monthly-rest-nov28-election-guard.cjs`](../tests/monthly-rest-nov28-election-guard.cjs)：斷言失敗；待排查
+- [`monthly-rest-pending-review-checkbox.cjs`](../tests/monthly-rest-pending-review-checkbox.cjs)：斷言失敗；待排查
+- [`monthly-rest-quota-progress-display.cjs`](../tests/monthly-rest-quota-progress-display.cjs)：其他錯誤或逾時；待排查
+- [`monthly-rest-report-source-reconcile.cjs`](../tests/monthly-rest-report-source-reconcile.cjs)：斷言失敗；待排查
+- [`monthly-rest-snapshot-consistency.cjs`](../tests/monthly-rest-snapshot-consistency.cjs)：缺少測試執行環境名稱：`p79ScheduleRestLeaveDates`；待排查
+- [`monthly-rest-special-day-restore-batch.cjs`](../tests/monthly-rest-special-day-restore-batch.cjs)：斷言失敗；待排查
+- [`monthly-rest-submit-feedback.cjs`](../tests/monthly-rest-submit-feedback.cjs)：斷言失敗；待排查
+- [`monthly-rest-vessel-edits.cjs`](../tests/monthly-rest-vessel-edits.cjs)：斷言失敗；待排查
+- [`rest-attendance.cjs`](../tests/rest-attendance.cjs)：斷言失敗；待排查
+- [`rest-review-refresh.cjs`](../tests/rest-review-refresh.cjs)：斷言失敗；待排查
+- [`schedule-all-staff-zero-punch.cjs`](../tests/schedule-all-staff-zero-punch.cjs)：缺少測試執行環境名稱：`p79SpecialNightDisplayCode`；待排查
+- [`schedule-attendance-display-priority.cjs`](../tests/schedule-attendance-display-priority.cjs)：缺少測試執行環境名稱：`p79SpecialAttendanceDecision`；待排查
+- [`schedule-attendance-first-auto.cjs`](../tests/schedule-attendance-first-auto.cjs)：斷言失敗；待排查
+- [`schedule-cache-first.cjs`](../tests/schedule-cache-first.cjs)：缺少測試執行環境名稱：`scheduleManualEditIntent`；待排查
+- [`schedule-cloud-group-inheritance.cjs`](../tests/schedule-cloud-group-inheritance.cjs)：缺少測試執行環境名稱：`currentPort79SsoToken`；待排查
+- [`schedule-emergency-no-mass-rest.cjs`](../tests/schedule-emergency-no-mass-rest.cjs)：缺少測試執行環境名稱：`p79SpecialAttendanceDecision`；待排查
+- [`schedule-export-special-days.cjs`](../tests/schedule-export-special-days.cjs)：斷言失敗；待排查
+- [`schedule-manual-start-guard.cjs`](../tests/schedule-manual-start-guard.cjs)：其他錯誤或逾時；待排查
+- [`schedule-navigation-punch-loading.cjs`](../tests/schedule-navigation-punch-loading.cjs)：缺少測試執行環境名稱：`p79SpecialAttendanceDecision`；待排查
+- [`schedule-night-work-date.cjs`](../tests/schedule-night-work-date.cjs)：缺少測試執行環境名稱：`p79ScheduleAttendanceHasSynced`；待排查
+- [`schedule-no-punch-rest-display.cjs`](../tests/schedule-no-punch-rest-display.cjs)：缺少測試執行環境名稱：`p79SpecialAttendanceDecision`；待排查
+- [`schedule-no-punch-rest.cjs`](../tests/schedule-no-punch-rest.cjs)：其他錯誤或逾時；待排查
+- [`schedule-november-early-month-no-punch.cjs`](../tests/schedule-november-early-month-no-punch.cjs)：缺少測試執行環境名稱：`p79SpecialNightDisplayCode`；待排查
+- [`schedule-null-meta-manual-refresh.cjs`](../tests/schedule-null-meta-manual-refresh.cjs)：斷言失敗；待排查
+- [`schedule-pre08-extension-regular-shift.cjs`](../tests/schedule-pre08-extension-regular-shift.cjs)：缺少測試執行環境名稱：`p79SpecialAttendanceDecision`；待排查
+- [`schedule-punch-restore.cjs`](../tests/schedule-punch-restore.cjs)：斷言失敗；待排查
+- [`schedule-rest-full-staff-audit.cjs`](../tests/schedule-rest-full-staff-audit.cjs)：斷言失敗；待排查
+- [`schedule-rest-national-from-rest.cjs`](../tests/schedule-rest-national-from-rest.cjs)：缺少測試執行環境名稱：`p79EmploymentEndDate`；待排查
+- [`schedule-rest-priority-after-typhoon.cjs`](../tests/schedule-rest-priority-after-typhoon.cjs)：缺少測試執行環境名稱：`p79EmploymentEndDate`；待排查
+- [`schedule-rest-remainder-formal-report.cjs`](../tests/schedule-rest-remainder-formal-report.cjs)：缺少測試執行環境名稱：`p79ScheduleSpecialSummaryColumns`；待排查
+- [`schedule-rest-summary.cjs`](../tests/schedule-rest-summary.cjs)：缺少測試執行環境名稱：`p79ScheduleSpecialSummaryColumns`；待排查
+- [`schedule-rest-unverified-overtime.cjs`](../tests/schedule-rest-unverified-overtime.cjs)：缺少測試執行環境名稱：`p79EmploymentEndDate`；待排查
+- [`schedule-rest-visible-full-audit.cjs`](../tests/schedule-rest-visible-full-audit.cjs)：缺少測試執行環境名稱：`p79SpecialAttendanceDecision`；待排查
+- [`schedule-save-receipt-recovery.cjs`](../tests/schedule-save-receipt-recovery.cjs)：斷言失敗；待排查
+- [`schedule-screen-export-parity.cjs`](../tests/schedule-screen-export-parity.cjs)：缺少測試執行環境名稱：`performance`；待排查
+- [`schedule-short-paired-rest-attendance.cjs`](../tests/schedule-short-paired-rest-attendance.cjs)：缺少測試執行環境名稱：`p79SpecialAttendanceDecision`；待排查
+- [`schedule-short-punch-date-display.cjs`](../tests/schedule-short-punch-date-display.cjs)：缺少測試執行環境名稱：`p79SpecialAttendanceDecision`；待排查
+- [`schedule-timed-rest-quota-visible.cjs`](../tests/schedule-timed-rest-quota-visible.cjs)：缺少測試執行環境名稱：`p79SpecialAttendanceDecision`；待排查
+- [`schedule-typhoon-all-staff-event.cjs`](../tests/schedule-typhoon-all-staff-event.cjs)：缺少測試執行環境名稱：`p79ScheduleSpecialSummaryColumns`；待排查
+- [`schedule-typhoon-national-dedup.cjs`](../tests/schedule-typhoon-national-dedup.cjs)：缺少測試執行環境名稱：`p79ScheduleSpecialSummaryColumns`；待排查
+- [`schedule-typhoon-overtime-count.cjs`](../tests/schedule-typhoon-overtime-count.cjs)：缺少測試執行環境名稱：`p79ScheduleSpecialSummaryColumns`；待排查
+- [`schedule-typhoon-separate-count.cjs`](../tests/schedule-typhoon-separate-count.cjs)：缺少測試執行環境名稱：`p79ScheduleSpecialSummaryColumns`；待排查
+- [`schedule-verified-no-work-overtime-rest.cjs`](../tests/schedule-verified-no-work-overtime-rest.cjs)：缺少測試執行環境名稱：`p79SpecialAttendanceDecision`；待排查
+- [`schedule-zero-national-allocated-visible.cjs`](../tests/schedule-zero-national-allocated-visible.cjs)：缺少測試執行環境名稱：`p79SpecialAttendanceDecision`；待排查
+- [`schedule-zero-punch-dual-source.cjs`](../tests/schedule-zero-punch-dual-source.cjs)：缺少測試執行環境名稱：`p79SpecialNightDisplayCode`；待排查
+
+### 工時／加班（48）
+
+- [`overtime-all-shift-periods.cjs`](../tests/overtime-all-shift-periods.cjs)：斷言失敗；待排查
+- [`overtime-approved-leave-date.cjs`](../tests/overtime-approved-leave-date.cjs)：斷言失敗；待排查
+- [`overtime-batch-save-context.cjs`](../tests/overtime-batch-save-context.cjs)：缺少測試執行環境名稱：`p79AssertDirectReportActive`；待排查
+- [`overtime-confirmed-report-auto-close.cjs`](../tests/overtime-confirmed-report-auto-close.cjs)：斷言失敗；待排查
+- [`overtime-date-status-naming.cjs`](../tests/overtime-date-status-naming.cjs)：斷言失敗；待排查
+- [`overtime-delete-after-amendment.cjs`](../tests/overtime-delete-after-amendment.cjs)：缺少測試執行環境名稱：`p79CanExcludeOvertimeEstimate`；待排查
+- [`overtime-direct-row-fast-progress.cjs`](../tests/overtime-direct-row-fast-progress.cjs)：其他錯誤或逾時；待排查
+- [`overtime-edit-action.cjs`](../tests/overtime-edit-action.cjs)：缺少測試執行環境名稱：`p79OvertimeCoverDateWarning`；待排查
+- [`overtime-existing-record-controls.cjs`](../tests/overtime-existing-record-controls.cjs)：斷言失敗；待排查
+- [`overtime-export-remark-default.cjs`](../tests/overtime-export-remark-default.cjs)：斷言失敗；待排查
+- [`overtime-independent-worker-shift-from-leave-cover.cjs`](../tests/overtime-independent-worker-shift-from-leave-cover.cjs)：斷言失敗；待排查
+- [`overtime-leave-handoff-save-guard.cjs`](../tests/overtime-leave-handoff-save-guard.cjs)：斷言失敗；待排查
+- [`overtime-linked-type-form.cjs`](../tests/overtime-linked-type-form.cjs)：缺少測試執行環境名稱：`selectedRow`；待排查
+- [`overtime-load-speed.cjs`](../tests/overtime-load-speed.cjs)：缺少測試執行環境名稱：`p79WorkOvertimeScopedPunches`；待排查
+- [`overtime-lock-retry-confirmation.cjs`](../tests/overtime-lock-retry-confirmation.cjs)：斷言失敗；待排查
+- [`overtime-main-ledger-includes-saved-plans.cjs`](../tests/overtime-main-ledger-includes-saved-plans.cjs)：斷言失敗；待排查
+- [`overtime-manual-plan-only.cjs`](../tests/overtime-manual-plan-only.cjs)：斷言失敗；待排查
+- [`overtime-mixed-batch-write.cjs`](../tests/overtime-mixed-batch-write.cjs)：缺少測試執行環境名稱：`getActiveGasUrl`；待排查
+- [`overtime-passive-view-readonly.cjs`](../tests/overtime-passive-view-readonly.cjs)：缺少測試執行環境名稱：`p79AttendanceMixedDisplay`；待排查
+- [`overtime-pending-attendance.cjs`](../tests/overtime-pending-attendance.cjs)：缺少測試執行環境名稱：`p79WorkOvertimeScopedPunches`；待排查
+- [`overtime-pending-edit.cjs`](../tests/overtime-pending-edit.cjs)：其他錯誤或逾時；待排查
+- [`overtime-planned-attendance-edit.cjs`](../tests/overtime-planned-attendance-edit.cjs)：缺少測試執行環境名稱：`p79WorkOvertimeMonths`；待排查
+- [`overtime-planned-compact-single-row-no-note.cjs`](../tests/overtime-planned-compact-single-row-no-note.cjs)：缺少測試執行環境名稱：`p79PlannedBulkCandidate`；待排查
+- [`overtime-planned-direct-batch-production.cjs`](../tests/overtime-planned-direct-batch-production.cjs)：其他錯誤或逾時；待排查
+- [`overtime-planned-edit-within-dialog.cjs`](../tests/overtime-planned-edit-within-dialog.cjs)：斷言失敗；待排查
+- [`overtime-planned-inline-refresh-compact.cjs`](../tests/overtime-planned-inline-refresh-compact.cjs)：缺少測試執行環境名稱：`p79WorkOvertimeMonths`；待排查
+- [`overtime-planned-matched-period-save.cjs`](../tests/overtime-planned-matched-period-save.cjs)：斷言失敗；待排查
+- [`overtime-planned-report-stays-signed-in.cjs`](../tests/overtime-planned-report-stays-signed-in.cjs)：斷言失敗；待排查
+- [`overtime-planned-review-action.cjs`](../tests/overtime-planned-review-action.cjs)：缺少測試執行環境名稱：`p79PlannedBulkBusy`；待排查
+- [`overtime-planned-review-original-date.cjs`](../tests/overtime-planned-review-original-date.cjs)：缺少測試執行環境名稱：`selectedRow`；待排查
+- [`overtime-planned-separate-section.cjs`](../tests/overtime-planned-separate-section.cjs)：斷言失敗；待排查
+- [`overtime-planned-toolbar-toggle.cjs`](../tests/overtime-planned-toolbar-toggle.cjs)：斷言失敗；待排查
+- [`overtime-role-type-defaults.cjs`](../tests/overtime-role-type-defaults.cjs)：斷言失敗；待排查
+- [`overtime-save-preflight-concurrency.cjs`](../tests/overtime-save-preflight-concurrency.cjs)：斷言失敗；待排查
+- [`overtime-shared-preflight-hosts.cjs`](../tests/overtime-shared-preflight-hosts.cjs)：缺少測試執行環境名稱：`p79ScheduleOvertimeConfig`；待排查
+- [`overtime-special-accounting.cjs`](../tests/overtime-special-accounting.cjs)：斷言失敗；待排查
+- [`overtime-status-live.cjs`](../tests/overtime-status-live.cjs)：斷言失敗；待排查
+- [`overtime-visible-ledger-total.cjs`](../tests/overtime-visible-ledger-total.cjs)：缺少測試執行環境名稱：`window`；待排查
+- [`overtime-write-priority.cjs`](../tests/overtime-write-priority.cjs)：型別／讀取錯誤；待排查
+- [`work-hours-official-report-guard.cjs`](../tests/work-hours-official-report-guard.cjs)：斷言失敗；待排查
+- [`workhours-change-driven-update.cjs`](../tests/workhours-change-driven-update.cjs)：斷言失敗；待排查
+- [`workhours-edit-readback.cjs`](../tests/workhours-edit-readback.cjs)：缺少測試執行環境名稱：`p79WorkOvertimeScopedPunches`；待排查
+- [`workhours-local-first-speed.cjs`](../tests/workhours-local-first-speed.cjs)：斷言失敗；待排查
+- [`workhours-main-bulk-retry-pending.cjs`](../tests/workhours-main-bulk-retry-pending.cjs)：斷言失敗；待排查
+- [`workhours-no-spurious-refresh.cjs`](../tests/workhours-no-spurious-refresh.cjs)：缺少測試執行環境名稱：`localDisplay`；待排查
+- [`workhours-overtime-department-summary.cjs`](../tests/workhours-overtime-department-summary.cjs)：斷言失敗；待排查
+- [`workhours-rest-all-roles.cjs`](../tests/workhours-rest-all-roles.cjs)：缺少測試執行環境名稱：`p79OvertimeWritePriority`；待排查
+- [`workhours-verified-cache.cjs`](../tests/workhours-verified-cache.cjs)：缺少測試執行環境名稱：`p79VerifiedPunchMonthVersions`；待排查
+
+### 考勤／打卡（23）
+
+- [`attendance-boundary-history.cjs`](../tests/attendance-boundary-history.cjs)：型別／讀取錯誤；待排查
+- [`attendance-company-import-export-dedup.cjs`](../tests/attendance-company-import-export-dedup.cjs)：斷言失敗；待排查
+- [`attendance-delete-cloud-confirmed-overtime-hover.cjs`](../tests/attendance-delete-cloud-confirmed-overtime-hover.cjs)：斷言失敗；待排查
+- [`attendance-edit-month-source.cjs`](../tests/attendance-edit-month-source.cjs)：斷言失敗；待排查
+- [`attendance-export-month.cjs`](../tests/attendance-export-month.cjs)：缺少測試執行環境名稱：`getAttendanceEmployeeMasterToken`；待排查
+- [`attendance-gps-config-locations.cjs`](../tests/attendance-gps-config-locations.cjs)：斷言失敗；待排查
+- [`attendance-import-overtime.cjs`](../tests/attendance-import-overtime.cjs)：其他錯誤或逾時；待排查
+- [`attendance-midnight-source.cjs`](../tests/attendance-midnight-source.cjs)：缺少測試執行環境名稱：`p79WorkOvertimeScopedPunches`；待排查
+- [`attendance-month-partial-pull.cjs`](../tests/attendance-month-partial-pull.cjs)：缺少測試執行環境名稱：`p79MonthWriteBusy`；待排查
+- [`attendance-overtime-1012-effective-status.cjs`](../tests/attendance-overtime-1012-effective-status.cjs)：斷言失敗；待排查
+- [`attendance-overtime-phantom.cjs`](../tests/attendance-overtime-phantom.cjs)：缺少測試執行環境名稱：`p79AttendanceMixedDisplay`；待排查
+- [`attendance-overtime-render-cpu.cjs`](../tests/attendance-overtime-render-cpu.cjs)：斷言失敗；待排查
+- [`attendance-overtime-rest-hover.cjs`](../tests/attendance-overtime-rest-hover.cjs)：斷言失敗；待排查
+- [`attendance-primary-site-display-both-pages.cjs`](../tests/attendance-primary-site-display-both-pages.cjs)：斷言失敗；待排查
+- [`attendance-queue-isolation.cjs`](../tests/attendance-queue-isolation.cjs)：缺少測試執行環境名稱：`p79ExplicitPrewriteBusy`；待排查
+- [`attendance-quick-unit-hierarchy.cjs`](../tests/attendance-quick-unit-hierarchy.cjs)：斷言失敗；待排查
+- [`attendance-review-fresh-gas.cjs`](../tests/attendance-review-fresh-gas.cjs)：斷言失敗；待排查
+- [`attendance-roster-group.cjs`](../tests/attendance-roster-group.cjs)：斷言失敗；待排查
+- [`attendance-shift-assessment.cjs`](../tests/attendance-shift-assessment.cjs)：斷言失敗；待排查
+- [`attendance-single-pair-cleanup.cjs`](../tests/attendance-single-pair-cleanup.cjs)：缺少測試執行環境名稱：`p79BatchDuplicateProgressHideTimer`；待排查
+- [`attendance-time-integrity.cjs`](../tests/attendance-time-integrity.cjs)：斷言失敗；待排查
+- [`attendance-transient-recovery.cjs`](../tests/attendance-transient-recovery.cjs)：斷言失敗；待排查
+- [`punch-immediate-feedback.cjs`](../tests/punch-immediate-feedback.cjs)：缺少測試執行環境名稱：`p79ExplicitPrewriteBusy`；待排查
+
+### 首頁／背景同步／本機快取（20）
+
+- [`browser-background-download-progress.cjs`](../tests/browser-background-download-progress.cjs)：斷言失敗；已修正並通過專項，待整套覆核
+- [`cache-attendance-download.cjs`](../tests/cache-attendance-download.cjs)：斷言失敗；待排查
+- [`device-folder-cache.cjs`](../tests/device-folder-cache.cjs)：其他錯誤或逾時；待排查
+- [`home-attendance-pages-runtime.cjs`](../tests/home-attendance-pages-runtime.cjs)：斷言失敗；待排查
+- [`home-audit-punch-inline-pencil.cjs`](../tests/home-audit-punch-inline-pencil.cjs)：型別／讀取錯誤；待排查
+- [`home-database-download-folder.cjs`](../tests/home-database-download-folder.cjs)：斷言失敗；待排查
+- [`home-drop-import.cjs`](../tests/home-drop-import.cjs)：斷言失敗；待排查
+- [`home-efficiency-sync-freshness.cjs`](../tests/home-efficiency-sync-freshness.cjs)：斷言失敗；待排查
+- [`home-gate-import-preview.cjs`](../tests/home-gate-import-preview.cjs)：斷言失敗；待排查
+- [`home-login-version-fast-audit.cjs`](../tests/home-login-version-fast-audit.cjs)：斷言失敗；待排查
+- [`home-manual-refresh.cjs`](../tests/home-manual-refresh.cjs)：斷言失敗；待排查
+- [`home-overtime-current-source.cjs`](../tests/home-overtime-current-source.cjs)：斷言失敗；待排查
+- [`home-pending-overnight-shift.cjs`](../tests/home-pending-overnight-shift.cjs)：斷言失敗；待排查
+- [`home-pending-review.cjs`](../tests/home-pending-review.cjs)：斷言失敗；待排查
+- [`home-vessel-import-refresh.cjs`](../tests/home-vessel-import-refresh.cjs)：其他錯誤或逾時；待排查
+- [`home-vessel-warning-color.cjs`](../tests/home-vessel-warning-color.cjs)：斷言失敗；待排查
+- [`native-cloud-background-navigation.cjs`](../tests/native-cloud-background-navigation.cjs)：缺少測試執行環境名稱：`window`；待排查
+- [`native-cloud-batch-stall.cjs`](../tests/native-cloud-batch-stall.cjs)：缺少測試執行環境名稱：`window`；待排查
+- [`windows-cache-incremental-resume.cjs`](../tests/windows-cache-incremental-resume.cjs)：缺少測試執行環境名稱：`window`；待排查
+- [`windows-download-link.cjs`](../tests/windows-download-link.cjs)：斷言失敗；待排查
+
+### 共用及其他（14）
+
+- [`import-export-chinese-labels.cjs`](../tests/import-export-chinese-labels.cjs)：斷言失敗；待排查
+- [`reference-monthly-dashboard.cjs`](../tests/reference-monthly-dashboard.cjs)：斷言失敗；待排查
+- [`route-management-reference-layout.cjs`](../tests/route-management-reference-layout.cjs)：斷言失敗；待排查
+- [`route-original-main-tabs.cjs`](../tests/route-original-main-tabs.cjs)：斷言失敗；待排查
+- [`scope-conversion-roundtrip.cjs`](../tests/scope-conversion-roundtrip.cjs)：斷言失敗；待排查
+- [`seven-cache-queue.cjs`](../tests/seven-cache-queue.cjs)：其他錯誤或逾時；待排查
+- [`special-day-overtime.cjs`](../tests/special-day-overtime.cjs)：斷言失敗；待排查
+- [`terminal-bundle-reason-mobile.cjs`](../tests/terminal-bundle-reason-mobile.cjs)：斷言失敗；待排查
+- [`terminal-data-reconciliation.cjs`](../tests/terminal-data-reconciliation.cjs)：斷言失敗；待排查
+- [`terminal-ops-stats.cjs`](../tests/terminal-ops-stats.cjs)：斷言失敗；待排查
+- [`terminal-rod-overview.cjs`](../tests/terminal-rod-overview.cjs)：斷言失敗；待排查
+- [`yard-dashboard-module.cjs`](../tests/yard-dashboard-module.cjs)：斷言失敗；待排查
+- [`yard-drag-drop.cjs`](../tests/yard-drag-drop.cjs)：斷言失敗；待排查
+- [`yard-home-manual-capacity.cjs`](../tests/yard-home-manual-capacity.cjs)：斷言失敗；待排查
+
+### 效率／船舶／人員（11）
+
+- [`aqc-compact-overview.cjs`](../tests/aqc-compact-overview.cjs)：斷言失敗；待排查
+- [`aqc-dashboard-live-headcount.cjs`](../tests/aqc-dashboard-live-headcount.cjs)：缺少測試執行環境名稱：`gcToken`；待排查
+- [`aqc-schedule-group-inheritance-integration.cjs`](../tests/aqc-schedule-group-inheritance-integration.cjs)：其他錯誤或逾時；待排查
+- [`aqc-schedule-read.cjs`](../tests/aqc-schedule-read.cjs)：斷言失敗；待排查
+- [`aqc-schedule-roster-hr-outage.cjs`](../tests/aqc-schedule-roster-hr-outage.cjs)：缺少測試執行環境名稱：`gcToken`；待排查
+- [`dispatch-load-controls.cjs`](../tests/dispatch-load-controls.cjs)：斷言失敗；待排查
+- [`driver-workstation-explainer.cjs`](../tests/driver-workstation-explainer.cjs)：斷言失敗；待排查
+- [`efficiency-sync-light.cjs`](../tests/efficiency-sync-light.cjs)：斷言失敗；待排查
+- [`vessel-read-busy-chinese.cjs`](../tests/vessel-read-busy-chinese.cjs)：斷言失敗；待排查
+- [`vessel-read-write-lane.cjs`](../tests/vessel-read-write-lane.cjs)：缺少測試執行環境名稱：`getSpreadsheet_`；待排查
+- [`vessel-speed.cjs`](../tests/vessel-speed.cjs)：其他錯誤或逾時；待排查
+
+### 請假／代班（10）
+
+- [`approved-leave-chart.cjs`](../tests/approved-leave-chart.cjs)：斷言失敗；待排查
+- [`deleted-leave-orphan-plan.cjs`](../tests/deleted-leave-orphan-plan.cjs)：缺少測試執行環境名稱：`appendSpecial`；待排查
+- [`leave-cover-auto-open-overtime.cjs`](../tests/leave-cover-auto-open-overtime.cjs)：斷言失敗；待排查
+- [`leave-cover-short-form.cjs`](../tests/leave-cover-short-form.cjs)：斷言失敗；待排查
+- [`leave-cover-two-independent-slots.cjs`](../tests/leave-cover-two-independent-slots.cjs)：斷言失敗；待排查
+- [`leave-daily-partial-save-queue.cjs`](../tests/leave-daily-partial-save-queue.cjs)：其他錯誤或逾時；待排查
+- [`leave-lock-retry.cjs`](../tests/leave-lock-retry.cjs)：缺少測試執行環境名稱：`p79ReadOfficialLeaveWithRetry`；待排查
+- [`leave-readonly-no-cover-save.cjs`](../tests/leave-readonly-no-cover-save.cjs)：斷言失敗；待排查
+- [`leave-saved-cover-overtime-period.cjs`](../tests/leave-saved-cover-overtime-period.cjs)：斷言失敗；待排查
+- [`leave-unified-smart-picker.cjs`](../tests/leave-unified-smart-picker.cjs)：斷言失敗；待排查
+
+### 人資／管理／權限（4）
+
+- [`management-production-wiring.cjs`](../tests/management-production-wiring.cjs)：斷言失敗；待排查
+- [`management-stage-navigation.cjs`](../tests/management-stage-navigation.cjs)：斷言失敗；待排查
+- [`personnel-statistics.cjs`](../tests/personnel-statistics.cjs)：斷言失敗；待排查
+- [`personnel-trend-and-excel.cjs`](../tests/personnel-trend-and-excel.cjs)：型別／讀取錯誤；待排查
