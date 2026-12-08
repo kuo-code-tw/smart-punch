@@ -14,13 +14,13 @@ const selectors={
   reset:'.p79-ot-btn-reset'
 };
 const entries=[
-  ['home','工時與加班總覽'],
-  ['overview','加班總覽（人員統計）'],
+  ['home','工時加班總覽'],
+  ['overview','人員加班統計'],
+  ['report','新增加班申報'],
   ['monthly','未休假加班預排'],
-  ['history','申報／異動紀錄'],
-  ['detail','加班明細'],
-  ['report','申報加班'],
-  ['planned','預排／待核對'],
+  ['planned','加班預排與核對'],
+  ['detail','已申報加班明細'],
+  ['history','申報異動紀錄'],
   ['reset','清除篩選']
 ];
 let root=null;
@@ -106,7 +106,7 @@ function decorateMonthlyDialog(){
  const tabs=d.createElement('nav');
  tabs.className='p79-ot-ux-dialog-tabs';
  tabs.setAttribute('aria-label','加班管理分頁切換');
- const back=d.createElement('button');back.type='button';back.textContent='加班總覽（人員統計）';back.dataset.p79OvertimeIcon='overview';
+ const back=d.createElement('button');back.type='button';back.textContent='人員加班統計';back.dataset.p79OvertimeIcon='overview';
  back.addEventListener('click',()=>activate('overview'));
  const current=d.createElement('button');current.type='button';current.textContent='未休假加班預排';current.dataset.p79OvertimeIcon='monthly';
  current.className='is-active';current.disabled=true;current.setAttribute('aria-current','page');

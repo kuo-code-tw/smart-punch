@@ -519,7 +519,7 @@
   // homepage, above the reference dashboard, not below it or in a hidden pane.
   const tabs=id('p79-overtime-approved-tabs');
   if(tabs)host.insertBefore(tabs,id('p79WorkhoursReference'));
-  const back=document.createElement('button');back.type='button';back.id='prReturn';back.hidden=true;back.textContent='返回工時與加班總覽';
+  const back=document.createElement('button');back.type='button';back.id='prReturn';back.hidden=true;back.textContent='返回工時加班總覽';
   back.style.cssText='border:0;border-radius:8px;padding:7px 12px;background:#087afa;color:white;font-weight:900;margin:8px 0';
   back.addEventListener('click',()=>{if(showReference())window.P79OvertimeTabs?.syncTo?.('home')});
   host.insertBefore(back,id('p79WorkhoursReference').nextSibling);

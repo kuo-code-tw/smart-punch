@@ -7,8 +7,8 @@ const refCss=fs.readFileSync('assets/port79-workhours-reference-dashboard.css','
 const refJs=fs.readFileSync('assets/port79-workhours-reference-dashboard.js','utf8');
 const code=fs.readFileSync('assets/port79-overtime-approved-dashboard.js','utf8');
 new vm.Script(code);
-assert(html.includes('port79-overtime-approved-dashboard.css?v=20261123-reference-home-tabs-v3'),'approved stylesheet loaded');
-assert(html.includes('port79-overtime-approved-dashboard.js?v=20261123-reference-home-tabs-v3'),'approved tab navigation loaded');
+assert(html.includes('port79-overtime-approved-dashboard.css?v=20261125-color-toolbar-v5'),'approved stylesheet loaded');
+assert(html.includes('port79-overtime-approved-dashboard.js?v=20261125-no-redundant-heading-v4'),'approved tab navigation loaded');
 assert(html.includes('port79-workhours-reference-dashboard.css?v=20261123-reference-home-tabs-v3'),'reference overview stylesheet updated');
 assert(html.includes('port79-workhours-reference-dashboard.js?v=20261123-reference-home-tabs-v3'),'reference overview controller updated');
 assert.equal((html.match(/id="adminContentOvertime"/g)||[]).length,1,'existing overtime tab is kept');
@@ -80,12 +80,13 @@ assert(!host.children.includes(root),'hidden stats/overtime pane cannot hide the
 assert(host.classList.contains('hidden'),'test starts with the overtime panel hidden');
 assert.equal(host.dataset.p79UxReady,'1','original action bar only hidden after new one installed');
 const tabs=root.querySelectorAll('[data-p79-overtime-tab]');
-assert.equal(tabs.length,9,'reference homepage plus all eight approved actions are visible');
+assert.equal(tabs.length,8,'all eight existing navigation entries are visible');
+assert.deepEqual(tabs.map(x=>[x.dataset.p79OvertimeTab,x.textContent]),[["home","工時加班總覽"],["overview","人員加班統計"],["report","新增加班申報"],["monthly","未休假加班預排"],["planned","加班預排與核對"],["detail","已申報加班明細"],["history","申報異動紀錄"],["reset","清除篩選"]],'workflow order and revised labels');
 for(const tab of tabs){const key=tab.dataset.p79OvertimeTab;assert(css.includes('[data-p79-overtime-tab="'+key+'"]{--p79-ot-icon:')||css.includes('[data-p79-overtime-tab="'+key+'"],\n'),'distinct vector icon for '+key);assert(!/^[▤▥▦☷＋⚙✓↻]/.test(tab.textContent),'no legacy duplicate glyph');}
 assert(css.includes('background:currentColor'));assert(css.includes('mask:var(--p79-ot-icon)'));
 assert(tabs.find(x=>x.dataset.p79OvertimeTab==='home').classList.contains('is-active'),
  'on first visit the real landing page tab is selected');
-for(const action of ['history','detail','report','rules','planned','reset']){
+for(const action of ['report','planned','detail','history','reset']){
  tabs.find(x=>x.dataset.p79OvertimeTab===action).click();
  assert.equal(clicked.at(-1),action,'new button delegates '+action+' to original handler');
 }
@@ -97,6 +98,7 @@ assert.equal(clicked.at(-1),'monthly');
 assert.equal(modal.dataset.p79OvertimeApproved,'1','monthly uses existing dialog');
 const dialogNav=modalHeader.children.find(n=>n.className==='p79-ot-ux-dialog-tabs');
 assert(dialogNav,'monthly dialog includes switch-back navigation');
+assert.equal(dialogNav.children[0].textContent,'人員加班統計');
 assert(tabs.find(x=>x.dataset.p79OvertimeTab==='monthly').classList.contains('is-active'));
 dialogNav.children[0].click();
 assert.equal(closed,1,'switch-back calls the original dialog close handler');
@@ -106,4 +108,4 @@ assert(viewAdmin.classList.contains('p79-ref-active'),'home tab restores referen
 assert(tabs.find(x=>x.dataset.p79OvertimeTab==='home').classList.contains('is-active'));
 assert.equal(originalRows[0].id,'orig-attendance-1','existing business rows and identifiers untouched');
 assert(!('innerHTML' in host),'original table container was never replaced');
-console.log('PASS reference homepage shows all nine overtime/workhours tabs before opening申報加班, safe two-way navigation');
+console.log('PASS reference homepage shows all eight overtime/workhours tabs before opening申報加班, safe two-way navigation');

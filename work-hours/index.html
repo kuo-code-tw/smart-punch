@@ -1745,11 +1745,11 @@ body.p79-work-hours-page #attendanceStatsCompactTable{
                   </div>
                   <div class="p79-overtime-compact-actions">
                     <div class="p79-overtime-action-group">
-                      <button type="button" onclick="P79OvertimeStatus.open()" class="p79-ot-btn-history">申報／異動紀錄</button>
-                      <button type="button" onclick="P79OvertimeStatus.open({state:'all'})" class="p79-ot-btn-detail" title="查看所有已儲存加班申報，不只異常或修改紀錄">加班明細</button>
+                      <button type="button" onclick="P79Overtime.openReport()" class="p79-ot-btn-report">＋ 新增加班申報</button>
                       <button type="button" onclick="P79MonthlyRest.open()" class="p79-ot-btn-monthly">未休假加班預排</button>
-                      <button type="button" onclick="P79Overtime.openReport()" class="p79-ot-btn-report">＋ 申報加班</button>
-                      <button id="p79OvertimePlannedToggle" type="button" onclick="p79ToggleOvertimePlanned()" class="p79-ot-btn-planned" aria-controls="p79OvertimePlannedDialog" aria-haspopup="dialog" aria-expanded="false" title="開啟預排／待核對視窗">預排／待核對</button>
+                      <button id="p79OvertimePlannedToggle" type="button" onclick="p79ToggleOvertimePlanned()" class="p79-ot-btn-planned" aria-controls="p79OvertimePlannedDialog" aria-haspopup="dialog" aria-expanded="false" title="開啟預排／待核對視窗">加班預排與核對</button>
+                      <button type="button" onclick="P79OvertimeStatus.open({state:'all'})" class="p79-ot-btn-detail" title="查看所有已儲存加班申報，不只異常或修改紀錄">已申報加班明細</button>
+                      <button type="button" onclick="P79OvertimeStatus.open()" class="p79-ot-btn-history">申報異動紀錄</button>
                       <button type="button" onclick="resetOvertimeFilters()" class="p79-ot-btn-reset">↺ 清除篩選</button>
                     </div>
                     <span id="overtimeFilterResultCount" class="text-[10px] text-slate-500"></span>
@@ -16028,7 +16028,7 @@ function p79OvertimePeriodLabel(report){
             const unsent=problems.filter(r=>r.code==='unsent').length;
             count.textContent='共 '+rows.length+' 筆｜缺卡／異常 '+attendanceProblems+'｜未申報 '+unsent;
             const toggle=document.getElementById('p79OvertimePlannedToggle');
-            if(toggle)toggle.textContent='預排／待核對（'+rows.length+'）';
+            if(toggle)toggle.textContent='加班預排與核對（'+rows.length+'）';
             body.innerHTML=visible.length?visible.map((row,index)=>{
                 const report=row.overtimeReport||{},date=String(row.rosterDate||row.dateKey||'').replaceAll('/','-');
                 const matched=p79ResolvePlannedOvertimePeriod(row);
@@ -19704,12 +19704,12 @@ window.addEventListener('focus',p79RefreshVisibleOvertimeEvidence);
 <script src="../assets/port79-management-workspace.js?v=20261115-shared-user-activity-v3&sidebar=20261130-settings-role-v1"></script>
 <!-- User-approved work-hours dashboard: private to this page; original controller stays intact. -->
 <link rel="stylesheet" href="../assets/port79-workhours-reference-dashboard.css?v=20261123-reference-home-tabs-v3&listFilters=20261126-inline-v4">
-<script defer src="../assets/port79-workhours-reference-dashboard.js?v=20261123-reference-home-tabs-v3&reuse=20261117-local-first-v3&refresh=20261118-stable-v1&columns=20261118-no-id-v1&kpis=20261118-ops-v1&query=20261125-official-retry-v1&overviewLocal=20261125-v1&listFilters=20261126-inline-v4&personfilter=20261127-v1&monthRollover=20261201-v1"></script>
+<script defer src="../assets/port79-workhours-reference-dashboard.js?v=20261123-reference-home-tabs-v3&reuse=20261117-local-first-v3&refresh=20261118-stable-v1&columns=20261118-no-id-v1&kpis=20261118-ops-v1&query=20261125-official-retry-v1&overviewLocal=20261125-v1&listFilters=20261126-inline-v4&personfilter=20261127-v1&monthRollover=20261201-v1&menuOrder=20261208-v1"></script>
 <script>window.Port79OrgContext.configure({system:'workhours',container:()=>document.getElementById('viewAdmin'),people:()=>employees,catalogRequest:()=>({gasUrl:getActiveGasUrl(),token:currentPort79SsoToken()}),render:()=>{if(typeof p79RenderOnlyVisibleAttendanceView==='function')p79RenderOnlyVisibleAttendanceView();}});</script>
 <script>window.p79WorkhoursRosterForVisibility=()=>typeof employees==='undefined'||!Array.isArray(employees)?[]:employees;</script>
 <!-- PORT79 approved overtime workspace: visual-only tabs; original records and handlers retained. -->
 <link rel="stylesheet" href="../assets/port79-overtime-approved-dashboard.css?v=20261125-color-toolbar-v5&icons=20261126-v1&compactMetrics=20261127-v1">
-<script defer src="../assets/port79-overtime-approved-dashboard.js?v=20261125-no-redundant-heading-v4&icons=20261126-v1&toolbar=20261127-v1"></script>
+<script defer src="../assets/port79-overtime-approved-dashboard.js?v=20261125-no-redundant-heading-v4&icons=20261126-v1&toolbar=20261127-v1&menuOrder=20261208-v1"></script>
 </body>
 </html>
 
