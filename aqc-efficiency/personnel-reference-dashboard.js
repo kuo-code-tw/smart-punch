@@ -142,7 +142,7 @@
   }
   function renderTrend(rows,metric,year,personName){
     const host=document.getElementById('p79prDailyChart');if(!host)return;
-    const data=monthlyTrendData(rows,metric,year),W=520,H=220,L=46,R=47,T=24,B=31,w=W-L-R,h=H-T-B;
+    const data=monthlyTrendData(rows,metric,year),W=660,H=220,L=46,R=47,T=24,B=31,w=W-L-R,h=H-T-B;
     const maxC=Math.max(1,...data.map(d=>d.containers)),maxE=Math.max(1,...data.map(d=>d.eff??0)),step=w/12,barW=Math.min(26,step*.60);
     let svg='<svg viewBox="0 0 '+W+' '+H+'" role="img" aria-label="'+safe(personName)+' '+year+' 年個人每月作業櫃數及效率">';
     svg+='<text x="'+L+'" y="12" fill="#527da5" font-size="10">櫃數</text><text x="'+(W-R)+'" y="12" text-anchor="end" fill="#14845d" font-size="10">效率</text>';

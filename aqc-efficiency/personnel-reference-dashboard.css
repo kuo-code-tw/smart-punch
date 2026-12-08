@@ -160,3 +160,13 @@
 #view-weekly .p79pr-trend-empty{min-height:185px;display:grid;place-items:center;padding:20px;text-align:center;font-size:12px;color:#74869c}
 #view-weekly .p79pr-trend-filters .p79pr-action{white-space:nowrap;min-height:32px}
 @media(max-width:420px){#view-weekly .p79pr-trend-filters{grid-template-columns:minmax(0,1fr) minmax(0,1fr)}#view-weekly .p79pr-trend-filters button{grid-column:1/-1;justify-self:end}}
+
+/* Give the 12-month individual chart more horizontal room without changing the other charts. */
+@media(min-width:1101px){
+ #view-weekly .p79pr-panels{grid-template-columns:minmax(0,1.85fr) minmax(0,.85fr) minmax(0,1fr)}
+}
+#view-weekly .p79pr-personal-trend-panel .p79pr-chart svg{width:100%;height:auto;max-height:none}
+@media(max-width:670px){
+ #view-weekly .p79pr-personal-trend-panel .p79pr-chart{overflow-x:auto}
+ #view-weekly .p79pr-personal-trend-panel .p79pr-chart svg{min-width:460px}
+}
