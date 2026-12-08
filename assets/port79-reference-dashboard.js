@@ -91,8 +91,11 @@ function vessels(v){
  };
  if(table)table.innerHTML=latest.length?latest.map((s,i)=>{
   const chinese=p79ImportedChineseShipName(s)||'未提供';
-  return '<tr><td>'+badge(i+1)+'</td>'+
-   '<td title="'+esc(s.name+' / '+chinese+' / '+s.workingNo)+'"><span class="p79r-vessel-one-line">'+esc(s.name)+'<span class="p79r-vessel-chinese-name">（'+esc(chinese)+'）</span></span></td>'+
+  const warning=s.warningLevel==='error'?'error':s.warningLevel==='pending'?'pending':'';
+  const reason=Array.isArray(s.warningReasons)?s.warningReasons.join('；'):'';
+  const marker=warning?'<span class="p79r-vessel-warning" title="'+esc(reason)+'" aria-label="'+esc((warning==='error'?'異常：':'待核對：')+reason)+'">⚠</span> ':'';
+  return '<tr'+(warning?' data-vessel-warning="'+warning+'" title="'+esc(reason)+'"':'')+'><td>'+badge(i+1)+'</td>'+
+   '<td title="'+esc(s.name+' / '+chinese+' / '+s.workingNo)+'"><span class="p79r-vessel-one-line">'+marker+esc(s.name)+'<span class="p79r-vessel-chinese-name">（'+esc(chinese)+'）</span></span></td>'+
    '<td title="'+esc(s.wharf||'—')+'">'+esc(s.wharf||'—')+'</td>'+
    '<td>'+fmt(s.moves)+'</td>'+
    '<td title="'+esc(s.completedAt?'WORKING SHEET LASHING 完工：'+s.completedAt.replace('T',' ').slice(0,16):(s.completionDate?'僅記錄完工日期：'+s.completionDate+'；完工時刻未記錄':'正式船舶資料沒有完工日期與時刻'))+'">'+esc(completionLabel(s))+'</td>'+
