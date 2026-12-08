@@ -1199,14 +1199,26 @@ async function readAttendanceDatabase(targetSys='attendance',onProgress,readOpti
   let next=0,completed=0,fatal=null;const results=new Array(months.length),queue=[];
   // Count only changed/missing months as sync work. Matching local sources
   // are used without row-delta or full-month requests.
+  const currentMonth=ymNow();
+  const emptyFuture=monthVersions&&months.some(m=>m>currentMonth)?await pairDigest({history:[],direct:[]}):null;
+  let emptyFutureCount=0;
   for(let i=0;i<months.length;i++){
    const month=months[i],prior=priors?.[i]||await checkpointMonth(month);
+   // A future month with two authoritative empty hashes is a prepared tab,
+   // not a download. Keep it in the verified catalog without pulling rows.
+   if(month>currentMonth&&samePair(emptyFuture,monthVersions?.[month])){
+    results[i]={month,history:[],direct:[],readAt:Date.now(),sourceRevision:revision,masterSignature,ok:true,rows:[]};
+    emptyFutureCount++;continue;
+   }
    if(monthVersions&&prior&&Array.isArray(prior.history)&&Array.isArray(prior.direct)&&samePair(await pairDigest(prior),monthVersions[month])){
     results[i]={month,history:prior.history,direct:prior.direct,readAt:prior.readAt||Date.now(),sourceRevision:revision,masterSignature,ok:true,reused:true,rows:mergeAttendanceRows(prior.history.concat(prior.direct))};
    }else queue.push({i,month,prior});
   }
+  // Prioritize new attendance, without silently ignoring real corrections
+  // to historical months or treating future pre-created tabs as current data.
+  queue.sort((a,b)=>Number(a.month>currentMonth)-Number(b.month>currentMonth)||b.month.localeCompare(a.month));
   const syncTotal=queue.length;
-  if(monthVersions)onProgress?.('attendance',0,syncTotal,'detail','本機沿用 '+(months.length-syncTotal)+'/'+months.length+' 月；'+(syncTotal?'異動或缺少 '+syncTotal+' 月，增量同步':'所有月份版本一致，無須下載'));
+  if(monthVersions)onProgress?.('attendance',0,syncTotal,'detail','本機沿用 '+(months.length-syncTotal-emptyFutureCount)+'/'+months.length+' 月；'+(emptyFutureCount?'略過 '+emptyFutureCount+' 個未來空月份；':'')+(syncTotal?'異動或缺少 '+syncTotal+' 月，由新到舊增量同步':'無須下載考勤明細'));
   if(!syncTotal)return results;
   async function worker(){
    while(next<syncTotal&&!fatal){
