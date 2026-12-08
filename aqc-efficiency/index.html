@@ -1990,7 +1990,7 @@ html[data-p79-home-vessel-import="1"] #p79WorkspaceTopbar{display:none!important
 
 <div id="toast" class="fixed bottom-5 left-1/2 -translate-x-1/2 z-50 hidden max-w-[92vw] rounded-xl bg-slate-900 text-white px-4 py-3 text-sm shadow-2xl"></div>
 
-<script src="../assets/port79-vessel-versions.js?v=20261207-berth-revision-v1"></script>
+<script src="../assets/port79-vessel-versions.js?v=20261208-shared-shift-v1"></script>
 <script>
 const APP_VERSION='2026.10.16.118';
 // BUILD PATCH: 2026.09.24-MONTHLY-AUTO-TOTALMOVES-V7
@@ -13970,9 +13970,11 @@ function dashboardFullSystemAudit(x){
 
   // 3) 船舶主檔 SHIFT 一致性。Bundle 存在且 TTL Ctnr 扣除後已等於 TTL Moves 時，SHIFT 不可再由差額反推。
   const shift=num(x?.shiftMoves), containers=num(x?.totalContainers), moves=num(x?.totalMoves);
-  const derived=Math.max(0,moves-containers);
-  const bundleEmbedded=num(x?.bundleDeduct)>0 && Math.abs(moves-containers)<=0.01;
-  if(!bundleEmbedded && Math.abs(shift-derived)>0.01){
+  const shipBundle=num(x?.bundleDeduct);
+  const masterCheck=window.P79VesselVersionView?.masterShiftAudit?.(moves,containers,shift,shipBundle);
+  const derived=masterCheck?.derived??Math.max(0,moves-containers);
+  const bundleEmbedded=shipBundle>0 && Math.abs(moves-containers)<=0.01;
+  if(masterCheck?.verified?masterCheck.ok===false:!bundleEmbedded && Math.abs(shift-derived)>0.01){
     issues.push({key:'shipShift',label:'船舶SHIFT',detail:`總 Moves ${moves} - 櫃數 ${containers} = ${derived}，但 SHIFT=${shift}`});
   }
 

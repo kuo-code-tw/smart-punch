@@ -91,12 +91,14 @@ function vessels(v){
  };
  if(table)table.innerHTML=latest.length?latest.map((s,i)=>{
   const chinese=p79ImportedChineseShipName(s)||'未提供';
-  const warning=s.warningLevel==='error'?'error':s.warningLevel==='pending'?'pending':'';
-  const reason=Array.isArray(s.warningReasons)?s.warningReasons.join('；'):'';
-  const marker=warning?'<span class="p79r-vessel-warning" title="'+esc(reason)+'" aria-label="'+esc((warning==='error'?'異常：':'待核對：')+reason)+'">⚠</span> ':'';
-  return '<tr'+(warning?' data-vessel-warning="'+warning+'" title="'+esc(reason)+'"':'')+'><td>'+badge(i+1)+'</td>'+
-   '<td title="'+esc(s.name+' / '+chinese+' / '+s.workingNo)+'"><span class="p79r-vessel-one-line">'+marker+esc(s.name)+'<span class="p79r-vessel-chinese-name">（'+esc(chinese)+'）</span></span></td>'+
-   '<td title="'+esc(s.wharf||'—')+'">'+esc(s.wharf||'—')+'</td>'+
+  const warning=s.warningLevel==='error'?'error':'';
+   const reason=warning&&Array.isArray(s.warningReasons)?s.warningReasons.join('；'):'';
+   const review=[...(Array.isArray(s.reviewReasons)?s.reviewReasons:[]),...(s.warningLevel==='pending'&&Array.isArray(s.warningReasons)?s.warningReasons:[])].join('；');
+   const marker=warning?'<span class="p79r-vessel-warning" title="'+esc(reason)+'" aria-label="'+esc('異常：'+reason)+'">⚠</span> ':'';
+   const shipTitle=s.name+' / '+chinese+' / '+s.workingNo+(reason?'｜異常：'+reason:'')+(review?'｜首頁核對資訊（非已確認異常）：'+review:'');
+   return '<tr'+(warning?' data-vessel-warning="error" title="'+esc(reason)+'"':'')+'><td>'+badge(i+1)+'</td>'+
+    '<td title="'+esc(shipTitle)+'"><span class="p79r-vessel-one-line">'+marker+esc(s.name)+'<span class="p79r-vessel-chinese-name">（'+esc(chinese)+'）</span></span></td>'+
+    '<td title="'+esc(s.wharf||'—')+'">'+esc(s.wharf||'—')+'</td>'+
    '<td>'+fmt(s.moves)+'</td>'+
    '<td title="'+esc(s.completedAt?'WORKING SHEET LASHING 完工：'+s.completedAt.replace('T',' ').slice(0,16):(s.completionDate?'僅記錄完工日期：'+s.completionDate+'；完工時刻未記錄':'正式船舶資料沒有完工日期與時刻'))+'">'+esc(completionLabel(s))+'</td>'+
    '<td>'+fmt(s.rate,2)+'</td></tr>';

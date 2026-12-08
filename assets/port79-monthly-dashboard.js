@@ -138,42 +138,39 @@ function shipScheduleRows(masters,today=taipeiDay()){
  rows.sort((a,b)=>{const ga=group(a),gb=group(b);if(ga!==gb)return ga-gb;return ga===0?a.primary.localeCompare(b.primary):b.primary.localeCompare(a.primary)||a.name.localeCompare(b.name,'zh-TW');});
  return rows;
 }
-// Read-only homepage warning. No invented GPH target; incomplete linked or
-// cross-month operations are pending review, not confirmed accounting errors.
-function homeVesselWarning(master,recordsById){
+// A month snapshot cannot certify the full efficiency audit.
+function homeVesselWarning(master,recordsById,versionView){
  const errors=[],pending=[];
  const status=String(master?.status||'').trim(),reason=String(master?.reviewReason||'').trim();
- if(/^(?:異常|錯誤|error|abnormal|mismatch)$/i.test(status))errors.push(reason||'船舶正式狀態：'+status);
- else if(/待審|待核|待確認|pending|review/i.test(status))pending.push(reason||'船舶正式狀態：'+status);
+ if(/^(?:異常|錯誤|error|abnormal|mismatch)$/i.test(status)||/待審|待核|待確認|pending|review/i.test(status))
+  pending.push('來源曾標記待核對／異常，須以船舶作業管理目前核對結果為準'+(reason?'：'+reason:''));
  const moves=numberFrom(master,['totalMoves','sheetTotalMoves']),boxes=numberFrom(master,['totalContainers','ttlCtnr','TTLCtnr','containerCount']),
   shift=numberFrom(master,['shiftMoves','sheetShiftMoves']),bundle=numberFrom(master,['bundleDeduct']),hatches=numberFrom(master,['hatches','sheetHatches']);
- // Same master SHIFT exception as efficiency dashboardFullSystemAudit.
- if(moves!==null&&boxes!==null&&shift!==null&&bundle!==null&&
-    !(bundle>0&&Math.abs(moves-boxes)<=0.01)&&Math.abs(shift-Math.max(0,moves-boxes))>0.01)
-  errors.push('船舶 SHIFT 異常：Moves '+moves+' − 櫃數 '+boxes+' 與 SHIFT '+shift+' 不一致');
- const audit=master?.bundleAudit||master?.workingSheetSource?.bundleAudit;
- if(audit?.ok===false||audit?.status==='pending-review')pending.push('匯入時 Bundle 待核對'+(Number.isFinite(Number(audit.difference))?'：差額 '+audit.difference:''));
+ const check=versionView?.masterShiftAudit?.(moves,boxes,shift,bundle);
+ if(check?.verified&&check.ok===false)errors.push('船舶 SHIFT 異常：Moves '+moves+' − 櫃數 '+boxes+' 與 SHIFT '+shift+' 不一致');
+ else if(!check?.verified)pending.push('首頁主檔欄位尚不足以完成 SHIFT 核對');
  const ids=master?.workingSheetSource?.reportRecordIds;
+ let directMatch=false;
  if(Array.isArray(ids)&&ids.length){
   const unique=[...new Set(ids.map(String))],rows=unique.map(key=>recordsById.get(key));
   const exact=unique.length===ids.length&&rows.every(r=>r&&String(r.source||'')==='working-report'&&
    String(r.workingNo||'').trim().toUpperCase()===String(master.workingNo||'').trim().toUpperCase()&&
    (!r.wharf||!master.wharf||String(r.wharf).trim().toUpperCase()===String(master.wharf).trim().toUpperCase()));
-  if(!exact)pending.push('原匯入人員明細尚未全部核對（可能包含跨月資料）');
+  if(!exact)pending.push('首頁未取得完整原匯入人員明細（可能包含跨月或子作業），請以船舶作業管理核對為準');
   else{
-   // Efficiency owns legacy recovery, linked-child and monthly-file audits.
-   if(bundle===0&&moves!==null&&rows.every(r=>numberFrom(r,['disc'])!==null&&numberFrom(r,['load'])!==null&&
-    (numberFrom(r,['bundleDeduct'])===null||numberFrom(r,['bundleDeduct'])===0))){
-    const sum=rows.reduce((n,r)=>n+numberFrom(r,['disc'])+numberFrom(r,['load']),0);
-    if(Math.abs(sum-moves)>0.01)pending.push('人員明細 Moves '+sum+'／船舶 '+moves+'，待效率管理完整核對');
-   }
-   if(hatches!==null&&rows.every(r=>numberFrom(r,['hatches'])!==null)){
-    const sum=rows.reduce((n,r)=>n+numberFrom(r,['hatches']),0);
-    if(Math.abs(sum-hatches)>0.01)pending.push('人員 H/C '+sum+'／船舶 '+hatches+'，待完整核對');
-   }
+   const simple=bundle===0&&moves!==null&&rows.every(r=>numberFrom(r,['disc'])!==null&&numberFrom(r,['load'])!==null&&
+    (numberFrom(r,['bundleDeduct'])===null||numberFrom(r,['bundleDeduct'])===0));
+   const hcKnown=hatches!==null&&rows.every(r=>numberFrom(r,['hatches'])!==null);
+   const sum=simple?rows.reduce((n,r)=>n+numberFrom(r,['disc'])+numberFrom(r,['load']),0):null;
+   const hc=hcKnown?rows.reduce((n,r)=>n+numberFrom(r,['hatches']),0):null;
+   if(simple&&Math.abs(sum-moves)>0.01)pending.push('首頁原始人員 Moves '+sum+'／船舶 '+moves+'，須依正式效率計算核對');
+   if(hcKnown&&Math.abs(hc-hatches)>0.01)pending.push('首頁原始 H/C '+hc+'／船舶 '+hatches+'，須依正式明細核對');
+   directMatch=!!(check?.ok&&simple&&hcKnown&&Math.abs(sum-moves)<=0.01&&Math.abs(hc-hatches)<=0.01);
   }
  }
- return {warningLevel:errors.length?'error':pending.length?'pending':'',warningReasons:[...new Set([...errors,...pending])]};
+ const audit=master?.bundleAudit||master?.workingSheetSource?.bundleAudit;
+ if(!directMatch&&(audit?.ok===false||audit?.status==='pending-review'))pending.push('歷史匯入 Bundle 曾待核對；以目前正式船舶資料為準');
+ return {warningLevel:errors.length?'error':'',warningReasons:[...new Set(errors)],reviewReasons:[...new Set(pending)],homeAuditComplete:directMatch};
 }
 function analyzeVessels(data){
  if(!data||!Array.isArray(data.shipMasters))throw Error('船舶月份資料不完整');
@@ -203,7 +200,7 @@ function analyzeVessels(data){
    workingNo:String(m.workingNo||''),voyage:String(first(m,['voyageE','voyageI','voyage'])||''),
    // 與正式船舶管理系統的「碼頭」欄位一致，不推測缺失的靠泊資料。
    wharf:String(first(m,['wharf','berth','berthNo','terminal','pier'])??first(m.workingSheetSource,['wharf','berth','berthNo','terminal','pier'])??'').trim(),
-   moves,containers:boxes,rate,completedAt,completionDate,importedAt:importTimestamp(m),deleted:m.deleted===true||m.isDeleted===true||!!m.deletedAt,date:attendanceDate({date:first(m,['_cloudLastDate','lastDate','endDate','finishTime'])}),hours:null,status:String(m.status||''),...homeVesselWarning(m,recordsById)};
+   moves,containers:boxes,rate,completedAt,completionDate,importedAt:importTimestamp(m),deleted:m.deleted===true||m.isDeleted===true||!!m.deletedAt,date:attendanceDate({date:first(m,['_cloudLastDate','lastDate','endDate','finishTime'])}),hours:null,status:String(m.status||''),...homeVesselWarning(m,recordsById,versionView)};
  });
  vessels.sort((a,b)=>(b.moves??-1)-(a.moves??-1));
  const people=new Map(),jobHours=new Map();let workHours=0,timedRows=0;

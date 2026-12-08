@@ -1367,8 +1367,6 @@ html body.p79-workspace:has(#systems.show):has(#p79Dashboard) #p79Dashboard .p79
 
 /* Keep anomaly colors above the normal alternating row theme, including dark mode. */
 html body.p79-workspace:has(#systems.show):has(#p79Dashboard) #p79Dashboard #p79DashShipRanking tr[data-vessel-warning="error"] td{background:#fee2e2!important;color:#991b1b!important}
-html body.p79-workspace:has(#systems.show):has(#p79Dashboard) #p79Dashboard #p79DashShipRanking tr[data-vessel-warning="pending"] td{background:#fef3c7!important;color:#92400e!important}
 html body.p79-workspace:has(#systems.show):has(#p79Dashboard) #p79Dashboard #p79DashShipRanking tr[data-vessel-warning] .p79r-vessel-one-line,html body.p79-workspace:has(#systems.show):has(#p79Dashboard) #p79Dashboard #p79DashShipRanking tr[data-vessel-warning] .p79r-vessel-chinese-name{color:inherit!important}
 html body.p79-workspace:has(#systems.show):has(#p79Dashboard) #p79Dashboard #p79DashShipRanking .p79r-vessel-warning{color:inherit!important;font-weight:900}
 html[data-theme="dark"] body.p79-workspace:has(#systems.show):has(#p79Dashboard) #p79Dashboard #p79DashShipRanking tr[data-vessel-warning="error"] td{background:#542630!important;color:#fecaca!important}
-html[data-theme="dark"] body.p79-workspace:has(#systems.show):has(#p79Dashboard) #p79Dashboard #p79DashShipRanking tr[data-vessel-warning="pending"] td{background:#4b361d!important;color:#fde68a!important}

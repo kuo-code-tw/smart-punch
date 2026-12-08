@@ -134,5 +134,12 @@
   }
   return {rows:kept,excludedWorkingNos:[...new Set(excluded)]};
  }
- return {collapse,identity,rootNo,callNumber,correctionLink,berthRevision};
+ // Shared master-only check; detailed audits remain on the efficiency page.
+ function masterShiftAudit(moves,containers,shift,bundle){
+  const vals=[moves,containers,shift,bundle].map(v=>v==null||String(v).trim()===''?null:number(v));
+  if(vals.some(v=>v===null))return {verified:false,ok:null,derived:null,bundleEmbedded:false};
+  const [m,c,s,b]=vals,derived=Math.max(0,m-c),bundleEmbedded=b>0&&Math.abs(m-c)<=0.01;
+  return {verified:true,ok:bundleEmbedded||Math.abs(s-derived)<=0.01,derived,bundleEmbedded};
+ }
+ return {collapse,identity,rootNo,callNumber,correctionLink,berthRevision,masterShiftAudit};
 });
