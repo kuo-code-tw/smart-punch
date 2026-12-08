@@ -480,6 +480,7 @@ async function managementSystemMetadata(){
  });
 }
 async function clear(){
+ try{sessionStorage.removeItem('p79-auto-start-receipt-v2')}catch(_){}
  await flushFolder();clearMemory();
  const db=await openDb();
  return new Promise((resolve,reject)=>{const tx=db.transaction(STORE,'readwrite');tx.objectStore(STORE).clear();tx.oncomplete=()=>resolve(true);tx.onerror=()=>reject(tx.error)});
@@ -1053,50 +1054,45 @@ async function readAttendanceDatabase(targetSys='attendance',onProgress,readOpti
   if(candidate?.data?.ok===true&&candidate.data.fullDatabase===true&&candidate.displayScope===scope&&
      candidate.cacheEndpoint===gasUrl()&&candidate.savedAt>0&&candidate.savedAt<=Date.now()+60000)previous=candidate;
  }
+ const manual=readOptions.allowRollingDownload===true&&readOptions.checkOnly!==true;
  if(readOptions.checkOnly===true&&!previous?.data?.fullDatabase)return {deferred:true};
- const before=await fetchJson('getSyncMeta',{token:t},'',readOptions).catch(error=>{if(['P79_AUTH','P79_TRANSPORT'].includes(error?.code))throw error;return null;});
+ const revisionChanged=()=>Object.assign(Error('雲端考勤仍有異動；已保存逐月續傳資料，將自動重新核對'),{code:'P79_ATTENDANCE_REVISION',retryable:true});
+ const readMeta=()=>fetchJson('getSyncMeta',{token:t},'',readOptions);
+ const readCatalog=()=>fetchJson('getAttendanceMonths',{token:t},'',readOptions);
+ const readMaster=()=>fetchJson('getAttendanceEmployeeMaster',{token:t},'',readOptions);
+ const before=await readMeta();
  onProgress?.('attendance',0,0,'catalog','核對雲端月份清單（尚未下載月份）');
- const catalog=await fetchJson('getAttendanceMonths',{token:t},'',readOptions);
+ const catalog=await readCatalog();
  if(!Array.isArray(catalog?.months))throw new Error('考勤月份清單格式不正確，請重新下載');
  const months=[...new Set((Array.isArray(catalog?.months)?catalog.months:[]).filter(m=>/^\d{4}-\d{2}$/.test(String(m))))].sort();
  if(!months.length)months.push(ymNow());
 
  onProgress?.('attendance',0,0,'master','核對員工主檔及已下載版本（尚未下載月份）');
- const master=await fetchJson('getAttendanceEmployeeMaster',{token:t},'',readOptions);
+ const master=await readMaster();
  if(!Array.isArray(master?.employees))throw new Error('員工主檔格式不正確，已保留原有快取');
  const employees=master.employees;
- // Incomplete month downloads were previously lost on page navigation.
- // Persist each verified month only under the same account/scope/endpoint
- // and a stable server revision. A changed revision invalidates all chunks.
+ // Source-specific checkpoints are delta bases, never proof of current data.
  const cloudRevision=String(before?.revision||'');
- const monthCheckpointSignature=cloudRevision?JSON.stringify([
-  cloudRevision,String(catalog.revision||''),String(master.revision||''),months,employees
- ]):'';
- // Exact server revision, scoped master and mutation checks are the checkpoint validity criteria.
- // Do not expire a completed chunk solely because another day has passed.
+ const masterSignature=JSON.stringify(employees);
+ const checkpointKey=month=>systemKey('attendance')+'|checkpoint|'+month;
  async function checkpointMonth(month){
-  if(!monthCheckpointSignature)return null;
-  const row=await get(systemKey('attendance')+'|checkpoint|'+month).catch(()=>null);
-  if(!row||!currentViewerRow(row)||row.kind!=='system'||row.system!=='attendance'||
-     row.displayScope!==scope||row.cacheEndpoint!==gasUrl()||
-     row.savedAt<stamp||row.savedAt>Date.now()+60000||
-     row.data?.signature!==monthCheckpointSignature||
-     !Array.isArray(row.data?.rows)||row.data?.month!==month)return null;
-  return row.data.rows;
- }
- async function storeMonthCheckpoint(month,rows){
-  if(!monthCheckpointSignature)return;
+  const row=await get(checkpointKey(month)).catch(()=>null);
   verifyAttendanceDownloadContext(expected);
-  const data={ok:true,month,rows,signature:monthCheckpointSignature};
-  // Checkpoints are a best-effort acceleration, never a prerequisite for
-  // valid business data. Browser/test contexts without IndexedDB must still
-  // finish a correct full download rather than fail each historical month.
-  try{
-   await put({key:systemKey('attendance')+'|checkpoint|'+month,
-    kind:'system',system:'attendance',savedAt:Date.now(),size:safeSize(data),data});
-  }catch(error){
-   console.warn('考勤月份快取暫時無法保存；繼續正常下載',String(error?.message||error));
-  }
+  if(!row||!currentViewerRow(row)||row.kind!=='system'||row.system!=='attendance'||
+     row.displayScope!==scope||row.cacheEndpoint!==expected.endpoint||
+     row.savedAt<=0||row.savedAt>Date.now()+60000||row.data?.month!==month)return null;
+  const d=row.data;
+  if([2,3].includes(d.checkpointSchema)&&Array.isArray(d.history)&&Array.isArray(d.direct))return {history:d.history,direct:d.direct,readAt:d.readAt,sourceRevision:d.checkpointSchema===3?String(d.sourceRevision||''):'',masterSignature:d.masterSignature||''};
+  if(Array.isArray(d.rows))return {history:d.rows,direct:d.rows};
+  return null;
+ }
+ async function storeMonthCheckpoint(month,result){
+  verifyAttendanceDownloadContext(expected);
+  const data={ok:true,month,checkpointSchema:3,history:result.history,direct:result.direct,readAt:result.readAt,sourceRevision:result.sourceRevision||'',masterSignature};
+  try{await put({key:checkpointKey(month),kind:'system',system:'attendance',savedAt:Date.now(),
+    displayScope:scope,cacheEndpoint:expected.endpoint,size:safeSize(data),data});}
+  catch(error){console.warn('考勤月份續傳資料暫時無法保存',String(error?.message||error));}
+  verifyAttendanceDownloadContext(expected);
  }
  // The catalog alone has no revision. Compare an explicit cloud revision and the
  // authenticated scoped master, never a timestamp or another viewer's folder.
@@ -1106,7 +1102,7 @@ async function readAttendanceDatabase(targetSys='attendance',onProgress,readOpti
     JSON.stringify(old.months)===JSON.stringify(months)&&JSON.stringify(old.employees)===JSON.stringify(employees)&&
     months.every(month=>old.monthStats?.some(m=>m.month===month&&m.ok===true))&&Array.isArray(old.records)){
   verifyAttendanceDownloadContext(expected);
-   const confirmed=await fetchJson('getSyncMeta',{token:t},'',readOptions).catch(error=>{if(['P79_AUTH','P79_TRANSPORT'].includes(error?.code))throw error;return null;});
+   const confirmed=await readMeta();
   verifyAttendanceDownloadContext(expected);
    if(String(confirmed?.revision||'')===String(before.revision)){
    // The revision was checked twice; renew the persisted verification timestamp,
@@ -1120,6 +1116,9 @@ async function readAttendanceDatabase(targetSys='attendance',onProgress,readOpti
  }
 
  const incrementalOnly=readOptions.checkOnly===true;
+ // Existing deployments can lack the new manifest route. Automatic navigation
+ // never falls back to scanning every historical month in that case.
+ const legacyScanAllowed=readOptions.allowLegacyMonthScan===true||!incrementalOnly;
  if(incrementalOnly&&(!cloudRevision||!window.crypto?.subtle||
     previous?.cacheEndpoint!==gasUrl()||previous?.displayScope!==scope))return {deferred:true};
 
@@ -1137,70 +1136,149 @@ async function readAttendanceDatabase(targetSys='attendance',onProgress,readOpti
   }
  }
  const workerCount=window.chrome?.webview?.postMessage?2:1;
- const monthResults=new Array(months.length);
- let nextMonth=0,completedMonths=0,fatal=null;
- async function worker(){
-  while(nextMonth<months.length&&!fatal){
-   const i=nextMonth++,month=months[i];
-   try{
-    verifyAttendanceDownloadContext(expected);
-    const resumed=await checkpointMonth(month);
-    if(resumed){
-     verifyAttendanceDownloadContext(expected);
-     monthResults[i]={month,rows:resumed,ok:true,reused:true};
-     completedMonths++;
-     onProgress?.('attendance',completedMonths,months.length,'monthDone',
-      `沿用已完成的 ${month} 快取｜${completedMonths}/${months.length} 月`);
-     continue;
-    }
-    onProgress?.('attendance',completedMonths,months.length,'month',`${incrementalOnly?'核對異動':'讀取'} ${month}｜已完成 ${completedMonths}/${months.length} 月`);
-    const date=new Date(month+'-01T00:00:00Z');
-    const adjacent=offset=>new Date(Date.UTC(date.getUTCFullYear(),date.getUTCMonth()+offset,1)).toISOString().slice(0,7);
-    const base=oldRecordsByMonth.has(month)?{records:[-1,0,1].flatMap(offset=>oldRecordsByMonth.get(adjacent(offset))||[])}:null;
-    const read=async action=>{
-     const updated=await readMonthDelta(action,month,base||(incrementalOnly?{records:[]}:null),{allowMissing:incrementalOnly});
-     if(updated)return updated;
-     if(incrementalOnly)throw Object.assign(Error('此環境的逐筆同步尚未就緒'),{code:'P79_DELTA_UNAVAILABLE'});
-     return fetchJson(action,{month,token:t},'',readOptions);
-    };
-    const d=await read('getAttendanceMonthData');
-    if(!Array.isArray(d?.records))throw new Error('考勤月份資料格式不正確');
-    const direct=await read('getAttendanceMainDirect');
-    if(!Array.isArray(direct?.records))throw new Error('考勤主表資料格式不正確');
-    verifyAttendanceDownloadContext(expected);
-    const rows=direct.records.length?mergeAttendanceRows(d.records.concat(direct.records)):d.records;
-    monthResults[i]={month,rows,ok:true};
-    await storeMonthCheckpoint(month,rows);
-   }catch(e){
-    if(['P79_AUTH','P79_SCOPE','P79_TRANSPORT','P79_MUTATION','P79_DELTA_UNAVAILABLE'].includes(e?.code)){
-     fatal=fatal||e;return;
-    }
-    monthResults[i]={month,rows:[],ok:false,error:String(e?.message||e)};
-   }
-   completedMonths++;
-   onProgress?.('attendance',completedMonths,months.length,'monthDone',`已完成 ${month}｜${completedMonths}/${months.length} 月`);
-  }
+ const hashPattern=/^[A-Za-z0-9_-]{43}$/;
+ async function pairDigest(pair){
+  const digest=async rows=>{const bytes=new Uint8Array(await window.crypto.subtle.digest('SHA-256',new TextEncoder().encode(monthRowCanonical(rows))));return btoa(String.fromCharCode(...bytes)).replace(/\+/g,'-').replace(/\//g,'_').replace(/=+$/,'');};
+  return {history:await digest(pair.history),direct:await digest(pair.direct)};
  }
- await Promise.all(Array.from({length:Math.min(workerCount,months.length)},()=>worker()));
- if(fatal?.code==='P79_DELTA_UNAVAILABLE')return {deferred:true};
- if(fatal)throw fatal;
+ const samePair=(a,b)=>!!a&&!!b&&a.history===b.history&&a.direct===b.direct;
+ async function fetchMonthVersions(){
+  if(!window.crypto?.subtle||!months.length||months.length>120)return null;
+  verifyAttendanceDownloadContext(expected);
+  const ctl=new AbortController(),timer=setTimeout(()=>ctl.abort(),90000);
+  try{
+   const r=await rawFetch(expected.endpoint,{method:'POST',cache:'no-store',redirect:'follow',signal:ctl.signal,headers:{'Content-Type':'text/plain;charset=UTF-8'},body:JSON.stringify({action:'getMonthRowDelta',read:'getAttendanceMonthVersions',month:months[0],months,token:t})});
+   verifyAttendanceDownloadContext(expected);
+   if(r.status===401||r.status===403)throw Object.assign(Error('考勤月份版本權限核對失敗'),{code:r.status===401?'P79_AUTH':'P79_PERMISSION'});
+   if(!r.ok)return null;
+   const d=await r.json();verifyAttendanceDownloadContext(expected);
+   if(d?.ok===false&&/登入.*(?:失效|過期|逾時)|請.*登入|沒有.*權限|無權|未授權/.test(String(d.error||'')))throw Object.assign(Error(String(d.error)),{code:'P79_AUTH'});
+   if(d?.ok!==true||d.attendanceMonthVersions!==1||!d.versions||Object.keys(d.versions).length!==months.length||!months.every(m=>hashPattern.test(d.versions[m]?.history||'')&&hashPattern.test(d.versions[m]?.direct||'')))return null;
+   return d.versions;
+  }catch(e){verifyAttendanceDownloadContext(expected);if(['P79_AUTH','P79_PERMISSION','P79_SCOPE','P79_MUTATION'].includes(e?.code))throw e;return null;}
+  finally{clearTimeout(timer);}
+ }
+ let monthVersions=null;
+ const checkpoints=await Promise.all(months.map(checkpointMonth));
+ // A partial download can already have source checkpoints even before a full
+ // snapshot is verified. Use them when resuming after a live revision change.
+ if(incrementalOnly||checkpoints.some(Boolean)){
+  onProgress?.('attendance',0,0,'catalog','核對考勤月份版本清單（未下載考勤紀錄）');
+  monthVersions=await fetchMonthVersions();
+  if(!monthVersions&&(!legacyScanAllowed||readOptions.resumeExisting))return {deferred:true,monthVersionsUnavailable:true};
+ }
+ let monthResults;
+ const deltaOnly=incrementalOnly;
+ const validMonth=(d,month)=>d?.ok===true&&Array.isArray(d.records)&&(!d.month||String(d.month)===month);
+ async function readMonth(month,prior,revision){
+  verifyAttendanceDownloadContext(expected);
+  const date=new Date(month+'-01T00:00:00Z');
+  const adjacent=offset=>new Date(Date.UTC(date.getUTCFullYear(),date.getUTCMonth()+offset,1)).toISOString().slice(0,7);
+  const base=oldRecordsByMonth.has(month)?[-1,0,1].flatMap(offset=>oldRecordsByMonth.get(adjacent(offset))||[]):null;
+  const resume=prior||await checkpointMonth(month);
+  // Resume completed months only for the same authenticated revision and master.
+  // The initial and final cloud revision checks still bound the entire pass.
+  if(revision&&resume?.sourceRevision===revision&&resume.masterSignature===masterSignature&&Number.isFinite(resume.readAt)&&resume.readAt>=stamp){
+   return {month,history:resume.history,direct:resume.direct,readAt:resume.readAt,sourceRevision:revision,masterSignature,ok:true,reused:true,rows:mergeAttendanceRows(resume.history.concat(resume.direct))};
+  }
+  const read=async(action,rows)=>{
+   const candidate=Array.isArray(rows)?{records:rows}:base?{records:base}:null;
+   const updated=await readMonthDelta(action,month,candidate||(deltaOnly?{records:[]}:null),{allowMissing:deltaOnly});
+   if(updated){if(!validMonth(updated,month))throw Error('考勤增量月份格式不正確：'+month);return updated;}
+   if(deltaOnly)throw Object.assign(Error('此環境的逐筆同步尚未就緒'),{code:'P79_DELTA_UNAVAILABLE'});
+   const data=await fetchJson(action,{month,token:t},'',readOptions);
+   if(!validMonth(data,month))throw Error('考勤月份資料格式不正確：'+month);
+   return data;
+  };
+  const d=await read('getAttendanceMonthData',resume?.history),direct=await read('getAttendanceMainDirect',resume?.direct);
+  verifyAttendanceDownloadContext(expected);
+  const result={month,history:d.records,direct:direct.records,readAt:Date.now(),sourceRevision:revision,masterSignature,ok:true,rows:mergeAttendanceRows(d.records.concat(direct.records))};
+  await storeMonthCheckpoint(month,result);return result;
+ }
+ async function readPass(priors,phase,revision){
+  let next=0,completed=0,fatal=null;const results=new Array(months.length),queue=[];
+  // Count only changed/missing months as sync work. Matching local sources
+  // are used without row-delta or full-month requests.
+  const currentMonth=ymNow();
+  const emptyFuture=monthVersions&&months.some(m=>m>currentMonth)?await pairDigest({history:[],direct:[]}):null;
+  let emptyFutureCount=0;
+  for(let i=0;i<months.length;i++){
+   const month=months[i],prior=priors?.[i]||await checkpointMonth(month);
+   // A future month with two authoritative empty hashes is a prepared tab,
+   // not a download. Keep it in the verified catalog without pulling rows.
+   if(month>currentMonth&&samePair(emptyFuture,monthVersions?.[month])){
+    results[i]={month,history:[],direct:[],readAt:Date.now(),sourceRevision:revision,masterSignature,ok:true,rows:[]};
+    emptyFutureCount++;continue;
+   }
+   if(monthVersions&&prior&&Array.isArray(prior.history)&&Array.isArray(prior.direct)&&samePair(await pairDigest(prior),monthVersions[month])){
+    results[i]={month,history:prior.history,direct:prior.direct,readAt:prior.readAt||Date.now(),sourceRevision:revision,masterSignature,ok:true,reused:true,rows:mergeAttendanceRows(prior.history.concat(prior.direct))};
+   }else queue.push({i,month,prior});
+  }
+  // Prioritize new attendance, without silently ignoring real corrections
+  // to historical months or treating future pre-created tabs as current data.
+  queue.sort((a,b)=>Number(a.month>currentMonth)-Number(b.month>currentMonth)||b.month.localeCompare(a.month));
+  const syncTotal=queue.length;
+  if(monthVersions)onProgress?.('attendance',0,syncTotal,'detail','本機沿用 '+(months.length-syncTotal-emptyFutureCount)+'/'+months.length+' 月；'+(emptyFutureCount?'略過 '+emptyFutureCount+' 個未來空月份；':'')+(syncTotal?'異動或缺少 '+syncTotal+' 月，由新到舊增量同步':'無須下載考勤明細'));
+  if(!syncTotal)return results;
+  async function worker(){
+   while(next<syncTotal&&!fatal){
+    const {i,month,prior}=queue[next++];
+    try{
+     onProgress?.('attendance',completed,syncTotal,'month',phase+' '+month+'｜已完成 '+completed+'/'+syncTotal+' 月');
+     // If the manifest says this source changed, the global-revision shortcut
+     // must not bypass the actual row delta. Compare the resulting fingerprints.
+     const candidate=monthVersions&&prior?{...prior,sourceRevision:''}:prior;
+     results[i]=await readMonth(month,candidate,revision);
+     if(monthVersions&&!samePair(await pairDigest(results[i]),monthVersions[month]))throw revisionChanged();
+     completed++;
+     onProgress?.('attendance',completed,syncTotal,'monthDone',(results[i].reused?'沿用本機 '+month:phase+' '+month+' 完成')+'｜'+completed+'/'+syncTotal+' 月');
+    }catch(error){fatal=fatal||error;return;}
+   }
+  }
+  await Promise.all(Array.from({length:Math.min(workerCount,syncTotal)},()=>worker()));
+  if(fatal)throw fatal;verifyAttendanceDownloadContext(expected);return results;
+ }
+ async function verifyCatalogAndMaster(){
+  const c=await readCatalog(),m=await readMaster();
+  verifyAttendanceDownloadContext(expected);
+  const list=Array.isArray(c?.months)?[...new Set(c.months.filter(v=>/^\d{4}-\d{2}$/.test(String(v))))].sort():null;
+  if(list&&!list.length)list.push(ymNow());
+  if(!list||!Array.isArray(m?.employees)||JSON.stringify(list)!==JSON.stringify(months)||JSON.stringify(m.employees)!==JSON.stringify(employees))throw revisionChanged();
+ }
+ try{monthResults=await readPass(checkpoints,incrementalOnly?'增量核對':'讀取',cloudRevision);}
+ catch(error){if(error?.code==='P79_DELTA_UNAVAILABLE')return {deferred:true};throw error;}
+ let passRevision=cloudRevision,after=await readMeta();
  verifyAttendanceDownloadContext(expected);
- const monthStats=monthResults.map(x=>({month:x.month,count:x.rows.length,ok:x.ok,...(x.ok?{}:{error:x.error})}));
- const failedMonths=monthStats.filter(x=>!x.ok);
- if(failedMonths.length)throw new Error('考勤／工時未完整下載：'+failedMonths.map(x=>x.month+'（'+x.error+'）').join('、')+'；已保留原有完整快取，請重試');
- // Do record de-duplication once rather than on every month (quadratic cost).
+ const stable=()=>!!passRevision&&String(after?.revision||'')===passRevision;
+ if(!stable()){
+  onProgress?.('attendance',months.length,months.length,'detail','雲端版本已更新，保留月份資料並補核異動');
+  await verifyCatalogAndMaster();
+  // Historical corrections are possible: verify every month with its own
+  // source hashes rather than assuming only the current month changed.
+  passRevision=String(after?.revision||'');
+  monthVersions=await fetchMonthVersions();
+  if(!monthVersions&&!readOptions.allowLegacyMonthScan)return {deferred:true,monthVersionsUnavailable:true};
+  try{monthResults=await readPass(monthResults,'補核異動',passRevision);}
+  catch(error){if(error?.code==='P79_DELTA_UNAVAILABLE')return {deferred:true};throw error;}
+  after=await readMeta();verifyAttendanceDownloadContext(expected);
+ }
+ const monthStats=monthResults.map(x=>({month:x.month,count:x.rows.length,ok:true,readAt:x.readAt}));
  const allRecords=mergeAttendanceRows(monthResults.flatMap(x=>x.rows));
- const after=await fetchJson('getSyncMeta',{token:t},'',readOptions).catch(error=>{if(['P79_AUTH','P79_TRANSPORT'].includes(error?.code))throw error;return null;});
- verifyAttendanceDownloadContext(expected);
- // A revision may change while a full download is running. Preserve the
- // original completed-data behavior, but mark sourceRevision='' below so it
- // can NEVER be reused as an unchanged cloud revision on the next visit.
- if(incrementalOnly&&String(after?.revision||'')!==cloudRevision)
-  throw Error('雲端考勤在同步期間再次變更，已保留原有快取');
- if(cloudRevision&&String(after?.revision||'')!==cloudRevision)
-  console.warn('雲端考勤版本於讀取期間變更，完整快取將在下次重新核對');
+ if(!stable()){
+  if(!manual)throw revisionChanged();
+  await verifyCatalogAndMaster();
+  // A rolling download is kept separate; it must never replace the verified
+  // attendance/export snapshot or be applied to the attendance page.
+  const rolling={ok:true,action:'port79AttendanceRollingDownload',fullDatabase:false,verificationPending:true,sourceRevision:'',
+   generatedAt:Date.now(),months,monthStats,records:allRecords,employees,recordCount:allRecords.length,employeeCount:employees.length};
+  await put({key:systemKey('attendance')+'|rolling-download',kind:'system',system:'attendance',
+   displayScope:scope,cacheEndpoint:expected.endpoint,savedAt:Date.now(),size:safeSize(rolling),data:rolling});
+  verifyAttendanceDownloadContext(expected);
+  onProgress?.('attendance',months.length,months.length,'downloaded','所有月份已保存；最新版本待核對（不覆蓋正式快取）');
+  return rolling;
+ }
  const snapshot={
-  sourceRevision:before?.revision&&String(before.revision)===String(after?.revision)?String(before.revision):'',
+  sourceRevision:passRevision,
   ok:true,action:'port79AttendanceFullCache',fullDatabase:true,
   generatedAt:Date.now(),months,monthStats,records:allRecords,employees,
   recordCount:allRecords.length,employeeCount:employees.length,
@@ -1208,6 +1286,7 @@ async function readAttendanceDatabase(targetSys='attendance',onProgress,readOpti
  };
  if(!Array.isArray(readOptions.authorizedSystems)||readOptions.authorizedSystems.includes('attendance'))await saveSystemSnapshot('attendance',snapshot);
  if(!Array.isArray(readOptions.authorizedSystems)||readOptions.authorizedSystems.includes('workhours'))await saveSystemSnapshot('workhours',snapshot);
+ verifyAttendanceDownloadContext(expected);
  if(targetSys==='attendance'||targetSys==='workhours')await applyAttendanceSnapshotToPage(snapshot,true);
  return snapshot;
 }
@@ -1412,7 +1491,7 @@ async function downloadAll(onProgress,options={},settledRows=null){
   ['attendance','workhours','leave','schedule','efficiency','hr','history'])
   .filter(sys=>(!historyOnDemand||sys!=='history')&&(!Array.isArray(options.systems)||options.systems.includes(sys)));
  const result=[];
- const readOptions=fastFirst?{interactive:true,...(resumeExisting?{resumeExisting:true}:{}),...(typeof options.startupGuard==='function'?{startupGuard:options.startupGuard}:{}),...(Array.isArray(options.systems)?{authorizedSystems:systems}:{})}:{};
+ const readOptions=fastFirst?{interactive:true,...(window.__p79BrowserBackgroundWorker===true&&!automaticStartup&&!resumeExisting?{allowRollingDownload:true}:{}),...(resumeExisting?{resumeExisting:true}:{}),...(typeof options.startupGuard==='function'?{startupGuard:options.startupGuard}:{}),...(Array.isArray(options.systems)?{authorizedSystems:systems}:{})}:{};
  const batchViewer=viewerKey(),batchToken=token(),batchScope=displayScope(),batchGas=gasUrl(),batchStamp=mutationStamp();
  // Within a short same-login retry, keep the six successful snapshots and fetch
  // only modules that actually failed. A new session/scope or later refresh starts fresh.
@@ -1428,7 +1507,7 @@ async function downloadAll(onProgress,options={},settledRows=null){
  for(let i=0;i<systems.length;i++){
   const sys=systems[i];
   if(typeof options.startupGuard==='function'&&!options.startupGuard())throw Object.assign(new Error('登入狀態已變更，停止背景下載'),{code:'P79_SCOPE'});
-  const settled=prior?.find(row=>row.system===sys&&(row.ok&&(!row.deferred||automaticStartup)||settledRows&&!row.ok));
+  const settled=prior?.find(row=>row.system===sys&&(row.ok&&!row.verificationPending&&(!row.deferred||automaticStartup)||settledRows&&!row.ok));
   if(settled){
    if(batchViewer!==viewerKey()||batchToken!==token()||batchScope!==displayScope()||batchGas!==gasUrl()||batchStamp!==mutationStamp())
     throw Object.assign(Error('登入或資料版本已變更，停止續傳'),{code:'P79_SCOPE'});
@@ -1468,16 +1547,19 @@ async function downloadAll(onProgress,options={},settledRows=null){
    }
   }
   let existingAttendance=false;
-  if(localFirst&&!automaticStartup&&!connectionError&&sys==='attendance'){
+  if(fastFirst&&!automaticStartup&&!connectionError&&sys==='attendance'){
    const row=await getSystemSnapshot('attendance').catch(()=>null);
    if(!localContext.same())throw Object.assign(Error('登入或資料版本已變更，停止核對考勤'),{code:'P79_SCOPE'});
    existingAttendance=localFirstCandidate(row,sys,localContext);
   }
   if((automaticStartup||existingAttendance)&&!connectionError&&sys==='attendance'){
-   onProgress?.(sys,i,systems.length,'loading',null,'核對本機考勤版本，有異動時逐筆同步');
+   onProgress?.(sys,i,systems.length,'loading',null,'核對本機考勤版本');
    try{
-    const checked=await readAttendanceDatabase('attendance',(name,mi,mt,state,label)=>onProgress?.(sys,i,systems.length,'detail',null,label),{...readOptions,checkOnly:true});
-    if(checked?.ok===true&&checked.fullDatabase===true){
+    const checked=await readAttendanceDatabase('attendance',(name,mi,mt,state,label)=>onProgress?.(sys,i,systems.length,'detail',null,label,{monthCompleted:mi,monthTotal:mt}),{...readOptions,allowRollingDownload:false,checkOnly:true,allowLegacyMonthScan:!automaticStartup&&!resumeExisting});
+    if(checked?.ok===true&&checked.verificationPending===true){
+     result.push({system:sys,ok:true,verificationPending:true});
+     onProgress?.(sys,i,systems.length,'downloaded',null,'考勤所有月份已另存，最新版本待核對；原正式快取保留');
+    }else if(checked?.ok===true&&checked.fullDatabase===true){
      attendanceSnapshot=checked;
      const reused=checked.reusedCache===true;
      result.push({system:sys,ok:true,reused});
@@ -1485,7 +1567,7 @@ async function downloadAll(onProgress,options={},settledRows=null){
       reused?'雲端版本未變，沿用完整本機考勤':'考勤異動已逐筆同步並保存本機');
     }else{
      result.push({system:sys,ok:true,deferred:true});
-     onProgress?.(sys,i,systems.length,'deferred',null,'完整歷史尚需核對，保留本機；當月資料由考勤頁更新，不重抓全部月份');
+     onProgress?.(sys,i,systems.length,'deferred',null,checked?.monthVersionsUnavailable?'本機歷史考勤保留；雲端月份版本介面尚未就緒，當月由考勤頁核對（不掃描全部月份）':'完整歷史尚需核對，保留本機；當月資料由考勤頁更新，不重抓全部月份');
     }
    }catch(e){result.push(failureRow(sys,e));onProgress?.(sys,i,systems.length,'error',e);}
    continue;
@@ -1523,7 +1605,20 @@ async function downloadAll(onProgress,options={},settledRows=null){
   }
   onProgress?.(sys,i,systems.length,'loading');
   try{
-   if(sys==='attendance')attendanceSnapshot=await downloadAttendanceDatabase('attendance',(s,mi,mt,state,label)=>onProgress?.(sys,i,systems.length,'detail',null,`${label||state}${mt>0?' '+mi+'/'+mt:''}`,{monthCompleted:mi,monthTotal:mt}),readOptions);
+   if(sys==='attendance'){
+    const downloaded=await downloadAttendanceDatabase('attendance',(s,mi,mt,state,label)=>onProgress?.(sys,i,systems.length,'detail',null,`${label||state}${mt>0?' '+mi+'/'+mt:''}`,{monthCompleted:mi,monthTotal:mt}),readOptions);
+    if(downloaded?.deferred===true){
+     result.push({system:sys,ok:true,deferred:true});
+     onProgress?.(sys,i,systems.length,'deferred',null,'已保留本機考勤月份，待雲端月份版本介面回應後續傳');
+     continue;
+    }
+    if(downloaded?.verificationPending===true){
+     result.push({system:sys,ok:true,verificationPending:true});
+     onProgress?.(sys,i,systems.length,'downloaded',null,'考勤所有月份已另存，最新版本待核對；原正式快取保留');
+     continue;
+    }
+    attendanceSnapshot=downloaded;
+   }
    else if(sys==='workhours'&&attendanceError)throw attendanceError;
    else if(sys==='workhours'&&attendanceSnapshot){await saveSystemSnapshot('workhours',attendanceSnapshot);if(currentSystem()==='workhours')await applyAttendanceSnapshotToPage(attendanceSnapshot,true)}
    else{
@@ -1592,8 +1687,8 @@ function backgroundDownloadRetryable(row){
  const message=String(row.error||'');
  if(/沒有.*權限|無權|禁止|拒絕|未授權|權限.*失效|permission denied|HTTP 403\b|本機保存|資料夾|磁碟|QuotaExceeded|GAS 網址不正確/i.test(message))return false;
  if(row.retryable===false||row.code==='P79_PERMISSION')return false;
- return row.retryable===true||row.code==='P79_TRANSPORT'||
-  /雲端.*(?:逾時|忙碌|正在|持續更新|讀取未完成|暫時無法)|(?:資料|版本).*(?:更新中|處理中)|無法連接雲端|網路.*(?:中斷|失敗)|Failed to fetch|NetworkError|AbortError|HTTP (?:408|429|500|502|503|504)\b|加班月份資料尚未確認|原始考勤月份不完整|主考勤資料尚未讀齊|跨月歷史考勤尚未讀齊|跨月考勤尚未讀齊|完整班表或跨月考勤尚未讀齊/i.test(message);
+ return row.retryable===true||['P79_TRANSPORT','P79_ATTENDANCE_REVISION'].includes(row.code)||
+  /雲端.*(?:逾時|忙碌|正在|持續更新|同步期間再次變更|讀取未完成|暫時無法)|(?:資料|版本).*(?:更新中|處理中)|無法連接雲端|網路.*(?:中斷|失敗)|Failed to fetch|NetworkError|AbortError|HTTP (?:408|429|500|502|503|504)\b|加班月份資料尚未確認|原始考勤月份不完整|主考勤資料尚未讀齊|跨月歷史考勤尚未讀齊|跨月考勤尚未讀齊|完整班表或跨月考勤尚未讀齊/i.test(message);
 }
 async function downloadAllWithAutoResume(onProgress,options={}){
  const context=[viewerKey(),token(),displayScope(),gasUrl(),mutationStamp(),ymNow()].join('|');
@@ -1801,7 +1896,7 @@ async function nativeCloudSyncFromDesktop(){
   }
   const result=await downloadAll((sys,index,count,state,error,detail,month)=>{
    // Progress is a count of successful systems, NOT attempted/skipped ones.
-   if(state==='done'||state==='reused')done.add(sys);
+   if(state==='done'||state==='reused'||state==='deferred'||state==='downloaded')done.add(sys);
    const label=SYSTEM_LABELS[sys]||sys;
    const message=detail?label+'｜'+detail:
     state==='loading'?'正在下載 '+label:
@@ -1830,13 +1925,13 @@ if(typeof window.addEventListener==='function'){
  window.__port79NativeCloudSyncReady=true;
 }
 
-window.Port79DataCache={preloadCurrent,readMonthDelta,readScheduleMonthDelta,startBackgroundDownload,getDisplaySnapshot,getAttendanceStartupPreview,restoreFolderSystems,getFolderSyncStatus,getExportSnapshot,storeExportSnapshot,getHistoryPreview,getSchedulePreview,storeSchedulePreview,connectFolder,reconnectFolder,disconnectFolder,retainDeviceData,deviceStatus,flushFolder,openCenter,downloadSystem,downloadAll,clear,all,get,put,currentSystem,viewerKey,getSystemSnapshot,restoreSystemSnapshot};
+window.Port79DataCache={startupContext:()=>({endpoint:gasUrl(),month:ymNow(),stamp:mutationStamp()}),preloadCurrent,readMonthDelta,readScheduleMonthDelta,startBackgroundDownload,getDisplaySnapshot,getAttendanceStartupPreview,restoreFolderSystems,getFolderSyncStatus,getExportSnapshot,storeExportSnapshot,getHistoryPreview,getSchedulePreview,storeSchedulePreview,connectFolder,reconnectFolder,disconnectFolder,retainDeviceData,deviceStatus,flushFolder,openCenter,downloadSystem,downloadAll,clear,all,get,put,currentSystem,viewerKey,getSystemSnapshot,restoreSystemSnapshot};
 if(!window.__p79BrowserBackgroundWorker&&!window.chrome?.webview?.postMessage&&typeof document!=='undefined'&&document?.head?.appendChild&&document?.createElement){
  // Shared by every management page without changing its own navigation flow.
  const src=document.querySelector?.('script[src*="port79-data-cache.js"]')?.src;
  if(src){
   const tag=document.createElement('script');
-  tag.src=new URL('port79-browser-download-status.js?v=20261127-compact-hover-v1&deferred=20261127-v1&toolbarBell=20261127-v1',src).href;
+  tag.src=new URL('port79-browser-download-status.js?v=20261127-compact-hover-v1&deferred=20261127-v1&toolbarBell=20261127-v1&localResume=20261208-v3&monthVersions=20261208-v1',src).href;
   tag.defer=true;
   document.head.appendChild(tag);
  }

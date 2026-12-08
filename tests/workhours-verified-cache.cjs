@@ -175,7 +175,7 @@ await test('actual page hydrators keep previews pending, deduplicate calculation
  const start=html.indexOf('window.P79WorkhoursCacheContext={'),end=html.indexOf('\n};',start)+3;
  let editing=false,calculations=0;const states=new Map(),page={window:{},Date,Set,Map,Array,String,Number,
   currentPort79SsoToken:()=> 'TOKEN',hasValidHomepageAdminSession:()=>true,p79WorkhoursIsEditing:()=>editing,
-  p79WorkOvertimeMonths:states,employees:[],records:[],schedules:[],leaveRecords:[],sysConfig:{},
+  p79WorkOvertimeMonths:states,p79VerifiedPunchMonthVersions:new Map(),employees:[],records:[],schedules:[],leaveRecords:[],sysConfig:{},
   mergeCloudEmployees:x=>x,normalizeEmployeeIdentifiers:x=>x,normalizeAttendanceRecordIdentifiers:x=>x,
   isLocallyDeletedAttendanceRecord:()=>false,attendanceRecordMonthKey:r=>r.month,
   mergeAttendanceRecordCollections:(a,b)=>[...a,...b],applyPendingOperationsToCloudData:x=>x,
@@ -184,7 +184,11 @@ await test('actual page hydrators keep previews pending, deduplicate calculation
   p79OvertimeCalculationCache:null,p79WorkOvertimeRenderTimer:null,initDropdowns(){},renderOvertimeStats(){},
   setTimeout:()=>1,clearTimeout(){}
  };
- vm.createContext(page);vm.runInContext(html.slice(start,end),page);const c=page.window.P79WorkhoursCacheContext;
+ vm.createContext(page);
+ const {productionFunction}=require('./helpers/schedule-functions.cjs');
+ for(const name of ['p79WorkhoursStableAliasKeys','p79WorkhoursChooseBetter','p79WorkhoursLosslessMerge','p79WorkRestMonths'])
+  vm.runInContext(productionFunction(html,name),page);
+ vm.runInContext(html.slice(start,end),page);const c=page.window.P79WorkhoursCacheContext;
  const bundle={month,version:'v1',roster:{employees:[],schedules:[{empId:'A1',month,schedule:{}}],overtimeLinkedDelete:true},raw:{[month]:{month,records:[]}},config:{config:{}},meta:{revisions:{attendance:'A1'}}};
  c.applyBundle({...bundle,preview:true});const state=states.get(month);
  assert.equal(state.pending,true);assert.equal(state.canDelete,false);
