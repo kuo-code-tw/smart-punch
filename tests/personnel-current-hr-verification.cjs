@@ -46,14 +46,21 @@ assert.equal(result.persons.find(p=>p.empId==='B1').containers,12);
 assert.equal(result.excluded,6);
 assert.equal(JSON.stringify(rows),before,'historical WORKING REPORT entries remain unmodified');
 const nodes=new Map();
-function el(id){if(!nodes.has(id))nodes.set(id,{textContent:'',innerHTML:'',hidden:false,querySelectorAll:()=>[],querySelector:()=>null});return nodes.get(id);}
+function el(id){if(!nodes.has(id))nodes.set(id,{textContent:'',innerHTML:'',hidden:false,disabled:false,value:'',options:[],replaceChildren(...options){this.options=options;this.value=options[0]?.value||'';},querySelectorAll:()=>[],querySelector:()=>null});return nodes.get(id);}
 const window={addEventListener(){}};const d={getElementById:el,querySelector:()=>null};
-const ui={window,document:d,Intl,Number,Math,String,Map,Array};
+const ui={window,document:d,Intl,Number,Math,String,Map,Array,
+  Option:function(label,value){this.text=label;this.value=value;},
+  gcToken:'fixture-token',getPort79Year:()=>2026,requireEfficiencyAccess:()=>false,
+  apiGetQuick:()=>{throw new Error('unauthorized annual trend must not read cloud data');}
+};
 vm.createContext(ui);vm.runInContext(reference,ui);assert.equal(typeof window.P79PersonnelReference.render,'function');
 window.P79PersonnelReference.render({rows,persons:result.persons,rosterVerified:false,metrics:c.workloadRecordMetrics,groupCode:()=>''});
 assert.equal(el('p79prPeople').textContent,'—','unverified roster never displays historic 39-style headcounts');
 assert.equal(el('p79prCount').textContent,'9','HR outage does not hide source work records');
-assert(el('p79prDailyChart').innerHTML.includes('<svg'),'HR outage does not blank original daily trend');
+assert.equal(el('p79prContainers').textContent,'108','HR outage preserves historical report quantities');
+assert.match(el('p79prDailyChart').innerHTML,/尚未取得年度資料查閱權限/);
+assert.doesNotMatch(el('p79prDailyChart').innerHTML,/<svg/,'no individual trend without annual access');
+assert.equal(el('p79prTrendPerson').disabled,true);
 assert.match(el('p79prFreshness').textContent,/人資正式名冊待核對/);
 window.P79PersonnelReference.render({rows:result.rows,sourceRows:rows,persons:result.persons,rosterVerified:true,rosterCount:result.rosterCount,excludedRows:result.excluded,metrics:c.workloadRecordMetrics,groupCode:()=>''});
 assert.equal(el('p79prPeople').textContent,'2');
@@ -115,4 +122,36 @@ for(const m of html.matchAll(/<script\b([^>]*)>([\s\S]*?)<\/script>/gi)){
  if(/\bsrc=|application\/ld\+json/i.test(m[1])||!m[2].trim())continue;
  new vm.Script(m[2]);
 }
-console.log('PASS current HR AQC personnel counts, unique identity matching, retired/transfer/leave exclusion, unknown roster masking and original report preservation');
+(async()=>{
+  const calls=[];
+  Object.assign(ui,{
+    requireEfficiencyAccess:()=>true,isoTodayLocal:()=> '2026-01-02',
+    GC_FULL_READ_TIMEOUT_MS:20000,canonicalOperationalRecords:x=>x,
+    ensureOperationScheduleGroups:()=>{},p79VerifiedAqcReportView:c.p79VerifiedAqcReportView,
+    normalizePersonName:c.normalizePersonName,displayPersonName:c.displayPersonName,
+    p79AqcEmploymentKnown:c.p79AqcEmploymentKnown,isAqcEmployee:c.isAqcEmployee,
+    operationScheduleReads:new Map(),operationGroupForRecord:()=> 'A組',
+    p79AnnualTrendCurrentRoster:{owner:'fixture-token',month:'2026-01',employees},
+    apiGetQuick:async(action,args)=>{
+      calls.push([action,args.year]);return {records:[{...rows[0],workDate:'2026-01-01'}]};
+    }
+  });
+  c.systemEmployees=employees;
+  const render=()=>window.P79PersonnelReference.render({sourceRows:rows,metrics:c.workloadRecordMetrics,groupCode:c.personnelGroupCode});
+  render();
+  assert.match(el('p79prTrendStatus').textContent,/正在讀取/);
+  await new Promise(resolve=>setImmediate(resolve));
+  assert.deepEqual(calls,[['gcGetData','2026']]);
+  assert.equal(el('p79prTrendPerson').value,'EMP:A1');
+  assert.match(el('p79prDailyChart').innerHTML,/阿明 2026 年個人每月作業櫃數及效率/);
+  assert.match(el('p79prDailyChart').innerHTML,/1月：12 櫃/);
+  assert.equal(el('p79prCount').textContent,'9','annual loading does not replace historical source totals');
+  ui.requireEfficiencyAccess=()=>false;
+  render();
+  assert.doesNotMatch(el('p79prDailyChart').innerHTML,/<svg/,'revoked access clears the prior individual chart');
+  assert.equal(el('p79prTrendPerson').value,'');
+  assert.equal(calls.length,1,'permission loss must not start a new read');
+  assert.equal(el('p79prCount').textContent,'9');
+  assert.equal(JSON.stringify(rows),before);
+  console.log('PASS AQC current HR roster, historical report preservation, authorized annual chart and permission loss');
+})().catch(error=>{console.error(error);process.exitCode=1;});
