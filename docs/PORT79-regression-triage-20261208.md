@@ -33,6 +33,16 @@
 - 兩批合併後完整回歸 654 支，486 通過、168 失敗（Node.js v24.22.3，每支上限 30 秒）。
 - 前端回歸完成後才執行離線 GAS：`node tests/helpers/schedule-gas-october-route-probe.cjs ../nana-gas-offline/程式碼.gs`。GAS 檔案為第 160 版備份；帳權、編輯鎖及資料透過合成測試環境提供，所有寫入都只記錄在記憶體。實際的鎖持有人檢查及排班合併函式會拒絕欠缺 manage 權限或持有其他客戶端鎖的案例；授權歷史單筆修正保留另一員工班表。**後端整月保護未達標**：合法鎖持有人的 10 月自動分類型批次仍抵達模擬寫入點。兩個前端入口最後共用 `syncSchedules`，目前送出的請求沒有可由伺服器信任的自動／單筆區別。後續需先確立可驗證的寫入契約，才能補上伺服器保護並保留歷史修正。此離線結果不代表正式版本已驗證。
 
+
+- Nana 工時共用函式批次（2026-12-09），提交 `fc969d166a6364a22f4958976778b594bac3056b`。補載實際身份配對、出勤判讀、班次選擇與加班工具。保留速度、讀回、待打卡與午夜異常斷言。6 個查詢月份另含 1 個跨月核算月份，仍限制同時 3 個請求。實跑 4/4 通過：`for file in tests/overtime-load-speed.cjs tests/overtime-pending-attendance.cjs tests/workhours-edit-readback.cjs tests/attendance-midnight-source.cjs; do node "$file" || exit; done`。
+- Nana 被動檢視批次，提交 `8d2533641006b95d748f35f224db8f8699f9150b`。補載正式混合班顯示函式，`node tests/overtime-passive-view-readonly.cjs` 通過，確認瀏覽不寫入。同行的 `attendance-overtime-phantom.cjs` 補依賴後仍遇到雙人代班候選為 null，原測試保留，列為下一項。
+- 兩批完成後全量回歸 654 支，491 通過、163 失敗（Node.js v24.22.3，每支 30 秒上限）。
+- 回歸完成後才套用隔離 GAS 防護。伺服器以讀回的 10 月班表比對請求實際差異，在公開月份儲存路徑拒絕多員工、多日期、刪除班格及自動配額異動，允許原有管理與鎖檢查通過的單一人日歷史修正。可從測試分支 HEAD 複驗：
+  1. `node tests/helpers/apply-offline-gas-october-guard.cjs ../nana-gas-offline/程式碼.gs ../nana-gas-offline/october-guard-candidate.gs`（輸出請使用尚未存在的檔名）。
+  2. `node --check < ../nana-gas-offline/october-guard-candidate.gs`。
+  3. `node tests/helpers/schedule-gas-october-guard-test.cjs ../nana-gas-offline/october-guard-candidate.gs`。
+  - 三步通過。覆核管理權限、持鎖客戶端、10 月單筆修正保留其餘人員、自動分類與多筆覆寫被攔在寫入前、其他月份路徑仍可儲存。以第 160 版備份作離線副本，Google 服務皆為合成或記憶體模擬。尚未驗證第 161 版完整 GAS、實際服務或正式資料。
+
 ## 第一批已開始修復
 
 - 背景同步若拿不到雲端版本，只能顯示「版本待核對」並保留快取，不得顯示完成；單一系統下載也同樣適用。已重現並通過專項。有異動才抓明細的考勤續傳專項也通過。
@@ -142,13 +152,13 @@
 - [`overtime-independent-worker-shift-from-leave-cover.cjs`](../tests/overtime-independent-worker-shift-from-leave-cover.cjs)：斷言失敗；待排查
 - [`overtime-leave-handoff-save-guard.cjs`](../tests/overtime-leave-handoff-save-guard.cjs)：斷言失敗；待排查
 - [`overtime-linked-type-form.cjs`](../tests/overtime-linked-type-form.cjs)：缺少測試執行環境名稱：`selectedRow`；待排查
-- [`overtime-load-speed.cjs`](../tests/overtime-load-speed.cjs)：缺少測試執行環境名稱：`p79WorkOvertimeScopedPunches`；待排查
+- [`overtime-load-speed.cjs`](../tests/overtime-load-speed.cjs)：已補齊正式依賴，專項與完整回歸通過
 - [`overtime-lock-retry-confirmation.cjs`](../tests/overtime-lock-retry-confirmation.cjs)：斷言失敗；待排查
 - [`overtime-main-ledger-includes-saved-plans.cjs`](../tests/overtime-main-ledger-includes-saved-plans.cjs)：斷言失敗；待排查
 - [`overtime-manual-plan-only.cjs`](../tests/overtime-manual-plan-only.cjs)：斷言失敗；待排查
 - [`overtime-mixed-batch-write.cjs`](../tests/overtime-mixed-batch-write.cjs)：缺少測試執行環境名稱：`getActiveGasUrl`；待排查
-- [`overtime-passive-view-readonly.cjs`](../tests/overtime-passive-view-readonly.cjs)：缺少測試執行環境名稱：`p79AttendanceMixedDisplay`；待排查
-- [`overtime-pending-attendance.cjs`](../tests/overtime-pending-attendance.cjs)：缺少測試執行環境名稱：`p79WorkOvertimeScopedPunches`；待排查
+- [`overtime-passive-view-readonly.cjs`](../tests/overtime-passive-view-readonly.cjs)：已補齊正式依賴，專項與完整回歸通過
+- [`overtime-pending-attendance.cjs`](../tests/overtime-pending-attendance.cjs)：已補齊正式依賴，專項與完整回歸通過
 - [`overtime-pending-edit.cjs`](../tests/overtime-pending-edit.cjs)：其他錯誤或逾時；待排查
 - [`overtime-planned-attendance-edit.cjs`](../tests/overtime-planned-attendance-edit.cjs)：缺少測試執行環境名稱：`p79WorkOvertimeMonths`；待排查
 - [`overtime-planned-compact-single-row-no-note.cjs`](../tests/overtime-planned-compact-single-row-no-note.cjs)：缺少測試執行環境名稱：`p79PlannedBulkCandidate`；待排查
@@ -170,7 +180,7 @@
 - [`overtime-write-priority.cjs`](../tests/overtime-write-priority.cjs)：型別／讀取錯誤；待排查
 - [`work-hours-official-report-guard.cjs`](../tests/work-hours-official-report-guard.cjs)：斷言失敗；待排查
 - [`workhours-change-driven-update.cjs`](../tests/workhours-change-driven-update.cjs)：斷言失敗；待排查
-- [`workhours-edit-readback.cjs`](../tests/workhours-edit-readback.cjs)：缺少測試執行環境名稱：`p79WorkOvertimeScopedPunches`；待排查
+- [`workhours-edit-readback.cjs`](../tests/workhours-edit-readback.cjs)：已補齊正式依賴，專項與完整回歸通過
 - [`workhours-local-first-speed.cjs`](../tests/workhours-local-first-speed.cjs)：斷言失敗；待排查
 - [`workhours-main-bulk-retry-pending.cjs`](../tests/workhours-main-bulk-retry-pending.cjs)：斷言失敗；待排查
 - [`workhours-no-spurious-refresh.cjs`](../tests/workhours-no-spurious-refresh.cjs)：缺少測試執行環境名稱：`localDisplay`；待排查
@@ -187,7 +197,7 @@
 - [`attendance-export-month.cjs`](../tests/attendance-export-month.cjs)：缺少測試執行環境名稱：`getAttendanceEmployeeMasterToken`；待排查
 - [`attendance-gps-config-locations.cjs`](../tests/attendance-gps-config-locations.cjs)：斷言失敗；待排查
 - [`attendance-import-overtime.cjs`](../tests/attendance-import-overtime.cjs)：其他錯誤或逾時；待排查
-- [`attendance-midnight-source.cjs`](../tests/attendance-midnight-source.cjs)：缺少測試執行環境名稱：`p79WorkOvertimeScopedPunches`；待排查
+- [`attendance-midnight-source.cjs`](../tests/attendance-midnight-source.cjs)：已補齊正式依賴，專項與完整回歸通過
 - [`attendance-month-partial-pull.cjs`](../tests/attendance-month-partial-pull.cjs)：缺少測試執行環境名稱：`p79MonthWriteBusy`；待排查
 - [`attendance-overtime-1012-effective-status.cjs`](../tests/attendance-overtime-1012-effective-status.cjs)：斷言失敗；待排查
 - [`attendance-overtime-phantom.cjs`](../tests/attendance-overtime-phantom.cjs)：缺少測試執行環境名稱：`p79AttendanceMixedDisplay`；待排查
