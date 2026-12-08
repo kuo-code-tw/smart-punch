@@ -916,22 +916,49 @@ body.port79-admin-mode.port79-employee-only #viewEmployee{display:none!important
 </style>
 <style id="p79-punch-disabled-20261015">body #viewEmployee #btnClockIn:disabled,body #viewEmployee #btnClockOut:disabled{background:#94a3b8!important;background-image:none!important;color:#fff!important;cursor:not-allowed!important;box-shadow:none!important;opacity:1!important;}</style>
 <style id="attendance-export-viewport-fix">
-/* Keep export controls inside the viewport, above the shared navigation. */
+/* Compact export-only dialog; keep footer visible and support narrow screens. */
 #exportRecordsModal{z-index:130000;padding:12px;overflow:hidden;box-sizing:border-box}
-#exportRecordsModal .attendance-export-dialog{display:flex;flex-direction:column;width:100%;max-width:672px;min-height:0;max-height:calc(100vh - 24px);max-height:calc(100dvh - 24px);padding:0;overflow:hidden}
-#exportRecordsModal .attendance-export-header{flex:0 0 auto;margin:0;padding:16px 18px;gap:12px}
-#exportRecordsModal .attendance-export-header>button{flex-shrink:0;min-width:36px;min-height:36px}
-#exportRecordsModal .attendance-export-body{flex:1 1 auto;min-height:0;overflow-y:auto;overscroll-behavior:contain;-webkit-overflow-scrolling:touch;padding:14px 18px;display:flex;flex-direction:column;gap:12px}
-#exportRecordsModal .attendance-export-body>div{flex-shrink:0;padding-top:12px;padding-bottom:12px}
-#exportRecordsModal #exportFieldList{gap:8px}
-#exportRecordsModal #exportFieldList>label{min-height:44px;padding:10px 12px}
-#exportRecordsModal .attendance-export-footer{flex:0 0 auto;margin:0;padding:12px 18px;display:flex;flex-wrap:wrap;gap:8px}
-#exportRecordsModal .attendance-export-footer>button{margin:0;min-height:40px}
+#exportRecordsModal .attendance-export-dialog{display:flex;flex-direction:column;width:100%;max-width:740px;min-height:0;max-height:calc(100vh - 24px);max-height:calc(100dvh - 24px);padding:0;overflow:hidden;border-radius:16px}
+#exportRecordsModal .attendance-export-header{flex:0 0 auto;margin:0;padding:8px 14px;gap:8px}
+#exportRecordsModal .attendance-export-header>button{flex-shrink:0;min-width:32px;min-height:32px}
+#exportRecordsModal .attendance-export-body{flex:1 1 auto;min-height:0;overflow-y:auto;overscroll-behavior:contain;-webkit-overflow-scrolling:touch;padding:10px 14px;display:flex;flex-direction:column;gap:8px}
+#exportRecordsModal .attendance-export-body>div{flex-shrink:0}
+#exportRecordsModal .p79-export-section{padding:8px 10px;border-radius:10px}
+#exportRecordsModal .p79-export-dates{display:grid;grid-template-columns:repeat(3,minmax(0,1fr)) auto;gap:8px;align-items:end}
+#exportRecordsModal .p79-export-dates label,#exportRecordsModal .p79-export-company label{display:flex;flex-direction:column;gap:3px;min-width:0;font-size:12px;font-weight:600}
+#exportRecordsModal input[type="date"],#exportRecordsModal input[type="month"],#exportRecordsModal select{width:100%;min-width:0;margin:0;padding:5px 7px;min-height:34px;border-radius:7px;font-size:12px;line-height:1.4}
+#exportRecordsModal .p79-export-dates button{margin:0;min-height:34px;white-space:nowrap;border:1px solid #c7d2fe;border-radius:7px;padding:5px 9px}
+#exportRecordsModal .p79-export-options{display:grid;grid-template-columns:1fr 1fr;gap:6px 14px;align-items:center}
+#exportRecordsModal .p79-export-options label{display:flex;align-items:center;gap:7px;min-height:30px;font-size:12px;cursor:pointer}
+#exportRecordsModal input[type="checkbox"]{flex-shrink:0}
+#exportRecordsModal .p79-export-note{font-size:11px;line-height:1.5;margin:5px 0 0}
+#exportRecordsModal .p79-export-explain{grid-column:1/-1;font-size:11px;line-height:1.5}
+#exportRecordsModal .p79-export-explain summary{cursor:pointer;width:fit-content}
+#exportRecordsModal .p79-export-explain p{margin:4px 0 0}
+#exportRecordsModal .p79-export-company{display:grid;grid-template-columns:minmax(160px,1fr) minmax(0,1.6fr);gap:8px;align-items:end}
+#exportRecordsModal .p79-export-field-tools{display:flex;flex-wrap:wrap;justify-content:flex-end;align-items:center;gap:5px}
+#exportRecordsModal .p79-export-field-tools>div{display:flex;flex-wrap:wrap;gap:4px}
+#exportRecordsModal .p79-export-field-tools button{padding:4px 7px;min-height:30px;border-radius:7px;white-space:nowrap}
+#exportRecordsModal #exportFieldList{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:6px}
+#exportRecordsModal #exportFieldList>label{min-height:34px;padding:5px 8px;gap:7px;border-radius:7px}
+#exportRecordsModal .attendance-export-footer{flex:0 0 auto;margin:0;padding:8px 14px;display:flex;flex-wrap:wrap;gap:6px}
+#exportRecordsModal .attendance-export-footer>button{margin:0;min-height:34px;padding:5px 12px;border-radius:8px}
+#exportRecordsModal #p79AttendanceExportProgress{flex:1 1 100%;margin:0;padding:5px 8px!important;font-size:11px;border-radius:7px}
+#exportRecordsModal #p79AttendanceExportProgress:empty{display:none}
+@media(max-width:600px){
+ #exportRecordsModal .p79-export-dates{grid-template-columns:repeat(2,minmax(0,1fr))}
+ #exportRecordsModal .p79-export-dates label:first-child{grid-column:1}
+ #exportRecordsModal .p79-export-dates button{grid-column:2;grid-row:1;justify-self:end}
+ #exportRecordsModal .p79-export-company{grid-template-columns:1fr}
+ #exportRecordsModal .p79-export-field-tools{justify-content:space-between}
+}
 @media(max-width:480px){
  #exportRecordsModal{padding:8px}
  #exportRecordsModal .attendance-export-dialog{max-height:calc(100vh - 16px);max-height:calc(100dvh - 16px)}
- #exportRecordsModal .attendance-export-header,#exportRecordsModal .attendance-export-body,#exportRecordsModal .attendance-export-footer{padding-left:12px;padding-right:12px}
- #exportRecordsModal .attendance-export-body>div:has(#exportFieldCount)>div{flex-wrap:wrap}
+ #exportRecordsModal .attendance-export-header,#exportRecordsModal .attendance-export-body,#exportRecordsModal .attendance-export-footer{padding-left:10px;padding-right:10px}
+ #exportRecordsModal .p79-export-options{grid-template-columns:1fr}
+ #exportRecordsModal #exportFieldList{grid-template-columns:repeat(2,minmax(0,1fr))}
+ #exportRecordsModal #exportFieldList>label{min-height:40px}
 }
 </style>
 <style id="attendance-query-unified-card">
@@ -2187,27 +2214,39 @@ html.dark body[data-p79-system="attendance"] #adminRecordsTableBody tr td[data-p
             <div class="attendance-export-header flex justify-between items-center border-b border-slate-100 dark:border-slate-700">
                 <div>
                     <h3 id="attendanceExportTitle" class="text-base font-bold text-slate-800 dark:text-slate-100">📥 匯出考勤</h3>
-                    <p class="text-[11px] text-slate-500 dark:text-slate-400 mt-1">請點選要匯出的欄位，可自行選擇欄位順序。</p>
+                    <p class="text-[11px] text-slate-500 dark:text-slate-400 mt-1">選擇日期、資料來源及匯出欄位。</p>
                 </div>
                 <button type="button" onclick="closeExportRecordsModal()" aria-label="關閉匯出考勤視窗" class="text-slate-400 hover:text-slate-600 dark:hover:text-slate-200 text-lg">✕</button>
             </div>
 
             <div class="attendance-export-body">
-            <div class="rounded-2xl border border-indigo-100 dark:border-indigo-900 bg-indigo-50/70 dark:bg-indigo-950/30 p-4">
-                <label for="exportAttendanceMonth" class="block text-xs font-bold text-indigo-700 dark:text-indigo-300 mb-2">匯出年／月份</label>
-                <input type="month" id="exportAttendanceMonth" onchange="p79ResetExportDateRange()" required class="w-full px-3 py-2.5 bg-white dark:bg-slate-900 border border-indigo-200 dark:border-indigo-800 rounded-xl text-sm">
-                <div class="grid grid-cols-2 gap-3 mt-3">
-                    <label class="text-xs">開始日期<input type="date" id="exportAttendanceStart" required aria-label="匯出開始日期" class="w-full mt-1 px-3 py-2 bg-white dark:bg-slate-900 border border-indigo-200 dark:border-indigo-800 rounded-xl text-sm"></label>
-                    <label class="text-xs">結束日期<input type="date" id="exportAttendanceEnd" required aria-label="匯出結束日期" class="w-full mt-1 px-3 py-2 bg-white dark:bg-slate-900 border border-indigo-200 dark:border-indigo-800 rounded-xl text-sm"></label>
+            <div class="p79-export-section rounded-xl border border-indigo-100 dark:border-indigo-900 bg-indigo-50/70 dark:bg-indigo-950/30">
+                <div class="p79-export-dates">
+                    <label for="exportAttendanceMonth" class="text-indigo-700 dark:text-indigo-300">匯出年／月份<input type="month" id="exportAttendanceMonth" onchange="p79ResetExportDateRange()" required class="bg-white dark:bg-slate-900 border border-indigo-200 dark:border-indigo-800"></label>
+                    <label>開始日期<input type="date" id="exportAttendanceStart" required aria-label="匯出開始日期" class="bg-white dark:bg-slate-900 border border-indigo-200 dark:border-indigo-800"></label>
+                    <label>結束日期<input type="date" id="exportAttendanceEnd" required aria-label="匯出結束日期" class="bg-white dark:bg-slate-900 border border-indigo-200 dark:border-indigo-800"></label>
+                    <button type="button" onclick="p79ResetExportDateRange()" class="bg-white dark:bg-slate-900 text-indigo-600 dark:text-indigo-300 text-xs">整月</button>
                 </div>
-                <button type="button" onclick="p79ResetExportDateRange()" class="mt-2 px-3 py-1.5 rounded-xl bg-white dark:bg-slate-900 text-indigo-600 dark:text-indigo-300 text-xs">整月</button>
-                <p class="text-[11px] text-slate-500 mt-2">日期範圍套用考勤紀錄；排班表使用與排班系統相同的整月欄位（工號、姓名、職稱、組別、排班屬性及當月每日班別）。跨月班次保留原始打卡時間。</p>
+                <p class="p79-export-note text-slate-500 dark:text-slate-400">考勤依日期範圍匯出；正式排班表為整月，跨月打卡保留原始時間。</p>
             </div>
-
-            <label class="flex items-center gap-3 rounded-xl border border-indigo-100 p-3 text-sm"><input id="exportPreferCache" type="checkbox" checked class="w-4 h-4">優先使用本機快取（含已連接的電腦資料夾）</label>
-            <p class="text-[11px] text-slate-500">勾選後考勤優先使用通過完整性及異動檢查的本機快取，缺少才向雲端讀取。若同時匯出排班，正式班表仍讀取最新雲端資料；考勤快取時間將另列於工作表。若需兩者皆為最新資料，請取消勾選。</p>
-            <label class="flex items-center gap-3 rounded-xl border border-indigo-100 p-3 text-sm"><input id="exportIncludeSchedule" type="checkbox" class="w-4 h-4">一併匯出正式排班表（直接採用排班系統完整時段班表）</label>
-            <div class="flex flex-wrap items-center justify-between gap-2">
+            <div class="p79-export-section p79-export-options border border-indigo-100 dark:border-indigo-900">
+                <label><input id="exportPreferCache" type="checkbox" checked class="w-4 h-4">優先使用本機快取</label>
+                <label><input id="exportIncludeSchedule" type="checkbox" class="w-4 h-4">一併匯出正式排班表</label>
+                <p class="p79-export-note text-slate-500 dark:text-slate-400" style="grid-column:1/-1;margin:0">需要最新考勤時取消快取勾選；正式排班表一律讀取最新雲端資料。</p>
+                <details class="p79-export-explain text-slate-500 dark:text-slate-400">
+                    <summary>資料來源與匯出說明</summary>
+                    <p>本機快取包含已連接的電腦資料夾，須通過完整性及異動檢查，缺少才向雲端讀取；快取時間另列於工作表。排班表採正式排班系統完整時段與整月欄位（工號、姓名、職稱、組別、排班屬性及每日班別）。</p>
+                </details>
+            </div>
+            <div class="p79-export-company">
+                <div><label for="exportCompanyFilter" class="text-indigo-700 dark:text-indigo-300">工號公司別</label>
+                <select id="exportCompanyFilter" class="w-full px-3 py-2.5 bg-white dark:bg-slate-900 border border-indigo-200 dark:border-indigo-800 rounded-xl text-xs font-semibold">
+                    <option value="ALL">全部工號（AP＋AN）</option>
+                    <option value="AP">只匯出 AP 工號</option>
+                    <option value="AN">只匯出 AN 工號</option>
+                </select>
+                </div>
+                <div class="p79-export-field-tools">
                 <div class="flex items-center gap-2">
                     <button type="button" onclick="selectAllExportFields(true)" class="px-3 py-1.5 bg-indigo-50 dark:bg-indigo-950/40 text-indigo-600 dark:text-indigo-300 rounded-xl text-xs font-semibold hover:bg-indigo-100 dark:hover:bg-indigo-900/50">☑️ 全部選取</button>
                     <button type="button" onclick="selectAllExportFields(false)" class="px-3 py-1.5 bg-slate-100 dark:bg-slate-700 text-slate-600 dark:text-slate-300 rounded-xl text-xs font-semibold hover:bg-slate-200 dark:hover:bg-slate-600">⬜ 全部取消</button>
@@ -2215,17 +2254,9 @@ html.dark body[data-p79-system="attendance"] #adminRecordsTableBody tr td[data-p
                 </div>
                 <span id="exportFieldCount" class="text-[11px] font-semibold text-slate-500 dark:text-slate-400">已選 9 個欄位</span>
             </div>
-
-            <div class="rounded-2xl border border-indigo-100 dark:border-indigo-900 bg-indigo-50/70 dark:bg-indigo-950/30 p-4">
-                <label class="block text-xs font-bold text-indigo-700 dark:text-indigo-300 mb-2">工號公司別</label>
-                <select id="exportCompanyFilter" class="w-full px-3 py-2.5 bg-white dark:bg-slate-900 border border-indigo-200 dark:border-indigo-800 rounded-xl text-xs font-semibold">
-                    <option value="ALL">全部工號（AP＋AN）</option>
-                    <option value="AP">只匯出 AP 工號</option>
-                    <option value="AN">只匯出 AN 工號</option>
-                </select>
             </div>
 
-            <div class="bg-slate-50 dark:bg-slate-900/50 rounded-2xl border border-slate-200 dark:border-slate-700 p-4">
+            <div class="p79-export-section bg-slate-50 dark:bg-slate-900/50 border border-slate-200 dark:border-slate-700">
                 <div class="grid grid-cols-1 sm:grid-cols-2 gap-3" id="exportFieldList">
                     <label class="flex items-center gap-3 p-3 bg-white dark:bg-slate-800 rounded-xl border border-slate-200 dark:border-slate-700 cursor-pointer hover:border-indigo-300 dark:hover:border-indigo-600 transition">
                         <input type="checkbox" class="export-field-checkbox w-4 h-4 accent-indigo-600" value="attNo" data-label="考勤號" checked onchange="updateExportFieldCount()">
