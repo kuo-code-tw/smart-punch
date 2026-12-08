@@ -116,7 +116,21 @@ report=nightAudit([nightIn,nextDayCoverage],'09:01:00');
 const onLeave=alert.analyze({records:[nightIn,nextDayCoverage]},{schedules:[night]},'2026-11',
  {now:nextTime('09:01:00'),leaveData:{leaveRecords:[officialLeave()]}});
 assert.equal(onLeave.count,0,'approved night leave prevents a false late-shift missing OUT claim');
+
+report=verify([in2,out2],'15:59:59');assert.equal(report.count,1);
+report=verify([in2,out2],'16:00:00');assert.equal(report.count,0,'zero-punch early duty ends at 16:00');
+report=verify([in2,out2],'16:01:00',[extended,worker2()]);assert.equal(report.count,0,'planned extension alone does not prolong no-punch alert');
+report=nightAudit([nextDayCoverage],'07:59:59');assert.equal(report.count,1);assert.equal(report.details[0].expiresAt,nextTime('08:00:00'));
+report=nightAudit([nextDayCoverage],'08:00:00');assert.equal(report.count,0);assert.equal(report.unknownDays,1,'no unverified rest write');
+report=alert.analyze({records:[nextDayCoverage]},{schedules:[midPerson]},'2026-11',{now:Date.parse('2026-11-11T00:00:00+08:00'),leaveData:{leaveRecords:[]}});
+assert.equal(report.count,0,'zero-punch middle duty ends at midnight');
+report=alert.analyze({records:[in1,in2,out2]},{schedules:[worker1(),worker2()]},'2026-11',{now:now('17:01:00'),leaveData:{leaveRecords:[]},restEvidence:confirmedRest});
+assert.equal(report.count,1,'actual single punch not hidden by conflicting rest evidence');
+assert.equal(report.details[0].reason,'缺少下班卡');
+
 const html=fs.readFileSync(path.join(__dirname,'../index.html'),'utf8');
+assert(!html.includes('依正式班表核對早班 08–16、中班 16–24、晚班次日 00–08；'));
+assert(!alert.analyze({records:[in2,out2]},rosterData,'2026-11',{now:now('16:01:00'),leaveData:{leaveRecords:[]}}).reason.includes('部分日期休息狀態或跨日考勤尚未核實'));
 const css=fs.readFileSync(path.join(__dirname,'../assets/port79-monthly-dashboard.css'),'utf8');
 const js=fs.readFileSync(path.join(__dirname,'../assets/port79-monthly-dashboard.js'),'utf8');
 assert(html.includes('id="p79DashEarlyPunchTrigger"'));
