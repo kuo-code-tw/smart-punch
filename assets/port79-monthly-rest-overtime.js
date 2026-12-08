@@ -1640,9 +1640,9 @@ function showPreplanProgress(parent,total,mode='plan'){
  const update=(message,confirmed=0,processed=null,issues=null)=>{
   const separate=processed!==null;
   if(separate){usesProcessed=true;lastProcessed=Math.max(lastProcessed,Math.min(total,processed));}
-  const value=separate?lastProcessed:confirmed;
+  const value=separate&&!filing?lastProcessed:confirmed;
   const pct=total>0?Math.round(Math.max(0,Math.min(total,value))/total*100):0;
-  count.textContent=separate?'已處理 '+value+'／'+total+' 筆':'雲端已確認 '+confirmed+'／'+total+' 筆';percent.textContent=pct+'%';bar.setAttribute('aria-label',separate?'處理進度':'雲端已確認筆數');bar.setAttribute('aria-valuenow',String(value));bar.setAttribute('aria-valuetext',count.textContent+'（'+pct+'%）');fill.style.width=pct+'%';status.textContent=message+(separate?'\n雲端確認 '+confirmed+' 筆｜已處理未確認 '+Math.max(0,value-confirmed)+' 筆｜尚待處理 '+Math.max(0,total-value)+' 筆':'');
+  count.textContent=separate&&!filing?'已處理 '+value+'／'+total+' 筆':'雲端已確認 '+confirmed+'／'+total+' 筆';percent.textContent=pct+'%';bar.setAttribute('aria-label',separate&&!filing?'處理進度':'雲端已確認筆數');bar.setAttribute('aria-valuenow',String(value));bar.setAttribute('aria-valuetext',count.textContent+'（'+pct+'%）');fill.style.width=pct+'%';status.textContent=message+(separate?'\n雲端確認 '+confirmed+' 筆｜已處理未確認 '+Math.max(0,lastProcessed-confirmed)+' 筆｜尚待處理 '+Math.max(0,total-lastProcessed)+' 筆':'');
   if(issues!==null)detail.textContent=issues;
  };
  const finish=(confirmed,failure,notes='',onContinue=null)=>{
@@ -1654,7 +1654,7 @@ function showPreplanProgress(parent,total,mode='plan'){
   const canContinue=remaining>0&&typeof onContinue==='function';
   continueButton.hidden=!canContinue;continueButton.disabled=!canContinue;
   button.textContent=canContinue?'稍後處理':'確定';
-  if(canContinue){continueButton.textContent='繼續處理剩餘 '+remaining+' 筆';continueButton.onclick=()=>{if(!finished||continueButton.disabled)return;continueButton.disabled=true;button.disabled=true;dialog.close();onContinue();};continueButton.focus();}
+  if(canContinue){continueButton.textContent=filing?'重新核對可重試項目':'繼續處理剩餘 '+remaining+' 筆';continueButton.onclick=()=>{if(!finished||continueButton.disabled)return;continueButton.disabled=true;button.disabled=true;dialog.close();onContinue();};continueButton.focus();}
   else button.focus();
  };
  dialog.addEventListener('cancel',event=>{if(!finished)event.preventDefault();});
