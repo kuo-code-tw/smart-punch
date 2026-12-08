@@ -1,6 +1,6 @@
 # PORT79 完整回歸修復清單
 
-最新完整回歸：`f7b7085` 在乾淨 Git worktree 實跑 654 支，472 支通過、182 支失敗。相比 `1e7e93f`，少 10 支失敗、無新增失敗。8 支排班腳本已補齊正式共用函式；背景進度及 Windows 下載連結腳本也在最新完整回歸通過。下列保留原 192 支作追蹤基準，已複驗項目有標記。
+上一份交接的完整回歸：`f7b7085` 在乾淨 Git worktree 實跑 654 支，472 支通過、182 支失敗。相比 `1e7e93f`，少 10 支失敗、無新增失敗。8 支排班腳本已補齊正式共用函式；背景進度及 Windows 下載連結腳本也在最新完整回歸通過。下列保留原 192 支作追蹤基準，已複驗項目有標記。
 
 基準：`1e7e93f`；同一測試分支重跑 654 支 Node.js 測試，462 支通過、192 支失敗。每一列是一支失敗腳本，不等於一個獨立缺陷。
 
@@ -12,7 +12,11 @@
 2. Dot 依 Nana 記下的 SHA 在獨立環境複驗，把「通過、仍失敗或無法重現」補在本節，不同時改 Nana 正在修的程式，避免互相覆寫。
 3. 不排程，不合併 main，不部署，不修改正式 GAS 或正式資料。不得用舊版本的通過結果冒充最新版本。
 
-- 起點：`f7b7085` 完整回歸 654 支，472 通過、182 失敗。Nana 尚未確認接手。
+- 原始交接基準：`f7b7085` 完整回歸 654 支，472 通過、182 失敗。
+- Nana 第一批（2026-12-09），修復提交 `cb0c9a076201abae7cb8be50d0d0fc69c7c68f98`。在修正分支的三支排班測試載入現行到離職日期、請假日期及例休國共用函式，保留原斷言與正式排班邏輯。
+  - 專項實跑 3/3 通過：`node tests/monthly-rest-national-no-punch-reconcile.cjs`、`node tests/schedule-rest-national-from-rest.cjs`、`node tests/schedule-rest-unverified-overtime.cjs`。
+  - 在同一 Node.js v24.22.3 環境獨立重跑基準 `d48a113c` 與修復內容，各執行 654 支（每支 30 秒上限）。基準 473 通過、181 失敗。修復後 476 通過、178 失敗。逐支比對新增通過上述 3 支，無新增失敗。原交接紀錄的 472/182 保留作歷史參考。
+  - 下一項：`schedule-rest-priority-after-typhoon.cjs` 補依賴後觸及 2026-10 整月覆寫保護。先查保護月份與可編輯月份各自的預期，再補測試。接著查 `p79ScheduleSpecialSummaryColumns` 群組。測試副本 GAS 的合成資料驗證仍待後續處理。
 
 ## 第一批已開始修復
 
@@ -61,7 +65,7 @@
 - [`monthly-rest-fresh-unresolved-issues.cjs`](../tests/monthly-rest-fresh-unresolved-issues.cjs)：斷言失敗；待排查
 - [`monthly-rest-local-first-preplan.cjs`](../tests/monthly-rest-local-first-preplan.cjs)：斷言失敗；待排查
 - [`monthly-rest-manual-checkbox.cjs`](../tests/monthly-rest-manual-checkbox.cjs)：斷言失敗；待排查
-- [`monthly-rest-national-no-punch-reconcile.cjs`](../tests/monthly-rest-national-no-punch-reconcile.cjs)：缺少測試執行環境名稱：`p79EmploymentEndDate`；待排查
+- [`monthly-rest-national-no-punch-reconcile.cjs`](../tests/monthly-rest-national-no-punch-reconcile.cjs)：已補齊正式共用函式，專項與完整回歸通過
 - [`monthly-rest-nov28-election-guard.cjs`](../tests/monthly-rest-nov28-election-guard.cjs)：斷言失敗；待排查
 - [`monthly-rest-pending-review-checkbox.cjs`](../tests/monthly-rest-pending-review-checkbox.cjs)：斷言失敗；待排查
 - [`monthly-rest-quota-progress-display.cjs`](../tests/monthly-rest-quota-progress-display.cjs)：其他錯誤或逾時；待排查
@@ -89,11 +93,11 @@
 - [`schedule-pre08-extension-regular-shift.cjs`](../tests/schedule-pre08-extension-regular-shift.cjs)：缺少測試執行環境名稱：`p79SpecialAttendanceDecision`；已用正式匯出轉換驗證並通過專項
 - [`schedule-punch-restore.cjs`](../tests/schedule-punch-restore.cjs)：斷言失敗；待排查
 - [`schedule-rest-full-staff-audit.cjs`](../tests/schedule-rest-full-staff-audit.cjs)：斷言失敗；待排查
-- [`schedule-rest-national-from-rest.cjs`](../tests/schedule-rest-national-from-rest.cjs)：缺少測試執行環境名稱：`p79EmploymentEndDate`；待排查
+- [`schedule-rest-national-from-rest.cjs`](../tests/schedule-rest-national-from-rest.cjs)：已補齊正式共用函式，專項與完整回歸通過
 - [`schedule-rest-priority-after-typhoon.cjs`](../tests/schedule-rest-priority-after-typhoon.cjs)：缺少測試執行環境名稱：`p79EmploymentEndDate`；待排查
 - [`schedule-rest-remainder-formal-report.cjs`](../tests/schedule-rest-remainder-formal-report.cjs)：缺少測試執行環境名稱：`p79ScheduleSpecialSummaryColumns`；待排查
 - [`schedule-rest-summary.cjs`](../tests/schedule-rest-summary.cjs)：缺少測試執行環境名稱：`p79ScheduleSpecialSummaryColumns`；待排查
-- [`schedule-rest-unverified-overtime.cjs`](../tests/schedule-rest-unverified-overtime.cjs)：缺少測試執行環境名稱：`p79EmploymentEndDate`；待排查
+- [`schedule-rest-unverified-overtime.cjs`](../tests/schedule-rest-unverified-overtime.cjs)：已補齊正式共用函式，專項與完整回歸通過
 - [`schedule-rest-visible-full-audit.cjs`](../tests/schedule-rest-visible-full-audit.cjs)：缺少測試執行環境名稱：`p79SpecialAttendanceDecision`；待排查
 - [`schedule-save-receipt-recovery.cjs`](../tests/schedule-save-receipt-recovery.cjs)：斷言失敗；待排查
 - [`schedule-screen-export-parity.cjs`](../tests/schedule-screen-export-parity.cjs)：缺少測試執行環境名稱：`performance`；待排查
