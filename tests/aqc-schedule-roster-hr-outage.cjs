@@ -13,11 +13,12 @@ function fn(name){
 }
 const store=createStore(v=>String(v||'').replace(/\s+/g,''));
 store.setOwner('owner');
-store.apply('2026-11',{ok:true,month:'2026-11',employees:[
+const scheduleEmployees=[
  {empId:'A1',attNo:'ATT-A1',name:'現職甲',employmentStatus:'active',jobTitle:'AQC',group:'不分組'},
  {empId:'B1',name:'現職乙',employmentStatus:'active',jobTitle:'AQC',group:'B組'},
  {empId:'C1',name:'離職丙',employmentStatus:'resigned',jobTitle:'AQC',group:'C組'}
-],schedules:[
+];
+store.apply('2026-11',{ok:true,month:'2026-11',employees:scheduleEmployees,schedules:[
  {empId:'A1',month:'2026-11',schedule:{__personnel:{role:'AQC',group:'A組',groupExplicit:true}}},
  {empId:'B1',month:'2026-11',schedule:{__personnel:{role:'AQC',group:'B組',groupExplicit:true}}},
  {empId:'C1',month:'2026-11',schedule:{__personnel:{role:'AQC',group:'C組',groupExplicit:true}}}
@@ -44,8 +45,10 @@ const ctx={window:{},document,Map,Set,Date,Array,
  operationGroupForRecord:r=>store.lookup(String(r.workDate||'').slice(0,7),r).group,
  people:()=>[]
 };
+Object.assign(ctx,{gcToken:'synthetic-aqc-session',p79AqcRosterOwner:'synthetic-aqc-session',
+ p79AqcHeadcountScheduleSnapshot:{owner:'synthetic-aqc-session',month:'2026-11',at:Date.now(),employees:scheduleEmployees}});
 vm.createContext(ctx);
-for(const name of ['p79AqcEmploymentState','p79AqcEmploymentKnown','p79AqcRosterStatusKnown','p79ScheduledAqcReportView','p79VerifiedAqcReportView','updateCurrentAqcHeadcount'])
+for(const name of ['currentOfficialJobTitle','isAqcEmployee','p79AqcEmploymentState','p79AqcEmploymentKnown','p79AqcRosterStatusKnown','p79ScheduledAqcReportView','p79VerifiedAqcReportView','p79AqcHeadcountFromRoster','updateCurrentAqcHeadcount'])
  vm.runInContext(fn(name),ctx);
 const view=ctx.p79VerifiedAqcReportView(records);
 assert.equal(view.verified,true,'valid schedule AQC roster must not be blocked by failed HR-only API');

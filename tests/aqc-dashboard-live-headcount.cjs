@@ -15,8 +15,10 @@ const ctx={
   systemEmployees:[],p79AqcHeadcountVerified:false,
   records:[{empId:'OLD',name:'已離職多年的舊員工',source:'working-report',workDate:'2026-11-05',disc:30}]
 };
+Object.assign(ctx,{gcToken:'synthetic-aqc-session',p79AqcRosterOwner:'synthetic-aqc-session',
+ p79AqcHeadcountScheduleSnapshot:null});
 vm.createContext(ctx);
-for(const name of ['currentOfficialJobTitle','p79AqcEmploymentState','p79AqcEmploymentKnown','p79AqcRosterStatusKnown','isAqcEmployee','people','updateCurrentAqcHeadcount'])
+for(const name of ['currentOfficialJobTitle','p79AqcEmploymentState','p79AqcEmploymentKnown','p79AqcRosterStatusKnown','isAqcEmployee','people','p79AqcHeadcountFromRoster','updateCurrentAqcHeadcount'])
   vm.runInContext(fn(name),ctx);
 assert.equal(ctx.people().length,0,'Historical WORKING REPORT must not recreate current personnel roster');
 ctx.updateCurrentAqcHeadcount();
