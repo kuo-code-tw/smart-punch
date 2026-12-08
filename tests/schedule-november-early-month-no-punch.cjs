@@ -64,14 +64,14 @@ const make=(official,raw=null)=>api.create({
   p79CoverageShift:()=>'',p79SubstituteShiftLabel:()=>'',p79LeaveCoverOnDay:()=>[],
   p79ScheduleLeaveExportCode:()=>'',scheduleLeaveTypeText:()=>'',p79ScheduleSpecialNoPunchCode:()=>'',scheduleTaipeiTodayKey:()=>day(9)
  };
- const get=Function('env','with(env){'+html.slice(start,end)+';return p79ScheduleDisplayDay;}')(env);
+ const get=Function('env','with(env){'+require('./helpers/schedule-functions.cjs').displayDependencies(html)+'\n'+html.slice(start,end)+';return {display:p79ScheduleDisplayDay,exportCell:p79ScheduleExportCellCode};}')(env);
  const context={automaticRestMeta:{[day(8)]:{restCategory:'國'}},restBalance:{ledger:[]},
   attendanceEvidence:audit,attendanceSnapshot:{attendanceEvidence:audit},
   typhoonDays:new Set(),electionDays:new Set(),typhoonToday:day(9)};
- const shown=get({id:'E001'},day(8),context);
+ const shown=get.display({id:'E001'},day(8),context);
  assert.equal(shown.visibleCode,'休','saved 中 and stale 國 metadata both yield 休');
  assert.equal(shown.visibleRestKind,'休');
  assert.equal(JSON.stringify({originalRoster,originalMeta}),before,'display must not write cloud roster');
- assert(html.includes('row[String(d)]=selected.visibleCode'),'Excel and calendar use the same attendance-resolved code');
+ assert.equal(get.exportCell(shown),shown.visibleCode,'Excel and calendar use the same attendance-resolved code');
  console.log('PASS Nov9: 83-person/month-to-date zero-punch rest, pair/single/early/sparse/dual safety, screen/export parity, no writes');
 })().catch(e=>{console.error(e);process.exitCode=1});

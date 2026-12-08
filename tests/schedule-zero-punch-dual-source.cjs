@@ -57,7 +57,7 @@ assert(a>=0&&b>a,'roster-day resolver available');
   p79CoverageShift:()=>'',p79SubstituteShiftLabel:()=>'',p79LeaveCoverOnDay:()=>[],
   p79ScheduleLeaveExportCode:()=>'',scheduleLeaveTypeText:()=>'',p79ScheduleSpecialNoPunchCode:()=>'',scheduleTaipeiTodayKey:()=> '2026-11-01'
  };
- const day=Function('env','with(env){'+html.slice(a,b)+';return p79ScheduleDisplayDay;}')(env);
+ const day=Function('env','with(env){'+require('./helpers/schedule-functions.cjs').displayDependencies(html)+'\n'+html.slice(a,b)+';return p79ScheduleDisplayDay;}')(env);
  const cases=[
   [{complete:true,absenceAuditReady:true,absenceConfirmedDays:{'E1|2026-10-30':true},days:{'E1|2026-10-30':{state:'rest'}}},'休'],
   [{complete:true,absenceAuditReady:false,absenceConfirmedDays:{},days:{'E1|2026-10-30':{state:'unknown'}}},'早'],
