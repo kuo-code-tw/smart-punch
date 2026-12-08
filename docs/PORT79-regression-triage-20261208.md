@@ -43,6 +43,17 @@
   3. `node tests/helpers/schedule-gas-october-guard-test.cjs ../nana-gas-offline/october-guard-candidate.gs`。
   - 三步通過。覆核管理權限、持鎖客戶端、10 月單筆修正保留其餘人員、自動分類與多筆覆寫被攔在寫入前、其他月份路徑仍可儲存。以第 160 版備份作離線副本，Google 服務皆為合成或記憶體模擬。尚未驗證第 161 版完整 GAS、實際服務或正式資料。
 
+- Nana 打卡佇列與回條（2026-12-09），提交 `9a518fe415229a0e70456ac3ca58d78a1815dadc`。補載實際寫入前忙碌判斷，保留佇列隔離、重試及雲端回條前不可報成功的斷言。
+  - 專項 2/2 通過：`for file in tests/attendance-queue-isolation.cjs tests/punch-immediate-feedback.cjs; do node "$file" || exit; done`。
+- Nana 排班配額與快照（2026-12-09），提交 `f7ff2db7680ed6fd66ee0d858863dcd942778b7e`。補載請假日期及選舉配額函式，直接執行正式更新回呼，驗證失敗讀取不重繪且不排入對帳。
+  - 專項 2/2 通過：`for file in tests/monthly-rest-confirmed-category.cjs tests/monthly-rest-snapshot-consistency.cjs; do node "$file" || exit; done`。
+- Nana 預排編輯（2026-12-09），提交 `c1875b7febda2151503f239143cb7610752d772f`。執行正式核算月份函式，驗證只核對異動月與已載入且受影響的相鄰月，並維持預排視窗及讀回警示。
+  - 專項 2/2 通過：`for file in tests/overtime-planned-attendance-edit.cjs tests/overtime-planned-inline-refresh-compact.cjs; do node "$file" || exit; done`。
+- Nana 雙人代班（2026-12-09），提交 `3b47397f9047df75baf39cb8a39fabb19c33923c`。保留原斷言。有效的雙人安排可產生待申報候選，正式加班欄僅採用已儲存的有效申報。補測第二位人員、重複人選、同日模式及候選不進正式加班欄。
+  - 專項 3/3 通過：`for file in tests/attendance-overtime-phantom.cjs tests/attendance-overtime-only-period-label.cjs tests/overtime-passive-view-readonly.cjs; do node "$file" || exit; done`。
+- 本輪最後一次完整回歸在已提交 Git 樹 `13c09c40958fca5630306d6ea273ed71fc0b1032` 實跑 654 支，498 通過、156 失敗（Node.js v24.22.3、每支 30 秒）。較交接時 491/654 增加 7 支。逐檔比對雙人代班修正前的 497/654，本次新增通過 `attendance-overtime-phantom.cjs`，無新增失敗。版型測試依賴 Git HEAD，使用相同已提交 Git 樹重跑通過。
+- 下批可從 `aqc-dashboard-live-headcount.cjs`、`aqc-schedule-roster-hr-outage.cjs` 接續。已重現兩支缺少測試登入狀態 `gcToken`。本輪的專項、完整回歸及寫回紀錄均已完成，未執行下一批。正式 GAS、正式資料與部署未操作。
+
 ## 第一批已開始修復
 
 - 背景同步若拿不到雲端版本，只能顯示「版本待核對」並保留快取，不得顯示完成；單一系統下載也同樣適用。已重現並通過專項。有異動才抓明細的考勤續傳專項也通過。
@@ -78,7 +89,7 @@
 - [`monthly-report-checkbox-state.cjs`](../tests/monthly-report-checkbox-state.cjs)：缺少測試執行環境名稱：`personQuotaProgress`；待排查
 - [`monthly-rest-approved-dashboard.cjs`](../tests/monthly-rest-approved-dashboard.cjs)：斷言失敗；待排查
 - [`monthly-rest-auto-plan-selection.cjs`](../tests/monthly-rest-auto-plan-selection.cjs)：斷言失敗；待排查
-- [`monthly-rest-confirmed-category.cjs`](../tests/monthly-rest-confirmed-category.cjs)：缺少測試執行環境名稱：`p79ScheduleRestLeaveDates`；待排查
+- [`monthly-rest-confirmed-category.cjs`](../tests/monthly-rest-confirmed-category.cjs)：已通過本輪專項與完整回歸
 - [`monthly-rest-cover-all-staff.cjs`](../tests/monthly-rest-cover-all-staff.cjs)：斷言失敗；待排查
 - [`monthly-rest-cutoff-references.cjs`](../tests/monthly-rest-cutoff-references.cjs)：其他錯誤或逾時；待排查
 - [`monthly-rest-daily-rows.cjs`](../tests/monthly-rest-daily-rows.cjs)：其他錯誤或逾時；待排查
@@ -95,7 +106,7 @@
 - [`monthly-rest-pending-review-checkbox.cjs`](../tests/monthly-rest-pending-review-checkbox.cjs)：斷言失敗；待排查
 - [`monthly-rest-quota-progress-display.cjs`](../tests/monthly-rest-quota-progress-display.cjs)：其他錯誤或逾時；待排查
 - [`monthly-rest-report-source-reconcile.cjs`](../tests/monthly-rest-report-source-reconcile.cjs)：斷言失敗；待排查
-- [`monthly-rest-snapshot-consistency.cjs`](../tests/monthly-rest-snapshot-consistency.cjs)：缺少測試執行環境名稱：`p79ScheduleRestLeaveDates`；待排查
+- [`monthly-rest-snapshot-consistency.cjs`](../tests/monthly-rest-snapshot-consistency.cjs)：已通過本輪專項與完整回歸
 - [`monthly-rest-special-day-restore-batch.cjs`](../tests/monthly-rest-special-day-restore-batch.cjs)：斷言失敗；待排查
 - [`monthly-rest-submit-feedback.cjs`](../tests/monthly-rest-submit-feedback.cjs)：斷言失敗；待排查
 - [`monthly-rest-vessel-edits.cjs`](../tests/monthly-rest-vessel-edits.cjs)：斷言失敗；待排查
@@ -157,14 +168,14 @@
 - [`overtime-main-ledger-includes-saved-plans.cjs`](../tests/overtime-main-ledger-includes-saved-plans.cjs)：斷言失敗；待排查
 - [`overtime-manual-plan-only.cjs`](../tests/overtime-manual-plan-only.cjs)：斷言失敗；待排查
 - [`overtime-mixed-batch-write.cjs`](../tests/overtime-mixed-batch-write.cjs)：缺少測試執行環境名稱：`getActiveGasUrl`；待排查
-- [`overtime-passive-view-readonly.cjs`](../tests/overtime-passive-view-readonly.cjs)：已補齊正式依賴，專項與完整回歸通過
+- [`overtime-passive-view-readonly.cjs`](../tests/overtime-passive-view-readonly.cjs)：已通過本輪專項與完整回歸
 - [`overtime-pending-attendance.cjs`](../tests/overtime-pending-attendance.cjs)：已補齊正式依賴，專項與完整回歸通過
 - [`overtime-pending-edit.cjs`](../tests/overtime-pending-edit.cjs)：其他錯誤或逾時；待排查
-- [`overtime-planned-attendance-edit.cjs`](../tests/overtime-planned-attendance-edit.cjs)：缺少測試執行環境名稱：`p79WorkOvertimeMonths`；待排查
+- [`overtime-planned-attendance-edit.cjs`](../tests/overtime-planned-attendance-edit.cjs)：已通過本輪專項與完整回歸
 - [`overtime-planned-compact-single-row-no-note.cjs`](../tests/overtime-planned-compact-single-row-no-note.cjs)：缺少測試執行環境名稱：`p79PlannedBulkCandidate`；待排查
 - [`overtime-planned-direct-batch-production.cjs`](../tests/overtime-planned-direct-batch-production.cjs)：其他錯誤或逾時；待排查
 - [`overtime-planned-edit-within-dialog.cjs`](../tests/overtime-planned-edit-within-dialog.cjs)：斷言失敗；待排查
-- [`overtime-planned-inline-refresh-compact.cjs`](../tests/overtime-planned-inline-refresh-compact.cjs)：缺少測試執行環境名稱：`p79WorkOvertimeMonths`；待排查
+- [`overtime-planned-inline-refresh-compact.cjs`](../tests/overtime-planned-inline-refresh-compact.cjs)：已通過本輪專項與完整回歸
 - [`overtime-planned-matched-period-save.cjs`](../tests/overtime-planned-matched-period-save.cjs)：斷言失敗；待排查
 - [`overtime-planned-report-stays-signed-in.cjs`](../tests/overtime-planned-report-stays-signed-in.cjs)：斷言失敗；待排查
 - [`overtime-planned-review-action.cjs`](../tests/overtime-planned-review-action.cjs)：缺少測試執行環境名稱：`p79PlannedBulkBusy`；待排查
@@ -200,11 +211,11 @@
 - [`attendance-midnight-source.cjs`](../tests/attendance-midnight-source.cjs)：已補齊正式依賴，專項與完整回歸通過
 - [`attendance-month-partial-pull.cjs`](../tests/attendance-month-partial-pull.cjs)：缺少測試執行環境名稱：`p79MonthWriteBusy`；待排查
 - [`attendance-overtime-1012-effective-status.cjs`](../tests/attendance-overtime-1012-effective-status.cjs)：斷言失敗；待排查
-- [`attendance-overtime-phantom.cjs`](../tests/attendance-overtime-phantom.cjs)：缺少測試執行環境名稱：`p79AttendanceMixedDisplay`；待排查
+- [`attendance-overtime-phantom.cjs`](../tests/attendance-overtime-phantom.cjs)：已通過本輪專項與完整回歸
 - [`attendance-overtime-render-cpu.cjs`](../tests/attendance-overtime-render-cpu.cjs)：斷言失敗；待排查
 - [`attendance-overtime-rest-hover.cjs`](../tests/attendance-overtime-rest-hover.cjs)：斷言失敗；待排查
 - [`attendance-primary-site-display-both-pages.cjs`](../tests/attendance-primary-site-display-both-pages.cjs)：斷言失敗；待排查
-- [`attendance-queue-isolation.cjs`](../tests/attendance-queue-isolation.cjs)：缺少測試執行環境名稱：`p79ExplicitPrewriteBusy`；待排查
+- [`attendance-queue-isolation.cjs`](../tests/attendance-queue-isolation.cjs)：已通過本輪專項與完整回歸
 - [`attendance-quick-unit-hierarchy.cjs`](../tests/attendance-quick-unit-hierarchy.cjs)：斷言失敗；待排查
 - [`attendance-review-fresh-gas.cjs`](../tests/attendance-review-fresh-gas.cjs)：斷言失敗；待排查
 - [`attendance-roster-group.cjs`](../tests/attendance-roster-group.cjs)：斷言失敗；待排查
@@ -212,7 +223,7 @@
 - [`attendance-single-pair-cleanup.cjs`](../tests/attendance-single-pair-cleanup.cjs)：缺少測試執行環境名稱：`p79BatchDuplicateProgressHideTimer`；待排查
 - [`attendance-time-integrity.cjs`](../tests/attendance-time-integrity.cjs)：斷言失敗；待排查
 - [`attendance-transient-recovery.cjs`](../tests/attendance-transient-recovery.cjs)：斷言失敗；待排查
-- [`punch-immediate-feedback.cjs`](../tests/punch-immediate-feedback.cjs)：缺少測試執行環境名稱：`p79ExplicitPrewriteBusy`；待排查
+- [`punch-immediate-feedback.cjs`](../tests/punch-immediate-feedback.cjs)：已通過本輪專項與完整回歸
 
 ### 首頁／背景同步／本機快取（20）
 
@@ -287,3 +298,163 @@
 - [`management-stage-navigation.cjs`](../tests/management-stage-navigation.cjs)：斷言失敗；待排查
 - [`personnel-statistics.cjs`](../tests/personnel-statistics.cjs)：斷言失敗；待排查
 - [`personnel-trend-and-excel.cjs`](../tests/personnel-trend-and-excel.cjs)：型別／讀取錯誤；待排查
+
+
+## 本輪完整回歸尚未通過清單（156 支）
+
+- [`approved-leave-chart.cjs`](../tests/approved-leave-chart.cjs)
+- [`aqc-compact-overview.cjs`](../tests/aqc-compact-overview.cjs)
+- [`aqc-dashboard-live-headcount.cjs`](../tests/aqc-dashboard-live-headcount.cjs)
+- [`aqc-schedule-group-inheritance-integration.cjs`](../tests/aqc-schedule-group-inheritance-integration.cjs)
+- [`aqc-schedule-read.cjs`](../tests/aqc-schedule-read.cjs)
+- [`aqc-schedule-roster-hr-outage.cjs`](../tests/aqc-schedule-roster-hr-outage.cjs)
+- [`attendance-boundary-history.cjs`](../tests/attendance-boundary-history.cjs)
+- [`attendance-company-import-export-dedup.cjs`](../tests/attendance-company-import-export-dedup.cjs)
+- [`attendance-delete-cloud-confirmed-overtime-hover.cjs`](../tests/attendance-delete-cloud-confirmed-overtime-hover.cjs)
+- [`attendance-edit-month-source.cjs`](../tests/attendance-edit-month-source.cjs)
+- [`attendance-export-month.cjs`](../tests/attendance-export-month.cjs)
+- [`attendance-gps-config-locations.cjs`](../tests/attendance-gps-config-locations.cjs)
+- [`attendance-import-overtime.cjs`](../tests/attendance-import-overtime.cjs)
+- [`attendance-month-partial-pull.cjs`](../tests/attendance-month-partial-pull.cjs)
+- [`attendance-overtime-1012-effective-status.cjs`](../tests/attendance-overtime-1012-effective-status.cjs)
+- [`attendance-overtime-render-cpu.cjs`](../tests/attendance-overtime-render-cpu.cjs)
+- [`attendance-overtime-rest-hover.cjs`](../tests/attendance-overtime-rest-hover.cjs)
+- [`attendance-primary-site-display-both-pages.cjs`](../tests/attendance-primary-site-display-both-pages.cjs)
+- [`attendance-quick-unit-hierarchy.cjs`](../tests/attendance-quick-unit-hierarchy.cjs)
+- [`attendance-review-fresh-gas.cjs`](../tests/attendance-review-fresh-gas.cjs)
+- [`attendance-roster-group.cjs`](../tests/attendance-roster-group.cjs)
+- [`attendance-shift-assessment.cjs`](../tests/attendance-shift-assessment.cjs)
+- [`attendance-single-pair-cleanup.cjs`](../tests/attendance-single-pair-cleanup.cjs)
+- [`attendance-time-integrity.cjs`](../tests/attendance-time-integrity.cjs)
+- [`attendance-transient-recovery.cjs`](../tests/attendance-transient-recovery.cjs)
+- [`cache-attendance-download.cjs`](../tests/cache-attendance-download.cjs)
+- [`deleted-leave-orphan-plan.cjs`](../tests/deleted-leave-orphan-plan.cjs)
+- [`device-folder-cache.cjs`](../tests/device-folder-cache.cjs)
+- [`dispatch-load-controls.cjs`](../tests/dispatch-load-controls.cjs)
+- [`driver-workstation-explainer.cjs`](../tests/driver-workstation-explainer.cjs)
+- [`efficiency-sync-light.cjs`](../tests/efficiency-sync-light.cjs)
+- [`home-attendance-pages-runtime.cjs`](../tests/home-attendance-pages-runtime.cjs)
+- [`home-audit-punch-inline-pencil.cjs`](../tests/home-audit-punch-inline-pencil.cjs)
+- [`home-database-download-folder.cjs`](../tests/home-database-download-folder.cjs)
+- [`home-drop-import.cjs`](../tests/home-drop-import.cjs)
+- [`home-efficiency-sync-freshness.cjs`](../tests/home-efficiency-sync-freshness.cjs)
+- [`home-gate-import-preview.cjs`](../tests/home-gate-import-preview.cjs)
+- [`home-login-version-fast-audit.cjs`](../tests/home-login-version-fast-audit.cjs)
+- [`home-manual-refresh.cjs`](../tests/home-manual-refresh.cjs)
+- [`home-overtime-current-source.cjs`](../tests/home-overtime-current-source.cjs)
+- [`home-pending-overnight-shift.cjs`](../tests/home-pending-overnight-shift.cjs)
+- [`home-pending-review.cjs`](../tests/home-pending-review.cjs)
+- [`home-vessel-import-refresh.cjs`](../tests/home-vessel-import-refresh.cjs)
+- [`home-vessel-warning-color.cjs`](../tests/home-vessel-warning-color.cjs)
+- [`import-export-chinese-labels.cjs`](../tests/import-export-chinese-labels.cjs)
+- [`leave-cover-auto-open-overtime.cjs`](../tests/leave-cover-auto-open-overtime.cjs)
+- [`leave-cover-short-form.cjs`](../tests/leave-cover-short-form.cjs)
+- [`leave-cover-two-independent-slots.cjs`](../tests/leave-cover-two-independent-slots.cjs)
+- [`leave-daily-partial-save-queue.cjs`](../tests/leave-daily-partial-save-queue.cjs)
+- [`leave-lock-retry.cjs`](../tests/leave-lock-retry.cjs)
+- [`leave-readonly-no-cover-save.cjs`](../tests/leave-readonly-no-cover-save.cjs)
+- [`leave-saved-cover-overtime-period.cjs`](../tests/leave-saved-cover-overtime-period.cjs)
+- [`leave-unified-smart-picker.cjs`](../tests/leave-unified-smart-picker.cjs)
+- [`management-production-wiring.cjs`](../tests/management-production-wiring.cjs)
+- [`management-stage-navigation.cjs`](../tests/management-stage-navigation.cjs)
+- [`monthly-report-batch.cjs`](../tests/monthly-report-batch.cjs)
+- [`monthly-report-checkbox-state.cjs`](../tests/monthly-report-checkbox-state.cjs)
+- [`monthly-rest-approved-dashboard.cjs`](../tests/monthly-rest-approved-dashboard.cjs)
+- [`monthly-rest-auto-plan-selection.cjs`](../tests/monthly-rest-auto-plan-selection.cjs)
+- [`monthly-rest-cover-all-staff.cjs`](../tests/monthly-rest-cover-all-staff.cjs)
+- [`monthly-rest-cutoff-references.cjs`](../tests/monthly-rest-cutoff-references.cjs)
+- [`monthly-rest-daily-rows.cjs`](../tests/monthly-rest-daily-rows.cjs)
+- [`monthly-rest-dashboard-observer-init.cjs`](../tests/monthly-rest-dashboard-observer-init.cjs)
+- [`monthly-rest-eight-hour-guard.cjs`](../tests/monthly-rest-eight-hour-guard.cjs)
+- [`monthly-rest-existing-submissions-display.cjs`](../tests/monthly-rest-existing-submissions-display.cjs)
+- [`monthly-rest-footer-plan-action.cjs`](../tests/monthly-rest-footer-plan-action.cjs)
+- [`monthly-rest-forward-weekly.cjs`](../tests/monthly-rest-forward-weekly.cjs)
+- [`monthly-rest-fresh-unresolved-issues.cjs`](../tests/monthly-rest-fresh-unresolved-issues.cjs)
+- [`monthly-rest-local-first-preplan.cjs`](../tests/monthly-rest-local-first-preplan.cjs)
+- [`monthly-rest-manual-checkbox.cjs`](../tests/monthly-rest-manual-checkbox.cjs)
+- [`monthly-rest-nov28-election-guard.cjs`](../tests/monthly-rest-nov28-election-guard.cjs)
+- [`monthly-rest-pending-review-checkbox.cjs`](../tests/monthly-rest-pending-review-checkbox.cjs)
+- [`monthly-rest-quota-progress-display.cjs`](../tests/monthly-rest-quota-progress-display.cjs)
+- [`monthly-rest-report-source-reconcile.cjs`](../tests/monthly-rest-report-source-reconcile.cjs)
+- [`monthly-rest-special-day-restore-batch.cjs`](../tests/monthly-rest-special-day-restore-batch.cjs)
+- [`monthly-rest-submit-feedback.cjs`](../tests/monthly-rest-submit-feedback.cjs)
+- [`monthly-rest-vessel-edits.cjs`](../tests/monthly-rest-vessel-edits.cjs)
+- [`native-cloud-background-navigation.cjs`](../tests/native-cloud-background-navigation.cjs)
+- [`native-cloud-batch-stall.cjs`](../tests/native-cloud-batch-stall.cjs)
+- [`overtime-all-shift-periods.cjs`](../tests/overtime-all-shift-periods.cjs)
+- [`overtime-approved-leave-date.cjs`](../tests/overtime-approved-leave-date.cjs)
+- [`overtime-batch-save-context.cjs`](../tests/overtime-batch-save-context.cjs)
+- [`overtime-confirmed-report-auto-close.cjs`](../tests/overtime-confirmed-report-auto-close.cjs)
+- [`overtime-date-status-naming.cjs`](../tests/overtime-date-status-naming.cjs)
+- [`overtime-delete-after-amendment.cjs`](../tests/overtime-delete-after-amendment.cjs)
+- [`overtime-direct-row-fast-progress.cjs`](../tests/overtime-direct-row-fast-progress.cjs)
+- [`overtime-edit-action.cjs`](../tests/overtime-edit-action.cjs)
+- [`overtime-existing-record-controls.cjs`](../tests/overtime-existing-record-controls.cjs)
+- [`overtime-export-remark-default.cjs`](../tests/overtime-export-remark-default.cjs)
+- [`overtime-independent-worker-shift-from-leave-cover.cjs`](../tests/overtime-independent-worker-shift-from-leave-cover.cjs)
+- [`overtime-leave-handoff-save-guard.cjs`](../tests/overtime-leave-handoff-save-guard.cjs)
+- [`overtime-linked-type-form.cjs`](../tests/overtime-linked-type-form.cjs)
+- [`overtime-lock-retry-confirmation.cjs`](../tests/overtime-lock-retry-confirmation.cjs)
+- [`overtime-main-ledger-includes-saved-plans.cjs`](../tests/overtime-main-ledger-includes-saved-plans.cjs)
+- [`overtime-manual-plan-only.cjs`](../tests/overtime-manual-plan-only.cjs)
+- [`overtime-mixed-batch-write.cjs`](../tests/overtime-mixed-batch-write.cjs)
+- [`overtime-pending-edit.cjs`](../tests/overtime-pending-edit.cjs)
+- [`overtime-planned-compact-single-row-no-note.cjs`](../tests/overtime-planned-compact-single-row-no-note.cjs)
+- [`overtime-planned-direct-batch-production.cjs`](../tests/overtime-planned-direct-batch-production.cjs)
+- [`overtime-planned-edit-within-dialog.cjs`](../tests/overtime-planned-edit-within-dialog.cjs)
+- [`overtime-planned-matched-period-save.cjs`](../tests/overtime-planned-matched-period-save.cjs)
+- [`overtime-planned-report-stays-signed-in.cjs`](../tests/overtime-planned-report-stays-signed-in.cjs)
+- [`overtime-planned-review-action.cjs`](../tests/overtime-planned-review-action.cjs)
+- [`overtime-planned-review-original-date.cjs`](../tests/overtime-planned-review-original-date.cjs)
+- [`overtime-planned-separate-section.cjs`](../tests/overtime-planned-separate-section.cjs)
+- [`overtime-planned-toolbar-toggle.cjs`](../tests/overtime-planned-toolbar-toggle.cjs)
+- [`overtime-role-type-defaults.cjs`](../tests/overtime-role-type-defaults.cjs)
+- [`overtime-save-preflight-concurrency.cjs`](../tests/overtime-save-preflight-concurrency.cjs)
+- [`overtime-shared-preflight-hosts.cjs`](../tests/overtime-shared-preflight-hosts.cjs)
+- [`overtime-special-accounting.cjs`](../tests/overtime-special-accounting.cjs)
+- [`overtime-status-live.cjs`](../tests/overtime-status-live.cjs)
+- [`overtime-visible-ledger-total.cjs`](../tests/overtime-visible-ledger-total.cjs)
+- [`overtime-write-priority.cjs`](../tests/overtime-write-priority.cjs)
+- [`personnel-statistics.cjs`](../tests/personnel-statistics.cjs)
+- [`personnel-trend-and-excel.cjs`](../tests/personnel-trend-and-excel.cjs)
+- [`reference-monthly-dashboard.cjs`](../tests/reference-monthly-dashboard.cjs)
+- [`rest-attendance.cjs`](../tests/rest-attendance.cjs)
+- [`rest-review-refresh.cjs`](../tests/rest-review-refresh.cjs)
+- [`route-management-reference-layout.cjs`](../tests/route-management-reference-layout.cjs)
+- [`route-original-main-tabs.cjs`](../tests/route-original-main-tabs.cjs)
+- [`schedule-attendance-display-priority.cjs`](../tests/schedule-attendance-display-priority.cjs)
+- [`schedule-attendance-first-auto.cjs`](../tests/schedule-attendance-first-auto.cjs)
+- [`schedule-cache-first.cjs`](../tests/schedule-cache-first.cjs)
+- [`schedule-cloud-group-inheritance.cjs`](../tests/schedule-cloud-group-inheritance.cjs)
+- [`schedule-export-special-days.cjs`](../tests/schedule-export-special-days.cjs)
+- [`schedule-manual-start-guard.cjs`](../tests/schedule-manual-start-guard.cjs)
+- [`schedule-night-work-date.cjs`](../tests/schedule-night-work-date.cjs)
+- [`schedule-no-punch-rest.cjs`](../tests/schedule-no-punch-rest.cjs)
+- [`schedule-null-meta-manual-refresh.cjs`](../tests/schedule-null-meta-manual-refresh.cjs)
+- [`schedule-punch-restore.cjs`](../tests/schedule-punch-restore.cjs)
+- [`schedule-rest-full-staff-audit.cjs`](../tests/schedule-rest-full-staff-audit.cjs)
+- [`schedule-rest-visible-full-audit.cjs`](../tests/schedule-rest-visible-full-audit.cjs)
+- [`schedule-save-receipt-recovery.cjs`](../tests/schedule-save-receipt-recovery.cjs)
+- [`schedule-screen-export-parity.cjs`](../tests/schedule-screen-export-parity.cjs)
+- [`schedule-short-paired-rest-attendance.cjs`](../tests/schedule-short-paired-rest-attendance.cjs)
+- [`scope-conversion-roundtrip.cjs`](../tests/scope-conversion-roundtrip.cjs)
+- [`seven-cache-queue.cjs`](../tests/seven-cache-queue.cjs)
+- [`special-day-overtime.cjs`](../tests/special-day-overtime.cjs)
+- [`terminal-bundle-reason-mobile.cjs`](../tests/terminal-bundle-reason-mobile.cjs)
+- [`terminal-data-reconciliation.cjs`](../tests/terminal-data-reconciliation.cjs)
+- [`terminal-ops-stats.cjs`](../tests/terminal-ops-stats.cjs)
+- [`terminal-rod-overview.cjs`](../tests/terminal-rod-overview.cjs)
+- [`vessel-read-busy-chinese.cjs`](../tests/vessel-read-busy-chinese.cjs)
+- [`vessel-read-write-lane.cjs`](../tests/vessel-read-write-lane.cjs)
+- [`windows-cache-incremental-resume.cjs`](../tests/windows-cache-incremental-resume.cjs)
+- [`work-hours-official-report-guard.cjs`](../tests/work-hours-official-report-guard.cjs)
+- [`workhours-change-driven-update.cjs`](../tests/workhours-change-driven-update.cjs)
+- [`workhours-local-first-speed.cjs`](../tests/workhours-local-first-speed.cjs)
+- [`workhours-main-bulk-retry-pending.cjs`](../tests/workhours-main-bulk-retry-pending.cjs)
+- [`workhours-no-spurious-refresh.cjs`](../tests/workhours-no-spurious-refresh.cjs)
+- [`workhours-overtime-department-summary.cjs`](../tests/workhours-overtime-department-summary.cjs)
+- [`workhours-rest-all-roles.cjs`](../tests/workhours-rest-all-roles.cjs)
+- [`workhours-verified-cache.cjs`](../tests/workhours-verified-cache.cjs)
+- [`yard-dashboard-module.cjs`](../tests/yard-dashboard-module.cjs)
+- [`yard-drag-drop.cjs`](../tests/yard-drag-drop.cjs)
+- [`yard-home-manual-capacity.cjs`](../tests/yard-home-manual-capacity.cjs)
