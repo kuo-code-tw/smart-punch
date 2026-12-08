@@ -59,7 +59,9 @@ function calculate(stats){
   const row=port.rods.find(x=>x.name===name);
   if(!row){unmatched++;continue}
   row.records++;
-  const disc=number(r.disc),load=number(r.load),hc=number(r.hatches??r.hc??r.hatchCount);
+  const rawDisc=number(r.disc),rawLoad=number(r.load);
+  const mv=rawDisc!==null&&rawLoad!==null&&typeof recordMoveValues==='function'?recordMoveValues(r):null;
+  const disc=mv?number(mv.disc):rawDisc,load=mv?number(mv.load):rawLoad,hc=number(r.hatches??r.hc??r.hatchCount);
   if(disc===null)row.discOK=false;else row.disc+=disc;
   if(load===null)row.loadOK=false;else row.load+=load;
   if(hc===null)row.hcOK=false;else row.hc+=hc;
@@ -102,7 +104,7 @@ function markup(){
   '</tr></thead><tbody id="terminalOverviewBody"></tbody></table></div>'+
   '<p class="p79-rod-caption">ⓘ 統計範圍：79／80 碼頭｜按所選月份／WORKING NO. 去重｜「有紀錄」表示本月有回報，非即時設備狀態</p>'+
   '<div class="p79-rod-cards">'+card('79')+card('80')+'</div>'+
-  '<p class="p79-rod-footnote">碼頭「本月作業櫃數」取船舶主檔正式作業量，Bundle 依所屬船舶與靠泊碼頭歸屬，SHIFT 另列、不重複加總。逐桿作業櫃數維持 WORKING REPORT 原始 DISC／LOAD，艙蓋 H/C 依各支 AQC 的 WORKING REPORT 加總，互不混算；缺資料顯示「—」。</p>'+
+  '<p class="p79-rod-footnote">碼頭「本月作業櫃數」取船舶主檔正式作業量，Bundle 依所屬船舶與靠泊碼頭歸屬，SHIFT 另列、不重複加總。逐桿作業櫃數按實際作業日期，使用正式效率 DISC／LOAD（Bundle 正規化），艙蓋 H/C 依各支 AQC 的 WORKING REPORT 加總，互不混算；缺資料顯示「—」。</p>'+
   '<div class="p79-rod-caution" id="terminalOverviewCaution" role="note"></div></div>';
 }
 function render(stats,state){

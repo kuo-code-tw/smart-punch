@@ -358,7 +358,20 @@ function scopeTo79and80(month,ships,rows){
   return {ships:keptShips,records:keptRecords,
     excludedShips:allShips.length-keptShips.length,unassignedShips,excludedRecords,conflictingRecords,unassignedRecords};
 }
-const state={loadedMonth:'',loadedAt:0,ships:[],records:[],mode:'local',message:'',error:'',requestSeq:0,inFlight:'',stopCategory:'',categorySaveWarning:'',manualAliasMap:{}};
+// Completed-vessel source audit is independent of the operation-date monthly view.
+function auditExtraMonths(month,ships,rows){
+ const ids=new Set((rows||[]).filter(r=>r?.source==='working-report').map(r=>String(r.id||''))),needed=new Set();
+ for(const s of ships||[]){
+  if(!targetPort(s.wharf))continue;
+  const refs=s.workingSheetSource?.reportRecordIds;
+  if(Array.isArray(refs)&&refs.length&&refs.every(id=>ids.has(String(id))))continue;
+  const first=String(s.firstDate||s.workingSheetSource?.firstDate||'').slice(0,7),cursor=new Date(month+'-01T00:00:00Z');
+  const earlier=/^\d{4}-(0[1-9]|1[0-2])$/.test(first)&&first<month;
+  for(let i=0;i<(earlier?12:1);i++){cursor.setUTCMonth(cursor.getUTCMonth()-1);const m=cursor.toISOString().slice(0,7);if(earlier&&m<first)break;needed.add(m);}
+ }
+ return [...needed];
+}
+const state={auditMonth:'',auditToken:'',auditRecords:[],auditVerified:false,auditPending:false,auditFailures:[],loadedMonth:'',loadedAt:0,ships:[],records:[],mode:'local',message:'',error:'',requestSeq:0,inFlight:'',stopCategory:'',categorySaveWarning:'',manualAliasMap:{}};
 function el(id){return document.getElementById(id)}
 function options(){
  const select=el('terminalMonth');
@@ -419,6 +432,12 @@ function render(){
  const rootNode=el('terminalDashboardRoot');if(!rootNode)return;
  const month=options(),src=currentSources(month),scoped=scopeTo79and80(month,src.ships,src.records),stats=build(month,scoped.ships,scoped.records);
  stats.scope=scoped;
+ const auditToken=typeof gcToken==='undefined'?'':String(gcToken||'');
+ const auditCurrent=state.auditMonth===month&&state.auditToken===auditToken;
+ stats.auditRecords=auditCurrent?state.auditRecords:src.records;
+ stats.auditVerified=!!(auditCurrent&&state.auditVerified);
+ stats.auditPending=!!(auditCurrent&&state.auditPending);
+ stats.auditFailures=auditCurrent?state.auditFailures:[];
  state.manualAliasMap=stats.manualAliasMap||{};
  const total=stats.vesselTotals,hasShips=stats.ships.length>0;
  const htmlMetric=(label,value,sub,tone)=>'<div class="p79-terminal-kpi '+tone+'"><div class="kpi-label">'+label+'</div><div class="kpi-value">'+value+'</div><div class="kpi-sub">'+sub+'</div></div>';
@@ -515,12 +534,14 @@ async function load(force=false){
  if(!/^\d{4}-(0[1-9]|1[0-2])$/.test(month))return false;
  if(state.inFlight===month)return false;
  if(!force&&state.loadedMonth===month&&Date.now()-state.loadedAt<180000){render();return true;}
- const ticket=++state.requestSeq;
+ const ticket=++state.requestSeq,readToken=typeof gcToken==='undefined'?'':String(gcToken||'');
+ const valid=()=>ticket===state.requestSeq&&month===options()&&readToken===(typeof gcToken==='undefined'?'':String(gcToken||''));
+ state.auditMonth=month;state.auditToken=readToken;state.auditRecords=[];state.auditVerified=false;state.auditPending=true;state.auditFailures=[];
  state.inFlight=month;state.error='';render();
  try{
   const reply=await apiGetQuick('gcGetData',{month},GC_FULL_READ_TIMEOUT_MS);
   if(!reply?.ok||!Array.isArray(reply.shipMasters))throw Error(reply?.error||'當月雲端船舶資料格式不完整');
-  if(ticket!==state.requestSeq||month!==options())return false;
+  if(!valid())return false;
   const local=localSources(month);
   const localByNo=new Map(local.ships.map(s=>[String(s.workingNo||'').trim(),s]));
   const fetchedShips=reply.shipMasters.filter(s=>monthOfShip(s,month)).map(s=>{
@@ -536,16 +557,33 @@ async function load(force=false){
   state.message='';state.loadedMonth=month;state.loadedAt=Date.now();
   if(!fetchedShips.length&&local.ships.length)state.error='雲端沒有回傳當月船舶，顯示本機快取';
   if(!fetchedRecords.length&&local.records.length)state.error='雲端沒有回傳當月作業明細，顯示本機快取';
+  state.auditRecords=Array.isArray(reply.records)?reply.records.slice():[];
+  state.auditVerified=!!(fetchedShips.length&&Array.isArray(reply.records));
+  const extra=state.auditVerified?auditExtraMonths(month,fetchedShips,state.auditRecords):[];
+  state.auditPending=extra.length>0;
+  render();
+  const wanted=new Set(fetchedShips.filter(s=>targetPort(s.wharf)).map(s=>String(s.workingNo||s.sourceWorkingNo||'').trim()));
+  for(const other of extra){
+   if(!valid())return false;
+   try{
+    const more=await apiGetQuick('gcGetData',{month:other},GC_FULL_READ_TIMEOUT_MS);
+    if(!valid())return false;
+    if(!more?.ok||!Array.isArray(more.records))throw Error('跨月明細格式不完整');
+    state.auditRecords.push(...more.records.filter(r=>wanted.has(String(r?.workingNo||'').trim())));
+   }catch(error){if(!valid())return false;state.auditFailures.push(other);}
+  }
+  state.auditPending=false;
   return true;
  }catch(error){
-  if(ticket!==state.requestSeq)return false;
+  if(!valid())return false;
+  state.auditPending=false;state.auditVerified=false;
   state.error=String(error?.message||error||'讀取未完成');
   state.mode='local';
   state.loadedMonth='';
   console.warn('碼頭統計當月雲端讀取未完成，保留本機資料',month,error);
   return false;
  }finally{
-  if(ticket===state.requestSeq){state.inFlight='';render();}
+  if(ticket===state.requestSeq){state.inFlight='';if(valid()){state.auditPending=false;render();}}
  }
 }
 function filterReason(category){
@@ -554,5 +592,5 @@ function filterReason(category){
  render();
 }
 function selectCategory(category){filterReason(state.stopCategory===category?'':category);}
-root.P79TerminalOps={render,load,build,options,shiftOf,makeUniqueRecords,makeUniqueShips,remarkCategory,stopEventsForRecord,selectCategory,filterReason,setReasonCategory,shipBundleMetrics,scopeTo79and80,targetPort,recordAqcPort};
+root.P79TerminalOps={render,load,build,options,shiftOf,makeUniqueRecords,makeUniqueShips,remarkCategory,stopEventsForRecord,selectCategory,filterReason,setReasonCategory,shipBundleMetrics,scopeTo79and80,targetPort,recordAqcPort,auditExtraMonths};
 })(window);
