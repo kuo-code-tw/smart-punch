@@ -30,7 +30,9 @@ const c={document:{getElementById:k=>k==='p79OvertimePlannedDialog'?dialog:null}
  renderOvertimeStats:()=>planned.push(dialog.open),
  p79PlannedPunchNotice:(msg,tone)=>readback.push({msg,tone}),
  showToast:(msg,tone)=>notices.push({msg,tone})};
-vm.createContext(c);
+c.p79WorkOvertimeMonths=new Map();
+ vm.createContext(c);
+ vm.runInContext(cut('p79WorkRestMonths'),c);
 vm.runInContext(cut('p79RefreshLinkedOvertimeAfterAttendanceCloudSave'),c);
 (async()=>{
  c.p79RefreshLinkedOvertimeAfterAttendanceCloudSave('2026/10/28 23:26','2026/10/28 23:38');
