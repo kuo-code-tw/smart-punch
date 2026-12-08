@@ -1159,12 +1159,13 @@ async function readAttendanceDatabase(targetSys='attendance',onProgress,readOpti
   finally{clearTimeout(timer);}
  }
  let monthVersions=null;
- // Existing full snapshots: first get scoped month fingerprints, then compare
- // the actual source-specific local checkpoint, not the merged display rows.
- if(incrementalOnly){
+ const checkpoints=await Promise.all(months.map(checkpointMonth));
+ // A partial download can already have source checkpoints even before a full
+ // snapshot is verified. Use them when resuming after a live revision change.
+ if(incrementalOnly||checkpoints.some(Boolean)){
   onProgress?.('attendance',0,0,'catalog','核對考勤月份版本清單（未下載考勤紀錄）');
   monthVersions=await fetchMonthVersions();
-  if(!monthVersions&&!legacyScanAllowed)return {deferred:true,monthVersionsUnavailable:true};
+  if(!monthVersions&&(!legacyScanAllowed||readOptions.resumeExisting))return {deferred:true,monthVersionsUnavailable:true};
  }
  let monthResults;
  const deltaOnly=incrementalOnly;
@@ -1232,7 +1233,7 @@ async function readAttendanceDatabase(targetSys='attendance',onProgress,readOpti
   if(list&&!list.length)list.push(ymNow());
   if(!list||!Array.isArray(m?.employees)||JSON.stringify(list)!==JSON.stringify(months)||JSON.stringify(m.employees)!==JSON.stringify(employees))throw revisionChanged();
  }
- try{monthResults=await readPass(null,incrementalOnly?'增量核對':'讀取',cloudRevision);}
+ try{monthResults=await readPass(checkpoints,incrementalOnly?'增量核對':'讀取',cloudRevision);}
  catch(error){if(error?.code==='P79_DELTA_UNAVAILABLE')return {deferred:true};throw error;}
  let passRevision=cloudRevision,after=await readMeta();
  verifyAttendanceDownloadContext(expected);
@@ -1243,7 +1244,8 @@ async function readAttendanceDatabase(targetSys='attendance',onProgress,readOpti
   // Historical corrections are possible: verify every month with its own
   // source hashes rather than assuming only the current month changed.
   passRevision=String(after?.revision||'');
-  if(monthVersions){monthVersions=await fetchMonthVersions();if(!monthVersions)return {deferred:true,monthVersionsUnavailable:true};}
+  monthVersions=await fetchMonthVersions();
+  if(!monthVersions&&!readOptions.allowLegacyMonthScan)return {deferred:true,monthVersionsUnavailable:true};
   try{monthResults=await readPass(monthResults,'補核異動',passRevision);}
   catch(error){if(error?.code==='P79_DELTA_UNAVAILABLE')return {deferred:true};throw error;}
   after=await readMeta();verifyAttendanceDownloadContext(expected);
@@ -1593,6 +1595,11 @@ async function downloadAll(onProgress,options={},settledRows=null){
   try{
    if(sys==='attendance'){
     const downloaded=await downloadAttendanceDatabase('attendance',(s,mi,mt,state,label)=>onProgress?.(sys,i,systems.length,'detail',null,`${label||state}${mt>0?' '+mi+'/'+mt:''}`,{monthCompleted:mi,monthTotal:mt}),readOptions);
+    if(downloaded?.deferred===true){
+     result.push({system:sys,ok:true,deferred:true});
+     onProgress?.(sys,i,systems.length,'deferred',null,'已保留本機考勤月份，待雲端月份版本介面回應後續傳');
+     continue;
+    }
     if(downloaded?.verificationPending===true){
      result.push({system:sys,ok:true,verificationPending:true});
      onProgress?.(sys,i,systems.length,'downloaded',null,'考勤所有月份已另存，最新版本待核對；原正式快取保留');
