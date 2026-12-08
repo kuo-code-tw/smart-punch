@@ -23,6 +23,16 @@
   - 前端回歸完成後，以第 160 版備份的離線 GAS 副本執行 `node --check < ../nana-gas-offline/程式碼.gs` 及 `node tests/helpers/schedule-gas-october-probe.cjs ../nana-gas-offline/程式碼.gs`，兩項通過。模擬寫入層拒絕空批次及筆數不符，格式有效的 10 月合成歷史批次可到達模擬寫入點。這只驗證舊備份的內部寫入函式，未涵蓋正式版本、外層權限及實際 Apps Script 服務。未修改 GAS 邏輯。
   - 下一項：若要把自動整月覆寫限制加到 GAS，先在隔離測試副本確認能辨識自動配對來源，並保留已授權的歷史修正。回歸清單接著查 `p79ScheduleSpecialSummaryColumns` 群組。
 
+
+- Nana 摘要欄批次（2026-12-09），提交 `5ea0bfdca0f56e4e06fc76b64c73d33ba4a01482`。載入正式摘要欄、請假日期及選舉配額函式。保留例休國的數量、剩餘額度、正式申報、撤銷與颱日去重驗證。新版畫面以數字呈現颱日，提示以日期呈現正式國假加班，測試依現行版面核對同一資料。
+  - 專項 6/6 通過：`for file in tests/schedule-rest-remainder-formal-report.cjs tests/schedule-rest-summary.cjs tests/schedule-typhoon-all-staff-event.cjs tests/schedule-typhoon-national-dedup.cjs tests/schedule-typhoon-overtime-count.cjs tests/schedule-typhoon-separate-count.cjs; do node "$file" || exit; done`。
+
+- Nana 雙來源考勤批次（2026-12-09），提交 `07e3b77552aee22fbc9ff7604eaceb0615f3e4ca`。載入正式特殊出勤顯示依賴，直接執行 Excel 格子轉換以確認與畫面一致。保留雙來源、單筆打卡、資料不完整及全員的保護斷言。
+  - 專項 3/3 通過：`for file in tests/schedule-all-staff-zero-punch.cjs tests/schedule-november-early-month-no-punch.cjs tests/schedule-zero-punch-dual-source.cjs; do node "$file" || exit; done`。
+
+- 兩批合併後完整回歸 654 支，486 通過、168 失敗（Node.js v24.22.3，每支上限 30 秒）。
+- 前端回歸完成後才執行離線 GAS：`node tests/helpers/schedule-gas-october-route-probe.cjs ../nana-gas-offline/程式碼.gs`。GAS 檔案為第 160 版備份；帳權、編輯鎖及資料透過合成測試環境提供，所有寫入都只記錄在記憶體。實際的鎖持有人檢查及排班合併函式會拒絕欠缺 manage 權限或持有其他客戶端鎖的案例；授權歷史單筆修正保留另一員工班表。**後端整月保護未達標**：合法鎖持有人的 10 月自動分類型批次仍抵達模擬寫入點。兩個前端入口最後共用 `syncSchedules`，目前送出的請求沒有可由伺服器信任的自動／單筆區別。後續需先確立可驗證的寫入契約，才能補上伺服器保護並保留歷史修正。此離線結果不代表正式版本已驗證。
+
 ## 第一批已開始修復
 
 - 背景同步若拿不到雲端版本，只能顯示「版本待核對」並保留快取，不得顯示完成；單一系統下載也同樣適用。已重現並通過專項。有異動才抓明細的考勤續傳專項也通過。
@@ -81,7 +91,7 @@
 - [`monthly-rest-vessel-edits.cjs`](../tests/monthly-rest-vessel-edits.cjs)：斷言失敗；待排查
 - [`rest-attendance.cjs`](../tests/rest-attendance.cjs)：斷言失敗；待排查
 - [`rest-review-refresh.cjs`](../tests/rest-review-refresh.cjs)：斷言失敗；待排查
-- [`schedule-all-staff-zero-punch.cjs`](../tests/schedule-all-staff-zero-punch.cjs)：缺少測試執行環境名稱：`p79SpecialNightDisplayCode`；待排查
+- [`schedule-all-staff-zero-punch.cjs`](../tests/schedule-all-staff-zero-punch.cjs)：已補齊正式依賴，專項與完整回歸通過
 - [`schedule-attendance-display-priority.cjs`](../tests/schedule-attendance-display-priority.cjs)：缺少測試執行環境名稱：`p79SpecialAttendanceDecision`；待排查
 - [`schedule-attendance-first-auto.cjs`](../tests/schedule-attendance-first-auto.cjs)：斷言失敗；待排查
 - [`schedule-cache-first.cjs`](../tests/schedule-cache-first.cjs)：缺少測試執行環境名稱：`scheduleManualEditIntent`；待排查
@@ -93,15 +103,15 @@
 - [`schedule-night-work-date.cjs`](../tests/schedule-night-work-date.cjs)：缺少測試執行環境名稱：`p79ScheduleAttendanceHasSynced`；待排查
 - [`schedule-no-punch-rest-display.cjs`](../tests/schedule-no-punch-rest-display.cjs)：缺少測試執行環境名稱：`p79SpecialAttendanceDecision`；已用正式匯出轉換驗證並通過專項
 - [`schedule-no-punch-rest.cjs`](../tests/schedule-no-punch-rest.cjs)：其他錯誤或逾時；待排查
-- [`schedule-november-early-month-no-punch.cjs`](../tests/schedule-november-early-month-no-punch.cjs)：缺少測試執行環境名稱：`p79SpecialNightDisplayCode`；待排查
+- [`schedule-november-early-month-no-punch.cjs`](../tests/schedule-november-early-month-no-punch.cjs)：已補齊正式依賴，專項與完整回歸通過
 - [`schedule-null-meta-manual-refresh.cjs`](../tests/schedule-null-meta-manual-refresh.cjs)：斷言失敗；待排查
 - [`schedule-pre08-extension-regular-shift.cjs`](../tests/schedule-pre08-extension-regular-shift.cjs)：缺少測試執行環境名稱：`p79SpecialAttendanceDecision`；已用正式匯出轉換驗證並通過專項
 - [`schedule-punch-restore.cjs`](../tests/schedule-punch-restore.cjs)：斷言失敗；待排查
 - [`schedule-rest-full-staff-audit.cjs`](../tests/schedule-rest-full-staff-audit.cjs)：斷言失敗；待排查
 - [`schedule-rest-national-from-rest.cjs`](../tests/schedule-rest-national-from-rest.cjs)：已補齊正式共用函式，專項與完整回歸通過
 - [`schedule-rest-priority-after-typhoon.cjs`](../tests/schedule-rest-priority-after-typhoon.cjs)：已驗證 2026-10 保護與可編輯月份的儲存行為
-- [`schedule-rest-remainder-formal-report.cjs`](../tests/schedule-rest-remainder-formal-report.cjs)：缺少測試執行環境名稱：`p79ScheduleSpecialSummaryColumns`；待排查
-- [`schedule-rest-summary.cjs`](../tests/schedule-rest-summary.cjs)：缺少測試執行環境名稱：`p79ScheduleSpecialSummaryColumns`；待排查
+- [`schedule-rest-remainder-formal-report.cjs`](../tests/schedule-rest-remainder-formal-report.cjs)：已補齊正式依賴，專項與完整回歸通過
+- [`schedule-rest-summary.cjs`](../tests/schedule-rest-summary.cjs)：已補齊正式依賴，專項與完整回歸通過
 - [`schedule-rest-unverified-overtime.cjs`](../tests/schedule-rest-unverified-overtime.cjs)：已補齊正式共用函式，專項與完整回歸通過
 - [`schedule-rest-visible-full-audit.cjs`](../tests/schedule-rest-visible-full-audit.cjs)：缺少測試執行環境名稱：`p79SpecialAttendanceDecision`；待排查
 - [`schedule-save-receipt-recovery.cjs`](../tests/schedule-save-receipt-recovery.cjs)：斷言失敗；待排查
@@ -109,13 +119,13 @@
 - [`schedule-short-paired-rest-attendance.cjs`](../tests/schedule-short-paired-rest-attendance.cjs)：缺少測試執行環境名稱：`p79SpecialAttendanceDecision`；待排查
 - [`schedule-short-punch-date-display.cjs`](../tests/schedule-short-punch-date-display.cjs)：缺少測試執行環境名稱：`p79SpecialAttendanceDecision`；已補齊正式共用函式並通過專項
 - [`schedule-timed-rest-quota-visible.cjs`](../tests/schedule-timed-rest-quota-visible.cjs)：缺少測試執行環境名稱：`p79SpecialAttendanceDecision`；已補齊正式請假及例休國統計依賴並通過專項
-- [`schedule-typhoon-all-staff-event.cjs`](../tests/schedule-typhoon-all-staff-event.cjs)：缺少測試執行環境名稱：`p79ScheduleSpecialSummaryColumns`；待排查
-- [`schedule-typhoon-national-dedup.cjs`](../tests/schedule-typhoon-national-dedup.cjs)：缺少測試執行環境名稱：`p79ScheduleSpecialSummaryColumns`；待排查
-- [`schedule-typhoon-overtime-count.cjs`](../tests/schedule-typhoon-overtime-count.cjs)：缺少測試執行環境名稱：`p79ScheduleSpecialSummaryColumns`；待排查
-- [`schedule-typhoon-separate-count.cjs`](../tests/schedule-typhoon-separate-count.cjs)：缺少測試執行環境名稱：`p79ScheduleSpecialSummaryColumns`；待排查
+- [`schedule-typhoon-all-staff-event.cjs`](../tests/schedule-typhoon-all-staff-event.cjs)：已補齊正式依賴，專項與完整回歸通過
+- [`schedule-typhoon-national-dedup.cjs`](../tests/schedule-typhoon-national-dedup.cjs)：已補齊正式依賴，專項與完整回歸通過
+- [`schedule-typhoon-overtime-count.cjs`](../tests/schedule-typhoon-overtime-count.cjs)：已補齊正式依賴，專項與完整回歸通過
+- [`schedule-typhoon-separate-count.cjs`](../tests/schedule-typhoon-separate-count.cjs)：已補齊正式依賴，專項與完整回歸通過
 - [`schedule-verified-no-work-overtime-rest.cjs`](../tests/schedule-verified-no-work-overtime-rest.cjs)：缺少測試執行環境名稱：`p79SpecialAttendanceDecision`；已補齊正式共用函式並通過專項
 - [`schedule-zero-national-allocated-visible.cjs`](../tests/schedule-zero-national-allocated-visible.cjs)：缺少測試執行環境名稱：`p79SpecialAttendanceDecision`；已補齊正式請假及例休國統計依賴並通過專項
-- [`schedule-zero-punch-dual-source.cjs`](../tests/schedule-zero-punch-dual-source.cjs)：缺少測試執行環境名稱：`p79SpecialNightDisplayCode`；待排查
+- [`schedule-zero-punch-dual-source.cjs`](../tests/schedule-zero-punch-dual-source.cjs)：已補齊正式依賴，專項與完整回歸通過
 
 ### 工時／加班（48）
 
