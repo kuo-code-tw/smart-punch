@@ -68,6 +68,12 @@
 - 以已提交樹 `6c795ea37edc3f23243456338065a412d7cc1de1` 完整回歸 654 支，504 通過、150 未通過（Node.js v24.22.3，每支 30 秒上限）。比對上輪，新增三支通過，另有 `vessel-speed.cjs` 未通過；單獨以 30 秒重跑也超時（退出碼 124），已執行完 150 個差異案例與內嵌語法檢查，後續效能基準未完成。本批未改船舶程式或測試。
 - AQC 兩支仍保留原斷言。下一組可接續考勤空加班欄：`attendance-overtime-rest-hover.cjs`、`attendance-overtime-render-cpu.cjs` 都重現預期空白、現行顯示「—」。應核對相同顯示契約再修。只更新測試分支，未接觸正式 GAS 或資料。
 
+
+- Nana 船舶效能（2026-12-09），提交 `7288d34cf56c3292e84d1c9bbfb2d83eb51a6b1b`。原測試用 Node VM 實測大組資料：兩次現行摘要約 0.72 秒、測試端逐列掃描人員約 4.69 秒、大組結果比對共 12.97 秒、固定舊版三次基準另花 21.32 秒。超時發生在同步運算，完成量測後程序自行退出。本次只改測試：人員比對改以同一個人員索引去重，基準結果直接用於大組比對，保留 18,000 筆、600 艘、300 人、兩版各三次量測及原查找次數斷言。
+  - `timeout 30 node tests/vessel-speed.cjs` 通過，單跑 25.814 秒。舊版中位 7,671.26 ms、查找 18,000 次，現行中位 262.45 ms、查找 0 次。未更動船舶功能或延長上限。
+- Nana AQC（2026-12-09），提交 `5f772944b92ad5d6e5fcbb4953bfdc8ae44472b2`。用現行提示驗證資料來源與狀態語意：等待正式名冊時不採用歷史工作報告，人資不可用時依當月排班員工主檔，狀態不明只報已確認下限且明示待核對。新增異帳號不可沿用人資及排班快照的斷言，模擬 DOM 保留年度趨勢權限閘。實跑 `node tests/aqc-dashboard-live-headcount.cjs`、`node tests/aqc-schedule-roster-hr-outage.cjs` 及 `node tests/personnel-current-hr-verification.cjs` 共 3 支通過。只用合成登入識別，正式權限程式未改。
+- 完整回歸 654 支，507 通過、147 未通過（Node.js v24.22.3，每支上限 30 秒；船舶基準單獨執行避免與其他腳本競爭 CPU，其餘 653 支以 6 個工作平行執行）。逐檔比對上輪，3 支轉為通過，無新增未通過項目。
+
 ## 第一批已開始修復
 
 - 背景同步若拿不到雲端版本，只能顯示「版本待核對」並保留快取，不得顯示完成；單一系統下載也同樣適用。已重現並通過專項。有異動才抓明細的考勤續傳專項也通過。
@@ -314,14 +320,12 @@
 - [`personnel-trend-and-excel.cjs`](../tests/personnel-trend-and-excel.cjs)：型別／讀取錯誤；待排查
 
 
-## 本輪完整回歸尚未通過清單（150 支）
+## 本輪完整回歸尚未通過清單（147 支）
 
 - [`approved-leave-chart.cjs`](../tests/approved-leave-chart.cjs)
 - [`aqc-compact-overview.cjs`](../tests/aqc-compact-overview.cjs)
-- [`aqc-dashboard-live-headcount.cjs`](../tests/aqc-dashboard-live-headcount.cjs)
 - [`aqc-schedule-group-inheritance-integration.cjs`](../tests/aqc-schedule-group-inheritance-integration.cjs)
 - [`aqc-schedule-read.cjs`](../tests/aqc-schedule-read.cjs)
-- [`aqc-schedule-roster-hr-outage.cjs`](../tests/aqc-schedule-roster-hr-outage.cjs)
 - [`attendance-boundary-history.cjs`](../tests/attendance-boundary-history.cjs)
 - [`attendance-company-import-export-dedup.cjs`](../tests/attendance-company-import-export-dedup.cjs)
 - [`attendance-delete-cloud-confirmed-overtime-hover.cjs`](../tests/attendance-delete-cloud-confirmed-overtime-hover.cjs)
@@ -454,7 +458,6 @@
 - [`terminal-rod-overview.cjs`](../tests/terminal-rod-overview.cjs)
 - [`vessel-read-busy-chinese.cjs`](../tests/vessel-read-busy-chinese.cjs)
 - [`vessel-read-write-lane.cjs`](../tests/vessel-read-write-lane.cjs)
-- [`vessel-speed.cjs`](../tests/vessel-speed.cjs)
 - [`windows-cache-incremental-resume.cjs`](../tests/windows-cache-incremental-resume.cjs)
 - [`work-hours-official-report-guard.cjs`](../tests/work-hours-official-report-guard.cjs)
 - [`workhours-change-driven-update.cjs`](../tests/workhours-change-driven-update.cjs)
