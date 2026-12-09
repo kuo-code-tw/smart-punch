@@ -925,6 +925,18 @@ async function refreshImportedVessels(){
  }catch(error){if(valid())statusText('p79DashShipSource','最新船舶更新未完成，保留上次顯示：'+String(error.message||error));}
 }
 function onHomeVesselImportComplete(event){if(event?.detail?.kinds?.includes('vessel'))void refreshImportedVessels();}
+// Only retry transient read failures; never retry authorization or invalid data.
+async function retryHomeRead(read,valid){
+ for(let attempt=0;;attempt++){
+  try{return await read(attempt);}
+  catch(error){
+   const reason=String(error?.message||error);
+   if(attempt>=2||!valid()||!/正在更新|正在同步|忙碌|稍後|逾時|超時|timeout|aborted|failed to fetch|network error|\b(?:429|502|503|504)\b/i.test(reason)||/權限|未授權|登入|格式不完整|月份不符/.test(reason))throw error;
+   await new Promise(resolve=>root.setTimeout(resolve,attempt===0?2000:5000));
+   if(!valid())throw error;
+  }
+ }
+}
 async function load(forceCloud=false){
  if(loading)return;
  const vesselEpochAtStart=vesselRefreshEpoch;
@@ -942,15 +954,17 @@ async function load(forceCloud=false){
  const failures=[];
  let scheduleSnapshot=null,attendanceSnapshot=null,leaveSnapshot=null,attendanceBoundaryError='';
  let authoritativePunchRendered=false;
- const validPunchRun=()=>month()===ym&&String(session()?.empId||'')===String(s.empId||'')&&
+ const validHomeRun=()=>month()===ym&&String(session()?.empId||'')===String(s.empId||'')&&
    (root.sessionStorage.getItem('port79_user_token')||root.sessionStorage.getItem('port79_admin_token')||'')===token&&
-   permissions().attendance&&permissions().schedule&&$('systems')?.classList.contains('show');
+   $('systems')?.classList.contains('show');
+ const validPunchRun=()=>validHomeRun()&&permissions().attendance&&permissions().schedule;
  // Start all mandatory sources at the same time. Previously the audit card
  // waited behind the entire vessel->attendance->schedule reporting sequence,
  // including 90-second official reads and cross-month reconciliation.
  // The independent audit cannot leave the operator staring at a dash forever.
  const attendanceAuditPromise=p.attendance?
-  request('attendance',ym,token,true,18000):Promise.reject(Error('缺少正式考勤檢視權限'));
+  retryHomeRead(attempt=>request('attendance',ym,token,true,attempt===0?18000:30000),
+   ()=>validHomeRun()&&permissions().attendance):Promise.reject(Error('缺少正式考勤檢視權限'));
  const rosterChecks=p.schedule?pendingAuditSchedule(ym,token):null;
  const scheduleAuditPromise=rosterChecks?rosterChecks.initial:Promise.reject(Error('缺少正式班表檢視權限'));
  const liveRosterRetry=rosterChecks?.live?rosterChecks.live.catch(error=>{
@@ -958,7 +972,23 @@ async function load(forceCloud=false){
   return requestHomeCurrentSchedule(ym,token,45000);
  }):null;
  if(liveRosterRetry)void liveRosterRetry.catch(()=>{});
- const leavePromise=requestApprovedLeave(token,16000);
+ const leavePromise=retryHomeRead(attempt=>requestApprovedLeave(token,attempt===0?16000:30000),validHomeRun);
+ // Attendance totals and leave reporting do not depend on vessel reads or on
+ // the much slower cross-month missing-punch audit.
+ void attendanceAuditPromise.then(data=>{
+  if(!validHomeRun()||!permissions().attendance||!Array.isArray(data?.records))return;
+  const totals=analyzeAttendance(data,ym);
+  showAttendance({...totals,pendingDetails:null,pendingShifts:null,boundaryError:'出勤人數及人日已讀取；待核班次另行核對'});
+ }).catch(error=>{
+  if(validHomeRun()&&permissions().attendance)statusText('p79DashAttendanceSource','考勤讀取未完成：'+String(error?.message||error));
+ });
+ void leavePromise.then(data=>{
+  if(!validHomeRun())return;
+  root.P79ReferenceDashboard?.setLeaveReport(root.P79ApprovedLeaveSummary.aggregate({...data,month:ym}));
+  leaveSnapshot=data;
+ }).catch(error=>{
+  if(validHomeRun())root.P79ReferenceDashboard?.setLeaveReport({month:ym,error:'核准請假資料未完成核對：'+String(error?.message||error)});
+ });
  // Overtime must not be stranded on the first (possibly historical) roster.
  // Keep the audit's fast preview independent of the authoritative overtime report.
  const overtimeEpoch=overtimeRefreshEpoch;
@@ -991,23 +1021,19 @@ async function load(forceCloud=false){
  }
  const checkPromise=Promise.allSettled([attendanceAuditPromise,scheduleAuditPromise,leavePromise]);
  let auditDeadlineTimer=0;
- const boundedCheck=Promise.race([
-  checkPromise,
-  new Promise(resolve=>{auditDeadlineTimer=root.setTimeout(()=>resolve(null),20000);})
- ]);
+ auditDeadlineTimer=root.setTimeout(()=>{
+  if(!validPunchRun())return;
+  authoritativePunchRendered=true;
+  root.P79HomeEarlyPunchAlert?.unavailable('正式來源尚未全部回覆；系統會繼續完成本次查詢及暫時性錯誤重試。');
+ },20000);
  root.P79HomeEarlyPunchAlert?.unavailable(
   p.attendance&&p.schedule?'正在同時核對正式考勤、班表及核准請假；20 秒內顯示結果。':
    '權限不足：缺少正式考勤或班表檢視權限，無法確認待核班次。');
- void boundedCheck.then(results=>{
+ void checkPromise.then(results=>{
   if(auditDeadlineTimer)root.clearTimeout(auditDeadlineTimer);
   if(!validPunchRun())return;
   authoritativePunchRendered=true;
-  if(!results){
-   root.P79HomeEarlyPunchAlert?.unavailable(
-    '正式考勤、班表或請假來源超過 20 秒尚未全部回覆；目前不能確認待核數量。請檢查雲端連線後按「重新讀取」。');
-   return;
-  }
-  const names=['正式考勤','正式班表','核准請假'];
+   const names=['正式考勤','正式班表','核准請假'];
   const errors=results.map((item,index)=>{
    if(item.status!=='fulfilled')return names[index]+'：'+String(item.reason?.message||item.reason||'無法讀取').slice(0,180);
    const d=item.value;
@@ -1106,8 +1132,10 @@ async function load(forceCloud=false){
   try{
    const data=await leavePromise;
    if(month()!==ym||session()?.empId!==s.empId||(root.sessionStorage.getItem('port79_user_token')||root.sessionStorage.getItem('port79_admin_token')||'')!==token)return;
-   root.P79ReferenceDashboard?.setLeaveReport(root.P79ApprovedLeaveSummary.aggregate({...data,month:ym}));
-   leaveSnapshot=data;
+   if(!leaveSnapshot){
+    root.P79ReferenceDashboard?.setLeaveReport(root.P79ApprovedLeaveSummary.aggregate({...data,month:ym}));
+    leaveSnapshot=data;
+   }
    // Overtime HR enrichment is handled independently above; never restore the audit's older snapshot here.
   }catch(error){if(month()===ym)root.P79ReferenceDashboard?.setLeaveReport({month:ym,error:'核准請假資料未完成核對：'+String(error.message||error)});}
   // The independent bounded audit above owns this card; do not overwrite a
