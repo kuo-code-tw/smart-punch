@@ -277,6 +277,26 @@ function blankAllowedCounts(){
  return {heavy:null,empty:null,reefer:null,heavyTeu:null,emptyTeu:null,reeferTeu:null,
   heavy20:null,heavy40:null,heavy45:null,empty20:null,empty40:null,empty45:null,reefer20:null,reefer40:null};
 }
+function normalizeAllowedCounts(data,sizeValues=null){
+ const next=blankAllowedCounts();
+ for(const [key,label] of [['heavy','重櫃'],['empty','空櫃'],['reefer','冷凍櫃']]){
+  try{
+   const size=sizeValues===null
+    ?allowedSizeLimit(data[key+'20'],data[key+'40'],key==='reefer'?null:data[key+'45'])
+    :sizeValues[key]?allowedSizeLimit(sizeValues[key].twenty,sizeValues[key].forty,key==='reefer'?null:sizeValues[key].fortyfive):null;
+   if(size){
+    next[key+'20']=size.twenty;next[key+'40']=size.forty;
+    if(key!=='reefer'&&Object.prototype.hasOwnProperty.call(size,'fortyfive'))next[key+'45']=size.fortyfive;
+    next[key]=size.count;next[key+'Teu']=size.teu;
+   }else{
+    next[key]=optionalAllowedCountValue(data[key]);
+    next[key+'Teu']=allowedTeuValue(data[key+'Teu']);
+   }
+  }catch(e){throw Error(label+'：'+String(e.message||e))}
+ }
+ return next;
+}
+function hasAllowedCounts(value){return Object.values(value||{}).some(v=>v!==null&&v!==undefined);}
 function restoreAllowedCounts(){
  allowedCounts=blankAllowedCounts();
  try{
@@ -284,45 +304,18 @@ function restoreAllowedCounts(){
   if(!raw)return;
   const data=JSON.parse(raw);
   if(!data||typeof data!=='object'||Array.isArray(data))throw Error('資料格式錯誤');
-  const next=blankAllowedCounts();
-  next.heavy=allowedCountValue(data.heavy);
-  next.empty=allowedCountValue(data.empty);
-  next.reefer=optionalAllowedCountValue(data.reefer);
-  for(const key of ['heavy','empty','reefer']){
-   next[key+'Teu']=allowedTeuValue(data[key+'Teu']);
-   const size=allowedSizeLimit(data[key+'20'],data[key+'40'],key==='reefer'?null:data[key+'45']);
-   if(size){
-    next[key+'20']=size.twenty;
-    next[key+'40']=size.forty;
-    if(Object.prototype.hasOwnProperty.call(size,'fortyfive')&&key!=='reefer')next[key+'45']=size.fortyfive;
-     next[key]=size.count;
-    next[key+'Teu']=size.teu;
-   }
-  }
-  allowedCounts=next;
+  allowedCounts=normalizeAllowedCounts(data);
  }catch(e){allowedCounts=blankAllowedCounts();message('容許櫃量／TEU 設定無法核對，已停止套用；Excel 原始資料保持不變：'+String(e.message||e),'error')}
 }
 function setAllowedCounts(heavy,empty,heavyTeu=null,emptyTeu=null,reefer=null,reeferTeu=null,sizeValues={}){
- if(!accountId||!allowanceEditable)throw Error('請先登入具修改權限的管理員，才能儲存容許櫃量');
- const next={heavy:allowedCountValue(heavy),empty:allowedCountValue(empty)};
- const numeric={heavyTeu:allowedTeuValue(heavyTeu),emptyTeu:allowedTeuValue(emptyTeu),
-  reefer:optionalAllowedCountValue(reefer),reeferTeu:allowedTeuValue(reeferTeu)};
- for(const [key,val] of Object.entries(numeric))if(val!==null)next[key]=val;
- for(const key of ['heavy','empty','reefer']){
-  const size=sizeValues?.[key];
-  if(!size)continue;
-  const parsed=allowedSizeLimit(size.twenty,size.forty,key==='reefer'?null:size.fortyfive);
-  if(!parsed)continue;
-  next[key+'20']=parsed.twenty;
-  next[key+'40']=parsed.forty;
-  if(Object.prototype.hasOwnProperty.call(parsed,'fortyfive')&&key!=='reefer')next[key+'45']=parsed.fortyfive;
-   next[key]=parsed.count;
-  next[key+'Teu']=parsed.teu;
- }
- try{g.localStorage.setItem(ALLOWANCE_STORAGE_PREFIX+accountId,JSON.stringify(next))}
+ if(!accountId||!allowanceEditable||identity()!==accountId||!canEditAllowedCounts())throw Error('請先登入具修改權限的管理員，才能儲存容許櫃量');
+ const next=normalizeAllowedCounts({heavy,empty,heavyTeu,emptyTeu,reefer,reeferTeu},sizeValues);
+ if(!hasAllowedCounts(next))throw Error('請至少設定一項容許櫃數或 TEU；若要移除全部設定，請使用「清除設定」');
+ const stored=Object.fromEntries(Object.entries(next).filter(([,v])=>v!==null));
+ try{g.localStorage.setItem(ALLOWANCE_STORAGE_PREFIX+accountId,JSON.stringify(stored))}
  catch(e){throw Error('容許櫃量／TEU 儲存失敗，原設定保持不變：'+String(e.message||e))}
- allowedCounts=Object.assign(blankAllowedCounts(),next);
- return next;
+ allowedCounts=next;
+ return stored;
 }
 function clearAllowedCounts(){
  if(!accountId||!allowanceEditable)throw Error('請先登入具修改權限的管理員，才能清除容許櫃量');
@@ -373,7 +366,7 @@ function renderAllowedSettings(r){
   refreshAllowedAuto(key);
   for(const id of [prefix,prefix+'Teu',prefix+'20',prefix+'40',...(key==='reefer'?[]:[prefix+'45'])])$(id).disabled=!allowanceEditable;
  }
- $('yardAllowanceClear').disabled=!allowanceEditable||['heavy','empty','reefer'].every(k=>allowedCounts[k]===null||k==='reefer'&&allowedCounts[k]===null);
+ $('yardAllowanceClear').disabled=!allowanceEditable||!hasAllowedCounts(allowedCounts);
  $('yardAllowanceSave').disabled=!allowanceEditable;
  const c=compareAllowedCounts(r);
  $('yardAllowanceTeuBreakdown').textContent=c
@@ -409,7 +402,11 @@ function saveAllowedFromInputs(){
   for(const key of ['heavy','empty','reefer']){
    const prefix='yard'+key[0].toUpperCase()+key.slice(1)+'Allowed';
    const v20=$(prefix+'20').value,v40=$(prefix+'40').value,v45=key==='reefer'?'':$(prefix+'45').value;
-   const size=allowedSizeLimit(v20,v40,v45);
+   const label={heavy:'重櫃',empty:'空櫃',reefer:'冷凍櫃'}[key];
+   for(const id of [prefix+'20',prefix+'40',...(key==='reefer'?[]:[prefix+'45']),prefix,prefix+'Teu']){
+    if($(id).validity?.badInput)throw Error(label+'：請輸入有效數字');
+   }
+   let size;try{size=allowedSizeLimit(v20,v40,v45);}catch(e){throw Error(label+'：'+String(e.message||e))}
    if(size)sizeValues[key]={twenty:size.twenty,forty:size.forty,...(Object.prototype.hasOwnProperty.call(size,'fortyfive')?{fortyfive:size.fortyfive}:{})};
    fields[key]=size?size.count:$(prefix).value;
    fields[key+'Teu']=size?size.teu:$(prefix+'Teu').value;
@@ -773,8 +770,8 @@ function init(){
  $('yardExport').addEventListener('click',exportCsv);
  $('yardAllowanceSave').addEventListener('click',saveAllowedFromInputs);
  $('yardAllowanceClear').addEventListener('click',()=>{
-  if(allowedCounts.heavy===null&&allowedCounts.empty===null&&allowedCounts.reefer===null)return;
-  if(!g.confirm('確定清除空櫃與重櫃的容許櫃量上限？Excel 原檔不會修改。'))return;
+  if(!hasAllowedCounts(allowedCounts))return;
+  if(!g.confirm('確定清除重櫃、空櫃及冷凍櫃的容許櫃量與 TEU 上限？Excel 原檔不會修改。'))return;
   try{clearAllowedCounts();render();message('已清除容許櫃量設定，Excel 原始數字未變。','success');}
   catch(e){message('清除失敗：'+String(e.message||e),'error')}
  });
@@ -782,6 +779,6 @@ function init(){
  $('yardMonth').addEventListener('change',e=>{const m=e.target.value,days=rows.filter(r=>r.date.startsWith(m));selectedDate=days.length?days[days.length-1].date:'';render();});
  d.querySelectorAll('[data-yard-view]').forEach(b=>b.addEventListener('click',()=>setView(b.dataset.yardView)));
 }
-g.P79YardDashboard={importFile,parseDate,validateRecord,parseBook,fieldRows:FIELD_ROWS,donutGradient,alertNotices,trendAxisMax,trendSvg,containerCounts,containerBreakdown,compareAllowedCounts,allowedCountValue,allowedTeuValue,allowedSizeLimit,setAllowedCounts,clearAllowedCounts,historyTable,capacityValue,effectiveRecord,setCapacityOverride};
+g.P79YardDashboard={importFile,parseDate,validateRecord,parseBook,fieldRows:FIELD_ROWS,donutGradient,alertNotices,trendAxisMax,trendSvg,containerCounts,containerBreakdown,compareAllowedCounts,allowedCountValue,allowedTeuValue,allowedSizeLimit,normalizeAllowedCounts,setAllowedCounts,clearAllowedCounts,historyTable,capacityValue,effectiveRecord,setCapacityOverride};
 if(d.readyState==='loading')d.addEventListener('DOMContentLoaded',init,{once:true});else init();
 })(window);
