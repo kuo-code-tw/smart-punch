@@ -130,7 +130,24 @@ function auditChanged(report,meta){
  return verified||!!(String(report?.replacesReportId||'').trim()&&String(report.replacesReportId).trim()!==String(report?.id||'').trim())||!!(modified&&created&&modified!==created);
 }
 function isPendingPlan(report){return report?.planned===true||report?.planned==='true'||report?.status==='預排待出勤';}
-function overtimeDayIndicator(date,monthState){
+// One presentation policy for all staff/dates; retain original report codes and audit history.
+function overtimeNoteTime(value){
+ const text=String(value??'').trim(),m=/^(\d{1,2})(?::(\d{2}))?$/.exec(text);
+ if(!m)return text;
+ const h=Number(m[1]),minute=Number(m[2]||0);
+ if(h>24||minute>59||(h===24&&minute))return text;
+ return String(h).padStart(2,'0')+(minute?':'+String(minute).padStart(2,'0'):'');
+}
+function overtimeNotePeriod(report){
+ const start=overtimeNoteTime(report.overtimeStart),end=overtimeNoteTime(report.overtimeEnd);
+ return start&&end?start+'-'+end:'未提供';
+}
+function overtimeNoteStatus(kind,reviewed){
+ if(kind==='planned')return {label:'預排待核對',detail:'尚未正式申報，不列入加班費'};
+ if(kind==='amended')return {label:'正式申報・已修改',detail:reviewed?'已人工查核，修改歷史保留':'正式申報已修改，請重新核對'};
+ return {label:'正式申報',detail:reviewed?'已人工查核':'正式加班申報已登錄'};
+}
+function overtimeDayIndicator(date,monthState,reviewed=false){
  if(monthState?.ready!==true)return null;
  const people=new Map((monthState.people||[]).map(p=>[id(p.empId),p.name||p.empId]));
  const entries=[],seen=new Set();
@@ -145,11 +162,10 @@ function overtimeDayIndicator(date,monthState){
    const kind=isPendingPlan(report)?'planned':auditChanged(report,meta)?'amended':'reported';
    const key=empId+'|'+date+'|'+report.id;
    if(seen.has(key))continue;seen.add(key);
-   const period=[report.overtimeStart,report.overtimeEnd].filter(v=>v!=null&&String(v)!=='').join('-');
-   const code=String(report.code||'');
-   const actualPeriod=period&&!code.endsWith(period)?'（加班 '+period+'）':'';
-   entries.push({kind,name,code:code+actualPeriod,hours:report.declaredHours||'',
-     detail:kind==='planned'?'尚未正式申報，不列入加班費':kind==='amended'?'正式申報已修改，請重新核對':'正式加班申報已登錄'});
+   const status=overtimeNoteStatus(kind,reviewed);
+   entries.push({kind,name,code:String(report.code||'').trim()||'未提供',
+     period:overtimeNotePeriod(report),hours:report.declaredHours==null||String(report.declaredHours).trim()===''?'未提供':String(report.declaredHours)+'小時',
+     label:status.label,detail:status.detail});
   }
  }
  if(!entries.length)return null;
@@ -157,11 +173,10 @@ function overtimeDayIndicator(date,monthState){
  for(const row of entries)counts[row.kind]++;
  // 僅顯示目前有效申報；取消歷史保留在正式資料，不顯示於日期列。
  const activeCount=counts.reported+counts.amended;
- const kind=counts.planned?'pending':counts.amended?'amended':'reported';
- const summary=['正式申報 '+activeCount+'（已修改 '+counts.amended+'）','預排待核對 '+counts.planned].join('｜');
- const names={amended:'正式申報・已修改',reported:'正式申報',planned:'預排待核對'};
- const lines=entries.slice(0,24).map(row=>row.name+'：'+names[row.kind]+
-  (row.code?'｜'+row.code:'')+(row.hours?'｜'+row.hours+'小時':'')+'｜'+row.detail);
+ const kind=counts.planned?'pending':counts.amended&&!reviewed?'amended':'reported';
+ const summary=['正式申報 '+activeCount+'（已修改 '+counts.amended+(counts.amended?(reviewed?'，已查核':'，待核對'):'')+'）','預排待核對 '+counts.planned].join('｜');
+ const lines=entries.slice(0,24).map(row=>row.name+'：'+row.label+
+  '｜申報代碼：'+row.code+'｜加班時段：'+row.period+'｜申報時數：'+row.hours+'｜'+row.detail);
  if(entries.length>24)lines.push('其餘 '+(entries.length-24)+' 筆請開啟申報明細核對');
  return {kind,count:entries.length,activeCount,amendedCount:counts.amended,plannedCount:counts.planned,revokedCount:0,title:date+'\n'+summary+'\n'+lines.join('\n')};
 }
@@ -564,11 +579,11 @@ function decorateOvertimeDateStrip(keys,selectedDate=''){
  const buttons=[...host.querySelectorAll('button[onclick^="goToRecordsPage("]')];
  const seenMonths=new Set();
  for(let i=0;i<buttons.length;i++){
-  const date=String(keys[i]||'').replaceAll('/','-'),state=months.get(date.slice(0,7));
+  const button=buttons[i];
+  const date=String(button.getAttribute?.('data-p79-attendance-date')||button.dataset?.p79AttendanceDate||keys[i]||'').replaceAll('/','-'),state=months.get(date.slice(0,7));
   if(state?.ready===true&&!seenMonths.has(date.slice(0,7))){
    seenMonths.add(date.slice(0,7));void p79ReviewCloudRead(date.slice(0,7));
   }
-  const info=overtimeDayIndicator(date,state),button=buttons[i];
   button.removeAttribute('data-p79-overtime-audit');
   button.style.removeProperty('background-color');
   button.style.removeProperty('color');
@@ -580,7 +595,9 @@ function decorateOvertimeDateStrip(keys,selectedDate=''){
   const ready=state?.ready===true;
   // 修改經人工核對且申報版本未再變動，恢復綠色；新的修改仍須重新核對。
   const reviewed=ready&&isReviewed(date);
-  const effectiveKind=info?.kind==='amended'&&reviewed?'reported':info?.kind;
+  // Color, individual note, summary and accessible label use the same review result.
+  const info=overtimeDayIndicator(date,state,reviewed);
+  const effectiveKind=info?.kind;
   const palette=!ready?['#f1f5f9','#64748b','#94a3b8']:
    !info?['#ffffff','#334155','#cbd5e1']:
    ['amended','pending'].includes(effectiveKind)?['#fef3c7','#92400e','#f59e0b']:

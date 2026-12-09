@@ -46,14 +46,17 @@ assert.equal(result.persons.find(p=>p.empId==='B1').containers,12);
 assert.equal(result.excluded,6);
 assert.equal(JSON.stringify(rows),before,'historical WORKING REPORT entries remain unmodified');
 const nodes=new Map();
-function el(id){if(!nodes.has(id))nodes.set(id,{textContent:'',innerHTML:'',hidden:false,querySelectorAll:()=>[],querySelector:()=>null});return nodes.get(id);}
+function el(id){if(!nodes.has(id))nodes.set(id,{textContent:'',innerHTML:'',hidden:false,querySelectorAll:()=>[],querySelector:()=>null,replaceChildren(...items){this.options=items},value:'',disabled:false});return nodes.get(id);}
 const window={addEventListener(){}};const d={getElementById:el,querySelector:()=>null};
-const ui={window,document:d,Intl,Number,Math,String,Map,Array};
+const ui={window,document:d,Intl,Number,Math,String,Map,Array,Option:class{constructor(text,value){this.text=text;this.value=value}},gcToken:'',getPort79Year:()=>2026,requireEfficiencyAccess:()=>false};
 vm.createContext(ui);vm.runInContext(reference,ui);assert.equal(typeof window.P79PersonnelReference.render,'function');
 window.P79PersonnelReference.render({rows,persons:result.persons,rosterVerified:false,metrics:c.workloadRecordMetrics,groupCode:()=>''});
 assert.equal(el('p79prPeople').textContent,'—','unverified roster never displays historic 39-style headcounts');
 assert.equal(el('p79prCount').textContent,'9','HR outage does not hide source work records');
-assert(el('p79prDailyChart').innerHTML.includes('<svg'),'HR outage does not blank original daily trend');
+assert.match(el('p79prDailyChart').innerHTML,/尚未取得年度資料查閱權限/,'the new individual annual chart must not show personal data without an authenticated session');
+assert.equal(el('p79prTrendPerson').disabled,true,'no unauthorized person selection');
+assert.equal(el('p79prContainers').textContent,'108','HR outage does not hide original work quantities');
+assert.equal(el('p79prHours').textContent,'18.0','HR outage does not hide source hours');
 assert.match(el('p79prFreshness').textContent,/人資正式名冊待核對/);
 window.P79PersonnelReference.render({rows:result.rows,sourceRows:rows,persons:result.persons,rosterVerified:true,rosterCount:result.rosterCount,excludedRows:result.excluded,metrics:c.workloadRecordMetrics,groupCode:()=>''});
 assert.equal(el('p79prPeople').textContent,'2');

@@ -7,12 +7,12 @@ const source=fs.readFileSync(path.join(__dirname,'../aqc-efficiency/personnel-re
 const html=fs.readFileSync(path.join(__dirname,'../aqc-efficiency/index.html'),'utf8');
 const nodes=new Map();
 function element(id){
- if(!nodes.has(id))nodes.set(id,{textContent:'',innerHTML:'',hidden:false,querySelectorAll:()=>[]});
+ if(!nodes.has(id))nodes.set(id,{textContent:'',innerHTML:'',hidden:false,querySelectorAll:()=>[],replaceChildren(...items){this.options=items},value:'',disabled:false});
  return nodes.get(id);
 }
 const doc={getElementById:element,querySelector:()=>null};
 const win={addEventListener(){}};
-new Function('window','document',source)(win,doc);
+new Function('window','document','Option','gcToken','getPort79Year','requireEfficiencyAccess',source)(win,doc,class{constructor(text,value){this.text=text;this.value=value}},'',()=>2026,()=>false);
 const report=[
  {name:'現職甲',workDate:'2026-11-16',disc:8,load:12,hours:2,hc:0,containers:20},
  {name:'離職乙',workDate:'2026-11-17',disc:6,load:14,hours:4,hc:2,containers:20}
@@ -22,7 +22,8 @@ assert.equal(element('p79prPeople').textContent,'—','never pretend to know the
 assert.equal(element('p79prCount').textContent,'2','original WORKING REPORT records stay visible');
 assert.equal(element('p79prContainers').textContent,'40','work quantities independent of HR');
 assert.equal(element('p79prHours').textContent,'6.0','work hours independent of HR');
-assert(element('p79prDailyChart').innerHTML.includes('<svg'),'daily trend must render without HR');
+assert.match(element('p79prDailyChart').innerHTML,/尚未取得年度資料查閱權限/,'individual annual trend requires authorization; historical totals remain visible');
+assert.equal(element('p79prTrendPerson').disabled,true);
 assert(!element('p79prRankBody').innerHTML.includes('離職乙'),'do not rank departed employees without HR');
 const active=[{name:'現職甲',group:'A組',hours:2,containers:20,hc:0,eff:10}];
 win.P79PersonnelReference.render({sourceRows:report,rows:[report[0]],persons:active,metrics:r=>r,groupCode:s=>s[0],rosterVerified:true,rosterCount:1,excludedRows:1});
