@@ -4,6 +4,7 @@
 (function(){
 'use strict';
 const d=document;
+ if(document.documentElement.classList.contains('p79-home-overtime-embedded'))return;
 const KEY='p79-overtime-approved-tabs';
 const selectors={
   monthly:'.p79-ot-btn-monthly',
