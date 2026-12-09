@@ -112,7 +112,7 @@
 <!-- PORT79 2026-10-04 GENERIC-CROSS-MONTH-DISPLAY：所有月份通用跨月顯示；正式歸屬仍依上班月份。 -->
 <!-- PORT79 2026-10-04 ATTENDANCE-DIRECT-SUPERADMIN：只有超級管理員直接進考勤後台；一般管理員維持打卡頁。 -->
 
-<script src="../assets/port79-punch-device-identity.js?v=20261209-restore1"></script>
+<script src="../assets/port79-punch-device-identity.js?v=20261209-restore2"></script>
 <script id="p79-v51029-cross-system-admin-entry">
 (function(){
 'use strict';
@@ -10165,8 +10165,10 @@ async function loadAttendanceCoreSyncData(showMessage = false) {
                     pendingFirstPunchBindingAck = null;
                     throw Error('雲端尚未保存一致的電話與手機綁定，請重新確認');
                 }
-                if(window.P79PunchDeviceIdentity && confirmed.deviceId)
-                    await window.P79PunchDeviceIdentity.confirm(confirmed.deviceId);
+                if(window.P79PunchDeviceIdentity && confirmed.deviceId && confirmed.allowPunchWithoutDeviceBinding!==true){
+                    const retained=await window.P79PunchDeviceIdentity.confirm(confirmed.deviceId);
+                    if(!retained)throw Error('雲端已完成綁定，但目前瀏覽器無法保存裝置資料；請允許網站資料儲存後直接按確認重試');
+                }
                 if(stillCurrent())finish(confirmed);
             } catch (error) {
                 if (!stillCurrent()) return;
@@ -10886,9 +10888,12 @@ async function loadAttendanceCoreSyncData(showMessage = false) {
             if(String(currentEmp?.empId||'').trim().toUpperCase()!==empId)throw Error('登入身分已變更，請重試');
             currentEmp=normalizeEmployeeIdentifiers({...employee,...master,sessionFallback:false,masterTemporarilyUnavailable:false});
             // Match only a device ID already held in this browser. Never adopt the cloud ID itself.
-            if(window.P79PunchDeviceIdentity && currentEmp.deviceId){
-                if(window.P79PunchDeviceIdentity.matchCloud(currentEmp.deviceId))
-                    void window.P79PunchDeviceIdentity.confirm(currentEmp.deviceId);
+            if(window.P79PunchDeviceIdentity && currentEmp.deviceId && currentEmp.allowPunchWithoutDeviceBinding!==true){
+                const boundId=currentEmp.deviceId;
+                const recovered=await window.P79PunchDeviceIdentity.recover(boundId);
+                if(String(currentEmp?.empId||'').trim().toUpperCase()!==empId ||
+                    String(currentEmp.deviceId||'')!==String(boundId))throw Error('員工或綁定資料已變更，請重試');
+                if(recovered)void window.P79PunchDeviceIdentity.confirm(boundId);
             }
             if(currentEmp.allowPunchWithoutDeviceBinding===true ? !normalizeVerificationPhone(currentEmp.phone) : !String(currentEmp.deviceId||'').trim()){
                 try{const key=getFirstPunchVerificationKey(currentEmp);localStorage.removeItem(key);localStorage.removeItem(key+'_phone');}catch(e){}
