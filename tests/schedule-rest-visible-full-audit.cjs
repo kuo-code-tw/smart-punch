@@ -17,7 +17,7 @@ const initial=JSON.stringify(monthlyScheduleMeta);
 const c={window:null,Map,Set,Array,Number,Object,Date,Math,JSON,String,console,
  employees,monthlyScheduleData,monthlyScheduleMeta,p79RestQuota:()=>({days:31,counts:{例:4,休:5,國:2}}),
  p79AllocateRestMonth:(roster,meta)=>({meta,quota:{例:4,休:5,國:2},unresolved:[]}),
- p79EmploymentStartDate:()=>'',p79EmployeeDateEligible:()=>true,
+ p79EmploymentStartDate:()=>'',p79EmployeeDateEligible:()=>true,approvedLeaveRecordsOnDate:d=>d===day(27)?[{empId:'E0'}]:[],
  approvedLeaveForEmployee:(id,d)=>id==='E0'&&d===day(27)?{leaveType:'颱風假'}:null,
  p79LeaveCoverOnDay:()=>[],p79ScheduleRestBalance:()=>({ledger:[]}),
  p79ScheduleRestClient:()=>({status:()=>({evidence:{complete:false,days:{}}})}),
@@ -27,7 +27,9 @@ const c={window:null,Map,Set,Array,Number,Object,Date,Math,JSON,String,console,
 c.window=c;c.P79RestAttendance={state:()=> 'unknown'};
 c.P79SpecialOvertime={electionDates:()=>[]};
 vm.createContext(c);
-for(const n of ['p79ScheduleHasVerifiedPunch','p79VisibleRestKind','p79ScheduleDisplayContext','p79ScheduleDisplayDay','p79VisibleRestDayAudit','p79DailyRestCount','p79RestAutomaticExcludedDates','p79RestAutomaticPlan','p79RestQuotaAuditSnapshot','p79ScheduleRestCountCells'])vm.runInContext(extract(n),c);
+const {displayDependencies,quotaDependencies}=require('./helpers/schedule-functions.cjs');
+vm.runInContext(displayDependencies(html)+'\n'+quotaDependencies(fs.readFileSync('assets/port79-rest-allocation.js','utf8')),c);
+for(const n of ['p79ScheduleEmploymentDate','p79EmploymentEndDate','p79ScheduleRestLeaveDates','p79ScheduleSpecialSummaryColumns','p79ScheduleElectionSummaryDates','p79ScheduleHasVerifiedPunch','p79VisibleRestKind','p79ScheduleDisplayContext','p79ScheduleDisplayDay','p79VisibleRestDayAudit','p79DailyRestCount','p79RestAutomaticExcludedDates','p79RestAutomaticPlan','p79RestQuotaAuditSnapshot','p79ScheduleRestCountCells'])vm.runInContext(extract(n),c);
 let raw=c.p79DailyRestCount(employees[0],month,monthlyScheduleMeta.E0);
 a.equal(raw.counts.例,3,'daily counter must follow the displayed typhoon-leave override, not four hidden markers');
 let visible=c.p79VisibleRestDayAudit(employees[0],month,monthlyScheduleMeta.E0);
