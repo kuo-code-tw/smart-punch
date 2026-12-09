@@ -359,9 +359,9 @@ body[data-p79-system="hr"]>header.top{display:none!important}
     <label>電話</label><input id="phone" inputmode="tel" autocomplete="tel" placeholder="例如 0972933252">
     <div class="help-text">台灣手機若 Google Sheet 把開頭 0 吃掉，系統會自動補回。</div>
   </div><div class="field"><label>生日</label><input id="birthday" type="date"></div></div></section>
-<section class="hr-editor-section hr-editor-organization" aria-label="組織與職稱"><h3 class="hr-editor-section-title"><span aria-hidden="true">🏢</span>組織與職稱</h3><div class="grid"><div class="field"><label>總公司</label><input id="personHQ" list="personHQOptions" placeholder="未設定"><datalist id="personHQOptions"></datalist></div>
-  <div class="field"><label>事業部</label><input id="personDivision" list="personDivisionOptions" placeholder="未設定"><datalist id="personDivisionOptions"></datalist></div>
-  <div class="field"><label>事業處</label><input id="personOffice" list="personOfficeOptions" placeholder="未設定"><datalist id="personOfficeOptions"></datalist></div>
+<section class="hr-editor-section hr-editor-organization" aria-label="組織與職稱"><h3 class="hr-editor-section-title"><span aria-hidden="true">🏢</span>組織與職稱</h3><div class="grid"><div class="field"><label class="field-picker-label">總公司 <button type="button" class="picker-btn" onclick="openMasterPicker('headquarters','personHQ')">點選／篩選</button></label><input id="personHQ" list="personHQOptions" autocomplete="off" placeholder="可輸入文字篩選總公司"><datalist id="personHQOptions"></datalist></div>
+  <div class="field"><label class="field-picker-label">事業部 <button type="button" class="picker-btn" onclick="openMasterPicker('divisions','personDivision')">點選／篩選</button></label><input id="personDivision" list="personDivisionOptions" autocomplete="off" placeholder="可輸入文字篩選事業部"><datalist id="personDivisionOptions"></datalist></div>
+  <div class="field"><label class="field-picker-label">事業處 <button type="button" class="picker-btn" onclick="openMasterPicker('offices','personOffice')">點選／篩選</button></label><input id="personOffice" list="personOfficeOptions" autocomplete="off" placeholder="可輸入文字篩選事業處"><datalist id="personOfficeOptions"></datalist></div>
   <div class="field">
     <label class="field-picker-label">單位 <button type="button" class="picker-btn" onclick="openMasterPicker('sections','unit')">點選／篩選</button></label>
     <input id="unit" list="unitOptions" autocomplete="off" placeholder="可輸入文字篩選單位">
@@ -1265,11 +1265,13 @@ async function p79SaveEditorLeavePermission(empId,originalEmpId,selected,touched
 
 function openMasterPicker(kind,targetId){
   pickerKind=kind;pickerTarget=targetId;
-  const label=kind==='sections'?'單位':'職稱';
+  const label={headquarters:'總公司',divisions:'事業部',offices:'事業處',sections:'單位',jobTitles:'職稱'}[kind];
+  if(!label)return;
   $('pickerTitle').textContent='選擇'+label;
   $('pickerSearch').value='';
   renderMasterPicker();
   masterPickerDialog.showModal();
+  $('pickerSearch').focus();
 }
 function renderMasterPicker(){
   const q=$('pickerSearch').value.trim().toLowerCase();
@@ -1476,7 +1478,7 @@ function openEditor(id=''){
   $('empId').value=editing?.empId||'';
   $('name').value=editing?.name||'';
   $('unit').value=p79HrOrgValue(editing||{},'sections');
-  for(const [id,kind]of [['personHQ','headquarters'],['personDivision','divisions'],['personOffice','offices']]){$(id).value=p79HrOrgValue(editing||{},kind);$(id+'Options').innerHTML=(orgSettings[kind]||[]).map(v=>'<option value="'+esc(v)+'"></option>').join('');}
+  for(const [id,kind]of [['personHQ','headquarters'],['personDivision','divisions'],['personOffice','offices']]){$(id).value=p79HrOrgValue(editing||{},kind);$(id+'Options').innerHTML=mergedOrgValues(kind).map(v=>'<option value="'+esc(v)+'"></option>').join('');}
   $('jobTitle').value=editing?.jobTitle||editing?.deptDetail||'';
   $('phone').value=normalizePhone(editing?.phone||'');
   $('startDate').value=String(editing?.startDate||'').slice(0,10).replace(/\//g,'-');
