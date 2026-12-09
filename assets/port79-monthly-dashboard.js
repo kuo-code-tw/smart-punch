@@ -935,7 +935,8 @@ function openHomeOvertime(){
  const token=homeOvertimeToken();
  if(!token){root.alert('請先登入管理員');return}
  homeOvertimeIdentity=String(session()?.empId||'')+'|'+token;
- const url='./work-hours/?p79HomeOvertimeList=1&v=20261209-home-list-v2';
+ const url='./work-hours/?p79HomeOvertimeList=1&v=20261209-home-list-v3';
+ frame.style.visibility='hidden';
  const status=$('p79HomeOvertimeListStatus');if(status)status.textContent='正在載入原工時加班申報清單…';
  frame.src=typeof root.buildSsoHref==='function'?root.buildSsoHref(url):url;
  dialog.showModal();
@@ -947,7 +948,7 @@ function closeHomeOvertime(){
   if(frame?.contentWindow?.p79HomeOvertimeCanClose?.()===false){statusText('p79HomeOvertimeListStatus','請先完成或關閉清單內的申報、修改視窗，再關閉本視窗。');return;}
  }catch(_){}
  dialog.close();
- if(frame)frame.removeAttribute('src');
+ if(frame){frame.style.visibility='hidden';frame.removeAttribute('src');}
  homeOvertimeIdentity='';
  if(homeOvertimeAllowed())void refreshHomeOvertimeAfterSave();
 }
@@ -955,10 +956,29 @@ function bindHomeOvertimeList(){
  const dialog=$('p79HomeOvertimeListDialog'),frame=homeOvertimeFrame();
  $('p79HomeOvertimeListClose')?.addEventListener('click',closeHomeOvertime);
  dialog?.addEventListener('cancel',event=>{event.preventDefault();closeHomeOvertime();});
- frame?.addEventListener('load',()=>{if(dialog?.open)statusText('p79HomeOvertimeListStatus','沿用工時管理原清單、篩選與申報功能');});
+ frame?.addEventListener('load',()=>{
+  if(!dialog?.open)return;
+  // Fail closed: an old or redirected full-system document cannot be displayed.
+  try{
+   const doc=frame.contentDocument;
+   if(!doc?.documentElement.classList.contains('p79-home-overtime-embedded')||!doc.getElementById('p79HomeOvertimeListOnlyStyle')){
+    frame.style.visibility='hidden';
+    statusText('p79HomeOvertimeListStatus','清單專用版尚未載入，請關閉後重新開啟。');
+   }
+  }catch(_){frame.style.visibility='hidden';statusText('p79HomeOvertimeListStatus','無法驗證清單專用版，請重新開啟。');}
+ });
  root.addEventListener('message',event=>{
-  if(event.origin!==root.location.origin||event.source!==frame?.contentWindow||!dialog?.open||event.data?.type!=='p79-home-overtime-saved'||homeOvertimeIdentity!==String(session()?.empId||'')+'|'+homeOvertimeToken()||!homeOvertimeAllowed())return;
-  void refreshHomeOvertimeAfterSave();
+  if(event.origin!==root.location.origin||event.source!==frame?.contentWindow||!dialog?.open||homeOvertimeIdentity!==String(session()?.empId||'')+'|'+homeOvertimeToken()||!homeOvertimeAllowed())return;
+  if(event.data?.type==='p79-home-overtime-list-ready'){
+   try{
+    const doc=frame.contentDocument;
+    if(!doc?.documentElement.classList.contains('p79-home-overtime-embedded')||!doc.getElementById('p79HomeOvertimeListOnlyStyle'))return;
+    frame.style.visibility='visible';
+    statusText('p79HomeOvertimeListStatus','');
+   }catch(_){}
+   return;
+  }
+  if(event.data?.type==='p79-home-overtime-saved')void refreshHomeOvertimeAfterSave();
  });
 }
 
