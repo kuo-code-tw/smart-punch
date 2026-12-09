@@ -5,10 +5,10 @@ const LOCAL='./port79-version.json';
 const WEB='https://kuo-code-tw.github.io/smart-punch/port79-version.json';
 const LATEST='https://api.github.com/repos/kuo-code-tw/smart-punch/releases/latest';
 const RELEASE_CACHE='p79_public_release_check_v1';
-const RELEASE_TTL_MS=2*60*60*1000,RELEASE_ERROR_TTL_MS=30*60*1000;
+const RELEASE_TTL_MS=2*60*60*1000,RELEASE_ERROR_TTL_MS=2*60*1000;
 const INTERVAL=300000,EXPIRE=10000,STORED_BUILD='p79_loaded_home_build_v1';
 const $=id=>root.document?.getElementById(id);
-let lastChecked=0,activeCheck=null,lastResult=null,nativeUpdateRunning=false;
+let lastChecked=0,activeCheck=null,lastResult=null,lastVerifiedWeb=null,nativeUpdateRunning=false;
 function normalized(v){
  const version=String(v?.version||'').trim(),commit=String(v?.commit||'').trim();
  if(!/^V\d{6}\.\d{5}$/.test(version)||!/^[a-f0-9]{40}$/.test(commit))return null;
@@ -36,6 +36,16 @@ async function read(url){
   if(!res.ok)throw Error('HTTP '+res.status);
   return await res.json();
  }finally{root.clearTimeout(timer);}
+}
+// Retry a transient CDN/connection response once; never manufacture a manifest.
+async function readWebManifest(url){
+ try{return await read(url);}
+ catch(error){
+  const message=String(error?.message||'');
+  if(root.navigator?.onLine===false||(/^HTTP \d+$/.test(message)&&!/^HTTP (404|408|429|5\d\d)$/.test(message)))throw error;
+  await new Promise(resolve=>root.setTimeout(resolve,800));
+  return read(url);
+ }
 }
 // Many logged-in browsers used to poll the same unauthenticated GitHub API
 // every five minutes. Cache PUBLIC release metadata across tabs to avoid
@@ -68,6 +78,18 @@ function compactStatus(native,localVersion,web,release,time){
   state=web.version===localVersion?'已是最新版':'有新版';
  }
  return '🔎 '+version+'｜'+state+'｜'+time;
+}
+// The last verified result is evidence about its original check time, not
+// proof that the current live version is still the latest.
+function homepageVersionMessage({native,pageVersion,web,release,webError,time,previous,previousTime,brief}){
+ if(native){
+  if(!release)return '🔎 '+(pageVersion||'本機版本未驗證')+'｜電腦版更新服務暫時無法核對｜'+time;
+  if(!pageVersion)return '🔎 本機版本未驗證｜最新發布 '+release+'｜'+time;
+  return brief;
+ }
+ if(web)return brief;
+ if(previous)return '🔎 '+(pageVersion||'目前網頁版本未驗證')+'｜線上暫時無法核對；上次 '+previous.version+'（'+previousTime+'）';
+ return '🔎 '+(pageVersion||'版本未取得')+'｜'+(webError==='HTTP 404'?'正式版本檔暫時無法取得':'更新檢查失敗')+'｜'+time;
 }
 function isNative(){
  try{return new URL(root.location.href).searchParams.has('windowsBundle');}
@@ -138,12 +160,12 @@ async function check(force=false){
  if(!force&&Date.now()-lastChecked<60000)return lastResult;
  lastChecked=Date.now();
  const work=(async()=>{
-  if(!nativeUpdateRunning)write('🔎 正在檢查更新…');
+  if(!nativeUpdateRunning&&!lastResult)write('🔎 正在檢查更新…');
   const native=isNative();
-  const localRead=read(LOCAL);
+  const localRead=native?read(LOCAL):readWebManifest(LOCAL);
   // Official browser home uses the very same manifest URL. Do not send two
   // requests to it or wait for the unrelated Windows release API.
-  const webRead=!native&&samePublishedManifest()?localRead:read(WEB);
+  const webRead=!native&&samePublishedManifest()?localRead:readWebManifest(WEB);
   const [localResult,webResult,releaseResult]=await Promise.allSettled([
    localRead,webRead,native?readRelease():Promise.resolve(null)
   ]);
@@ -160,21 +182,25 @@ async function check(force=false){
   // changed after this tab loaded. A remote manifest alone is not that proof.
   const pageVersion=native?localVersion||embedded?.version||'':embedded?.version||browserLoadedBuild(localVersion||(!local&&samePublishedManifest()?web?.version:''));
   const webError=web?'':readFailure(webResult);
+  if(web)lastVerifiedWeb={version:web.version,at:Date.now()};
   if(pageVersion&&typeof root.p79ApplyBuildVersion==='function')
    root.p79ApplyBuildVersion(pageVersion);
   const label=$('p79MainVersion');
   if(label)label.textContent=(native?'79號碼頭電腦版：':'79號碼頭網頁版：')+(pageVersion||'版本尚未驗證');
   const time=new Intl.DateTimeFormat('zh-TW',{hour:'2-digit',minute:'2-digit',hour12:false,timeZone:'Asia/Taipei'}).format(new Date());
   const brief=compactStatus(native,pageVersion,web,release,time);
+  const previousTime=lastVerifiedWeb?new Intl.DateTimeFormat('zh-TW',{month:'numeric',day:'numeric',hour:'2-digit',minute:'2-digit',hour12:false,timeZone:'Asia/Taipei'}).format(new Date(lastVerifiedWeb.at)):'';
+  const visible=homepageVersionMessage({native,pageVersion,web,release,webError,time,previous:lastVerifiedWeb,previousTime,brief});
   const details=[
    (native?'本機':'目前網站')+'：'+(pageVersion||'未驗證'),
    '線上網站：'+(web?.version||'未核對'+(webError?'（'+webError+'）':'')),
    '79號碼頭電腦版最新發布：'+(release||'未核對'),
-   '檢查時間：'+time
+   '檢查時間：'+time,
+   ...(lastVerifiedWeb&&!web?['上次線上核對：'+lastVerifiedWeb.version+'（'+previousTime+'）']:[])
   ].join('｜');
   const field=$('p79LoginVersionStatus');
   if(field)field.title=details;
-  if(!nativeUpdateRunning)write(!native&&!web?('🔎 '+(pageVersion||'版本未取得')+'｜'+(webError==='HTTP 404'?'正式版本檔未發布':'更新檢查失敗')+'｜'+time):brief);
+  if(!nativeUpdateRunning)write(visible);
   const result={local,web,release,pageVersion,webError};
   lastResult=result;
   // Never interrupt a signed-in dashboard, password entry or an open editor.
@@ -242,6 +268,6 @@ function init(){
 if(root.document?.readyState==='loading')root.document.addEventListener('DOMContentLoaded',init,{once:true});
 else init();
 if(typeof module==='object'&&module.exports)module.exports={
- normalized,releaseVersion,compactStatus,check,startUpdate,refreshBrowser,browserLoadedBuild,homepageBusy
+ normalized,releaseVersion,compactStatus,homepageVersionMessage,check,startUpdate,refreshBrowser,browserLoadedBuild,homepageBusy
 };
 })(typeof window!=='undefined'?window:globalThis);
