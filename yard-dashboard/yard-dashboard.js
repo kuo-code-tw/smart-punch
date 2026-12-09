@@ -255,6 +255,32 @@ function containerBreakdown(r){
   {count:n20+n40,teu:n20+2*n40,twenty:n20,forty:n40};
  return {heavy:make(heavy20,heavy40),empty:make(empty20,empty40),reefer:make(reefer20,reefer40)};
 }
+function p79YardPhysicalTeu(raw){
+ if(!raw)return raw;
+ const row={...raw},issues=[];
+ const groups={heavy:['imp','exp','trans','reefer'],empty:['genEmpty','reeferEmpty'],long:['longImp','longExp','longTrans']};
+ const integer=v=>v!==null&&v!==undefined&&String(v).trim()!==''&&Number.isSafeInteger(Number(v))&&Number(v)>=0;
+ const labels={heavy:'重櫃',empty:'空櫃',long:'Long-Stay'};
+ const fmt=v=>Number(v).toLocaleString('zh-TW',{maximumFractionDigits:2});
+ for(const [kind,prefixes] of Object.entries(groups)){
+  if(!prefixes.every(p=>integer(raw[p+'20'])&&integer(raw[p+'40']))){
+   issues.push(labels[kind]+'櫃數明細不完整或非整數，原始 TEU 待核對');continue;
+  }
+  let total=0;
+  for(const p of prefixes){const value=Number(raw[p+'20'])+2*Number(raw[p+'40']);row[p+'Teu']=value;total+=value;}
+  const key=kind+'Total',original=Number(raw[key]);
+  if(raw[key]!==null&&raw[key]!==undefined&&Number.isFinite(original)&&Math.abs(original-total)>0.000001)
+   issues.push(labels[kind]+'原始合計 '+fmt(original)+' TEU／櫃數換算 '+fmt(total)+' TEU，差 '+fmt(original-total)+' TEU');
+  else if(prefixes.some(p=>raw[p+'Teu']!=null&&Number(raw[p+'Teu'])!==row[p+'Teu']))
+   issues.push(labels[kind]+'分類 TEU 小計與實際櫃數不一致');
+  row[key]=total;
+  if(kind!=='long'&&Number(raw[kind+'Cap'])>0)row[kind+'Pct']=100*total/Number(raw[kind+'Cap']);
+ }
+ for(const p of ['specialHeavy','specialEmpty'])if(integer(raw[p+'20'])&&integer(raw[p+'40']))row[p+'Teu']=Number(raw[p+'20'])+2*Number(raw[p+'40']);
+ row._physicalTeuIssues=issues;
+ return row;
+}
+
 function containerCounts(r){
  const b=containerBreakdown(r);
  return b?{heavy:b.heavy.count,empty:b.empty.count,reefer:b.reefer.count}:null;
@@ -589,8 +615,7 @@ function alertNotices(r,period,limits=allowedCounts){
  }
  for(let i=1;i<period.length;i++)for(const [key,label] of [['heavyCap','重櫃容量'],['emptyCap','空櫃容量']])
    if(period[i][key]!==period[i-1][key])notices.push(period[i].date.slice(5).replace('-','/')+'：'+label+'由 '+fmt(period[i-1][key])+' 調整為 '+fmt(period[i][key])+' TEU');
- const diff=r.genEmptyTeu-(r.genEmpty20+2*r.genEmpty40);
- if(Math.abs(diff)>0.02)notices.push(r.date.slice(5).replace('-','/')+'：一般空櫃原檔小計與 20／40 呎基本換算相差 '+fmt(diff)+' TEU，保留原檔數值');
+ for(const issue of (r._physicalTeuIssues||p79YardPhysicalTeu(r)._physicalTeuIssues))notices.push(r.date.slice(5).replace('-','/')+'：'+issue+'；原始資料保留，完整櫃數以換算值顯示');
  return notices;
 }
 function alerts(r,period){
@@ -617,7 +642,7 @@ function detailCard(title,subtitle,html){
 function renderDetail(r,list){
  let title='',subtitle='',inner='';
  if(view==='heavy'){
-  title='▥ 重櫃管理｜'+r.date;subtitle='分類小計依 Excel 原始 TEU 欄，20／40 呎為櫃數。特殊重櫃與 Long-Stay 為另列分類，不重複加總。';
+  title='▥ 重櫃管理｜'+r.date;subtitle='分類小計依 20 呎×1、40 呎×2 換算；原始 TEU 差異保留供核對。特殊重櫃與 Long-Stay 為另列分類，不重複加總。';
   inner='<div class="yard-detail-grid"><div>'+historyTable([r],['imp20','imp40','impTeu','expTeu','transTeu','reeferTeu','heavyTotal'],['進口20櫃','進口40櫃','進口TEU','出口TEU','轉口TEU','冷凍TEU','重櫃合計TEU'])+'</div><div>'+
    '<div class="yard-detail-split"><span>進口重櫃</span><b>'+fmt(r.impTeu)+' TEU</b></div><div class="yard-detail-split"><span>出口重櫃</span><b>'+fmt(r.expTeu)+' TEU</b></div><div class="yard-detail-split"><span>轉口重櫃</span><b>'+fmt(r.transTeu)+' TEU</b></div><div class="yard-detail-split"><span>冷凍重櫃</span><b>'+fmt(r.reeferTeu)+' TEU</b></div><hr><div class="yard-detail-split"><span>特殊重櫃（另列）</span><b>'+fmt(r.specialHeavyCount)+' 櫃 / '+fmt(r.specialHeavyTeu)+' TEU</b></div></div></div>'+
    '<h3 class="yard-detail-subhead">逐日重櫃趨勢</h3>'+historyTable(list,['impTeu','expTeu','transTeu','reeferTeu','heavyTotal','heavyCap','heavyPct'],['進口TEU','出口TEU','轉口TEU','冷凍TEU','場存TEU','容量TEU','使用率％']);
@@ -646,7 +671,7 @@ function render(){
  if(!selectedDate&&rows.length)selectedDate=rows[rows.length-1].date;
  if(selectedDate){$('yardDate').value=selectedDate;$('yardMonth').value=selectedDate.slice(0,7)}
  const raw=rows.find(x=>x.date===selectedDate);
- const r=raw; // Keep original Excel TEU and percentages; deprecated TEU overrides remain saved but are not applied.
+ const r=p79YardPhysicalTeu(raw); // Read-only view; imported source records and exports remain unchanged.
  const allowanceMode=view==='allowance';
  $('yardAllowedSettings').hidden=!allowanceMode;
  $('yardEmpty').hidden=!!r||allowanceMode;$('yardContent').hidden=!r||allowanceMode;
@@ -655,7 +680,7 @@ function render(){
   $('yardEmpty').querySelector('h2').textContent=rows.length?'此日期尚未匯入資料':'請先匯入堆場報表';
   return;
  }
- const list=rows.filter(x=>x.date.slice(0,7)===r.date.slice(0,7)&&x.date<=r.date);
+ const list=rows.filter(x=>x.date.slice(0,7)===r.date.slice(0,7)&&x.date<=r.date).map(p79YardPhysicalTeu);
  $('yardOverview').hidden=view!=='overview';$('yardDetails').hidden=view==='overview';
  if(view==='overview'){
   renderKpis(r);renderDonuts(r);renderPlugs(r);renderDaily(r);renderAllowedSummary(r);
@@ -663,7 +688,7 @@ function render(){
   $('yardTrendPeriod').textContent='('+list[0].date.slice(5).replace('-','/')+'－'+r.date.slice(5).replace('-','/')+')';
   alerts(r,list);
  }else renderDetail(r,list);
- $('yardSource').textContent='資料來源：'+fileName+'｜當日 '+r.date+'｜共 '+rows.length+' 天｜僅目前瀏覽器，非雲端同步';
+ $('yardSource').textContent='資料來源：'+fileName+'｜當日 '+r.date+'｜共 '+rows.length+' 天｜場存依實際櫃數換算'+(r._physicalTeuIssues.length?'｜'+r._physicalTeuIssues.join('；'):'');
 }
 function setView(next){
  if(!['overview','heavy','empty','plugs','long','allowance'].includes(next))return;
@@ -779,6 +804,6 @@ function init(){
  $('yardMonth').addEventListener('change',e=>{const m=e.target.value,days=rows.filter(r=>r.date.startsWith(m));selectedDate=days.length?days[days.length-1].date:'';render();});
  d.querySelectorAll('[data-yard-view]').forEach(b=>b.addEventListener('click',()=>setView(b.dataset.yardView)));
 }
-g.P79YardDashboard={importFile,parseDate,validateRecord,parseBook,fieldRows:FIELD_ROWS,donutGradient,alertNotices,trendAxisMax,trendSvg,containerCounts,containerBreakdown,compareAllowedCounts,allowedCountValue,allowedTeuValue,allowedSizeLimit,normalizeAllowedCounts,setAllowedCounts,clearAllowedCounts,historyTable,capacityValue,effectiveRecord,setCapacityOverride};
+g.P79YardDashboard={importFile,parseDate,validateRecord,parseBook,fieldRows:FIELD_ROWS,donutGradient,alertNotices,trendAxisMax,trendSvg,containerCounts,containerBreakdown,p79YardPhysicalTeu,compareAllowedCounts,allowedCountValue,allowedTeuValue,allowedSizeLimit,normalizeAllowedCounts,setAllowedCounts,clearAllowedCounts,historyTable,capacityValue,effectiveRecord,setCapacityOverride};
 if(d.readyState==='loading')d.addEventListener('DOMContentLoaded',init,{once:true});else init();
 })(window);
