@@ -9986,6 +9986,8 @@ async function loadAttendanceCoreSyncData(showMessage = false) {
 
         let pendingFirstPunchStatus = '';
         let pendingDeviceRebindAfterPhoneVerify = false;
+        let pendingFirstPunchBindingAttempt = null;
+        let pendingFirstPunchBindingAck = null;
 
         function getFirstPunchVerificationKey(emp) {
             const empId = String(emp?.empId || '').trim().toUpperCase();
@@ -10001,7 +10003,7 @@ async function loadAttendanceCoreSyncData(showMessage = false) {
             if(emp.allowPunchWithoutDeviceBinding===true){
                 try{
                     const key=getFirstPunchVerificationKey(emp),phone=normalizeVerificationPhone(emp.phone||'');
-                    if(!phone){localStorage.removeItem(key);localStorage.removeItem(key+'_phone');return false;}
+                    if(!phone)return false; // Cached absence is not authoritative revocation.
                     return localStorage.getItem(key)==='1'&&localStorage.getItem(key+'_phone')===phone;
                 }catch(error){return false;}
             }
@@ -10013,7 +10015,7 @@ async function loadAttendanceCoreSyncData(showMessage = false) {
             // 此時「本機以前驗證過」的 localStorage 旗標不得再放行，
             // 否則員工永遠不會再看到綁定視窗，系統還會偷偷重新自動綁定。
             if (!savedDeviceId) {
-                if(!emp.sessionFallback){try { localStorage.removeItem(getFirstPunchVerificationKey(emp)); } catch (e) {}}
+                // Empty cached binding is not proof of HR unbinding; fresh master read invalidates proof.
                 return false;
             }
 
@@ -10048,6 +10050,7 @@ async function loadAttendanceCoreSyncData(showMessage = false) {
             if (!currentEmp) return;
             pendingFirstPunchStatus = statusText;
             pendingDeviceRebindAfterPhoneVerify = options?.deviceRebind === true;
+            pendingFirstPunchBindingAck = null;
             document.getElementById('firstPunchVerifyEmployee').textContent =
                 `${currentEmp.name || '未命名'}（${currentEmp.empId || '--'}）` +
                 (pendingDeviceRebindAfterPhoneVerify ? '｜重新確認目前手機' : '');
@@ -10076,11 +10079,13 @@ async function loadAttendanceCoreSyncData(showMessage = false) {
             document.body.style.overflow = '';
             pendingFirstPunchStatus = '';
             pendingDeviceRebindAfterPhoneVerify = false;
+            pendingFirstPunchBindingAck = null;
+            pendingFirstPunchBindingAttempt = null;
         }
 
-        function submitFirstPunchVerification(event) {
+        async function submitFirstPunchVerification(event) {
             event.preventDefault();
-            if (!currentEmp || !pendingFirstPunchStatus) return;
+            if (!currentEmp || !pendingFirstPunchStatus || pendingFirstPunchBindingAttempt) return;
 
             const phone = normalizeVerificationPhone(document.getElementById('firstPunchPhone').value);
             const expectedPhone = normalizeVerificationPhone(currentEmp.phone);
@@ -10103,18 +10108,20 @@ async function loadAttendanceCoreSyncData(showMessage = false) {
             const oldDeviceId = String(currentEmp.deviceId || '').trim();
             const forceRebind = pendingDeviceRebindAfterPhoneVerify === true || !!oldDeviceId;
 
-            const finish = () => {
-                currentEmp.phone = phone;
-                currentEmp.deviceId = currentDeviceId;
+            const attempt = {};
+            pendingFirstPunchBindingAttempt = attempt;
+            const stillCurrent = () => pendingFirstPunchBindingAttempt === attempt &&
+                String(currentEmp?.empId || '').trim().toUpperCase() === empId &&
+                getDeviceId() === currentDeviceId && pendingFirstPunchStatus === statusText;
 
+            const finish = (master) => {
+                if (!stillCurrent()) return;
+                currentEmp = normalizeEmployeeIdentifiers({...currentEmp, ...master,
+                    sessionFallback:false, masterTemporarilyUnavailable:false});
                 const localEmp = employees.find(emp =>
                     String(emp.empId || '').trim().toUpperCase() === empId
                 );
-                if (localEmp) {
-                    localEmp.phone = phone;
-                    localEmp.deviceId = currentDeviceId;
-                }
-
+                if (localEmp) Object.assign(localEmp, currentEmp);
                 saveEmployees();
                 markFirstPunchVerifiedLocally(currentEmp);
                 savePersistentEmployeeSession(currentEmp);
@@ -10123,31 +10130,51 @@ async function loadAttendanceCoreSyncData(showMessage = false) {
                 handlePunch(statusText);
             };
 
-            if (!sysConfig.gasUrl) {
-                finish();
-                return;
-            }
-
-            errorBox.textContent = expectedPhone
-                ? '☁️ 正在驗證電話並綁定目前手機…'
-                : '☁️ 電話已由人資清除，正在建立新電話並重新綁定目前手機…';
-            errorBox.classList.remove('hidden');
-
-            // 一個請求一次完成：電話驗證/建立 + deviceId 綁定。
-            // 不再先 syncEmployees，避免兩個雲端請求互相覆寫造成綁定失敗。
-            performCloudRequest({
-                action: 'setEmployeeDevice',
-                empId,
-                deviceId: currentDeviceId,
-                forceRebind,
-                verificationPhone: phone
-            }, 20000).then(result => {
-                if (!result?.ok) throw new Error(result?.error || '手機綁定失敗');
-                finish();
-            }).catch(error => {
-                errorBox.textContent = '手機綁定失敗：' + (error?.message || error);
+            try {
+                if (!sysConfig.gasUrl) {
+                    finish({phone,deviceId:currentDeviceId});
+                    return;
+                }
+                const ack = pendingFirstPunchBindingAck;
+                const sameAck = ack && ack.empId === empId &&
+                    ack.deviceId === currentDeviceId && ack.phone === phone;
+                errorBox.textContent = sameAck
+                    ? '☁️ 正在重新確認雲端手機綁定…'
+                    : '☁️ 正在驗證電話並綁定目前手機…';
                 errorBox.classList.remove('hidden');
-            });
+
+                if (!sameAck) {
+                    pendingFirstPunchBindingAck = null;
+                    const result = await performCloudRequest({
+                        action: 'setEmployeeDevice', empId, deviceId: currentDeviceId,
+                        forceRebind, verificationPhone: phone
+                    }, 20000);
+                    if (!stillCurrent()) return;
+                    if (!result?.ok) throw new Error(result?.error || '手機綁定失敗');
+                    pendingFirstPunchBindingAck = {empId,deviceId:currentDeviceId,phone};
+                }
+                // Read authoritative self-master after the successful write, before recording proof.
+                if (!window.P79PunchDeviceState) throw Error('手機驗證元件尚未載入');
+                const master = await window.P79PunchDeviceState.read(currentEmp);
+                if (!stillCurrent()) return;
+                const confirmed = normalizeEmployeeIdentifiers({...master});
+                if (String(confirmed.empId || '').trim().toUpperCase() !== empId ||
+                    normalizeVerificationPhone(confirmed.phone) !== phone ||
+                    (confirmed.allowPunchWithoutDeviceBinding !== true &&
+                     String(confirmed.deviceId || '').trim().toUpperCase() !== currentDeviceId.toUpperCase())) {
+                    pendingFirstPunchBindingAck = null;
+                    throw Error('雲端尚未保存一致的電話與手機綁定，請重新確認');
+                }
+                finish(confirmed);
+            } catch (error) {
+                if (!stillCurrent()) return;
+                errorBox.textContent = pendingFirstPunchBindingAck
+                    ? '電話已驗證，雲端綁定確認暫未完成。請直接按確認重試，不必重輸電話：' + (error?.message || error)
+                    : '手機綁定未完成：' + (error?.message || error);
+                errorBox.classList.remove('hidden');
+            } finally {
+                if (pendingFirstPunchBindingAttempt === attempt) pendingFirstPunchBindingAttempt = null;
+            }
         }
 
         function p79SetPunchResultHeading(title,icon){
@@ -10856,9 +10883,28 @@ async function loadAttendanceCoreSyncData(showMessage = false) {
             const master=(!tokenChanged && result?.master) || await window.P79PunchDeviceState.read(employee);
             if(String(currentEmp?.empId||'').trim().toUpperCase()!==empId)throw Error('登入身分已變更，請重試');
             currentEmp=normalizeEmployeeIdentifiers({...employee,...master,sessionFallback:false,masterTemporarilyUnavailable:false});
+            if(currentEmp.allowPunchWithoutDeviceBinding===true ? !normalizeVerificationPhone(currentEmp.phone) : !String(currentEmp.deviceId||'').trim()){
+                try{const key=getFirstPunchVerificationKey(currentEmp);localStorage.removeItem(key);localStorage.removeItem(key+'_phone');}catch(e){}
+            }
             const local=employees.find(e=>String(e.empId||'').trim().toUpperCase()===empId);
             if(local)Object.assign(local,currentEmp);else employees.push({...currentEmp});
             saveEmployees();savePersistentEmployeeSession(currentEmp);return true;
+        }
+
+        async function p79VerifyFirstPunchFromMaster(statusText, prepared=null) {
+            const empId=String(currentEmp?.empId||'').trim().toUpperCase();
+            if(sysConfig.gasUrl){
+                try{await p79RefreshPunchDeviceFromMaster(prepared);}
+                catch(error){
+                    showToast('手機綁定狀態尚未核對完成：'+String(error?.message||error)+'。請保留此頁，按打卡重試。','warning');
+                    return false;
+                }
+                if(String(currentEmp?.empId||'').trim().toUpperCase()!==empId)return false;
+            }
+            if(isFirstPunchVerified(currentEmp))return true;
+            const rebind=!!currentEmp?.deviceId && !isSamePhysicalDeviceId(currentEmp.deviceId,getDeviceId());
+            openFirstPunchVerifyModal(statusText,{deviceRebind:rebind});
+            return false;
         }
 
         async function verifyAndBindCurrentDevice() {
@@ -11193,9 +11239,12 @@ async function loadAttendanceCoreSyncData(showMessage = false) {
                         return;
                     }
                 } else {
-                    releasePunchGuard();
-                    openFirstPunchVerifyModal(statusText);
-                    return;
+                    // Cached full profiles can have stale/empty device data too.
+                    p79SetPunchProgress('正在核對手機綁定…');
+                    if(!await p79VerifyFirstPunchFromMaster(statusText)){
+                        releasePunchGuard();
+                        return;
+                    }
                 }
             }
 
