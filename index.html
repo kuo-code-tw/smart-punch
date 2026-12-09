@@ -434,6 +434,8 @@ html body.p79-workspace #p79Dashboard #p79HomeOvertimeReport .p79-home-ot-action
 #p79HomeYardPanel .p79-yard-detail th,#p79HomeYardPanel .p79-yard-detail td{padding:5px 3px;text-align:right;border-bottom:1px solid #dce6f066;white-space:nowrap}
 #p79HomeYardPanel .p79-yard-detail th:first-child{text-align:left;font-weight:650}
 #p79HomeYardPanel .p79-yard-detail thead{background:#eef5fb;color:#38536f}
+#p79HomeYardPanel .p79-yard-reefer-mix{display:flex;justify-content:space-between;gap:6px;flex-wrap:wrap;font-size:11px;font-weight:750}
+#p79HomeYardPanel .p79-yard-reefer-extra{display:grid;gap:5px;padding-top:6px;border-top:1px solid #dce6f0}
 #p79HomeYardPanel .p79-yard-detail-change{margin-top:auto;border-top:1px solid #dce6f0;padding-top:7px}
 #p79HomeYardPanel .p79-yard-detail-note{font-size:10px;line-height:1.4;margin:0;opacity:.8}
 html[data-theme="dark"] #p79HomeYardPanel .p79-yard-detail thead{background:#263750;color:#d4ddea}
@@ -685,7 +687,7 @@ html[data-theme="dark"] #p79HomeYardPanel .p79-yard-detail,html[data-theme="dark
           <div class="p79-yard-panel-head"><span class="p79-yard-panel-icon" aria-hidden="true">▣</span><b>冷凍櫃儲位</b><small>換算 TEU 上限 <span id="p79HomeYardReeferCapChart">未設定</span></small></div>
           <div class="p79-yard-donut-body">
             <div class="p79-yard-donut" id="p79HomeYardReeferRing" role="img" aria-label="冷凍櫃 TEU 上限尚未設定">
-              <div class="p79-yard-donut-center"><b id="p79HomeYardReeferChartPct">—</b><small>使用率</small></div>
+              <div class="p79-yard-donut-center"><b id="p79HomeYardReeferChartPct">—</b><small id="p79HomeYardReeferRingLabel">使用率</small></div>
             </div>
             <div class="p79-yard-breakdown">
               <div><i class="legend" aria-hidden="true"></i><span class="label">已使用</span><b class="num" id="p79HomeYardReeferUsed">—</b></div>
@@ -697,8 +699,19 @@ html[data-theme="dark"] #p79HomeYardPanel .p79-yard-detail,html[data-theme="dark
           <div class="p79-yard-detail" aria-label="冷凍櫃分類明細">
             <div class="p79-yard-detail-summary"><span>已知櫃數 <b id="p79HomeYardReeferDetailCount">—</b></span><span>剩餘容量 <b id="p79HomeYardReeferDetailFreePct">—</b></span></div>
             <table><thead><tr><th scope="col">分類</th><th scope="col">櫃數</th><th scope="col">TEU</th></tr></thead><tbody><tr><th scope="row">冷凍重櫃</th><td id="p79HomeYardReeferDetailLoadedCount">—</td><td id="p79HomeYardReeferDetailLoadedTeu">—</td></tr><tr><th scope="row">冷凍空櫃</th><td id="p79HomeYardReeferDetailEmptyCount">—</td><td id="p79HomeYardReeferDetailEmptyTeu">—</td></tr></tbody></table>
+            <div class="p79-yard-reefer-mix"><span id="p79HomeYardReeferMixLoaded">重櫃占比 —</span><span id="p79HomeYardReeferMixEmpty">空櫃占比 —</span></div>
+            <div class="p79-yard-reefer-extra">
+              <div class="p79-yard-detail-summary"><b>冷凍重櫃插座</b><span id="p79HomeYardReeferPlugTotal">—</span></div>
+              <table><thead><tr><th>櫃型</th><th>使用／容量</th><th>使用率</th></tr></thead><tbody>
+              <tr><th scope="row">20 呎</th><td id="p79HomeYardReeferPlug20Count">—</td><td id="p79HomeYardReeferPlug20Rate">—</td></tr>
+              <tr><th scope="row">40 呎</th><td id="p79HomeYardReeferPlug40Count">—</td><td id="p79HomeYardReeferPlug40Rate">—</td></tr></tbody></table>
+              <div class="p79-yard-detail-summary"><b>冷凍空櫃／PTI 插座</b></div>
+              <table><thead><tr><th>櫃型</th><th>插座容量</th><th>填報使用率</th></tr></thead><tbody>
+              <tr><th scope="row">20 呎</th><td id="p79HomeYardReeferPti20Cap">—</td><td id="p79HomeYardReeferPti20Rate">—</td></tr>
+              <tr><th scope="row">40 呎</th><td id="p79HomeYardReeferPti40Cap">—</td><td id="p79HomeYardReeferPti40Rate">—</td></tr></tbody></table>
+            </div>
             <div class="p79-yard-detail-change"><span id="p79HomeYardReeferDetailCompareLabel">前次場存變化</span><b id="p79HomeYardReeferDetailChange">—</b></div>
-            <p class="p79-yard-detail-note" id="p79HomeYardReeferDetailNote">冷凍櫃包含重櫃及空櫃，不另加總。</p>
+            <p class="p79-yard-detail-note" id="p79HomeYardReeferDetailNote">冷凍櫃包含重櫃及空櫃，不另加總。插座容量與總儲位 TEU 上限分開計算。</p>
           </div>
         </article>
         <article class="p79-yard-panel count">
@@ -1798,6 +1811,37 @@ function p79SetHomeYardDonut(kind,used,capacity,color){
  return ratio;
 }
 
+function p79RenderHomeReeferExtra(latest,capacity){
+ const fmt=n=>Number(n).toLocaleString('zh-TW',{maximumFractionDigits:2});
+ const num=v=>v!=null&&String(v).trim()!==''&&Number.isFinite(Number(v))&&Number(v)>=0?Number(v):null;
+ const integer=v=>{const n=num(v);return Number.isSafeInteger(n)?n:null};
+ const put=(key,value)=>{const el=$('p79HomeYardReefer'+key);if(el)el.textContent=value};
+ const rate=v=>v===null?'—':v.toFixed(2)+'%';
+ const a=integer(latest?.reefer20),b=integer(latest?.reefer40),e=integer(latest?.reeferEmpty20),f=integer(latest?.reeferEmpty40);
+ const heavy=a===null||b===null?null:a+2*b,empty=e===null||f===null?null:e+2*f;
+ const total=heavy===null||empty===null?null:heavy+empty;
+ const share=total>0?heavy/total*100:null;
+ put('MixLoaded','重櫃 TEU 占比 '+rate(share));
+ put('MixEmpty','空櫃 TEU 占比 '+rate(share===null?null:100-share));
+ put('RingLabel','使用率');
+ if(!(Number.isFinite(capacity)&&capacity>0)&&share!==null){
+  put('RingLabel','重櫃 TEU 占比');put('ChartPct',rate(share));
+  const ring=$('p79HomeYardReeferRing'),degrees=share*3.6;
+  if(ring?.style)ring.style.background='conic-gradient(#8046c8 0deg '+degrees+'deg,#b8a3dc '+degrees+'deg 360deg)';
+  ring?.setAttribute?.('aria-label','冷凍櫃場存組成：重櫃 '+rate(share)+'，空櫃 '+rate(100-share)+'；非儲位使用率');
+ }
+ let used=0,capTotal=0,complete=true;
+ for(const [size,n] of [['20',a],['40',b]]){
+  const cap=integer(latest?.['heavyPlug'+size+'Cap']);
+  put('Plug'+size+'Count',n===null||cap===null?'—':fmt(n)+'／'+fmt(cap));
+  put('Plug'+size+'Rate',rate(n===null||cap===null||cap<=0?null:n/cap*100));
+  if(n===null||cap===null||cap<=0)complete=false;else{used+=n;capTotal+=cap;}
+  const pti=integer(latest?.['pti'+size+'Cap']);
+  put('Pti'+size+'Cap',pti===null?'—':fmt(pti)+' 座');
+  put('Pti'+size+'Rate',rate(num(latest?.['emptyPlug'+size+'Pct'])));
+ }
+ put('PlugTotal',complete?fmt(used)+'／'+fmt(capTotal)+'｜'+rate(used/capTotal*100):'—');
+}
 function p79HomeYardDetailData(latest,rows,capacities){
  const num=v=>v!==null&&v!==undefined&&String(v).trim()!==''&&Number.isFinite(Number(v))&&Number(v)>=0?Number(v):null;
  const count=(row,keys)=>{const values=keys.map(k=>num(row?.[k]));return values.some(v=>v===null||!Number.isSafeInteger(v))?null:values.reduce((sum,v)=>sum+v,0)};
@@ -1910,6 +1954,7 @@ function renderHomeYardSummary(session,savedOverride){
  p79SetHomeYardDonut('Heavy',null,null,'#0876d8');
  p79SetHomeYardDonut('Empty',null,null,'#28a451');
  p79SetHomeYardDonut('Reefer',null,null,'#8046c8');
+ p79RenderHomeReeferExtra(null,null);
  if(!canViewHomeYard(session)){note.textContent='僅有權限的管理員可檢視碼頭儲位數據。';return;}
  const id=String(session.empId||session.employeeId||session.id||session.accountId||session.email||session.username||'').trim();
  if(!id){note.textContent='管理員帳號無法識別，不顯示任何儲位資料。';return;}
@@ -1988,6 +2033,7 @@ function renderHomeYardSummary(session,savedOverride){
   p79SetHomeYardDonut('Heavy',Number(latest.heavyTotal),heavyCap,'#0876d8');
   p79SetHomeYardDonut('Empty',Number(latest.emptyTotal),emptyCap,'#28a451');
   p79SetHomeYardDonut('Reefer',reeferTeu,reeferCapacity,'#8046c8');
+  p79RenderHomeReeferExtra(latest,reeferCapacity);
   p79RenderHomeYardDetails(latest,rows,{Heavy:heavyCap,Empty:emptyCap,Reefer:reeferCapacity});
   $('p79HomeYardHeavyCapChart').textContent=fmt(heavyCap);
   $('p79HomeYardReeferCapChart').textContent=reeferCapacity===null?'未設定':fmt(reeferCapacity)+' TEU';
