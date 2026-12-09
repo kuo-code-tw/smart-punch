@@ -47,6 +47,9 @@
   const key=ctx.token+'|'+ctx.viewer+'|'+ctx.scope;
   if(startedKey===key||recentReceipt(ctx))return;
   startedKey=key;running=true;
+  // Record the automatic pass before network work. Navigation can interrupt this page;
+  // it must not launch the whole batch again. Missing data is loaded by its own page or explicit resume.
+  saveReceipt(ctx);
   job={viewer:ctx.viewer,startedAt:Date.now(),system:'',total:ctx.systems.length,historyOnDemand:ctx.historyOnDemand,
    states:Object.fromEntries(ctx.systems.map(sys=>[sys,'waiting'])),monthCompleted:0,monthTotal:0,last:null};
   publish('starting','先檢查電腦已保存資料，只有缺少或需要重新核對的項目才讀取雲端。');
@@ -101,6 +104,6 @@
   return execute(ctx);
  }
  window.addEventListener?.('online',()=>{if(verifiedToken)void start(verifiedToken)});
- window.addEventListener?.('pagehide',()=>{if(running&&job)publish('interrupted','分頁已離開，已完成資料保留，下次登入繼續。');closed=true;});
+ window.addEventListener?.('pagehide',()=>{if(running&&job)publish('interrupted','分頁已離開，已完成資料保留；未完成項目由所屬系統核對或手動續傳，不重啟整批。');closed=true;});
  window.P79BrowserStartup={start,busy:()=>running&&!!job&&same({token:verifiedToken,viewer:job.viewer,scope:context()?.scope})};
 })();

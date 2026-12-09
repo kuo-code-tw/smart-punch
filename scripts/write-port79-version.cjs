@@ -13,6 +13,11 @@ function version(commit,day){
  return 'V'+date.slice(2).replace(/-/g,'')+'.'+
   (Number.parseInt(sha.slice(0,8),16)%100000).toString().padStart(5,'0');
 }
+// Invalidate browser and embedded WebView caches for the shared database loaders.
+function stampDatabaseLoaders(html,commit){
+ return html.replace(/(port79-(?:data-cache|browser-auto-start|workhours-cache)\.js)(\?[^"'\s<>]*)?(?=["'])/g,
+  (_,asset,query)=>asset+(query||'?v=1').replace(/&cacheCommit=[a-f0-9]{40}/g,'')+'&cacheCommit='+commit);
+}
 function create(destination='.'){
  const commit=cp.execFileSync('git',['rev-parse','HEAD'],{encoding:'utf8'}).trim();
  const date=cp.execFileSync('git',['log','-1','--format=%cs'],{encoding:'utf8'}).trim();
@@ -37,9 +42,19 @@ function create(destination='.'){
    (_,asset,query)=>asset+(query||'?v=1').replace(/&releaseCommit=[a-f0-9]{40}/g,'')+'&releaseCommit='+commit);
   if(after!==before)fs.writeFileSync(host,after,'utf8');
  }
+ // Stamp only production HTML hosts (including the separate background workers).
+ for(const file of ['index.html','attendance/index.html','schedule/index.html','leave/index.html',
+  'work-hours/index.html','aqc-efficiency/index.html','hr/index.html','history-data/index.html',
+  'settings/index.html','gate-dashboard/index.html','gate-import/index.html','yard-dashboard/index.html',
+  'assets/port79-browser-background.html','assets/port79-cache-worker.html']){
+  const host=path.resolve(destination,file);
+  if(!fs.existsSync(host))continue;
+  const before=fs.readFileSync(host,'utf8'),after=stampDatabaseLoaders(before,commit);
+  if(after!==before)fs.writeFileSync(host,after,'utf8');
+ }
  fs.writeFileSync(output,JSON.stringify(manifest,null,2)+'\n','utf8');
  process.stdout.write('Published website '+manifest.version+' '+commit+'\n');
  return manifest;
 }
 if(require.main===module)create(process.argv[2]||'.');
-module.exports={version,create};
+module.exports={version,create,stampDatabaseLoaders};

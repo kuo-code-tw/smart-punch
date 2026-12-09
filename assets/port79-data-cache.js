@@ -1705,6 +1705,7 @@ async function downloadAllWithAutoResume(onProgress,options={}){
    remaining-=wait;
    if(offline&&window.navigator?.onLine!==false)remaining=0;
   }
+  if(window.navigator?.onLine===false)return rows;
  }
  return rows;
 }
