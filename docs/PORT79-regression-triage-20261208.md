@@ -61,6 +61,13 @@
 - 本輪完整回歸 654 支，502 通過、152 未通過（Node.js v24.22.3，每支 30 秒上限）。依上一輪清單逐支比對，新增通過上述重複打卡整理及工時快取三支，無新增失敗。
 - 可接續 `schedule-screen-export-parity.cjs`。補入 Node 的 `performance` 後，下一個缺失是測試夾具的 `p79ScheduleLeavePolicy`。另一個獨立項目是 `attendance-month-partial-pull.cjs`，缺少正式 `p79MonthWriteBusy` 依賴。這兩支未納入通過數。
 
+
+- Nana 排班畫面與試算表，提交 `6c506a7079e2d02fd449a9e4de7655dc191c3424`。用正式渲染及匯出函式，`node tests/schedule-screen-export-parity.cjs` 通過：83 人 × 31 日、2,573 個實際選取值與匯出相同，保留颱日備註、投票日、加班、請假及不可修改來源資料的斷言。新版工作簿名稱的舊預期已依現行匯出契約更新，並增加四張工作表名稱與順序驗證。
+- Nana 考勤部分讀取與逐月指紋，提交 `a95ee37113d7279212341a5ff9736be3d4cc4301`。實跑 `node tests/attendance-month-partial-pull.cjs` 與 `node tests/attendance-month-fingerprint-resume.cjs` 均通過。雲端讀不到或成功回空資料時保留既有本機紀錄，寫入忙碌時不拉取、未來空表不查明細。22 個未異動月份零明細請求且續傳資料不重寫，異動由新到舊讀取，同步期間版本變更不重抓已對齊月份。
+- Nana 排班歷史組別承接，提交 `b8b3ab3407ba4acff451e6c381cc9b86a3fb8758`。`node tests/schedule-cloud-group-inheritance.cjs` 通過，加上合成會話後，驗證已核對月份沿用、不同月份的回應被拒絕、明確不分組優先及歷史來源保持不變。
+- 以已提交樹 `6c795ea37edc3f23243456338065a412d7cc1de1` 完整回歸 654 支，504 通過、150 未通過（Node.js v24.22.3，每支 30 秒上限）。比對上輪，新增三支通過，另有 `vessel-speed.cjs` 未通過；單獨以 30 秒重跑也超時（退出碼 124），已執行完 150 個差異案例與內嵌語法檢查，後續效能基準未完成。本批未改船舶程式或測試。
+- AQC 兩支仍保留原斷言。下一組可接續考勤空加班欄：`attendance-overtime-rest-hover.cjs`、`attendance-overtime-render-cpu.cjs` 都重現預期空白、現行顯示「—」。應核對相同顯示契約再修。只更新測試分支，未接觸正式 GAS 或資料。
+
 ## 第一批已開始修復
 
 - 背景同步若拿不到雲端版本，只能顯示「版本待核對」並保留快取，不得顯示完成；單一系統下載也同樣適用。已重現並通過專項。有異動才抓明細的考勤續傳專項也通過。
@@ -307,7 +314,7 @@
 - [`personnel-trend-and-excel.cjs`](../tests/personnel-trend-and-excel.cjs)：型別／讀取錯誤；待排查
 
 
-## 本輪完整回歸尚未通過清單（152 支）
+## 本輪完整回歸尚未通過清單（150 支）
 
 - [`approved-leave-chart.cjs`](../tests/approved-leave-chart.cjs)
 - [`aqc-compact-overview.cjs`](../tests/aqc-compact-overview.cjs)
@@ -322,7 +329,6 @@
 - [`attendance-export-month.cjs`](../tests/attendance-export-month.cjs)
 - [`attendance-gps-config-locations.cjs`](../tests/attendance-gps-config-locations.cjs)
 - [`attendance-import-overtime.cjs`](../tests/attendance-import-overtime.cjs)
-- [`attendance-month-partial-pull.cjs`](../tests/attendance-month-partial-pull.cjs)
 - [`attendance-overtime-1012-effective-status.cjs`](../tests/attendance-overtime-1012-effective-status.cjs)
 - [`attendance-overtime-render-cpu.cjs`](../tests/attendance-overtime-render-cpu.cjs)
 - [`attendance-overtime-rest-hover.cjs`](../tests/attendance-overtime-rest-hover.cjs)
@@ -429,7 +435,6 @@
 - [`schedule-attendance-display-priority.cjs`](../tests/schedule-attendance-display-priority.cjs)
 - [`schedule-attendance-first-auto.cjs`](../tests/schedule-attendance-first-auto.cjs)
 - [`schedule-cache-first.cjs`](../tests/schedule-cache-first.cjs)
-- [`schedule-cloud-group-inheritance.cjs`](../tests/schedule-cloud-group-inheritance.cjs)
 - [`schedule-export-special-days.cjs`](../tests/schedule-export-special-days.cjs)
 - [`schedule-manual-start-guard.cjs`](../tests/schedule-manual-start-guard.cjs)
 - [`schedule-night-work-date.cjs`](../tests/schedule-night-work-date.cjs)
@@ -439,7 +444,6 @@
 - [`schedule-rest-full-staff-audit.cjs`](../tests/schedule-rest-full-staff-audit.cjs)
 - [`schedule-rest-visible-full-audit.cjs`](../tests/schedule-rest-visible-full-audit.cjs)
 - [`schedule-save-receipt-recovery.cjs`](../tests/schedule-save-receipt-recovery.cjs)
-- [`schedule-screen-export-parity.cjs`](../tests/schedule-screen-export-parity.cjs)
 - [`schedule-short-paired-rest-attendance.cjs`](../tests/schedule-short-paired-rest-attendance.cjs)
 - [`scope-conversion-roundtrip.cjs`](../tests/scope-conversion-roundtrip.cjs)
 - [`seven-cache-queue.cjs`](../tests/seven-cache-queue.cjs)
@@ -450,6 +454,7 @@
 - [`terminal-rod-overview.cjs`](../tests/terminal-rod-overview.cjs)
 - [`vessel-read-busy-chinese.cjs`](../tests/vessel-read-busy-chinese.cjs)
 - [`vessel-read-write-lane.cjs`](../tests/vessel-read-write-lane.cjs)
+- [`vessel-speed.cjs`](../tests/vessel-speed.cjs)
 - [`windows-cache-incremental-resume.cjs`](../tests/windows-cache-incremental-resume.cjs)
 - [`work-hours-official-report-guard.cjs`](../tests/work-hours-official-report-guard.cjs)
 - [`workhours-change-driven-update.cjs`](../tests/workhours-change-driven-update.cjs)
