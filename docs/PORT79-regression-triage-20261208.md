@@ -74,6 +74,12 @@
 - Nana AQC（2026-12-09），提交 `5f772944b92ad5d6e5fcbb4953bfdc8ae44472b2`。用現行提示驗證資料來源與狀態語意：等待正式名冊時不採用歷史工作報告，人資不可用時依當月排班員工主檔，狀態不明只報已確認下限且明示待核對。新增異帳號不可沿用人資及排班快照的斷言，模擬 DOM 保留年度趨勢權限閘。實跑 `node tests/aqc-dashboard-live-headcount.cjs`、`node tests/aqc-schedule-roster-hr-outage.cjs` 及 `node tests/personnel-current-hr-verification.cjs` 共 3 支通過。只用合成登入識別，正式權限程式未改。
 - 完整回歸 654 支，507 通過、147 未通過（Node.js v24.22.3，每支上限 30 秒；船舶基準單獨執行避免與其他腳本競爭 CPU，其餘 653 支以 6 個工作平行執行）。逐檔比對上輪，3 支轉為通過，無新增未通過項目。
 
+
+- Nana 補登通知、排班與統計（2026-12-09），提交 `8bdb8abc2e36af3960497b676afedf232afae4d5`。實跑 `node tests/schedule-attendance-first-auto.cjs`、`node tests/schedule-attendance-display-priority.cjs`，2/2 通過。用跨公司／單位／組別三位合成人員，實際執行既有考勤寫入通知函式和排班監聽回呼，確認仍新鮮的月份會重新讀取；短班完整配對顯示「已出勤」、休假日配對顯示實際早／中班且標註「休假日有出勤」、單筆顯示「打卡待核」。統計 3 個已出勤日、2 個休假日有出勤、1 個缺卡待核，三種情形都沒有虛增休假額度。既有請假、代班及原始排班保持，無新增手動按鈕。更新舊有原始碼字串斷言為實際行為驗證；本批未改正式程式。
+- Nana 夜班工作日及短時出勤（2026-12-09），提交 `6a24696a49a78c3f31aea6fcbbfe4a908904cd21`。實跑 `node tests/schedule-night-work-date.cjs`、`node tests/schedule-short-paired-rest-attendance.cjs`，2/2 通過；`node tests/schedule-screen-export-parity.cjs` 複驗 2,573 格通過。單筆卡檢查「打卡待核」、原先休班及例假註記保留、待核日不列已休。午夜、08:00、跨月／年原斷言保留。
+- 完整回歸 654 支，510 通過、144 未通過（每支上限 30 秒，船舶單獨執行，其餘 653 支以 6 個工作平行執行）。逐支比對：新增 4 支通過；`vessel-speed.cjs` 本輪單跑退出碼 124，150 個差異案例及內嵌腳本語法檢查已跑完，效能基準未完成。本輪未改船舶程式或測試。
+- 待續：`schedule-punch-restore.cjs` 明確預覽案例實際 3 筆、原預期 4 筆；`schedule-rest-visible-full-audit.cjs` 補載顯示依賴後進入稽核，但缺額計數為 0 而原預期 1，需先補載到離職與請假依賴後再次核對。兩支不列為已修復。
+
 ## 第一批已開始修復
 
 - 背景同步若拿不到雲端版本，只能顯示「版本待核對」並保留快取，不得顯示完成；單一系統下載也同樣適用。已重現並通過專項。有異動才抓明細的考勤續傳專項也通過。
@@ -320,7 +326,7 @@
 - [`personnel-trend-and-excel.cjs`](../tests/personnel-trend-and-excel.cjs)：型別／讀取錯誤；待排查
 
 
-## 本輪完整回歸尚未通過清單（147 支）
+## 本輪完整回歸尚未通過清單（144 支）
 
 - [`approved-leave-chart.cjs`](../tests/approved-leave-chart.cjs)
 - [`aqc-compact-overview.cjs`](../tests/aqc-compact-overview.cjs)
@@ -436,19 +442,15 @@
 - [`rest-review-refresh.cjs`](../tests/rest-review-refresh.cjs)
 - [`route-management-reference-layout.cjs`](../tests/route-management-reference-layout.cjs)
 - [`route-original-main-tabs.cjs`](../tests/route-original-main-tabs.cjs)
-- [`schedule-attendance-display-priority.cjs`](../tests/schedule-attendance-display-priority.cjs)
-- [`schedule-attendance-first-auto.cjs`](../tests/schedule-attendance-first-auto.cjs)
 - [`schedule-cache-first.cjs`](../tests/schedule-cache-first.cjs)
 - [`schedule-export-special-days.cjs`](../tests/schedule-export-special-days.cjs)
 - [`schedule-manual-start-guard.cjs`](../tests/schedule-manual-start-guard.cjs)
-- [`schedule-night-work-date.cjs`](../tests/schedule-night-work-date.cjs)
 - [`schedule-no-punch-rest.cjs`](../tests/schedule-no-punch-rest.cjs)
 - [`schedule-null-meta-manual-refresh.cjs`](../tests/schedule-null-meta-manual-refresh.cjs)
 - [`schedule-punch-restore.cjs`](../tests/schedule-punch-restore.cjs)
 - [`schedule-rest-full-staff-audit.cjs`](../tests/schedule-rest-full-staff-audit.cjs)
 - [`schedule-rest-visible-full-audit.cjs`](../tests/schedule-rest-visible-full-audit.cjs)
 - [`schedule-save-receipt-recovery.cjs`](../tests/schedule-save-receipt-recovery.cjs)
-- [`schedule-short-paired-rest-attendance.cjs`](../tests/schedule-short-paired-rest-attendance.cjs)
 - [`scope-conversion-roundtrip.cjs`](../tests/scope-conversion-roundtrip.cjs)
 - [`seven-cache-queue.cjs`](../tests/seven-cache-queue.cjs)
 - [`special-day-overtime.cjs`](../tests/special-day-overtime.cjs)
@@ -458,6 +460,7 @@
 - [`terminal-rod-overview.cjs`](../tests/terminal-rod-overview.cjs)
 - [`vessel-read-busy-chinese.cjs`](../tests/vessel-read-busy-chinese.cjs)
 - [`vessel-read-write-lane.cjs`](../tests/vessel-read-write-lane.cjs)
+- [`vessel-speed.cjs`](../tests/vessel-speed.cjs)
 - [`windows-cache-incremental-resume.cjs`](../tests/windows-cache-incremental-resume.cjs)
 - [`work-hours-official-report-guard.cjs`](../tests/work-hours-official-report-guard.cjs)
 - [`workhours-change-driven-update.cjs`](../tests/workhours-change-driven-update.cjs)
