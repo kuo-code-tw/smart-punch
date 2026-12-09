@@ -997,13 +997,21 @@ function renderOrgSettings(){
     const el=$(id);if(!el)return;
     const configured=uniqSorted(orgDraft[kind]||[]);
     const existing=p79HrExistingOrgNames(kind).filter(v=>!configured.includes(v));
-    const savedRows=configured.map(v=>{
-      const hidden=kind==='jobTitles'&&p79IsJobTitleHidden(v,orgDraft.hiddenJobTitles);
+    const isJobTitle=kind==='jobTitles';
+    const rows=[
+      ...configured.map(value=>({value,configured:true})),
+      ...existing.map(value=>({value,configured:false}))
+    ].map(row=>({...row,hidden:isJobTitle&&p79IsJobTitleHidden(row.value,orgDraft.hiddenJobTitles)}));
+    if(isJobTitle){
+      const {compare}=new Intl.Collator('zh-TW-u-co-stroke',{numeric:true});
+      rows.sort((a,b)=>Number(a.hidden)-Number(b.hidden)||compare(a.value,b.value));
+    }
+    const markup=rows.map(({value:v,configured,hidden})=>{
+      if(!configured)return `<div class="orgitem p79-org-existing" title="人資名冊中的既有歸屬，並非新增或重新寫入組織設定"><span>${esc(v)}${hidden?'（已隱藏）':''}</span><small>人員現用</small></div>`;
       const toggle=kind==='jobTitles'?'<label class="p79-org-visibility" style="display:inline-flex;gap:5px;align-items:center;cursor:pointer;font-weight:800;color:#475569"><input type="checkbox" aria-label="隱藏職稱 '+esc(v)+'" onchange="setOrgJobTitleHidden('+JSON.stringify(v).replace(/"/g,'&quot;')+',this.checked)" '+(hidden?'checked':'')+' '+(!canHr('org.manage')?'disabled':'')+'><span>隱藏</span></label>':'';
       return `<div class="orgitem" ${hidden?'style="opacity:.65"':''}><span>${esc(v)}${hidden?'（已隱藏）':''}</span><span style="display:flex;gap:8px;align-items:center">${toggle}<button type="button" class="small-danger" onclick="removeOrgItem('${kind}',${JSON.stringify(v).replace(/"/g,'&quot;')})">移除</button></span></div>`;
     });
-    const usedRows=existing.map(v=>`<div class="orgitem p79-org-existing" title="人資名冊中的既有歸屬，並非新增或重新寫入組織設定"><span>${esc(v)}</span><small>人員現用</small></div>`);
-    el.innerHTML=[...savedRows,...usedRows].join('')||'<div class="muted">雲端選項與目前人員資料均無此項</div>';
+    el.innerHTML=markup.join('')||'<div class="muted">雲端選項與目前人員資料均無此項</div>';
   };
   draw('headquarters','headquartersList');draw('divisions','divisionList');draw('offices','officeList');draw('sections','sectionList');draw('jobTitles','jobTitleList');
 }
