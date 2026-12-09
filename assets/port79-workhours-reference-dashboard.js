@@ -4,6 +4,7 @@
 (function(){
  'use strict';
  if(typeof window==='undefined'||typeof document==='undefined')return;
+ if(document.documentElement.classList.contains('p79-home-overtime-embedded'))return;
  const id=x=>document.getElementById(x), em='—';
  const say=(x,v)=>{const e=id(x);if(e)e.textContent=String(v===null||v===undefined?em:v)};
  const format=n=>Number.isFinite(n)?new Intl.NumberFormat('zh-TW',{maximumFractionDigits:1}).format(n):em;
