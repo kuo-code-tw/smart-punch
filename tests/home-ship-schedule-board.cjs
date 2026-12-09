@@ -39,3 +39,31 @@ assert(!styles.includes('grid-auto-rows:620px!important;')&&!styles.includes('gr
 assert(styles.includes('text-overflow:clip!important;'),'timestamps must never be ellipsized');
 new vm.Script(src);
 console.log('PASS: WAN HAI ship board visible to all employees; anonymous public-only reads; admin dashboard; manual refresh; dark mode.');
+
+ // Regression: vessel management and homepage must agree on confirmed WR/WS errors.
+ {
+ const model=require('../assets/port79-monthly-dashboard.js');
+ const master={workingNo:'5260279',vessel:'WAN HAI 177',wharf:'80L',firstDate:'2026-12-08',lastDate:'2026-12-08',totalContainers:485,shiftMoves:32,totalMoves:517,hatches:12,bundleDeduct:6,workingSheetSource:{totalContainers:485,shiftMoves:32,totalMoves:517,hatches:12,bundleDeduct:6,reportRecordIds:['wr']}};
+ const row={id:'wr',workingNo:'5260279',source:'working-report',wharf:'80L',shipName:'WAN HAI 177',workDate:'2026-12-08',name:'fixture',disc:523,load:0,rawDisc:529,rawLoad:0,hatches:12,bundleDeduct:6,bundleBn:2,bundleFl:8};
+ const analyze=(records,ship=master)=>model.analyzeVessels({month:'2026-12',shipMasters:[ship],records});
+ const bad=analyze([row]),good=analyze([{...row,disc:517,rawDisc:523}]),missing=analyze([]);
+ assert.equal(bad.vessels[0].warningLevel,'error');
+ assert(bad.vessels[0].warningReasons.some(x=>x.includes('WR 523／WS 517')));
+ assert.equal(good.vessels[0].warningLevel,'');
+ assert.equal(missing.vessels[0].warningLevel,'');
+ assert(missing.vessels[0].reviewReasons.length);
+ assert.equal(analyze([row,{...row,id:'other',workingNo:'5260280'}]).vessels[0].warningLevel,'error','another ship must not affect the audit');
+ assert.equal(analyze([row,{...row,id:'duplicate'}]).vessels[0].warningLevel,'error','duplicate operational segment must not be counted twice');
+ assert(analyze([row,{...row,id:'duplicate'}]).vessels[0].warningReasons.some(x=>x.includes('WR 523／WS 517')));
+ const table={innerHTML:''};
+ const win={document:{getElementById:id=>id==='p79DashShipRanking'?table:null,readyState:'loading',addEventListener(){}},P79MonthlyDashboard:model,P79EfficiencyPager:{active:true}};
+ const reference=fs.readFileSync(path.join(root,'assets/port79-reference-dashboard.js'),'utf8');
+ vm.runInNewContext(reference,{window:win});
+ win.P79ReferenceDashboard.vessels(bad);
+ assert(table.innerHTML.includes('data-vessel-warning="error"'),'confirmed difference must render a red row');
+ assert(table.innerHTML.includes('WR 523／WS 517'),'difference must be exposed in the rendered tooltip');
+ win.P79ReferenceDashboard.vessels(good);
+ assert(!table.innerHTML.includes('data-vessel-warning="error"'),'resolved mismatch must stop showing red');
+ assert(styles.includes('tr[data-vessel-warning="error"] td{background:#fee2e2!important'));
+ console.log('PASS: homepage WR/WS +6 warning, normal and incomplete cases, duplicate and unrelated rows, and red DOM state.');
+ }
