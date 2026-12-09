@@ -376,7 +376,7 @@ body[data-p79-system="hr"]>header.top{display:none!important}
 <div class="employment-box">
     <div class="title">🚪 在職／離職管理</div>
     <div class="grid">
-      <div class="field"><label>在職狀態</label><select id="employmentStatus" onchange="onEmploymentStatusChange()"><option value="active">在職</option><option value="leave">留職停薪</option><option value="resigned">離職</option></select></div>
+      <div class="field"><label>在職狀態</label><select id="employmentStatus" onchange="onEmploymentStatusChange()"><option value="active">在職</option><option value="leave">留職停薪</option><option value="resigned">離職（未分類）</option><option value="voluntary">自願離職</option><option value="layoff">資遣</option><option value="dismissal">解僱</option><option value="retirement">退休</option><option value="contract_end">契約期滿</option><option value="other_exit">其他離職</option></select></div>
       <div class="field"><label>離職日期</label><input id="terminationDate" type="date"></div>
       <div class="field"><label>最後工作日</label><input id="lastWorkDate" type="date"></div>
       <div class="field wide"><label>離職原因／備註</label><input id="terminationReason" placeholder="例如：自願離職、退休、契約期滿（可留空）"></div>
@@ -658,7 +658,26 @@ function p79HrEffectiveEmploymentStatus(e,asOf=todayYmd()){
   const status=normalizeEmploymentStatus(e?.employmentStatus),end=p79HrEmploymentDate(e?.terminationDate);
   return status==='active'&&end&&end<=asOf?'resigned':status;
 }
-function employmentLabel(v){v=normalizeEmploymentStatus(v);return v==='resigned'?'離職':v==='leave'?'留職停薪':'在職'}
+// Keep the existing GAS employmentStatus contract. A typed reason uses the existing
+// terminationReason field, so all older roster/login consumers still receive 'resigned'.
+const P79_HR_EXIT_TYPES=Object.freeze({voluntary:'自願離職',layoff:'資遣',dismissal:'解僱',retirement:'退休',contract_end:'契約期滿',other_exit:'其他離職'});
+function p79HrExitChoice(reason){
+  const raw=String(reason||'').trim();
+  return Object.keys(P79_HR_EXIT_TYPES).find(k=>raw===P79_HR_EXIT_TYPES[k]||raw.startsWith('【'+P79_HR_EXIT_TYPES[k]+'】'))||'resigned';
+}
+function p79HrExitReason(choice,reason){
+  const raw=String(reason||'').trim(),label=P79_HR_EXIT_TYPES[choice];
+  if(p79HrExitChoice(raw)===choice)return raw;
+  const previous=P79_HR_EXIT_TYPES[p79HrExitChoice(raw)];
+  const note=previous?(raw===previous?'':raw.slice(previous.length+2).trim()):raw;
+  return label?'【'+label+'】'+(note?' '+note:''):note;
+}
+function p79HrStatusChoice(e){
+  const status=p79HrEffectiveEmploymentStatus(e);
+  return status==='resigned'?p79HrExitChoice(e?.terminationReason):status;
+}
+function p79HrCanonicalChoice(v){return Object.hasOwn(P79_HR_EXIT_TYPES,v)?'resigned':normalizeEmploymentStatus(v)}
+function employmentLabel(v,reason){v=normalizeEmploymentStatus(v);return v==='resigned'?(P79_HR_EXIT_TYPES[p79HrExitChoice(reason)]||'離職（未分類）'):v==='leave'?'留職停薪':'在職'}
 function employmentClass(v){return normalizeEmploymentStatus(v)}
 function todayYmd(){const d=new Date();return `${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,'0')}-${String(d.getDate()).padStart(2,'0')}`}
 
@@ -913,7 +932,7 @@ function openEmploymentHistory(){
     (Array.isArray(e.employmentHistory)?e.employmentHistory:[]).forEach(h=>{
       rows.push({
         at:h.changedAt||'',empId:e.empId||'',name:e.name||'',type:'在職狀態',
-        from:employmentLabel(h.fromStatus),to:employmentLabel(h.toStatus),
+        from:employmentLabel(h.fromStatus),to:employmentLabel(h.toStatus,h.reason),
         reason:h.reason||'',by:h.changedBy||''
       });
     });
@@ -1361,7 +1380,7 @@ function render(){
     const rowClass=stt==='resigned'?'row-resigned':stt==='leave'?'row-leave':'';
     return`<tr class="${rowClass}">
       <td>${can?`<button class="btn" onclick="openEditor('${esc(e.empId)}')">編輯</button>`:'<span class="muted">查看</span>'}</td>
-      <td>${i+1}</td><td><span class="empstatus ${employmentClass(stt)}">${employmentLabel(stt)}</span></td>
+      <td>${i+1}</td><td><span class="empstatus ${employmentClass(stt)}">${employmentLabel(stt,e.terminationReason)}</span></td>
       <td>${esc(e.attNo||'')}</td><td><b>${esc(e.empId)}</b></td><td><b>${esc(e.name)}</b></td>
       <td>${esc(p79HrOrgValue(e,'headquarters')||'—')}</td><td>${esc(p79HrOrgValue(e,'divisions')||'—')}</td><td>${esc(p79HrOrgValue(e,'offices')||'—')}</td><td>${esc(p79HrOrgValue(e,'sections')||'—')}</td><td>${esc(e.jobTitle||e.deptDetail||'')}</td><td><b>${esc(normalizePhone(e.phone)||'—')}</b></td>
       <td>${esc(e.startDate||'')}${e.reportingDate?`<div class="muted">報到 ${esc(e.reportingDate)}</div>`:''}</td><td>${stt==='resigned'?esc(e.terminationDate||'—'):'—'}</td><td>${esc(e.birthday||'')}</td>
@@ -1437,7 +1456,7 @@ function onRoleChange(){
   buildPermGrid(editing||{adminRole:$('adminRole').value});
 }
 function onEmploymentStatusChange(){
-  const st=normalizeEmploymentStatus($('employmentStatus').value);
+  const st=p79HrCanonicalChoice($('employmentStatus').value);
   const resigned=st==='resigned';
   $('terminationDate').disabled=!resigned;
   $('lastWorkDate').disabled=!resigned;
@@ -1464,7 +1483,7 @@ function openEditor(id=''){
   $('reportingDate').value=String(editing?.reportingDate||'').slice(0,10).replace(/\//g,'-');
   $('birthday').value=String(editing?.birthday||'').slice(0,10).replace(/\//g,'-');
   $('leaveRemaining').value=editing?.leaveBalance?.remaining??'';
-  $('employmentStatus').value=p79HrEffectiveEmploymentStatus(editing);
+  $('employmentStatus').value=p79HrStatusChoice(editing);
   $('terminationDate').value=String(editing?.terminationDate||'').slice(0,10).replace(/\//g,'-');
   $('lastWorkDate').value=String(editing?.lastWorkDate||'').slice(0,10).replace(/\//g,'-');
   $('terminationReason').value=editing?.terminationReason||'';
@@ -1502,7 +1521,7 @@ async function saveCurrent(){
   if(SYS.some(k=>dataScope[k]==='assigned'&&!dataScopeJobs[k].length))return alert('指定範圍至少需要選一個職稱');
   const old=editing||{},lb=old.leaveBalance&&typeof old.leaveBalance==='object'?{...old.leaveBalance}:{};
   if($('leaveRemaining').value!=='')lb.remaining=Number($('leaveRemaining').value);
-  const st=normalizeEmploymentStatus($('employmentStatus').value);
+  const choice=$('employmentStatus').value,st=p79HrCanonicalChoice(choice);
   const employee={
     ...old,
     headquarters:$('personHQ').value.trim(),division:$('personDivision').value.trim(),office:$('personOffice').value.trim(),section:$('unit').value.trim(),
@@ -1514,8 +1533,9 @@ async function saveCurrent(){
     employmentStatus:st,
     terminationDate:st==='resigned'?$('terminationDate').value:'',
     lastWorkDate:st==='resigned'?$('lastWorkDate').value:'',
-    terminationReason:st==='resigned'?$('terminationReason').value.trim():''
+    terminationReason:st==='resigned'?p79HrExitReason(choice,$('terminationReason').value):''
   };
+  if((st!==normalizeEmploymentStatus(old.employmentStatus)||String(employee.terminationReason||'')!==String(old.terminationReason||'')||p79HrEmploymentDate(employee.terminationDate)!==p79HrEmploymentDate(old.terminationDate)||p79HrEmploymentDate(employee.lastWorkDate)!==p79HrEmploymentDate(old.lastWorkDate))&&!canHr('employment.edit'))return alert('沒有變更在職狀態權限');
   if(st==='resigned'&&!employee.terminationDate){alert('離職狀態請填寫離職日期');return}
   const configureLeave=p79HrScheduleLeaveIsSuperAdmin()&&(
     ['admin','superadmin'].includes(role)||
@@ -1540,6 +1560,7 @@ async function saveCurrent(){
     const cloudEmployee=(data.employees||[]).find(item=>String(item.empId||'').trim().toUpperCase()===empId);
     if(!cloudEmployee)throw new Error('儲存回應成功，但雲端主檔尚未讀到此員工；視窗已保留，請核對後再重試');
     if(normalizeEmploymentStatus(cloudEmployee.employmentStatus)!==st||p79HrEmploymentDate(cloudEmployee.terminationDate)!==p79HrEmploymentDate(employee.terminationDate))throw new Error('雲端離職狀態或離職日期讀回不一致；視窗已保留，請重新核對');
+    if(st==='resigned'&&String(cloudEmployee.terminationReason||'').trim()!==employee.terminationReason)throw new Error('雲端離職類別或備註讀回不一致；視窗已保留');
     if(['headquarters','division','office','section'].some(k=>String(cloudEmployee[k]??'').trim()!==String(employee[k]??'').trim()))throw new Error('雲端組織歸屬讀回不一致；視窗已保留，請重新核對');
     if(SYS.some(k=>normalizePerms(cloudEmployee)[k]!==p[k]))throw new Error('雲端讀回的後台權限與設定不一致；視窗已保留');
     const sortedJobs=jobs=>[...(Array.isArray(jobs)?jobs:[])].map(p79AssignedJobTitle).filter(Boolean).sort();
@@ -1556,7 +1577,7 @@ async function saveCurrent(){
   }catch(e){alert('儲存失敗：'+(e.message||e))}
   finally{$('saveTopBtn').disabled=false;button.disabled=false;button.textContent=originalLabel||'儲存'}
 }
-async function p79HrVerifyEmploymentWrite(empId,status,date=''){
+async function p79HrVerifyEmploymentWrite(empId,status,date='',expectedReason){
   // Never reuse an earlier in-flight read or a local snapshot to certify a write.
   const key=String(empId||'').trim().toUpperCase();
   if(p79HrLoadPromise)await p79HrLoadPromise;
@@ -1566,7 +1587,7 @@ async function p79HrVerifyEmploymentWrite(empId,status,date=''){
     const data=await apiGet('hrGetEmployees',30000);
     const row=Array.isArray(data?.employees)?data.employees.find(e=>String(e.empId||'').trim().toUpperCase()===key):null;
     if(row&&normalizeEmploymentStatus(row.employmentStatus)===status&&p79HrEffectiveEmploymentStatus(row)===status&&
-       (status!=='resigned'||p79HrEmploymentDate(row.terminationDate)===p79HrEmploymentDate(date))){
+       (status!=='resigned'||(p79HrEmploymentDate(row.terminationDate)===p79HrEmploymentDate(date)&&(expectedReason===undefined||String(row.terminationReason||'').trim()===expectedReason)))){
       p79ApplyHrEmployeesPayload(data,false,'cloud');++p79HrSaveRevision;return;
     }
   }
@@ -1577,13 +1598,14 @@ async function resignCurrent(){if(!canHr('employment.edit'))return alert('沒有
   if(p79HrEffectiveEmploymentStatus(editing)==='resigned')return;
   const date=$('terminationDate').value||todayYmd();
   const last=$('lastWorkDate').value||date;
-  const reason=$('terminationReason').value.trim();
+  const selected=$('employmentStatus').value;
+  const reason=p79HrExitReason(Object.hasOwn(P79_HR_EXIT_TYPES,selected)?selected:'resigned',$('terminationReason').value);
   if(!confirm(`確定辦理 ${editing.name}（${editing.empId}）離職？\n\n離職日期：${date}\n最後工作日：${last}\n\n歷史考勤、請假、排班、效率資料都會保留；登入與新打卡會停止。`))return;
   try{
     const empId=editing.empId,name=editing.name;
     const result=await apiPost({action:'hrSetEmploymentStatus',empId,employmentStatus:'resigned',terminationDate:date,lastWorkDate:last,terminationReason:reason});
     if(result?.ok!==true)throw new Error(result?.error||'雲端未確認離職儲存');
-    await p79HrVerifyEmploymentWrite(empId,'resigned',date);
+    await p79HrVerifyEmploymentWrite(empId,'resigned',date,reason);
     editor.close();$('status').textContent=`✅ ${name} 已辦理離職，歷史資料完整保留`
   }catch(e){alert('辦理離職失敗：'+(e.message||e))}
 }
@@ -1880,7 +1902,7 @@ async function clearSessionLogs(){
 }
 
 async function exportEmployees() {
-  await window.p79EnsureXlsx();if(!canHr('people.export'))return alert('沒有匯出人員資料權限');if(typeof XLSX==='undefined')return alert('試算表 元件尚未載入');const rows=employees.slice().sort((a,b)=>p79HrCompareOrgPeople(a,b)).map(e=>{const p=normalizePerms(e),lb=e.leaveBalance||{};return{在職狀態:employmentLabel(e.employmentStatus),考勤號:e.attNo||'',工號:e.empId||'',姓名:e.name||'',總公司:p79HrOrgValue(e,'headquarters'),事業部:p79HrOrgValue(e,'divisions'),事業處:p79HrOrgValue(e,'offices'),單位:p79HrOrgValue(e,'sections'),職稱:e.jobTitle||e.deptDetail||'',電話:normalizePhone(e.phone)||'',到職日:e.startDate||'',報到日期:e.reportingDate||'',離職日期:e.terminationDate||'',最後工作日:e.lastWorkDate||'',離職原因備註:e.terminationReason||'',生日:e.birthday||'',特休剩餘:lb.remaining??'',角色:roleLabel(String(e.adminRole||'employee')),考勤權限:permLabel(p.attendance),工時統計權限:permLabel(p.workhours),請假權限:permLabel(p.leave),排班權限:permLabel(p.schedule),效率權限:permLabel(p.efficiency),人資權限:permLabel(p.hr),歷史資料權限:permLabel(p.history),系統設置權限:permLabel(settingsPermission(e)),裝置綁定:e.deviceBound?'已綁定':'未綁定',免綁手機打卡:e.allowPunchWithoutDeviceBinding?'是':'否'}});const wb=XLSX.utils.book_new();XLSX.utils.book_append_sheet(wb,XLSX.utils.json_to_sheet(rows),'人資主檔');XLSX.writeFile(wb,`人資主檔_${new Date().toISOString().slice(0,10)}.xlsx`)}
+  await window.p79EnsureXlsx();if(!canHr('people.export'))return alert('沒有匯出人員資料權限');if(typeof XLSX==='undefined')return alert('試算表 元件尚未載入');const rows=employees.slice().sort((a,b)=>p79HrCompareOrgPeople(a,b)).map(e=>{const p=normalizePerms(e),lb=e.leaveBalance||{};return{在職狀態:employmentLabel(p79HrEffectiveEmploymentStatus(e),e.terminationReason),考勤號:e.attNo||'',工號:e.empId||'',姓名:e.name||'',總公司:p79HrOrgValue(e,'headquarters'),事業部:p79HrOrgValue(e,'divisions'),事業處:p79HrOrgValue(e,'offices'),單位:p79HrOrgValue(e,'sections'),職稱:e.jobTitle||e.deptDetail||'',電話:normalizePhone(e.phone)||'',到職日:e.startDate||'',報到日期:e.reportingDate||'',離職日期:e.terminationDate||'',最後工作日:e.lastWorkDate||'',離職原因備註:e.terminationReason||'',生日:e.birthday||'',特休剩餘:lb.remaining??'',角色:roleLabel(String(e.adminRole||'employee')),考勤權限:permLabel(p.attendance),工時統計權限:permLabel(p.workhours),請假權限:permLabel(p.leave),排班權限:permLabel(p.schedule),效率權限:permLabel(p.efficiency),人資權限:permLabel(p.hr),歷史資料權限:permLabel(p.history),系統設置權限:permLabel(settingsPermission(e)),裝置綁定:e.deviceBound?'已綁定':'未綁定',免綁手機打卡:e.allowPunchWithoutDeviceBinding?'是':'否'}});const wb=XLSX.utils.book_new();XLSX.utils.book_append_sheet(wb,XLSX.utils.json_to_sheet(rows),'人資主檔');XLSX.writeFile(wb,`人資主檔_${new Date().toISOString().slice(0,10)}.xlsx`)}
 init();
 </script>
 
@@ -2074,7 +2096,7 @@ window.p79OvertimeContext={gasUrl:()=>GAS_URL,canEditRules:()=>String(session?.a
 #editor #leaveRemaining {font-weight:800;color:var(--hr-ink);}
 #editor #employmentStatus:has(option[value="active"]:checked) {color:#166534;background:#f0fdf4;border-color:#a7dcb7;font-weight:800;}
 #editor #employmentStatus:has(option[value="leave"]:checked) {color:#854d0e;background:#fffbeb;border-color:#eed18d;font-weight:800;}
-#editor #employmentStatus:has(option[value="resigned"]:checked) {color:#a32626;background:#fef2f2;border-color:#efb5b5;font-weight:800;}
+#editor #employmentStatus:has(option:is([value="resigned"],[value="voluntary"],[value="layoff"],[value="dismissal"],[value="retirement"],[value="contract_end"],[value="other_exit"]):checked) {color:#a32626;background:#fef2f2;border-color:#efb5b5;font-weight:800;}
 #editor #p79EditorLeavePermissionBox,#editor .hr-editor-security .field.wide {border:1px solid var(--hr-edge);border-radius:9px;padding:12px;background:var(--panel);}
 #editor #p79EditorLeavePermissionChecks>label {background:var(--hr-soft);border:1px solid var(--hr-edge);border-radius:8px;padding:6px 10px;margin:0;font-weight:650;}
 #editor #p79EditorLeavePermissionChecks input {width:16px;height:16px;min-height:0;padding:0;flex:0 0 auto;}
