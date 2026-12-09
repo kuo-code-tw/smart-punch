@@ -19,7 +19,11 @@ function create(io){
    try{stored=valid(await io.readBackup());}catch(_){}
    if(stored)known.add(stored);
    current=existing||stored||current||valid(io.generate());
-   known.add(current);loaded=true;saveSync();return current;
+   known.add(current);loaded=true;
+   // Boot is not a confirmed binding. Do not replace a retained cookie or
+   // local ID with another candidate until the authenticated master matches.
+   // Persisting a provisional ID here can destroy the only recoverable ID.
+   return current;
   })().finally(()=>{pending=null;});
   return pending;
  }
@@ -39,7 +43,7 @@ function create(io){
     if(stored)known.add(stored);
     return matchCloud(id);
    }catch(error){
-    if(attempt===1&&/timeout|blocked/i.test(String(error?.message||error)))throw Error('手機裝置備份尚未讀取完成，請重試打卡；未要求重新綁定');
+    if(attempt===1)throw Error('手機裝置備份尚未讀取完成，請重試打卡；未要求重新綁定');
    }
   }
   return false;
