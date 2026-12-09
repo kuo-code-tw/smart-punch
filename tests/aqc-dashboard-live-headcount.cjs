@@ -23,7 +23,7 @@ for(const name of ['currentOfficialJobTitle','p79AqcEmploymentState','p79AqcEmpl
 assert.equal(ctx.people().length,0,'Historical WORKING REPORT must not recreate current personnel roster');
 ctx.updateCurrentAqcHeadcount();
 assert.equal(node.textContent,'—','Before fresh HR validation stale count 37 must not be shown');
-assert.match(node.title,/正在讀取當月正式排班編組/);
+assert.match(node.title,/正在自動核對人資及當月正式排班員工名冊；不使用歷史作業紀錄推算/);
 ctx.systemEmployees=[
   ...Array.from({length:36},(_,i)=>({empId:'ACTIVE-'+i,name:'現職'+i,jobTitle:'AQC',employmentStatus:'active'})),
   {empId:'OLD',name:'已離職多年的舊員工',jobTitle:'AQC',employmentStatus:'resigned'}
@@ -43,7 +43,10 @@ const verifiedWrites=(html.match(/p79AqcHeadcountVerified=true;/g)||[]).length;
 const resets=(html.match(/p79AqcHeadcountVerified=false;/g)||[]).length;
 assert(verifiedWrites>=4,'Manual, group and two cloud HR refreshes must verify roster before display');
 assert(resets>=2,'Initial screen and fallback cloud snapshot must remain unverified');
-ctx.systemEmployees=[{empId:'UNKNOWN',name:'缺狀態',jobTitle:'AQC'}];ctx.p79AqcHeadcountVerified=true;ctx.updateCurrentAqcHeadcount();assert.equal(node.textContent,'—','unknown HR employment cannot be shown as confirmed headcount');
+ctx.systemEmployees=[{empId:'UNKNOWN',name:'缺狀態',jobTitle:'AQC'}];ctx.p79AqcHeadcountVerified=true;ctx.updateCurrentAqcHeadcount();assert.equal(node.textContent,'0+','unknown HR employment is excluded from the verified lower bound');
+assert.match(node.title,/另有 1 位在職狀態待核對，顯示已核對人數下限/);
+ctx.gcToken='synthetic-second-session';ctx.updateCurrentAqcHeadcount();
+assert.equal(node.textContent,'—','another session cannot reuse the verified HR roster');
 assert((html.match(/updateCurrentAqcHeadcount\(\);/g)||[]).length>=4,'Dashboard and background HR reads must refresh header');
 assert(!fn('people').includes('forEach(r=>'),'Historical working-report fallback must not return');
 for(const m of html.matchAll(/<script\b([^>]*)>([\s\S]*?)<\/script>/gi))if(!/\bsrc=|application\/ld\+json/.test(m[1]))new vm.Script(m[2]);
