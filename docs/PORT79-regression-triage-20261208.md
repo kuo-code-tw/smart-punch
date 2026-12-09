@@ -90,6 +90,13 @@
 - 最終完整回歸：Node.js v24.22.3，`tests/*.cjs` 每支由 Node 執行、6 個工作並行、每支 30 秒；654 支共 49.533 秒，514 通過、140 未通過。裝置快取測試 1.824 秒通過。與 `6d3ee5a` 逐支比對，4 支由未通過轉為通過，無新增未通過。
 - 待續：月休既有送出資料 `monthly-rest-existing-submissions-display.cjs` 缺少 `leaveOverlapQuotaState`，應補載實際共用函式後再核對原斷言；`schedule-rest-full-staff-audit.cjs` 的稽核斷言仍需核對。船舶逾時待收集舊版／現行基準各階段的耗時與當時的 CPU 負載。完整未通過清單見文末。
 
+- Nana 月休已送出資料（2026-12-09），提交 `4094c7937331ffa931c2bf570bde352ee4f5975e`。`node tests/monthly-rest-existing-submissions-display.cjs` 通過。直接載入正式模組的唯讀匯出，連同原有的 `leaveOverlapQuotaState` 和申報核對函式。保留已核對出勤、取消、歷史版本、颱風、重複編號及代班排除斷言。模擬畫面改動回傳資料後重新整理，已送出狀態仍在，原始班表及申報序列化內容相同；模擬網路與儲存寫入若被呼叫即失敗。
+- Nana 全員休假額度稽核（2026-12-09），提交 `3c79d2f9fd3fd88a0259b2b2a848d1436ecc76cb`。`node tests/schedule-rest-visible-full-audit.cjs` 通過。以 83 位合成人員、2 公司 × 2 單位 × 2 組別驗證稽核入口，8 種組合各預置一筆同日休假覆蓋缺額。逐人比對得到 83 人已查、75 人完整、8 人缺額、0 人受阻，名冊、原班表、後設資料皆未變動。保留單筆缺額、時段例休國與顯示一致斷言；範圍是測試帶入的全員名冊。
+- Nana 月休預排頁尾（2026-12-09），提交 `54b812c2d95e6fee715e314bd398c298e37ee6e7`。`node tests/monthly-rest-footer-plan-action.cjs` 通過。執行完整的現行按鈕回呼，驗證轉交預排儲存、忙碌時略過、保留勾選限制；進入正式申報分支會使測試失敗。
+- 船舶效能單獨追蹤：`timeout 30 node tests/vessel-speed.cjs` 單跑 24.787 秒通過，舊版／現行中位數 7,098.78／259.23 ms。6 工作並行的全量中 25.412 秒通過，舊版／現行中位數 7,733.22／211.68 ms。兩次皆使用 18,000 筆、600 艘、300 人，主檔查找 18,000／0 次。本輪未重現先前的偶發逾時，保留 30 秒及原效能斷言。
+- 完整回歸：Node.js v24.22.3，6 工作並行、每支 30 秒，654 支共 43.643 秒，517 通過、137 未通過。與 `33a2d64` 逐支比對，月休已送出、預排頁尾及船舶效能本輪通過，無新增失敗。跨範圍稽核是在原已通過腳本中擴大覆蓋。
+- 待續：`schedule-rest-full-staff-audit.cjs` 舊版腳本仍未通過（原預期 1 筆待更新，實際 0）；測試缺少目前配對依賴，且後段要求在受保護的 2026-10 自動儲存並假定一人缺班阻止整批。應分開驗證 10 月唯讀保護、可編輯月份略過不完整人員與正式申報保留。其餘 137 支列於文末。所有修正限測試與紀錄。
+
 ## 第一批已開始修復
 
 - 背景同步若拿不到雲端版本，只能顯示「版本待核對」並保留快取，不得顯示完成；單一系統下載也同樣適用。已重現並通過專項。有異動才抓明細的考勤續傳專項也通過。
@@ -336,7 +343,7 @@
 - [`personnel-trend-and-excel.cjs`](../tests/personnel-trend-and-excel.cjs)：型別／讀取錯誤；待排查
 
 
-## 本輪完整回歸尚未通過清單（140 支）
+## 本輪完整回歸尚未通過清單（137 支）
 
 - [`approved-leave-chart.cjs`](../tests/approved-leave-chart.cjs)
 - [`aqc-compact-overview.cjs`](../tests/aqc-compact-overview.cjs)
@@ -394,8 +401,6 @@
 - [`monthly-rest-cutoff-references.cjs`](../tests/monthly-rest-cutoff-references.cjs)
 - [`monthly-rest-daily-rows.cjs`](../tests/monthly-rest-daily-rows.cjs)
 - [`monthly-rest-eight-hour-guard.cjs`](../tests/monthly-rest-eight-hour-guard.cjs)
-- [`monthly-rest-existing-submissions-display.cjs`](../tests/monthly-rest-existing-submissions-display.cjs)
-- [`monthly-rest-footer-plan-action.cjs`](../tests/monthly-rest-footer-plan-action.cjs)
 - [`monthly-rest-forward-weekly.cjs`](../tests/monthly-rest-forward-weekly.cjs)
 - [`monthly-rest-fresh-unresolved-issues.cjs`](../tests/monthly-rest-fresh-unresolved-issues.cjs)
 - [`monthly-rest-local-first-preplan.cjs`](../tests/monthly-rest-local-first-preplan.cjs)
@@ -466,7 +471,6 @@
 - [`terminal-rod-overview.cjs`](../tests/terminal-rod-overview.cjs)
 - [`vessel-read-busy-chinese.cjs`](../tests/vessel-read-busy-chinese.cjs)
 - [`vessel-read-write-lane.cjs`](../tests/vessel-read-write-lane.cjs)
-- [`vessel-speed.cjs`](../tests/vessel-speed.cjs)
 - [`windows-cache-incremental-resume.cjs`](../tests/windows-cache-incremental-resume.cjs)
 - [`work-hours-official-report-guard.cjs`](../tests/work-hours-official-report-guard.cjs)
 - [`workhours-change-driven-update.cjs`](../tests/workhours-change-driven-update.cjs)
