@@ -13,6 +13,7 @@ async function verify({unavailable=false,shiftDuringRead=false,change=true,prior
  const emptyFuture='2027-01', newer=months.at(-1), catalog=priority?[...months,emptyFuture]:months;
  const checkpoints=new Map(fixture.map(data=>[key(data.month),{key:key(data.month),kind:'system',system:'attendance',displayScope:'scope',cacheEndpoint:endpoint,
   savedAt:Date.now(),data:{...data,checkpointSchema:3,readAt:Date.now(),masterSignature:JSON.stringify(employees),sourceRevision:'OLD'}}]));
+ const originalCheckpoints=new Map(checkpoints);
  const snapshots=[],reads=[],progress=[],applied=[];
  const old={cacheEndpoint:endpoint,displayScope:'scope',data:{fullDatabase:true,sourceRevision:'OLD',records:fixture.flatMap(p=>p.history),months,employees}};
  const live=Object.fromEntries(fixture.map(p=>[p.month,change&&(p.month===changed||priority&&p.month===newer)?{...p,history:[{id:p.month+'-new',timeStr:p.month+'-01 09:00'}]}:p]));
@@ -47,12 +48,15 @@ async function verify({unavailable=false,shiftDuringRead=false,change=true,prior
  vm.runInContext(canonical+'\n'+core,ctx);
  const result=await ctx.readAttendanceDatabase('attendance',(...args)=>progress.push(args),{checkOnly:true,resumeExisting:true});
  if(unavailable){
-  assert.equal(result.monthVersionsUnavailable,true);assert.equal(snapshots.length,0);assert.equal(applied.length,0);assert.deepEqual(reads,[]);return;
+  assert.equal(result.monthVersionsUnavailable,true);assert.equal(snapshots.length,0);assert.equal(applied.length,0);assert.deepEqual(reads,[]);assert.deepEqual(checkpoints,originalCheckpoints);return;
  }
  assert.equal(result.sourceRevision,'R2');
  assert.equal(result.records.length,22);assert.equal(snapshots.length,2);assert.equal(applied.length,1);
  const expectedMonths=priority?[newer,changed]:change?[changed]:[];
  assert.deepEqual(reads,expectedMonths.flatMap(m=>[['getAttendanceMonthData',m],['getAttendanceMainDirect',m]]));
+ for(const month of months.filter(m=>!expectedMonths.includes(m))){
+  assert.strictEqual(checkpoints.get(key(month)),originalCheckpoints.get(key(month)),'unchanged month checkpoint is reused without rewriting');
+ }
  assert.equal(versionReads,shiftDuringRead?2:1);
  const monthsRead=progress.filter(p=>p[3]==='month');
  assert.equal(monthsRead.length,expectedMonths.length);
