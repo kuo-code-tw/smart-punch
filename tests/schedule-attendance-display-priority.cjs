@@ -22,7 +22,8 @@ const env={
  p79ScheduleLeaveExportCode:()=> '年',scheduleLeaveTypeText:()=> '年',
  p79ScheduleSpecialNoPunchCode:()=>'',p79VisibleRestKind:()=> ''
 };
-const display=Function('env','with(env){'+source+';return p79ScheduleDisplayDay}')(env);
+const {displayDependencies}=require('./helpers/schedule-functions.cjs');
+const display=Function('env','with(env){'+displayDependencies(html)+'\n'+source+';return p79ScheduleDisplayDay}')(env);
 const context=(candidate)=>({
  automaticRestMeta:{},restBalance:{ledger:[]},
  attendanceEvidence:{complete:true,actualShifts:candidate?{'E1|2026-10-30':candidate}:{},actualWorkedMinutes:{'E1|2026-10-30':85}},
@@ -57,7 +58,9 @@ assert.equal(result.visibleCode,'早','verified 早 wins over the saved 中 shif
 assert.equal(result.attendanceRosterConflict,true);
 assert.equal(roster.E1['2026-10-30'],'中','preserve original saved middle shift for audit');
 assert(!html.includes("attendanceRosterConflict?'<span"),'do not put misleading 原排中 label inside the day cell');
-assert(html.includes("attendanceRosterConflict?'考勤與原排班不一致"),'retain conflict explanation in cell hover tooltip');
+const {productionFunction}=require('./helpers/schedule-functions.cjs');
+const title=Function(productionFunction(html,'p79ShortScheduleDayTitle')+';return p79ShortScheduleDayTitle')();
+assert.match(title(result),/原排：中.*考勤差異｜實際：早/s,'retain the saved/actual shift conflict explanation in the hover tooltip');
 console.log('PASS: verified 早/晚 shown; misleading 原排 label hidden; saved roster and protected leave intact');
 
 assert(html.includes('const actualDisplayOption=showMainShiftSelection&&!!actualShift&&shownShift===actualShift&&rosterShift!==actualShift;'));
