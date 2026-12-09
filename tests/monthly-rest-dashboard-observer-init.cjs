@@ -35,13 +35,25 @@ const nodes=new Map(
   '#mrAutoSupplementRows','#mrAuditSummary','#mrStatus','#mrSave','#mrSavePlans']
   .map(selector=>[selector,{selector}])
 );
-const sandbox={el:{},$:(_el,selector)=>nodes.get(selector),
+const sandbox={el:{selector:'modal'},originalDept:{selector:'#mrDept'},originalJob:{selector:'#mrJob'},$:(_el,selector)=>nodes.get(selector),
  MutationObserver:StrictBrowserMutationObserver,
  render:()=>{renders++;}};
 vm.createContext(sandbox);
 vm.runInContext(fragment,sandbox);
-assert.equal(seen.length,9,'all nine observers must install without throwing');
-for(const entry of seen){
+assert.equal(seen.length,12,'modal, filters and all nine original observers must install');
+const [modal,department,job,...contentObservers]=seen;
+assert.equal(modal.selector,'modal');
+assert.equal(modal.options.attributes,true);
+assert.deepEqual([...modal.options.attributeFilter],['data-preplan-locked']);
+assert.deepEqual([department.selector,job.selector],['#mrDept','#mrJob']);
+for(const filter of [department,job]){
+ assert.equal(filter.options.attributes,true);
+ assert.deepEqual([...filter.options.attributeFilter],['disabled']);
+ assert.equal(filter.options.childList,true);
+ assert.equal(filter.options.subtree,true);
+}
+assert.equal(contentObservers.length,9,'all nine original observers must install without throwing');
+for(const entry of contentObservers){
  const isButton=['#mrSave','#mrSavePlans'].includes(entry.selector);
  assert.equal(entry.options.childList,true);
  if(isButton){
@@ -56,6 +68,8 @@ seen.find(x=>x.selector==='#mrStatus').callback([]);
 seen.find(x=>x.selector==='#mrRows').callback([]);
 seen.find(x=>x.selector==='#mrAuditSummary').callback([]);
 assert.equal(renders,3,'loading/status and final data changes rerender KPIs');
+for(const entry of [modal,department,job]) entry.callback([]);
+assert.equal(renders,6,'filter and modal lock changes rerender KPIs');
 assert(src.includes("const originalState=text(el,'#mrStatus');"),'display true load/errors');
 assert(src.includes("const sourceLoaded=!!text(el,'#mrAuditSummary');"),'never invent zero when load is pending');
 assert(src.includes('render();\n}'), 'initial render is reached once observers are installed');
