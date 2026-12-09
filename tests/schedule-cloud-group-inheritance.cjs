@@ -39,7 +39,7 @@ const c={console,String,Object,Array,Set,Map,Date,Promise,URL,AbortController,
  scheduleRoleGroupOptions:{'2026-11':{}},
  cloneScheduleEmployee:e=>({...e}),scheduleEmployeeEligibleForMonth:()=>true,
  scheduleOrderNumber:x=>x??null,
- currentScheduleMonthKey:()=> '2026-11'
+ currentPort79SsoToken:()=> 'TOKEN-A',currentScheduleMonthKey:()=> '2026-11'
 };
 vm.createContext(c);
 vm.runInContext("let p79ScheduleGroupHistoryToken=''; const p79ScheduleGroupHistoryCache=new Map(); let p79ScheduleGroupHistoryUnverifiedMonth='';",c);
