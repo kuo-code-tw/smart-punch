@@ -10,8 +10,8 @@ function create(io){
  function saveSync(){if(!current)return;for(const write of [io.writeLocal,io.writeCookie])try{write(current)}catch(_){}}
  function get(){if(!current){readSync();if(!current)current=valid(io.generate());}return current;}
  function ready(){
-  if(loaded)return Promise.resolve(get());
   if(pending)return pending;
+  if(loaded)return Promise.resolve(get());
   readSync();
   const existing=[...known][0]||'';
   pending=(async()=>{
@@ -23,6 +23,27 @@ function create(io){
   })().finally(()=>{pending=null;});
   return pending;
  }
+ // An earlier boot may have timed out or another tab may have confirmed a
+ // device since boot. Re-read retained credentials before asking for rebind.
+ // Do not overwrite storage or adopt an arbitrary server-provided identifier.
+ async function recover(serverId){
+  const id=valid(serverId);
+  if(!id)return false;
+  await ready();
+  if(matchCloud(id))return true;
+  readSync();
+  if(matchCloud(id))return true;
+  for(let attempt=0;attempt<2;attempt++){
+   try{
+    const stored=valid(await io.readBackup());
+    if(stored)known.add(stored);
+    return matchCloud(id);
+   }catch(error){
+    if(attempt===1&&/timeout|blocked/i.test(String(error?.message||error)))throw Error('手機裝置備份尚未讀取完成，請重試打卡；未要求重新綁定');
+   }
+  }
+  return false;
+ }
  // Match only full random IDs independently held in this browser, not arbitrary cloud IDs.
  function matchCloud(serverId){
   const id=valid(serverId);
@@ -32,10 +53,15 @@ function create(io){
  async function confirm(serverId){
   if(!matchCloud(serverId))return false;
   const id=current;
-  try{await io.writeBackup(id);}catch(_){}
-  return true;
+  let backedUp=false;
+  for(let attempt=0;attempt<2;attempt++){
+   try{await io.writeBackup(id);backedUp=true;break;}catch(_){}
+  }
+  let retained=backedUp;
+  for(const read of [io.readLocal,io.readCookie])try{if(valid(read())===id)retained=true;}catch(_){}
+  return retained;
  }
- return {get,ready,matchCloud,confirm};
+ return {get,ready,matchCloud,recover,confirm};
 }
 function browserIO(){
  const dbOp=(write,value)=>new Promise((resolve,reject)=>{
