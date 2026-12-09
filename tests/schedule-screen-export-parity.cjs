@@ -22,10 +22,11 @@ for(let i=0;i<people.length;i++){
  if(i%7===5){monthData[id][date(25)]='颱';}
  for(let d=1;d<=31;d++)workState[id+'|'+date(d)]=d===23&&i%7!==0?'rest':d===25&&i%7!==5?'rest':'worked';
 }
-let exported=[],sheet=null,savedAs='';
+let exported=[],sheet=null,savedAs='',sheetNames=[];
 const X={
  utils:{
-  json_to_sheet:rows=>{
+  json_to_sheet:(rows,options)=>{
+   if(!options)return {rows};
    exported=rows;const ws={};
    for(let i=0;i<rows.length;i++)for(let d=1;d<=31;d++)
     ws[(i+1)+':'+(d+4)]={v:rows[i][String(d)]};
@@ -33,7 +34,8 @@ const X={
   },
   encode_cell:({r,c})=>r+':'+c,
   book_new:()=>({}),
-  book_append_sheet:(wb,ws)=>{sheet=ws;}
+  aoa_to_sheet:rows=>({rows}),
+  book_append_sheet:(wb,ws,name)=>{sheetNames.push(name);if(name===month+'職稱班表')sheet=ws;}
  },
  writeFile:(_,name)=>{savedAs=name;}
 };
@@ -76,9 +78,16 @@ const c={
  canManageSchedule:()=>false,scheduleCanEditNow:()=>false,
  p79RefreshRoleTabColors(){},p79ConnectRosterScroll(){}
 };
+Object.assign(c,{performance:require("node:perf_hooks").performance,p79ScheduleLeavePolicy:{ready:false},p79SpecialWorkTimes:{typhoon:{},election:{}},p79ScheduleRenderMetrics:{renders:0},approvedLeaveRecordsOnDate:()=>[]});
+Object.assign(c,{p79ScheduleSourceState:{month,kind:"official"},p79SpecialOvertimeRulesReady:true,p79SpecialOvertimeRows:[],p79ScheduleVerifyTransferTitles:async()=>"synthetic-roster",p79ScheduleTitleVerifiedAt:Date.UTC(2026,9,31),p79ScheduleHiddenJobTitles:new Set(),p79ScheduleGroupHistoryUnverifiedMonth:"",p79ScheduleTitleHidden:()=>false,alert:message=>assert.fail(message)});
 vm.createContext(c);
+const {productionFunction,displayDependencies,quotaDependencies}=require('./helpers/schedule-functions.cjs');
+vm.runInContext(fs.readFileSync('attendance/v6-engine.js','utf8'),c);
+c.P79AttendanceV6=c.window.P79AttendanceV6;
+vm.runInContext(productionFunction(html,'p79DirectAttendanceTimestamp'),c);
+vm.runInContext(displayDependencies(html)+'\n'+quotaDependencies(fs.readFileSync('assets/port79-rest-allocation.js','utf8')),c);
 for(const n of ['p79ScheduleHasVerifiedPunch','p79ConfirmedOvertimeReport','p79ConfirmedRestOvertime','p79VisibleRestKind','p79ScheduleDisplayContext','p79ScheduleDisplayDay',
- 'p79ScheduleRestCountCells','p79ScheduleExportDay'])vm.runInContext(extract(n),c);
+ 'p79SpecialDayLate','p79ShortScheduleDayTitle','p79ScheduleSpecialSummaryColumns','p79ScheduleElectionSummaryDates','p79ScheduleRestLeaveDates','p79ScheduleRestCountCells','p79ScheduleExportDay','p79BuildOfficialScheduleExport','p79ScheduleExportGroups','p79ScheduleOvertimeExportRows_'])vm.runInContext(extract(n),c);
 const renderStart=html.indexOf('    function renderRoleScheduleView()');
 const renderEnd=html.indexOf('\n    function p79SetScheduleSaving(',renderStart);
 assert(renderStart>0&&renderEnd>renderStart);
@@ -94,7 +103,8 @@ assert.equal(matched.length,83,'renderer must draw every person in the same scop
 (async()=>{
  await c.exportScheduleToExcel();
  assert.equal(exported.length,83,'export should include all 83 people, not only visible group');
- assert.equal(savedAs,'2026-10_全部職稱_排班表.xlsx');
+ assert.equal(savedAs,'2026-10_全部職稱_排班加班核對表.xlsx');
+ assert.deepEqual(sheetNames,['2026-10職稱班表','加班申報明細','個人加班小計','資料來源與核對說明']);
  const mismatches=[];
  let compared=0,comments=0;
  for(const tr of matched){
