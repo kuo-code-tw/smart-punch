@@ -924,6 +924,130 @@ async function refreshImportedVessels(){
   if(!valid())return;showVessels(report);statusText('p79DashShipSource','已讀取最新雲端船舶資料｜依所選月份與實際完工時間排序');
  }catch(error){if(valid())statusText('p79DashShipSource','最新船舶更新未完成，保留上次顯示：'+String(error.message||error));}
 }
+
+let homeOvertimeConfig={},homeOvertimePeople=[],homeOvertimeOpening=false;
+function homeOvertimeToken(){return root.sessionStorage.getItem('port79_user_token')||root.sessionStorage.getItem('port79_admin_token')||''}
+function homeOvertimeGas(){const url=String(root.sessionStorage.getItem('port79_gas_url')||'').trim();if(!/^https:\/\/script\.google\.com\/macros\/s\/[\w-]+\/exec$/.test(url))throw Error('資料服務網址尚未驗證');return url}
+function homeOvertimeAllowed(){const s=session(),role=String(s?.adminRole||s?.role||'').toLowerCase();return !!s&&!s.punchOnly&&$('systems')?.classList.contains('show')&&(role==='superadmin'||role==='admin'&&s.systemPermissions?.schedule==='manage')}
+function homeOvertimeClientId(){let id=root.sessionStorage.getItem('port79_schedule_client_id');if(!id){id=root.crypto.randomUUID();root.sessionStorage.setItem('port79_schedule_client_id',id)}return id}
+async function loadHomeOvertimeModule(name,ready){
+ if(ready())return;
+ await new Promise((resolve,reject)=>{const script=root.document.createElement('script');script.src='./assets/'+name+'.js?v=20261209-home-overtime-v1';script.onload=resolve;script.onerror=()=>{script.remove();reject(Error('申報模組載入失敗：'+name))};root.document.head.appendChild(script)});
+ if(!ready())throw Error('申報模組未就緒：'+name);
+}
+async function refreshHomeOvertimePeople(){
+ const token=homeOvertimeToken(),account=String(session()?.empId||'');
+ if(!homeOvertimeAllowed()||!token)throw Error('沒有排班管理權限');
+ const data=await requestHomeCurrentSchedule(taipeiDay().slice(0,7),token,30000);
+ if(!homeOvertimeAllowed()||token!==homeOvertimeToken()||account!==String(session()?.empId||''))throw Error('登入或權限已變更');
+ const people=new Map();
+ for(const row of [...(data.schedules||[]),...(data.employees||[])]){
+  const empId=String(row.empId||row.id||'').trim();
+  if(!empId)continue;
+  const previous=people.get(empId)||{};
+  people.set(empId,{...previous,...row,empId,name:row.name||row.empName||previous.name||'',dept:row.dept||previous.dept||''});
+ }
+ homeOvertimePeople=[...people.values()].filter(row=>row.name);
+ if(!homeOvertimePeople.length)throw Error('正式人員名單未取得，請重新開啟');
+}
+async function openHomeOvertime(){
+ if(homeOvertimeOpening||!homeOvertimeAllowed())return;
+ const button=$('p79HomeOvertimeReport'),hint=$('p79HomeOvertimeReportHint');
+ homeOvertimeOpening=true;if(button)button.disabled=true;if(hint)hint.textContent='載入申報功能…';
+ try{
+  await loadHomeOvertimeModule('port79-official-calendar',()=>!!root.P79OfficialCalendar);
+  await loadHomeOvertimeModule('port79-special-overtime',()=>!!root.P79SpecialOvertime);
+  await loadHomeOvertimeModule('port79-overtime-report',()=>!!root.P79Overtime?.openReport);
+  if(!homeOvertimeAllowed())throw Error('沒有申報權限');
+  homeOvertimePeople=[];homeOvertimeConfig={};
+  root.p79OvertimeContext={config:()=>homeOvertimeConfig,gasUrl:homeOvertimeGas,token:homeOvertimeToken,employees:()=>homeOvertimePeople,refreshAccess:refreshHomeOvertimePeople,canReport:homeOvertimeAllowed,saveReport:saveHomeOvertimeDraft,canEditRules:()=>false,persistConfig:()=>{}};
+  await root.P79Overtime.openReport();
+  if(hint)hint.textContent='點擊直接申報 ›';
+ }catch(error){if(hint)hint.textContent='開啟失敗，點擊重試 ›';root.alert(String(error?.message||error))}
+ finally{homeOvertimeOpening=false;if(button)button.disabled=!homeOvertimeAllowed();}
+}
+async function refreshHomeOvertimeAfterSave(){
+ const ym=month(),token=homeOvertimeToken(),account=String(session()?.empId||''),epoch=++overtimeRefreshEpoch;
+ const valid=()=>epoch===overtimeRefreshEpoch&&month()===ym&&token===homeOvertimeToken()&&account===String(session()?.empId||'')&&homeOvertimeAllowed();
+ statusText('p79HomeOvertimeReportHint','已儲存，更新統計中…');
+ try{
+  const data=await requestHomeOvertimeSchedule(ym,token,true,45000);
+  if(!valid())return;
+  if(data.p79HomeScheduleSource==='history-fallback')throw Error('即時班表未完成核對');
+  showOvertime(analyzeOvertime(data,ym));
+  statusText('p79HomeOvertimeReportHint','已儲存，點擊繼續申報 ›');
+ }catch(error){if(valid())statusText('p79HomeOvertimeReportHint','已儲存，統計待更新 ›');}
+}
+
+function p79DirectAttendanceTimestamp(record){
+ const raw=String(record?.timeStr||'').trim();
+ if(/[zZ]$|[+-]\d{2}:?\d{2}$/.test(raw))return Date.parse(raw);
+ const m=raw.match(/^(\d{4})[\/-](\d{1,2})[\/-](\d{1,2})[ T](\d{1,2}):(\d{2})(?::(\d{2}))?$/);
+ if(m)return Date.parse(m[1]+'-'+m[2].padStart(2,'0')+'-'+m[3].padStart(2,'0')+'T'+m[4].padStart(2,'0')+':'+m[5]+':'+(m[6]||'00')+'+08:00');
+ return Date.parse(root.P79AttendanceV6.normalizeTime(raw).replaceAll('/','-').replace(' ','T')+'+08:00');
+}
+async function saveHomeOvertimeDraft(draft){
+ const token=homeOvertimeToken();if(!token||!homeOvertimeAllowed())throw Error('沒有申報權限');
+ const account=String(session()?.empId||'');
+ if((draft.overtimeDate&&draft.overtimeDate!==draft.date)||(draft.coverDate&&draft.coverDate!==draft.date))throw Error('跨日歸屬申報需由原工時申報功能核對，首頁未送出資料。');
+ const month=draft.date.slice(0,7),url=homeOvertimeGas();
+ const read=async (action,label)=>{
+  for(let attempt=1;attempt<=2;attempt++){
+   const ctl=new AbortController(),timer=setTimeout(()=>ctl.abort(),45000);
+   try{
+    const response=await fetch(url+'?action='+action+'&month='+month+'&empId='+encodeURIComponent(draft.empId)+'&date='+encodeURIComponent(draft.date)+'&leaveHandoffId='+encodeURIComponent(draft.leaveHandoffId||'')+'&gcToken='+encodeURIComponent(token)+'&token='+encodeURIComponent(token)+'&_='+Date.now(),{cache:'no-store',signal:ctl.signal});
+    const data=await response.json();if(!response.ok||data.ok!==true)throw Error(label+'：'+(data.error||'雲端回應失敗'));return data;
+   }catch(error){
+    const transport=error?.name==='AbortError'||error instanceof TypeError||/Failed to fetch|NetworkError/i.test(error?.message||'');
+    if(!transport)throw error;
+    if(attempt===2)throw Error(label+'連線失敗或逾時，尚未送出加班；已保留內容，請再次按儲存。');
+   }finally{clearTimeout(timer)}
+  }
+ };
+ const prepared=root.P79Overtime.takeSaveContext?.(draft);
+ const cloud=prepared||await read('getOvertimeReportContext','出勤與班表核對'),attendance=cloud;
+ const employeeId=String(draft.empId).trim().toUpperCase();
+ const raw=(attendance.records||[]).filter(record=>String(record.empId||'').trim().toUpperCase()===employeeId);
+ const pairs=root.P79Overtime.reportAttendancePairs?root.P79Overtime.reportAttendancePairs(raw,employeeId,draft.date,draft.rule,root.P79AttendanceV6.buildShifts):root.P79AttendanceV6.buildShifts(raw).filter(row=>row.clockIn&&row.clockOut).map(row=>({row,start:p79DirectAttendanceTimestamp(row.clockIn),end:p79DirectAttendanceTimestamp(row.clockOut)})).filter(pair=>root.P79Overtime.overtimeMinutes(pair.start,pair.end,draft.date,{overtimeReport:draft.rule})>0);
+ const today=new Intl.DateTimeFormat('sv-SE',{timeZone:'Asia/Taipei'}).format(new Date()),planned=!pairs.length&&draft.date>=today;
+ if(!pairs.length&&!planned)throw Error('過去日期須有包含所選時段的完整出勤；未生成實際加班');
+ if(pairs.length>1)throw Error('所選時段有多組出勤配對，請先在出勤表核對');
+ const previous=cloud.schedules?.find(row=>String(row.empId).trim().toUpperCase()===employeeId)?.schedule?.__meta?.[draft.date]?.overtimeReport;
+ const roster=cloud.schedules?.find(row=>String(row.empId).trim().toUpperCase()===employeeId)?.schedule||{},dayMeta=roster.__meta?.[draft.date]||{},normal=dayMeta.reportOriginalShift??dayMeta.overtimeOriginalShift??roster[draft.date];
+ const rule=[draft.rule.category,draft.rule.code,draft.rule.declaredHours,draft.rule.convertedHours??'',draft.rule.normalStart||'',draft.rule.normalEnd||'',draft.rule.overtimeStart,draft.rule.overtimeEnd,draft.rule.position||'full',draft.rule.typeName||''];
+ const activeRules=root.P79Overtime.activeReportRows(homeOvertimeConfig.overtimeConversionRowsV1||[],homeOvertimeConfig);
+ const segments=pairs.length===1?root.P79Overtime.specialSplit(pairs[0].start,pairs[0].end,draft.date,activeRules):[];
+ const isSame=(r,part)=>r?.category===part.row[0]&&r.code===part.row[1];
+ const appendSpecial=!!(previous?.id&&!previous.planned&&!draft.preventReplace&&segments.length===2&&
+   previous.attendanceInId===pairs[0].row.clockIn.id&&previous.attendanceOutId===pairs[0].row.clockOut.id&&
+   ![previous,...(dayMeta.overtimeReports||[])].some(r=>r?.category===draft.rule.category&&r.code===draft.rule.code)&&
+   segments.some(part=>isSame(previous,part))&&segments.some(part=>isSame(draft.rule,part)));
+ const orphanId=cloud.capabilities?.deletedLeaveOrphanPlanV1===true&&String(cloud.empId||'').trim().toUpperCase()===employeeId&&String(cloud.date||'')===String(draft.date)&&!!cloud.revision&&!draft.preventReplace&&!draft.editPlannedOnly&&!draft.plannedReview&&previous?.planned===true&&previous?.id&&String(previous.id)!==String(draft.id)&&String(cloud.orphanPlannedReportId||'')===String(previous.id)?String(previous.id):'';
+ if(previous?.id&&String(previous.id)!==String(draft.id)&&!orphanId&&!appendSpecial){
+  if(previous.planned===true&&previous.leaveId&&cloud.capabilities?.deletedLeaveOrphanPlanV1!==true)throw Error('此人當日有請假代班預排；正式後端尚未支援已刪請假核對，未覆蓋原紀錄。');
+  if(previous.planned===true)throw Error('此人當日有未解除的加班預排，原紀錄仍有效或無法確認已失效，請核對原紀錄，避免覆蓋。');
+  throw Error('此人當日已有申報或預排，請開啟原紀錄處理，避免覆蓋。');
+ }
+ if(draft.preventReplace&&String(previous?.id||'')!==String(draft.id))throw Error('原申報已變更或不存在，請重新讀取核對。');
+ if(!planned){
+  const issue=root.P79Overtime.ruleAttendanceIssue(pairs[0].start,pairs[0].end,draft.date,rule,roster);
+  if(issue)throw Error(root.P79Overtime.reportAttendanceIssueDetail?.(issue,pairs[0].start,pairs[0].end,draft.date,draft.rule)||issue);
+ }
+
+ const body={scheduleClientId:homeOvertimeClientId(),action:'saveOvertimeReportDirect',token,gcToken:token,id:draft.id,empId:draft.empId,date:draft.date,category:draft.rule.category,code:draft.rule.code,typeName:draft.rule.typeName,forEmpId:draft.forEmpId||'',leaveHandoffId:draft.leaveHandoffId||'',note:draft.note||'',expectedRevision:cloud.revision,replaceReportId:orphanId||appendSpecial?'':previous?.id||'',orphanPlannedReportId:orphanId,planned,attendanceInId:pairs[0]?.row.clockIn.id||'',attendanceOutId:pairs[0]?.row.clockOut.id||''};
+ if(!cloud.revision)throw Error('正式資料版本未確認，未送出加班');
+ if(!homeOvertimeAllowed()||homeOvertimeToken()!==token||homeOvertimeGas()!==url||String(session()?.empId||'')!==account)throw Error('登入或權限已變更，未送出加班');
+ const ctl=new AbortController(),timer=setTimeout(()=>ctl.abort(),45000);
+ try{
+  const response=await fetch(url,{method:'POST',headers:{'Content-Type':'text/plain;charset=utf-8'},body:JSON.stringify(body),signal:ctl.signal});const result=await response.json();
+  if(!response.ok||result.ok!==true||result.directOvertimeSaved!==true||result.id!==draft.id)throw Error(result.error||'加班寫入尚未確認');
+  root.P79Overtime.verifySavedReport(draft,result);
+  // The write is confirmed; a slow display refresh must not become a failed save.
+  // Shared dialog emits the confirmed-save event; the homepage refreshes only overtime.
+  return result;
+ }catch(error){if(error?.name==='AbortError'||error instanceof TypeError||/Failed to fetch|NetworkError/i.test(error?.message||''))throw Error('加班寫入結果尚未確認；已保留內容，請再次按儲存核對，同一筆申報不會重複新增。');throw error;}finally{clearTimeout(timer)}
+}
+
 function onHomeVesselImportComplete(event){if(event?.detail?.kinds?.includes('vessel'))void refreshImportedVessels();}
 // Only retry transient read failures; never retry authorization or invalid data.
 async function retryHomeRead(read,valid){
@@ -1146,6 +1270,7 @@ async function load(forceCloud=false){
  }finally{loading=false;if(button)button.disabled=false;if(month()!==ym&&$('systems')?.classList.contains('show')){loadedKey='';root.setTimeout(()=>load(false).catch(()=>{}),0);}}
 }
 function showWhenAdmin(){
+ const reportButton=$('p79HomeOvertimeReport');if(reportButton){reportButton.disabled=!homeOvertimeAllowed()||homeOvertimeOpening;reportButton.title=homeOvertimeAllowed()?'在首頁直接申報加班':'需要排班管理權限';}
  const el=$('systems'),s=session(),role=String(s?.adminRole||s?.role||'').toLowerCase();
  const allow=el?.classList.contains('show')&&['admin','superadmin'].includes(role)&&!s?.punchOnly;
  if(!allow){if(sessionStamp||loadedKey){sessionStamp='';loadedKey='';reset();}return;}
@@ -1181,6 +1306,8 @@ function init(){
   // A slow full-month rest audit must never blank the operator's table.
   return {attendance,schedule,leaveData,resolveRestEvidence:()=>verifiedHomeRestEvidence(schedule,ym,token),month:ym};
  });
+ $('p79HomeOvertimeReport')?.addEventListener('click',openHomeOvertime);
+ root.addEventListener?.('p79-overtime-report-saved',()=>{void refreshHomeOvertimeAfterSave();});
  root.addEventListener?.('p79-home-import-complete',onHomeVesselImportComplete);
  root.addEventListener?.('pageshow',event=>{if(event.persisted)void refreshImportedVessels();});
  ensurePendingReview();
