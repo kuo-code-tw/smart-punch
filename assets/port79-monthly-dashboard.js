@@ -139,7 +139,7 @@ function shipScheduleRows(masters,today=taipeiDay()){
  return rows;
 }
 // A month snapshot cannot certify the full efficiency audit.
-function homeVesselWarning(master,recordsById,versionView){
+function homeVesselWarning(master,recordsById,versionView,workingReportAudit){
  const errors=[],pending=[];
  const status=String(master?.status||'').trim(),reason=String(master?.reviewReason||'').trim();
  if(/^(?:異常|錯誤|error|abnormal|mismatch)$/i.test(status)||/待審|待核|待確認|pending|review/i.test(status))
@@ -168,9 +168,16 @@ function homeVesselWarning(master,recordsById,versionView){
    directMatch=!!(check?.ok&&simple&&hcKnown&&Math.abs(sum-moves)<=0.01&&Math.abs(hc-hatches)<=0.01);
   }
  }
+ if(workingReportAudit?.status==='mismatch'){
+  const diff=workingReportAudit.diff;
+  if(Number.isFinite(diff)&&Math.abs(diff)>0.01)errors.push('司機櫃數差 '+(diff>0?'+':'')+diff+'（WR '+workingReportAudit.containers+'／WS '+workingReportAudit.moves+'）');
+  for(const reason of workingReportAudit.reasons||[])if(!/^櫃數差額/.test(reason))errors.push(reason);
+ }else if(workingReportAudit?.status==='pending'){
+  pending.push(...(workingReportAudit.reasons||[]));
+ }
  const audit=master?.bundleAudit||master?.workingSheetSource?.bundleAudit;
  if(!directMatch&&(audit?.ok===false||audit?.status==='pending-review'))pending.push('歷史匯入 Bundle 曾待核對；以目前正式船舶資料為準');
- return {warningLevel:errors.length?'error':'',warningReasons:[...new Set(errors)],reviewReasons:[...new Set(pending)],homeAuditComplete:directMatch};
+ return {warningLevel:errors.length?'error':'',warningReasons:[...new Set(errors)],reviewReasons:[...new Set(pending)],homeAuditComplete:workingReportAudit?.status==='match'||directMatch};
 }
 function analyzeVessels(data){
  if(!data||!Array.isArray(data.shipMasters))throw Error('船舶月份資料不完整');
@@ -181,6 +188,8 @@ function analyzeVessels(data){
  const excluded=new Set(active?.excludedWorkingNos||[]);
  const details=(Array.isArray(data.records)?data.records:[]).filter(r=>
   !excluded.has(String(r?.workingNo||'').trim().toUpperCase()));
+ const homeAnalytics=root.P79HomeAnalytics||
+  (typeof module==='object'&&module.exports&&typeof require==='function'?require('./port79-home-analytics.js'):null);
  const recordsById=new Map();
  for(const row of details){const key=String(row?.id??'').trim();if(!key)continue;recordsById.set(key,recordsById.has(key)?null:row);}
  let totalMoves=0,validMoves=0,containers=0,validContainers=0,weight=0,weighted=0,rateSum=0,rateCount=0;
@@ -200,7 +209,7 @@ function analyzeVessels(data){
    workingNo:String(m.workingNo||''),voyage:String(first(m,['voyageE','voyageI','voyage'])||''),
    // 與正式船舶管理系統的「碼頭」欄位一致，不推測缺失的靠泊資料。
    wharf:String(first(m,['wharf','berth','berthNo','terminal','pier'])??first(m.workingSheetSource,['wharf','berth','berthNo','terminal','pier'])??'').trim(),
-   moves,containers:boxes,rate,completedAt,completionDate,importedAt:importTimestamp(m),deleted:m.deleted===true||m.isDeleted===true||!!m.deletedAt,date:attendanceDate({date:first(m,['_cloudLastDate','lastDate','endDate','finishTime'])}),hours:null,status:String(m.status||''),...homeVesselWarning(m,recordsById,versionView)};
+   moves,containers:boxes,rate,completedAt,completionDate,importedAt:importTimestamp(m),deleted:m.deleted===true||m.isDeleted===true||!!m.deletedAt,date:attendanceDate({date:first(m,['_cloudLastDate','lastDate','endDate','finishTime'])}),hours:null,status:String(m.status||''),...homeVesselWarning(m,recordsById,versionView,homeAnalytics?.vesselWorkingReportAudit?.(m,masters,details,String(data.month||completionDate||'').slice(0,7)))};
  });
  vessels.sort((a,b)=>(b.moves??-1)-(a.moves??-1));
  const people=new Map(),jobHours=new Map();let workHours=0,timedRows=0;
