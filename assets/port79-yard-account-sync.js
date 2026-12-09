@@ -9,14 +9,24 @@ function credentials(){
 }
 async function sync(account,rows){
  const {base,token}=credentials();
- const result=await g.fetch(base,{
+ const options={
   method:'POST',
   headers:{'Content-Type':'text/plain;charset=UTF-8'},
-  body:JSON.stringify({action:rows?'yardAccountWrite':'yardAccountRead',token,account,rows}),
-  signal:AbortSignal.timeout(30000)
- });
- if(!result.ok)throw Error('儲量服務回傳 HTTP '+result.status);
- const data=await result.json();
+  body:JSON.stringify({action:rows?'yardAccountWrite':'yardAccountRead',token,account,rows})
+ };
+ // Older Safari supports AbortController but not AbortSignal.timeout.
+ const controller=typeof g.AbortController==='function'?new g.AbortController():null;
+ if(controller)options.signal=controller.signal;
+ let timer;
+ let data;
+ try{
+  data=await Promise.race([
+   (async()=>{const result=await g.fetch(base,options);
+    if(!result.ok)throw Error('儲量服務回傳 HTTP '+result.status);
+    return result.json();})(),
+   new Promise((_,reject)=>{timer=g.setTimeout(()=>{controller?.abort();reject(Error('雲端儲量讀取逾時'));},30000);})
+  ]);
+ }finally{g.clearTimeout(timer);}
  if(credentials().token!==token)throw Error('登入已變更，已停止顯示儲量');
  if(data?.ok!==true||data?.version!==1||!Array.isArray(data.rows))throw Error(data?.error||'正式儲量同步尚未啟用');
  return data.rows;
@@ -24,7 +34,8 @@ async function sync(account,rows){
 // Daily histories belong in IndexedDB, not the origin's small Web Storage quota.
 const prefix='p79_yard_private_v1_';
 function legacy(account){
- const raw=g.localStorage.getItem(prefix+account);
+ let raw=null;
+ try{raw=g.localStorage.getItem(prefix+account);}catch(_){}
  return {raw,data:raw===null?null:JSON.parse(raw)};
 }
 function db(){
