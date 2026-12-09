@@ -24,7 +24,7 @@ const plain=x=>JSON.parse(JSON.stringify(x));
 function test(name,f){f();passed++;results.push({name,ok:true});console.log('PASS '+name)}
 function fixture(masters,records,roster=[],options={}){for(const c of [a,b])Object.assign(c,{shipMasters:structuredClone(masters),records:structuredClone(records),roster:structuredClone(roster),month:'',year:'2026',range:null,lookupCalls:0,...options})}
 function equalCanon(){assert.deepEqual(plain(b.canonicalOperationalRecords(b.records)),plain(a.canonicalOperationalRecords(a.records)))}
-function equalSummary(){
+function equalSummary(measuredLegacy){
   const actual=plain(b.summaryRows());
   assert.deepEqual(actual,plain(b.summaryRows()),'Monthly summary must stay deterministic under repeated reads');
   // The 2026 correction intentionally changes the old rule: previously one row could
@@ -36,13 +36,21 @@ function equalSummary(){
     if(b.month)return String(r.workDate||'').startsWith(b.month);
     return !b.year||String(r.workDate||'').startsWith(b.year);
   }));
-  const unequivocal=rows.every(r=>{
-    const matches=new Set();
-    for(const [i,p] of b.roster.entries()){
-      if(p.empId===String(r.empId||'') || b.normalizePersonName(p.name)===b.normalizePersonName(r.name))matches.add(i);
-    }
-    return matches.size===1;
-  });
+  // Index roster positions, not employee IDs: duplicate people and names
+  // retain the exact OR-match cardinality of the original test oracle.
+  const byId=new Map(),byName=new Map();
+  const add=(map,key,index)=>{
+    if(!map.has(key))map.set(key,[]);
+    map.get(key).push(index);
+  };
+  for(const [index,person] of b.roster.entries()){
+    add(byId,person.empId,index);
+    add(byName,b.normalizePersonName(person.name),index);
+  }
+  const unequivocal=rows.every(row=>new Set([
+    ...(byId.get(String(row.empId||''))||[]),
+    ...(byName.get(b.normalizePersonName(row.name))||[])
+  ]).size===1);
   const completionIndex=b.shipCompletionIndex(b.shipMasters);
   const sameMonthScope=rows.every(r=>{
     if(b.range)return true;
@@ -55,7 +63,7 @@ function equalSummary(){
     const finish=completionIndex.get(String(r.workingNo||''))?.month||String(r.workDate||'').slice(0,7);
     return finish===String(r.workDate||'').slice(0,7);
   });
-  if(unequivocal&&sameMonthScope&&datesAligned)assert.deepEqual(actual,plain(a.summaryRows()),'Same-completion-month unambiguous records preserve original totals');
+  if(unequivocal&&sameMonthScope&&datesAligned)assert.deepEqual(actual,(measuredLegacy??plain(a.summaryRows())),'Same-completion-month unambiguous records preserve original totals');
   else assert(actual.every(x=>Number.isFinite(x.containers)&&Number.isFinite(x.totalHours)&&Number.isFinite(x.efficiency)),
     'Ambiguous or historical cases must remain finite and nonduplicated in rendered rows');
 }
@@ -76,8 +84,14 @@ test('all vessel and portal inline scripts parse',()=>{let count=0;for(const fil
 const bigMasters=Array.from({length:600},(_,i)=>({workingNo:String(5260000+i),vessel:'VESSEL '+i}));
 const roster=Array.from({length:300},(_,i)=>({empId:'E'+i,name:'員工'+i}));
 const rows=Array.from({length:18000},(_,i)=>row('R'+i,{workingNo:bigMasters[i%600].workingNo,empId:'E'+(i%300),name:'員工'+(i%300),workDate:'2026-10-'+String(1+Math.floor(i/600)).padStart(2,'0'),startTime:'08:00',endTime:'16:00'}));
-fixture(bigMasters,rows,roster);equalSummary();
-function bench(c){const times=[];c.lookupCalls=0;let result;for(let i=0;i<3;i++){const start=performance.now();result=plain(c.summaryRows());times.push(performance.now()-start)}return{medianMs:+times.sort((x,y)=>x-y)[1].toFixed(2),masterLookups:c.lookupCalls/3,rows:result.length}}
-const old=bench(a),optimized=bench(b);assert.equal(optimized.masterLookups,0);assert.equal(old.masterLookups,18000);
+fixture(bigMasters,rows,roster);
+function bench(c){const times=[];c.lookupCalls=0;let result;for(let i=0;i<3;i++){const start=performance.now();result=plain(c.summaryRows());times.push(performance.now()-start)}return{result,medianMs:+times.sort((x,y)=>x-y)[1].toFixed(2),masterLookups:c.lookupCalls/3,rows:result.length}}
+// Reuse a measured legacy result for large-fixture parity. An extra legacy
+// pass repeats the same expensive scan outside the three benchmark samples.
+const {result:legacySummary,...old}=bench(a);
+const {result:optimizedSummary,...optimized}=bench(b);
+equalSummary(legacySummary);
+assert.deepEqual(optimizedSummary,plain(b.summaryRows()),'benchmarked summary matches the production parity result');
+assert.equal(optimized.masterLookups,0);assert.equal(old.masterLookups,18000);
 const report={scope:'Synthetic Node differential tests; no Google writes, real browser CPU measurement or cloud save verification',passed,failed:0,results,benchmark:{records:rows.length,ships:600,people:300,baseline:old,optimized,speedup:+(old.medianMs/optimized.medianMs).toFixed(2)}};
 fs.writeFileSync(path.join(__dirname,'vessel-speed-results.json'),JSON.stringify(report,null,2));console.log(JSON.stringify(report.benchmark));
