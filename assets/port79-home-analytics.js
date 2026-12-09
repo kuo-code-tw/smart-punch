@@ -393,6 +393,188 @@ function effectiveBundleRecord(r){
     bundleInfo:[]
   };
 }
+
+ // Homepage read-only WR/WS audit. Scope and de-duplication follow vessel operations.
+function vesselWorkingReportAudit(master,masters,allRows,month){
+ const PERSON_NAME_ALIAS_GROUPS=[['張嘉誠','張家誠']];
+ const round=(v,n=2)=>Number.isFinite(v)?Number(v.toFixed(n)):0;
+ function normalizePersonName(v){
+  let name=String(v||'')
+    .replace(/[（(]\s*AQC\s*[)）]/gi,'')
+    .replace(/\s+/g,'')
+    .trim();
+
+  // 工作報表 / 月效率資料曾出現同一人不同用字：
+  // 張嘉誠 <-> 張家誠。
+  // 只針對明確已知的別名做合併，不做模糊猜測，避免誤配其他員工。
+  for(const group of PERSON_NAME_ALIAS_GROUPS){
+    if(group.includes(name))return group[0];
+  }
+
+  return name;
+}
+ function displayPersonName(v){
+  return String(v||'')
+    .replace(/\s*[（(]\s*(?:AQC|ARMG|F\s*\/\s*L|FL|GC|QC|RTG|RMG|領班|指揮手)\s*[）)]\s*/g,'')
+    .trim();
+}
+ function normalizeAqcNo(v){
+  const s=String(v||'').trim().toUpperCase().replace(/\s+/g,'');
+  const m=s.match(/(?:GC|AQC)?0*(\d{3,6})$/);
+  return m?String(Number(m[1])):s.replace(/^(GC|AQC)[#:\-]?/,'');
+}
+ function normalizeMonthlySerial(v){
+  v=String(v||'').replace(/-CALL(\d+)$/i,'-$1');
+  const raw=String(v??'').trim();
+  if(!raw)return '';
+
+  // 支援：
+  // 0142      -> 0142
+  // 142       -> 0142
+  // 0142-2    -> 0142-2
+  // 5260142   -> 0142
+  // 5260142-2 -> 0142-2
+  //
+  // 注意："-2" 是同一月報序號的子序號，必須保留，不能併到 0142。
+  const m=raw.match(/(\d+)\s*(?:-\s*(\d+))?\s*$/);
+  if(!m)return raw.toUpperCase().replace(/\s+/g,'');
+
+  const main=String(m[1]||'');
+  const suffix=String(m[2]||'').replace(/^0+(?=\d)/,'');
+  const base=main.slice(-4).padStart(4,'0');
+
+  return suffix ? `${base}-${suffix}` : base;
+}
+ function monthlyShipNo(v){
+  const s=String(v||'').trim();
+  if(!s)return '';
+  // 船名可能帶航次，例如「WAN HAI 177 S062」；不能抓字串最後的 062 當船號。
+  const wh=s.match(/WAN\s*HAI\s*(\d+)/i);
+  if(wh)return String(Number(wh[1]));
+  const lead=s.match(/^0*(\d+)\b/);
+  if(lead)return String(Number(lead[1]));
+  return s.replace(/^WAN\s*HAI\s*/i,'').trim();
+}
+ function operationalSourceRank(r){
+  const src=String(r?.source||'');
+  if(src==='working-report')return 50;
+  if(src==='gc-driver-efficiency')return 40;
+  if(src==='web')return 30;
+  if(!src)return 20;
+  if(src==='excel-import')return 0;
+  return 10;
+}
+ function vesselScopeRows(rows,job,masters){
+  if(!job)return {rows:[],ambiguous:(rows||[]).length>0};
+  const norm=v=>String(v||'').trim().toUpperCase().replace(/\s+/g,'');
+  const no=String(job.workingNo||'').trim(),wharf=norm(job.wharf);
+  const siblings=(masters||[]).filter(m=>String(m?.workingNo||'').trim()===no);
+  const wharfs=new Set(siblings.map(m=>norm(m.wharf)).filter(Boolean));
+  let ambiguous=false;
+  const scoped=(rows||[]).filter(r=>{
+    const rw=norm(r.wharf);
+    if(wharf&&rw&&wharf!==rw)return false;
+    if(wharfs.size>1&&(!wharf||!rw)){ambiguous=true;return false;}
+    const rn=norm(r.shipName||r.vessel),jn=norm(job.vessel||job.shipName);
+    const suffixes=[r.voyageI,r.voyageE,r.voyage,r.voyageIE].map(norm).filter(Boolean);
+    if(rn&&jn&&rn!==jn&&!suffixes.some(v=>rn===jn+v))return false;
+    const rv=[r.voyageI,r.voyageE,r.voyage,r.voyageIE].map(norm).filter(Boolean);
+    const jv=[job.voyageI,job.voyageE].map(norm).filter(Boolean);
+    if(rv.length&&jv.length&&!rv.some(v=>jv.includes(v)))return false;
+    const date=String(r.workDate||'').slice(0,10),first=String(job.firstDate||'').slice(0,10),last=String(job.lastDate||'').slice(0,10);
+    if(date&&first&&last&&(date<first||date>last))return false;
+    return true;
+  });
+  return {rows:scoped,ambiguous};
+}
+ function canonicalOperationalRecords(list){
+  const map=new Map();
+  (list||[]).filter(r=>String(r?.source||'')!=='excel-import').forEach(r=>{
+    const person=normalizePersonName(displayPersonName(r?.name));
+    const date=String(r?.workDate||'').slice(0,10);
+    const aqc=normalizeAqcNo(r?.number||r?.gcNo);
+    const st=String(r?.startTime||'').slice(0,5);
+    const et=String(r?.endTime||'').slice(0,5);
+    const directNo=String(r?.workingNo||r?.workNo||r?.workingNumber||'').trim();
+    const directSerial=normalizeMonthlySerial(directNo);
+    const master=null; // all selected WORKING REPORT rows have a verified working number
+    // 5260151 / 0151 是同一月報序號；日期已在 key 內，因此用標準序號可安全去重。
+    const vesselKey=directSerial?`SER:${directSerial}`:(master?.workingNo?`SER:${normalizeMonthlySerial(master.workingNo)}`:`SHIP:${monthlyShipNo(r?.shipName||r?.vessel||'')}`);
+    const rawMoves=(num(r?.disc)+num(r?.load))||num(r?.containers);
+    // 同一人、同船、同日、同 AQC、同起訖時間就是同一作業段；班別文字不同不能讓同一筆重複計算。
+    const segment=(st||et)?`${st}|${et}`:`NO_TIME|${rawMoves}|${num(r?.hatches)}|${String(r?.note||'').trim()}`;
+    const key=[vesselKey,String(r?.wharf||'').trim().toUpperCase().replace(/\s+/g,''),person,date,aqc,segment].join('|');
+    const completeness=(directNo?3:0)+(r?.shipName||r?.vessel?2:0)+(st?1:0)+(et?1:0)+(rawMoves>0?2:0)+(num(r?.hatches)>0?1:0);
+    const rank=operationalSourceRank(r)*100+completeness;
+    const prev=map.get(key);
+    const importTime=Date.parse(String(r?.workingSheetImportedAt||''))||0;
+    const priorTime=Date.parse(String(prev?.r?.workingSheetImportedAt||''))||0;
+    const sameImportSource=String(r?.source||'')==='working-report'&&String(prev?.r?.source||'')==='working-report';
+    if(!prev || (sameImportSource&&importTime&&priorTime&&importTime!==priorTime
+      ?importTime>priorTime:rank>prev.rank))map.set(key,{r,rank});
+  });
+  return [...map.values()].map(x=>x.r);
+}
+ const ws=master?.workingSheetSource;
+ const no=String(master?.workingNo||'').trim();
+ const rows=(allRows||[]).filter(r=>r&&!r.deleted&&!r.isDeleted&&!r.deletedAt&&!r.tombstone&&String(r.source||'')==='working-report'&&String(r.workingNo||'').trim()===no);
+ const scoped=vesselScopeRows(rows,master,masters);
+ const pending=reason=>({status:'pending',reasons:[reason]});
+ if(!no||scoped.ambiguous)return pending('司機明細碼頭或作業編號不完整，無法安全核對');
+ const ids=ws?.reportRecordIds;
+ if(Array.isArray(ids)&&ids.length){
+  const available=new Set(scoped.rows.map(r=>String(r.id??'')));
+  if(ids.some(id=>!available.has(String(id))))return pending('首頁尚未取得完整 WORKING REPORT 司機明細');
+ }else{
+  const first=String(master?.firstDate||ws?.firstDate||ws?.startDate||'').slice(0,10);
+  const last=String(master?.lastDate||master?._cloudLastDate||ws?.lastDate||ws?.endDate||'').slice(0,10);
+  if(!month||!first.startsWith(month+'-')||!last.startsWith(month+'-'))return pending('首頁尚未確認跨月 WORKING REPORT 明細完整性');
+ }
+ const selected=canonicalOperationalRecords(scoped.rows);
+ // Missing legacy DISC/LOAD split cannot be reconstructed safely from a monthly snapshot.
+ if(selected.some(r=>!effectiveBundleRecord(r).detected&&!num(r.disc)&&!num(r.load)&&num(r.containers)>0))return pending('司機 DISC／LOAD 分項尚未取得完整');
+ const workloadRecordMetrics=r=>{
+  const b=effectiveBundleRecord(r);
+  const disc=b.detected?num(b.disc):num(r.disc),load=b.detected?num(b.load):num(r.load);
+  return {disc,load,hc:num(r.hatches),containers:disc+load};
+ };
+ const recordRawMoveSplit=r=>{const b=effectiveBundleRecord(r);return {disc:num(b.rawDisc),load:num(b.rawLoad)}};
+ function workloadSheetAudit(master,rows){
+  const ws=master?.workingSheetSource;
+  const numeric=v=>v!==null&&v!==undefined&&String(v).trim()!==''&&Number.isFinite(Number(v))?Number(v):null;
+  const totals={disc:0,load:0,hc:0,bundle:0,rawDisc:0,rawLoad:0};
+  let mathOk=true;
+  (rows||[]).forEach(r=>{
+    const m=workloadRecordMetrics(r),raw=recordRawMoveSplit(r),bundle=num(effectiveBundleRecord(r).bundleDeduct);
+    totals.disc+=m.disc;totals.load+=m.load;totals.hc+=m.hc;totals.bundle+=bundle;
+    totals.rawDisc+=num(raw.disc);totals.rawLoad+=num(raw.load);
+    if(Math.abs(num(raw.disc)+num(raw.load)-bundle-m.containers)>0.01)mathOk=false;
+  });
+  const bill=numeric(ws?.totalContainers),shift=numeric(ws?.shiftMoves),moves=numeric(ws?.totalMoves);
+  const hc=numeric(ws?.hatches),bundle=numeric(ws?.bundleDeduct);
+  const containers=totals.disc+totals.load;
+  const diff=moves===null?null:round(containers-moves,2);
+  const rawDisc=numeric(ws?.disc),rawLoad=numeric(ws?.load);
+  // A zero-shift, zero-bundle ship also permits an independent DISC/LOAD check.
+  const splitOk=shift===0&&bundle===0&&rawDisc!==null&&rawLoad!==null
+    ? Math.abs(totals.rawDisc-rawDisc)<=0.01&&Math.abs(totals.rawLoad-rawLoad)<=0.01 : true;
+  const complete=!!ws&&[bill,shift,moves,hc,bundle].every(v=>v!==null);
+  const reasons=[];
+  if(!complete)reasons.push('未取得完整 WORKING SHEET，請重新匯入原始檔');
+  if(!(rows||[]).length)reasons.push('缺少 WORKING REPORT 司機明細');
+  if(complete&&(rows||[]).length){
+    if(Math.abs(diff)>0.01)reasons.push(`櫃數差額 ${diff}`);
+    if(Math.abs(totals.hc-hc)>0.01)reasons.push(`H/C 差額 ${round(totals.hc-hc,2)}`);
+    if(Math.abs(totals.bundle-bundle)>0.01)reasons.push('Bundle 扣除不一致');
+    if(!mathOk)reasons.push('司機原始櫃數與 Bundle 扣除計算不一致');
+    if(!splitOk)reasons.push('DISC／LOAD 分項不一致');
+  }
+  const status=!complete||!(rows||[]).length?'pending':reasons.length?'mismatch':'match';
+  return {...totals,containers,bill,shift,moves,sheetHc:hc,diff,status,reasons};
+}
+ return workloadSheetAudit(master,selected);
+}
+
 // Read-only vessel snapshot aggregation. Counts use dated detail rows; billing uses completed jobs.
 function vesselAggregate(data,{today,month}){
  const num=v=>{const n=Number(v);return Number.isFinite(n)&&n>=0&&n<1e8?n:0;};
@@ -647,5 +829,5 @@ async function readSnapshots(jobs,{signal,onResult,onError,onProgress}={}){
   finally{if(!signal?.aborted)onProgress?.();}
  }
 }
-return {aggregate,day,vesselAggregate,readSnapshots};
+return {aggregate,day,vesselAggregate,vesselWorkingReportAudit,readSnapshots};
 });
