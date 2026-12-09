@@ -6,7 +6,7 @@
 <link rel="stylesheet" href="./yard-dashboard.css?v=20261113-home-size-cards-v1">
 <script defer src="https://cdn.sheetjs.com/xlsx-0.20.3/package/dist/xlsx.full.min.js"></script>
 <script defer src="../assets/port79-yard-account-sync.js?v=1&daily=20261207-idb-v1"></script>
-<script defer src="./yard-dashboard.js?v=20261115-yard-cross-realm-v4&daily=20261207-idb-v1&allowance=20261209-independent-v1"></script>
+<script defer src="./yard-dashboard.js?v=20261115-yard-cross-realm-v4&daily=20261207-idb-v1&allowance=20261209-independent-v1&physicalTeu=20261209-v1"></script>
 <style>html[data-p79-home-yard-import="1"] .yard-heading-text,html[data-p79-home-yard-import="1"] .yard-actions,html[data-p79-home-yard-import="1"] .yard-tabs,html[data-p79-home-yard-import="1"] .yard-drop-hint{display:none!important}html[data-p79-home-yard-import="1"] .yard-shell{padding:12px!important}html[data-p79-home-yard-import="1"] #yardStatus{margin:0 0 16px!important}</style>
 <script>if(new URLSearchParams(location.search).get("homeImport")==="1")document.documentElement.setAttribute("data-p79-home-yard-import","1");</script>
 <script defer src="../assets/port79-hover-notes.js?v=20261125-hover-v1"></script>
@@ -79,7 +79,7 @@
     </div>
     <div class="yard-teu-breakdown" id="yardAllowanceTeuBreakdown" aria-live="polite">Excel 實際 TEU 換算：20 呎櫃數 × 1 ＋ 40 呎櫃數 × 2</div>
     <p id="yardAllowanceStatus" class="yard-allowed-status" role="status" aria-live="polite">目前尚未設定。</p>
-    <p class="yard-allowed-note">冷凍櫃實際櫃數＝冷凍重櫃＋冷凍空櫃的 20／40 呎數量，是重櫃、空櫃內含的分類，不重複加到兩者總場存。Excel 原始櫃數、TEU、容量、使用率不會修改。容許上限僅儲存在此登入帳號的目前瀏覽器，尚未雲端同步。</p>
+    <p class="yard-allowed-note">冷凍櫃實際櫃數＝冷凍重櫃＋冷凍空櫃的 20／40 呎數量，是重櫃、空櫃內含的分類，不重複加到兩者總場存。原始 Excel 不會修改；場存統計依實際整數櫃數換算，與原始 TEU 差異另列提醒。容許上限僅儲存在此登入帳號的目前瀏覽器，尚未雲端同步。</p>
   </section>
   <section id="yardEmpty" class="yard-empty" hidden aria-label="尚無堆場資料">
     <span aria-hidden="true">▥</span><h2>請先匯入堆場報表</h2>
