@@ -740,9 +740,22 @@ function bindExcelDrop(){
 function enableEmbed(){
  if(new URLSearchParams(g.location.search).get('embed')!=='1'||g.parent===g)return;
  d.documentElement.classList.add('yard-embedded');
- const notify=()=>{const height=Math.ceil(d.documentElement.scrollHeight);if(height>100)g.parent.postMessage({type:'p79-yard-dashboard-resize',height},g.location.origin)};
- if(g.ResizeObserver)new ResizeObserver(notify).observe(d.body);
- g.addEventListener('load',notify);notify();
+ const shell=d.querySelector('.yard-shell');
+ if(!shell)return;
+ // Measure the content box, never document.scrollHeight (which includes the
+ // iframe viewport and cannot shrink when switching to shorter tabs).
+ let lastHeight=0;
+ const notify=()=>{
+  const height=Math.ceil(shell.getBoundingClientRect().height);
+  if(height<100||!Number.isFinite(height)||height===lastHeight)return;
+  lastHeight=height;
+  g.parent.postMessage({type:'p79-yard-dashboard-resize',height},g.location.origin);
+ };
+ if(g.ResizeObserver)new g.ResizeObserver(notify).observe(shell);
+ else if(g.MutationObserver)new g.MutationObserver(notify).observe(shell,{subtree:true,childList:true,attributes:true,characterData:true});
+ g.addEventListener('load',notify);
+ g.addEventListener('resize',notify);
+ notify();
 }
 function init(){
  enableEmbed();
