@@ -407,6 +407,16 @@ html body.p79-workspace #p79Dashboard #p79HomeOvertimeReport .p79-home-ot-action
 @media(max-width:1150px){html body.p79-workspace:has(#systems.show):has(#p79Dashboard) #p79Dashboard .p79d-kpis:has(#p79HomeOvertimeReport),#p79Dashboard .p79d-kpis:has(#p79HomeOvertimeReport){grid-template-columns:repeat(3,minmax(0,1fr))!important}}
 @media(max-width:600px){html body.p79-workspace:has(#systems.show):has(#p79Dashboard) #p79Dashboard .p79d-kpis:has(#p79HomeOvertimeReport),#p79Dashboard .p79d-kpis:has(#p79HomeOvertimeReport){grid-template-columns:repeat(2,minmax(0,1fr))!important}}
 </style>
+<style>
+#p79HomeOvertimeListDialog{box-sizing:border-box;width:min(1700px,96vw)!important;max-width:96vw!important;height:92dvh!important;max-height:92dvh!important;margin:auto!important;padding:0!important;border:1px solid #b9d2e9;border-radius:14px;background:#f4f8fc;color:#17365b;overflow:hidden}
+#p79HomeOvertimeListDialog[open]{display:flex!important;flex-direction:column;gap:0}
+#p79HomeOvertimeListDialog::backdrop{background:#0f264b88}
+#p79HomeOvertimeListDialog .p79-home-ot-list-head{display:flex;align-items:center;justify-content:space-between;padding:12px 18px;background:#fff;border-bottom:1px solid #dbe7f2;gap:12px}
+#p79HomeOvertimeListDialog h3{font-size:17px;margin:0}
+#p79HomeOvertimeListClose{border:1px solid #c9dced;border-radius:8px;padding:8px 14px;cursor:pointer;background:#edf5fc;color:#15375c}
+#p79HomeOvertimeListStatus{margin:0;padding:6px 18px;font-size:12px;color:#48647f}
+#p79HomeOvertimeListFrame{display:block;width:100%;flex:1;min-height:0;border:0;background:#f4f8fc}
+</style>
 </head>
 <body>
 <!-- v2026.09.27.7.8：五大系統入口 SSO 快速交接版；入口驗證一次後完整傳送 Token／角色／工號／姓名／GAS URL。 -->
@@ -683,8 +693,13 @@ html body.p79-workspace #p79Dashboard #p79HomeOvertimeReport .p79-home-ot-action
           <div class="p79d-early-hint" id="p79DashEarlyPunchHint">點擊查看明細 ›</div>
         </div>
       </button>
-      <button type="button" id="p79HomeOvertimeReport" class="p79d-kpi" aria-haspopup="dialog" disabled><div class="p79d-kpi-icon" aria-hidden="true">＋</div><div><span>申報加班</span><strong class="p79-home-ot-action">新增申報</strong><div id="p79HomeOvertimeReportHint">點擊直接申報 ›</div></div></button>
+      <button type="button" id="p79HomeOvertimeReport" class="p79d-kpi" aria-haspopup="dialog" aria-controls="p79HomeOvertimeListDialog" disabled><div class="p79d-kpi-icon" aria-hidden="true">＋</div><div><span>申報加班</span><strong class="p79-home-ot-action">申報清單</strong><div id="p79HomeOvertimeReportHint">查看／批次申報 ›</div></div></button>
     </div>
+    <dialog id="p79HomeOvertimeListDialog" aria-labelledby="p79HomeOvertimeListTitle">
+      <div class="p79-home-ot-list-head"><h3 id="p79HomeOvertimeListTitle">申報加班｜工時管理</h3><button id="p79HomeOvertimeListClose" type="button" aria-label="關閉申報加班清單">✕ 關閉</button></div>
+      <p id="p79HomeOvertimeListStatus" role="status" aria-live="polite">正在載入加班申報清單…</p>
+      <iframe id="p79HomeOvertimeListFrame" title="原工時管理加班申報清單" sandbox="allow-same-origin allow-scripts allow-forms allow-modals allow-downloads" referrerpolicy="same-origin"></iframe>
+    </dialog>
     <dialog id="p79DashEarlyPunchDialog" class="p79d-early-dialog" aria-labelledby="p79EarlyPunchDialogTitle">
       <div class="p79d-early-dialog-head"><h3 id="p79EarlyPunchDialogTitle">⚠ 早／中／晚班表出勤待核明細</h3><button type="button" data-early-close aria-label="關閉早班警示">✕</button></div>
       <p id="p79EarlyPunchDialogStatus" role="status" aria-live="polite">開啟時會讀取最新正式考勤與排班資料。</p>
@@ -2334,7 +2349,7 @@ if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',
 <script src="./assets/port79-approved-leave-summary.js?v=20261101-unit-leave-v1"></script>
 <script src="./assets/port79-home-audit-inline-editor.js?v=20261123-webview2-ready-v1"></script>
 <script src="./assets/port79-home-early-punch-alert.js?v=20261121-punch-visible-v6&shiftEnd=20261208-v1&countStatus=20261208-v1&normalStatus=20261208-v2"></script>
-<script src="./assets/port79-monthly-dashboard.js?v=20261121-punch-visible-v6&prior=20261111-overtime-live-and-json-v1&ot=20261112-converted-home-v2&ot=20261112-switch-leave-donut-v1&compact=20261113-single-line-v1&precision=20261113-converted-two-decimals-v1&trim=20261202-backup-progress&vesselRestore=20261202-v1&otLiveUpgrade=20261203-v1&vesselWarning=20261208-v2&countStatus=20261208-v1&normalStatus=20261208-v2&homeAttendanceRead=20261209-v1&homeOvertimeReport=20261209-v1"></script>
+<script src="./assets/port79-monthly-dashboard.js?v=20261121-punch-visible-v6&prior=20261111-overtime-live-and-json-v1&ot=20261112-converted-home-v2&ot=20261112-switch-leave-donut-v1&compact=20261113-single-line-v1&precision=20261113-converted-two-decimals-v1&trim=20261202-backup-progress&vesselRestore=20261202-v1&otLiveUpgrade=20261203-v1&vesselWarning=20261208-v2&countStatus=20261208-v1&normalStatus=20261208-v2&homeAttendanceRead=20261209-v1&homeOvertimeReport=20261209-v2"></script>
 <link rel="stylesheet" href="./assets/port79-reference-dashboard.css?v=20261109-home-overtime-name-center-v1&donut=20261112-v1&ot=20261112-switch-leave-donut-v1&compact=20261113-single-line-v1&layout=20261113-equal-attendance-kpi-v4&panels=20261203-equal-height-v1&vesselWarning=20261208-v2&otPill=20261208-v1">
 <link rel="stylesheet" href="./assets/port79-gate-home.css?v=20261107-gate-equal-height-v2-six-metrics-visible-v3">
 <script src="./assets/port79-reference-dashboard.js?v=20261111-overtime-no-false-empty-v1&donut=20261112-v1&ot=20261112-converted-home-v2&ot=20261112-switch-leave-donut-v1&precision=20261113-converted-two-decimals-v1&trim=20261202-backup-progress&vesselRestore=20261202-v1&leaveFirst=20261203-v1&vesselWarning=20261208-v2"></script>
