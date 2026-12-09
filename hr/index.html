@@ -359,9 +359,9 @@ body[data-p79-system="hr"]>header.top{display:none!important}
     <label>電話</label><input id="phone" inputmode="tel" autocomplete="tel" placeholder="例如 0972933252">
     <div class="help-text">台灣手機若 Google Sheet 把開頭 0 吃掉，系統會自動補回。</div>
   </div><div class="field"><label>生日</label><input id="birthday" type="date"></div></div></section>
-<section class="hr-editor-section hr-editor-organization" aria-label="組織與職稱"><h3 class="hr-editor-section-title"><span aria-hidden="true">🏢</span>組織與職稱</h3><div class="grid"><div class="field"><label>總公司</label><input id="personHQ" list="personHQOptions" placeholder="未設定"><datalist id="personHQOptions"></datalist></div>
-  <div class="field"><label>事業部</label><input id="personDivision" list="personDivisionOptions" placeholder="未設定"><datalist id="personDivisionOptions"></datalist></div>
-  <div class="field"><label>事業處</label><input id="personOffice" list="personOfficeOptions" placeholder="未設定"><datalist id="personOfficeOptions"></datalist></div>
+<section class="hr-editor-section hr-editor-organization" aria-label="組織與職稱"><h3 class="hr-editor-section-title"><span aria-hidden="true">🏢</span>組織與職稱</h3><div class="grid"><div class="field"><label class="field-picker-label">總公司 <button type="button" class="picker-btn" aria-label="點選／篩選總公司" onclick="openMasterPicker('headquarters','personHQ')">點選／篩選</button></label><input id="personHQ" list="personHQOptions" autocomplete="off" placeholder="可輸入文字篩選總公司"><datalist id="personHQOptions"></datalist></div>
+  <div class="field"><label class="field-picker-label">事業部 <button type="button" class="picker-btn" aria-label="點選／篩選事業部" onclick="openMasterPicker('divisions','personDivision')">點選／篩選</button></label><input id="personDivision" list="personDivisionOptions" autocomplete="off" placeholder="可輸入文字篩選事業部"><datalist id="personDivisionOptions"></datalist></div>
+  <div class="field"><label class="field-picker-label">事業處 <button type="button" class="picker-btn" aria-label="點選／篩選事業處" onclick="openMasterPicker('offices','personOffice')">點選／篩選</button></label><input id="personOffice" list="personOfficeOptions" autocomplete="off" placeholder="可輸入文字篩選事業處"><datalist id="personOfficeOptions"></datalist></div>
   <div class="field">
     <label class="field-picker-label">單位 <button type="button" class="picker-btn" onclick="openMasterPicker('sections','unit')">點選／篩選</button></label>
     <input id="unit" list="unitOptions" autocomplete="off" placeholder="可輸入文字篩選單位">
@@ -889,9 +889,7 @@ function populateFilters(){
   fill('fOffice','事業處',[...mergedOrgValues('offices'),...employees.map(e=>p79HrOrgValue(e,'offices'))]);
   fill('fUnit','單位',[...mergedOrgValues('sections'),...mergedOrgValues('sections'),...employees.map(e=>p79HrOrgValue(e,'sections'))]);
   fill('fJob','職稱',[...mergedOrgValues('jobTitles'),...employees.map(e=>p79HrOrgValue(e,'jobTitles')).filter(v=>!p79IsJobTitleHidden(v))]);
-  const dl=(id,vals)=>{const el=$(id);if(el)el.innerHTML=uniqSorted(vals).map(v=>`<option value="${esc(v)}"></option>`).join('')};
-  dl('unitOptions',mergedOrgValues('sections'));
-  dl('jobTitleOptions',mergedOrgValues('jobTitles'));
+  p79RefreshEditorOrgChoices();
 }
 function updateHrDateRangeSummary(){const a=$('hrDateFrom')?.value||'',b=$('hrDateTo')?.value||'';if(a&&b&&a>b)$('hrDateTo').value=a;const aa=$('hrDateFrom')?.value||'',bb=$('hrDateTo')?.value||'',el=$('hrDateRangeSummary');if(el){const t=!aa&&!bb?'全部日期':aa&&bb?`${aa} ～ ${bb}`:aa?`${aa} 起`:`至 ${bb}`;el.innerHTML=`📅 到職日期範圍 <span style="font-size:11px;color:var(--muted)">${esc(t)}</span>`;}}
 function clearHrDateRange(){if($('hrDateFrom'))$('hrDateFrom').value='';if($('hrDateTo'))$('hrDateTo').value='';updateHrDateRangeSummary();render()}
@@ -1244,20 +1242,71 @@ async function p79SaveEditorLeavePermission(empId,originalEmpId,selected,touched
   p79EditorLeaveCachedCloud.at=0;
 }
 
+// Shared canonical picker for all five organization fields.
+const P79_HR_EDITOR_ORG_FIELDS=Object.freeze({
+  headquarters:['personHQ','總公司'],divisions:['personDivision','事業部'],
+  offices:['personOffice','事業處'],sections:['unit','單位'],jobTitles:['jobTitle','職稱']
+});
+let p79EditorOrgRead=null,p79EditorOrgMessage='';
+function p79RefreshEditorOrgChoices(){
+  for(const [kind,[id]] of Object.entries(P79_HR_EDITOR_ORG_FIELDS)){
+    const el=$(id+'Options');
+    if(el)el.innerHTML=mergedOrgValues(kind).map(v=>'<option value="'+esc(v)+'"></option>').join('');
+  }
+  if($('masterPickerDialog')?.open)renderMasterPicker();
+}
+function p79MayEditOrgField(){return editing?canHr('people.edit'):canHr('people.create');}
+function p79LoadEditorOrgChoices(){
+  if(p79CanonicalOrgOptions!==null){p79EditorOrgMessage='';return;}
+  const credential=token,account=String(session?.empId||'');
+  if(!credential||!account)return;
+  if(p79EditorOrgRead?.credential===credential&&p79EditorOrgRead?.account===account)return;
+  const request={credential,account};p79EditorOrgRead=request;
+  const same=()=>p79EditorOrgRead===request&&token===credential&&String(session?.empId||'')===account;
+  p79EditorOrgMessage='正在核對雲端組織選項…';
+  void (async()=>{
+    try{
+      const d=await apiGet('hrGetOrgOptions',20000);
+      if(!same())return;
+      const settings=p79ParseCanonicalOrgOptions(d.config);
+      if(settings&&p79CanonicalOrgOptions===null)p79RememberOrgOptions(settings);
+      p79EditorOrgMessage='';
+    }catch(e){
+      if(same())p79EditorOrgMessage='雲端組織選項尚未核對完成，保留已載入選項；關閉後可再次開啟核對。';
+    }finally{
+      if(same()){p79EditorOrgRead=null;p79RefreshEditorOrgChoices();}
+    }
+  })();
+}
 function openMasterPicker(kind,targetId){
+  const field=P79_HR_EDITOR_ORG_FIELDS[kind];
+  if(!field||field[0]!==targetId||!$('editor')?.open||!p79MayEditOrgField())return;
   pickerKind=kind;pickerTarget=targetId;
-  const label=kind==='sections'?'單位':'職稱';
-  $('pickerTitle').textContent='選擇'+label;
+  $('pickerTitle').textContent='選擇'+field[1];
   $('pickerSearch').value='';
+  p79LoadEditorOrgChoices();
   renderMasterPicker();
-  masterPickerDialog.showModal();
+  if(!masterPickerDialog.open)masterPickerDialog.showModal();
 }
 function renderMasterPicker(){
-  const q=$('pickerSearch').value.trim().toLowerCase();
-  const vals=mergedOrgValues(pickerKind).filter(v=>!q||v.toLowerCase().includes(q));
-  $('pickerResults').innerHTML=vals.map(v=>`<button type="button" class="picker-option" onclick="chooseMasterValue(${JSON.stringify(v).replace(/"/g,'&quot;')})">${esc(v)}</button>`).join('')||'<div class="muted">沒有符合的選項，可先到「總公司／事業部／事業處／單位／職稱」管理新增。</div>';
+  const q=$('pickerSearch').value.trim().normalize('NFKC').toLowerCase();
+  const vals=mergedOrgValues(pickerKind).filter(v=>!q||v.normalize('NFKC').toLowerCase().includes(q));
+  const root=$('pickerResults');root.replaceChildren();
+  if(p79EditorOrgMessage||!vals.length){
+    const msg=document.createElement('div');msg.className='muted';
+    msg.textContent=p79EditorOrgMessage||(q?'沒有符合的選項。':'尚無可選的正式組織選項，可由有權限的管理員至組織管理新增。');
+    root.appendChild(msg);
+  }
+  for(const value of vals){
+    const button=document.createElement('button');
+    button.type='button';button.className='picker-option';button.textContent=value;
+    button.addEventListener('click',()=>chooseMasterValue(value));
+    root.appendChild(button);
+  }
 }
 function chooseMasterValue(value){
+  if(!masterPickerDialog.open||!$('editor')?.open||!p79MayEditOrgField()||
+     P79_HR_EDITOR_ORG_FIELDS[pickerKind]?.[0]!==pickerTarget||!mergedOrgValues(pickerKind).includes(value))return;
   const el=$(pickerTarget);if(el)el.value=value;
   masterPickerDialog.close();
 }
@@ -1457,7 +1506,8 @@ function openEditor(id=''){
   $('empId').value=editing?.empId||'';
   $('name').value=editing?.name||'';
   $('unit').value=p79HrOrgValue(editing||{},'sections');
-  for(const [id,kind]of [['personHQ','headquarters'],['personDivision','divisions'],['personOffice','offices']]){$(id).value=p79HrOrgValue(editing||{},kind);$(id+'Options').innerHTML=(orgSettings[kind]||[]).map(v=>'<option value="'+esc(v)+'"></option>').join('');}
+  for(const [id,kind]of [['personHQ','headquarters'],['personDivision','divisions'],['personOffice','offices']])$(id).value=p79HrOrgValue(editing||{},kind);
+  p79RefreshEditorOrgChoices();
   $('jobTitle').value=editing?.jobTitle||editing?.deptDetail||'';
   $('phone').value=normalizePhone(editing?.phone||'');
   $('startDate').value=String(editing?.startDate||'').slice(0,10).replace(/\//g,'-');
