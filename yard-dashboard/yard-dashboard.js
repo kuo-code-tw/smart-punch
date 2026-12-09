@@ -787,17 +787,33 @@ function init(){
  restore();restoreAllowedCounts();render();
  if(g.Port79YardAccountSync?.read){
   restoreReady=(async()=>{
-   const local=await g.Port79YardAccountSync.read(accountId);
-   if(identity()!==accountId)throw Error('登入已變更，已停止讀取');
-   restore(local);render();
+   const account=accountId;
+   const token=()=>g.sessionStorage.getItem('port79_user_token')||g.sessionStorage.getItem('port79_admin_token')||g.sessionStorage.getItem('port79_gc_superadmin_token');
+   const initialToken=token();
+   const active=()=>identity()===account&&token()===initialToken;
+   // Start the network read independently of the device's local database.
+   const cloudRead=g.Port79YardAccountSync.sync(account).then(data=>({data}),error=>({error}));
    try{
-    const cloud=await g.Port79YardAccountSync.sync(accountId);
-    if(identity()!==accountId)return;
+    let timer;
+    const local=await Promise.race([g.Port79YardAccountSync.read(account),new Promise(resolve=>{timer=g.setTimeout(()=>resolve(null),1200)})]).finally(()=>g.clearTimeout(timer));
+    if(!active())return;
+    if(local){restore(local);render();}
+   }catch(error){if(!active())return;}
+   try{
+    const response=await cloudRead;
+    if(!active())return;
+    if(response.error)throw response.error;
+    const cloud=response.data;
     cloud.forEach(validateRecord);
-    const merged=await g.Port79YardAccountSync.merge(accountId,cloud);
-    if(identity()!==accountId)return;
-    restore(merged);render();
-   }catch(error){message('雲端儲量讀取未完成：'+error.message,'error');}
+    if(!cloud.length){message(rows.length?'雲端尚無場存資料，保留本機紀錄。':'此帳號雲端尚無場存資料，請確認原匯入裝置的同步狀態。','info');return;}
+    const byDate=new Map(rows.map(row=>[row.date,row]));
+    cloud.forEach(row=>byDate.set(row.date,row));
+    restore({rows:[...byDate.values()],fileName:fileName||'雲端同步'});render();
+    message('已讀取雲端場存資料；容許上限仍為本機設定。','success');
+    try{await g.Port79YardAccountSync.merge(account,cloud);}catch(error){
+     if(active())message('雲端場存已顯示，本機快取未保存。','info');
+    }
+   }catch(error){if(active())message('雲端儲量讀取未完成：'+error.message,'error');}
   })();
   void restoreReady.catch(error=>message('本機儲量讀取未完成：'+error.message,'error'));
  }
