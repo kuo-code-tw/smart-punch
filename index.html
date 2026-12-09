@@ -837,7 +837,7 @@ const BUILD_VERSION='20261024.02';
 const GAS_URL='https://script.google.com/macros/s/AKfycbzPD0v8QQol_7cMuMUFGnjHxo-9jFnRLEwoWQhW-n3g5GlbbHnaL7EhRAtcymUcdYOEzg/exec';
 window.Port79SessionAudit?.start(GAS_URL);
 const SYSTEM_BASE_PATHS={attendance:'./attendance/',workhours:'./work-hours/',leave:'./leave/',schedule:'./schedule/',efficiency:'./aqc-efficiency/',hr:'./hr/'};
-const YARD_HOME_PATH='./yard-dashboard/?v=20261209-allowance-independent-v2';
+const YARD_HOME_PATH='./yard-dashboard/?v=20261209-physical-teu-v1';
 const YARD_HOME_STORAGE_PREFIX='p79_yard_private_v1_';
 const YARD_HOME_CAPACITY_PREFIX='p79_yard_capacity_overrides_v1_';
 const YARD_HOME_ALLOWED_PREFIX='p79_yard_allowed_container_counts_v1_';
@@ -1831,6 +1831,32 @@ function p79RenderHomeYardDetails(latest,rows,capacities){
  }
 }
 
+function p79YardPhysicalTeu(raw){
+ if(!raw)return raw;
+ const row={...raw},issues=[];
+ const groups={heavy:['imp','exp','trans','reefer'],empty:['genEmpty','reeferEmpty'],long:['longImp','longExp','longTrans']};
+ const integer=v=>v!==null&&v!==undefined&&String(v).trim()!==''&&Number.isSafeInteger(Number(v))&&Number(v)>=0;
+ const labels={heavy:'重櫃',empty:'空櫃',long:'Long-Stay'};
+ const fmt=v=>Number(v).toLocaleString('zh-TW',{maximumFractionDigits:2});
+ for(const [kind,prefixes] of Object.entries(groups)){
+  if(!prefixes.every(p=>integer(raw[p+'20'])&&integer(raw[p+'40']))){
+   issues.push(labels[kind]+'櫃數明細不完整或非整數，原始 TEU 待核對');continue;
+  }
+  let total=0;
+  for(const p of prefixes){const value=Number(raw[p+'20'])+2*Number(raw[p+'40']);row[p+'Teu']=value;total+=value;}
+  const key=kind+'Total',original=Number(raw[key]);
+  if(raw[key]!==null&&raw[key]!==undefined&&Number.isFinite(original)&&Math.abs(original-total)>0.000001)
+   issues.push(labels[kind]+'原始合計 '+fmt(original)+' TEU／櫃數換算 '+fmt(total)+' TEU，差 '+fmt(original-total)+' TEU');
+  else if(prefixes.some(p=>raw[p+'Teu']!=null&&Number(raw[p+'Teu'])!==row[p+'Teu']))
+   issues.push(labels[kind]+'分類 TEU 小計與實際櫃數不一致');
+  row[key]=total;
+  if(kind!=='long'&&Number(raw[kind+'Cap'])>0)row[kind+'Pct']=100*total/Number(raw[kind+'Cap']);
+ }
+ for(const p of ['specialHeavy','specialEmpty'])if(integer(raw[p+'20'])&&integer(raw[p+'40']))row[p+'Teu']=Number(raw[p+'20'])+2*Number(raw[p+'40']);
+ row._physicalTeuIssues=issues;
+ return row;
+}
+
 function p79ResolveHomeYardCapacity(latest,allowance,overrides){
  const validAllowed=v=>Number.isSafeInteger(v)&&v>0&&v<=200000000;
  const validDaily=v=>typeof v==='number'&&Number.isFinite(v)&&v>0&&v<=100000000&&Math.abs(v*100-Math.round(v*100))<0.000001;
@@ -1863,7 +1889,7 @@ function renderHomeYardSummary(session,savedOverride){
  try{
   const name=encodeURIComponent(id.slice(0,120));
   const saved=arguments.length>1?savedOverride:JSON.parse(localStorage.getItem(YARD_HOME_STORAGE_PREFIX+name)||'null');
-  const rows=Array.isArray(saved?.rows)?saved.rows:[];
+  const rows=Array.isArray(saved?.rows)?saved.rows.map(p79YardPhysicalTeu):[];
   const latest=rows.filter(r=>r&&/^20\d\d-\d\d-\d\d$/.test(String(r.date))&&Number(r.heavyCap)>0&&Number(r.emptyCap)>0&&Number(r.heavyTotal)>=0&&Number(r.emptyTotal)>=0).sort((a,b)=>a.date.localeCompare(b.date)).at(-1);
   if(!latest){note.textContent='此帳號尚未在本瀏覽器匯入 Excel。請進入「櫃場儲量管理」匯入後查看；不使用示意數字。';return;}
   // Dashboard capacity follows configured TEU first, then the selected day's
@@ -1946,7 +1972,8 @@ function renderHomeYardSummary(session,savedOverride){
    $('p79HomeYardEmptyCapTop').textContent=fmt(emptyCap);
   $('p79HomeYardHeavyPct').textContent=(Number(latest.heavyTotal)/heavyCap*100).toFixed(2)+'%';
   $('p79HomeYardEmptyPct').textContent=(Number(latest.emptyTotal)/emptyCap*100).toFixed(2)+'%';
-  note.textContent=[['重櫃',effective.heavy],['空櫃',effective.empty]].filter(([,v])=>v.source!=='Excel 原始容量').map(([label,v])=>label+'容量：'+v.source+' '+fmt(v.value)+' TEU').join('｜');
+  const capacityNotes=[['重櫃',effective.heavy],['空櫃',effective.empty]].filter(([,v])=>v.source!=='Excel 原始容量').map(([label,v])=>label+'容量：'+v.source+' '+fmt(v.value)+' TEU');
+  note.textContent=[...capacityNotes,...(latest._physicalTeuIssues||[])].join('｜');
  }catch(error){note.textContent='本機儲位資料暫時無法讀取，請進入櫃場儲量管理確認 Excel 與容量設定。';}
 }
 let homeYardReadSequence=0;
