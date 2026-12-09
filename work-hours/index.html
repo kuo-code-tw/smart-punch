@@ -1324,22 +1324,7 @@ body.p79-work-hours-page #attendanceStatsCompactTable{
 <script>
 if(window.parent!==window&&new URLSearchParams(location.search).get('p79HomeOvertimeList')==='1')document.documentElement.classList.add('p79-home-overtime-embedded');
 </script>
-<style>
-html.p79-home-overtime-embedded body{padding:0!important;margin:0!important;min-height:100vh!important;display:block!important}
-html.p79-home-overtime-embedded body>header,html.p79-home-overtime-embedded body>footer,
-html.p79-home-overtime-embedded #viewEmployee,html.p79-home-overtime-embedded .desktop-side-rail,
-html.p79-home-overtime-embedded .admin-page-head,html.p79-home-overtime-embedded #p79SevenStandardMenu,
-html.p79-home-overtime-embedded #p79SevenMenuButton,html.p79-home-overtime-embedded #p79WorkhoursLauncher,
-html.p79-home-overtime-embedded .p79-overtime-compact-actions,html.p79-home-overtime-embedded .p79-overtime-metrics,
-html.p79-home-overtime-embedded #p79OvertimeJobTitleSummary{display:none!important}
-html.p79-home-overtime-embedded #viewAdmin,html.p79-home-overtime-embedded .admin-desktop-shell,
-html.p79-home-overtime-embedded .admin-desktop-content,html.p79-home-overtime-embedded #adminContentOvertime,
-html.p79-home-overtime-embedded .p79-overtime-unified{margin:0!important;padding:8px!important;max-width:none!important;width:100%!important;min-width:0!important;box-shadow:none!important;grid-template-columns:minmax(0,1fr)!important}
-html.p79-home-overtime-embedded .admin-desktop-shell{display:block!important}
-html.p79-home-overtime-embedded #adminContentOvertime.hidden{display:none!important}
-html.p79-home-overtime-embedded #adminContentRecords,html.p79-home-overtime-embedded #adminContentStats,
-html.p79-home-overtime-embedded #adminContentLive,html.p79-home-overtime-embedded #adminContentSettings{display:none!important}
-</style>
+
 </head>
 <!-- v2026.09.28.8.0：五大系統統一介面／重新整理／編輯模式同步／篩選樣式一致化；保留原系統資料與核心邏輯。 -->
 <body class="p79-work-hours-page bg-slate-50 text-slate-800 dark:bg-slate-900 dark:text-slate-100 min-h-screen flex flex-col justify-between transition-colors duration-200" data-p79-system="workhours">
@@ -19723,12 +19708,32 @@ window.addEventListener('focus',p79RefreshVisibleOvertimeEvidence);
 <script src="../assets/port79-management-workspace.js?v=20261115-shared-user-activity-v3&sidebar=20261130-settings-role-v1"></script>
 <!-- User-approved work-hours dashboard: private to this page; original controller stays intact. -->
 <link rel="stylesheet" href="../assets/port79-workhours-reference-dashboard.css?v=20261123-reference-home-tabs-v3&listFilters=20261126-inline-v4">
-<script defer src="../assets/port79-workhours-reference-dashboard.js?v=20261123-reference-home-tabs-v3&reuse=20261117-local-first-v3&refresh=20261118-stable-v1&columns=20261118-no-id-v1&kpis=20261118-ops-v1&query=20261125-official-retry-v1&overviewLocal=20261125-v1&listFilters=20261126-inline-v4&personfilter=20261127-v1&monthRollover=20261201-v1&menuOrder=20261208-v1"></script>
+<script defer src="../assets/port79-workhours-reference-dashboard.js?v=20261123-reference-home-tabs-v3&reuse=20261117-local-first-v3&refresh=20261118-stable-v1&columns=20261118-no-id-v1&kpis=20261118-ops-v1&query=20261125-official-retry-v1&overviewLocal=20261125-v1&listFilters=20261126-inline-v4&personfilter=20261127-v1&monthRollover=20261201-v1&menuOrder=20261208-v1&homeListOnly=20261209-v3"></script>
 <script>window.Port79OrgContext.configure({system:'workhours',container:()=>document.getElementById('viewAdmin'),people:()=>employees,catalogRequest:()=>({gasUrl:getActiveGasUrl(),token:currentPort79SsoToken()}),render:()=>{if(typeof p79RenderOnlyVisibleAttendanceView==='function')p79RenderOnlyVisibleAttendanceView();}});</script>
 <script>window.p79WorkhoursRosterForVisibility=()=>typeof employees==='undefined'||!Array.isArray(employees)?[]:employees;</script>
 <!-- PORT79 approved overtime workspace: visual-only tabs; original records and handlers retained. -->
 <link rel="stylesheet" href="../assets/port79-overtime-approved-dashboard.css?v=20261125-color-toolbar-v5&icons=20261126-v1&compactMetrics=20261127-v1">
-<script defer src="../assets/port79-overtime-approved-dashboard.js?v=20261125-no-redundant-heading-v4&icons=20261126-v1&toolbar=20261127-v1&menuOrder=20261208-v1"></script>
+<script defer src="../assets/port79-overtime-approved-dashboard.js?v=20261125-no-redundant-heading-v4&icons=20261126-v1&toolbar=20261127-v1&menuOrder=20261208-v1&homeListOnly=20261209-v3"></script>
+<style id="p79HomeOvertimeListOnlyStyle">
+html.p79-home-overtime-embedded body.p79-work-hours-page{padding:0!important;margin:0!important;min-height:100vh!important;display:block!important}
+html.p79-home-overtime-embedded body.p79-work-hours-page > :not(#viewAdmin):not(dialog):not([id*="Modal"]):not([id*="modal"]):not([id*="Toast"]):not([id*="toast"]):not([role="alert"]):not(script):not(style):not(link){display:none!important}
+html.p79-home-overtime-embedded body.p79-work-hours-page #viewAdmin .admin-desktop-shell > :not(.admin-desktop-content){display:none!important}
+html.p79-home-overtime-embedded body.p79-work-hours-page #viewAdmin .admin-desktop-content > :not(#adminContentOvertime):not(dialog){display:none!important}
+/* Explicit allowlist: only the original batch actions, its table wrapper and pagination.
+   Keep the original inputs in the DOM for the controller, not in the visible surface. */
+html.p79-home-overtime-embedded body.p79-work-hours-page #viewAdmin #adminContentOvertime > :not(#p79MainBulkReportActions):not(:has(> #p79OvertimeStatsTable)):not(#overtimePagination):not(dialog){display:none!important}
+html.p79-home-overtime-embedded body.p79-work-hours-page #viewAdmin:not(.hidden),
+html.p79-home-overtime-embedded body.p79-work-hours-page #viewAdmin .admin-desktop-shell,
+html.p79-home-overtime-embedded body.p79-work-hours-page #viewAdmin .admin-desktop-content,
+html.p79-home-overtime-embedded body.p79-work-hours-page #adminContentOvertime:not(.hidden){margin:0!important;padding:0!important;max-width:none!important;width:100%!important;min-width:0!important;min-height:0!important;box-shadow:none!important;border:0!important;background:transparent!important;grid-template-columns:minmax(0,1fr)!important}
+html.p79-home-overtime-embedded body.p79-work-hours-page #viewAdmin .admin-desktop-shell{display:block!important}
+html.p79-home-overtime-embedded body.p79-work-hours-page #adminContentOvertime.hidden,
+html.p79-home-overtime-embedded body.p79-work-hours-page #viewAdmin.hidden{display:none!important}
+html.p79-home-overtime-embedded body.p79-work-hours-page #adminContentOvertime:not(.hidden){display:block!important;padding:8px 12px!important}
+html.p79-home-overtime-embedded body.p79-work-hours-page #p79MainBulkReportActions{display:flex!important;flex-wrap:wrap;align-items:center;margin:0 0 8px!important}
+html.p79-home-overtime-embedded body.p79-work-hours-page #adminContentOvertime > :has(> #p79OvertimeStatsTable){display:block!important;overflow:auto!important;max-height:calc(100dvh - 115px)!important;margin:0!important}
+html.p79-home-overtime-embedded body.p79-work-hours-page #overtimePagination{margin-top:8px!important}
+</style>
 <script>
 if(document.documentElement.classList.contains('p79-home-overtime-embedded')){
  window.p79HomeOvertimeCanClose=function(){
@@ -19737,6 +19742,8 @@ if(document.documentElement.classList.contains('p79-home-overtime-embedded')){
    !(typeof p79WorkhoursHasOpenEditor==='function'&&p79WorkhoursHasOpenEditor())&&
    !document.querySelector('dialog[open]');
  };
+ const notifyHomeListReady=()=>window.parent.postMessage({type:'p79-home-overtime-list-ready'},location.origin);
+ if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',notifyHomeListReady,{once:true});else notifyHomeListReady();
  window.addEventListener('p79-overtime-report-saved',()=>window.parent.postMessage({type:'p79-home-overtime-saved'},location.origin));
 }
 </script>
