@@ -80,6 +80,16 @@
 - 完整回歸 654 支，510 通過、144 未通過（每支上限 30 秒，船舶單獨執行，其餘 653 支以 6 個工作平行執行）。逐支比對：新增 4 支通過；`vessel-speed.cjs` 本輪單跑退出碼 124，150 個差異案例及內嵌腳本語法檢查已跑完，效能基準未完成。本輪未改船舶程式或測試。
 - 待續：`schedule-punch-restore.cjs` 明確預覽案例實際 3 筆、原預期 4 筆；`schedule-rest-visible-full-audit.cjs` 補載顯示依賴後進入稽核，但缺額計數為 0 而原預期 1，需先補載到離職與請假依賴後再次核對。兩支不列為已修復。
 
+- Nana 排班還原預覽與休假額度稽核（2026-12-09），提交 `0de777d63b5b19ab85d9f6f38820e3e4d49d6e34`。`node tests/schedule-punch-restore.cjs`、`node tests/schedule-rest-visible-full-audit.cjs` 實跑 2/2 通過。保留原斷言，以 07:55 完整配對驗證夜班歸前日，另測 08:05 已跨工作日界線。預覽提出原預期的 4 筆修正，網路、儲存與本機儲存寫入共 0 次，合成考勤、原排班、後設資料與人員清單皆相同。稽核以 83 名合成人員及核准假單驗證，補齊現行到離職、請假及例休國共用函式，83 人已檢查、1 人缺額、82 人完整，保留時段重複及畫面分類一致斷言。
+- Nana 月休儀表板（2026-12-09），提交 `64cfec57397324af46cf85df671510df9d70541a`。`node tests/monthly-rest-dashboard-observer-init.cjs` 實跑 1/1 通過。驗證原 9 個表格／按鈕觀察器，加上視窗鎖與單位／職務篩選的 3 個觀察器，保留原載入、狀態及申報防護斷言。至本批完整回歸為 514 通過、140 未通過，654 支共 46.243 秒。
+- Nana 裝置資料夾快取測試（2026-12-09），提交 `32645cd427f9d797614e57751ce378a756c5bacc`。第一輪全量測試已印出 37 個案例通過及摘要，程序仍到 30.038 秒才由執行器結束。補上各模擬頁面案例結束時清理計時器；`timeout 30 node tests/device-folder-cache.cjs` 實跑 37 個案例全部通過，1.910 秒正常退出。只使用記憶體模擬的儲存、資料夾與登入，不改應用程式或真實快取。
+- 船舶效能（同版測試與船舶原始碼，18,000 筆、600 艘、300 人）：
+  - 單跑 `timeout 30 node tests/vessel-speed.cjs` 通過，28.545 秒。舊版／現行中位數 8,342.71／312.13 ms，主檔查找 18,000／0 次。
+  - 第一輪全量以 6 個工作並行、每支上限 30 秒，船舶 26.563 秒通過。舊版／現行中位數 7,722.50／233.08 ms，查找 18,000／0 次。這次並行全量沒有拖慢。
+  - 第二輪全量使用同樣設定，船舶在 30.044 秒逾時（退出碼 124）。150 個差異案例及內嵌腳本語法已通過，效能基準未印出結果。兩次並行全量結果不同，且上輪曾有單跑逾時，並行負載是可能因素，現有數據無法認定為唯一原因。保留原上限、樣本與效能斷言。
+- 最終完整回歸：Node.js v24.22.3，`tests/*.cjs` 每支由 Node 執行、6 個工作並行、每支 30 秒；654 支共 49.533 秒，514 通過、140 未通過。裝置快取測試 1.824 秒通過。與 `6d3ee5a` 逐支比對，4 支由未通過轉為通過，無新增未通過。
+- 待續：月休既有送出資料 `monthly-rest-existing-submissions-display.cjs` 缺少 `leaveOverlapQuotaState`，應補載實際共用函式後再核對原斷言；`schedule-rest-full-staff-audit.cjs` 的稽核斷言仍需核對。船舶逾時待收集舊版／現行基準各階段的耗時與當時的 CPU 負載。完整未通過清單見文末。
+
 ## 第一批已開始修復
 
 - 背景同步若拿不到雲端版本，只能顯示「版本待核對」並保留快取，不得顯示完成；單一系統下載也同樣適用。已重現並通過專項。有異動才抓明細的考勤續傳專項也通過。
@@ -326,7 +336,7 @@
 - [`personnel-trend-and-excel.cjs`](../tests/personnel-trend-and-excel.cjs)：型別／讀取錯誤；待排查
 
 
-## 本輪完整回歸尚未通過清單（144 支）
+## 本輪完整回歸尚未通過清單（140 支）
 
 - [`approved-leave-chart.cjs`](../tests/approved-leave-chart.cjs)
 - [`aqc-compact-overview.cjs`](../tests/aqc-compact-overview.cjs)
@@ -351,7 +361,6 @@
 - [`attendance-transient-recovery.cjs`](../tests/attendance-transient-recovery.cjs)
 - [`cache-attendance-download.cjs`](../tests/cache-attendance-download.cjs)
 - [`deleted-leave-orphan-plan.cjs`](../tests/deleted-leave-orphan-plan.cjs)
-- [`device-folder-cache.cjs`](../tests/device-folder-cache.cjs)
 - [`dispatch-load-controls.cjs`](../tests/dispatch-load-controls.cjs)
 - [`driver-workstation-explainer.cjs`](../tests/driver-workstation-explainer.cjs)
 - [`efficiency-sync-light.cjs`](../tests/efficiency-sync-light.cjs)
@@ -384,7 +393,6 @@
 - [`monthly-rest-cover-all-staff.cjs`](../tests/monthly-rest-cover-all-staff.cjs)
 - [`monthly-rest-cutoff-references.cjs`](../tests/monthly-rest-cutoff-references.cjs)
 - [`monthly-rest-daily-rows.cjs`](../tests/monthly-rest-daily-rows.cjs)
-- [`monthly-rest-dashboard-observer-init.cjs`](../tests/monthly-rest-dashboard-observer-init.cjs)
 - [`monthly-rest-eight-hour-guard.cjs`](../tests/monthly-rest-eight-hour-guard.cjs)
 - [`monthly-rest-existing-submissions-display.cjs`](../tests/monthly-rest-existing-submissions-display.cjs)
 - [`monthly-rest-footer-plan-action.cjs`](../tests/monthly-rest-footer-plan-action.cjs)
@@ -447,9 +455,7 @@
 - [`schedule-manual-start-guard.cjs`](../tests/schedule-manual-start-guard.cjs)
 - [`schedule-no-punch-rest.cjs`](../tests/schedule-no-punch-rest.cjs)
 - [`schedule-null-meta-manual-refresh.cjs`](../tests/schedule-null-meta-manual-refresh.cjs)
-- [`schedule-punch-restore.cjs`](../tests/schedule-punch-restore.cjs)
 - [`schedule-rest-full-staff-audit.cjs`](../tests/schedule-rest-full-staff-audit.cjs)
-- [`schedule-rest-visible-full-audit.cjs`](../tests/schedule-rest-visible-full-audit.cjs)
 - [`schedule-save-receipt-recovery.cjs`](../tests/schedule-save-receipt-recovery.cjs)
 - [`scope-conversion-roundtrip.cjs`](../tests/scope-conversion-roundtrip.cjs)
 - [`seven-cache-queue.cjs`](../tests/seven-cache-queue.cjs)
