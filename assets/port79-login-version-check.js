@@ -5,7 +5,7 @@ const LOCAL='./port79-version.json';
 const WEB='https://kuo-code-tw.github.io/smart-punch/port79-version.json';
 const LATEST='https://api.github.com/repos/kuo-code-tw/smart-punch/releases/latest';
 const RELEASE_CACHE='p79_public_release_check_v1';
-const RELEASE_TTL_MS=2*60*60*1000,RELEASE_ERROR_TTL_MS=2*60*1000;
+const RELEASE_TTL_MS=2*60*60*1000,RELEASE_ERROR_TTL_MS=30*60*1000;
 const INTERVAL=300000,EXPIRE=10000,STORED_BUILD='p79_loaded_home_build_v1';
 const $=id=>root.document?.getElementById(id);
 let lastChecked=0,activeCheck=null,lastResult=null,lastVerifiedWeb=null,nativeUpdateRunning=false;
@@ -36,16 +36,6 @@ async function read(url){
   if(!res.ok)throw Error('HTTP '+res.status);
   return await res.json();
  }finally{root.clearTimeout(timer);}
-}
-// Retry a transient CDN/connection response once; never manufacture a manifest.
-async function readWebManifest(url){
- try{return await read(url);}
- catch(error){
-  const message=String(error?.message||'');
-  if(root.navigator?.onLine===false||(/^HTTP \d+$/.test(message)&&!/^HTTP (404|408|429|5\d\d)$/.test(message)))throw error;
-  await new Promise(resolve=>root.setTimeout(resolve,800));
-  return read(url);
- }
 }
 // Many logged-in browsers used to poll the same unauthenticated GitHub API
 // every five minutes. Cache PUBLIC release metadata across tabs to avoid
@@ -162,10 +152,10 @@ async function check(force=false){
  const work=(async()=>{
   if(!nativeUpdateRunning&&!lastResult)write('🔎 正在檢查更新…');
   const native=isNative();
-  const localRead=native?read(LOCAL):readWebManifest(LOCAL);
+  const localRead=read(LOCAL);
   // Official browser home uses the very same manifest URL. Do not send two
   // requests to it or wait for the unrelated Windows release API.
-  const webRead=!native&&samePublishedManifest()?localRead:readWebManifest(WEB);
+  const webRead=!native&&samePublishedManifest()?localRead:read(WEB);
   const [localResult,webResult,releaseResult]=await Promise.allSettled([
    localRead,webRead,native?readRelease():Promise.resolve(null)
   ]);
