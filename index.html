@@ -25,7 +25,7 @@
 <link rel="stylesheet" href="assets/port79-all-backup.css?v=20261203-download-lock">
 <link rel="stylesheet" href="assets/port79-home-drop-import.css?v=20261115-auto-dispatch-v1">
 <script defer src="https://cdn.sheetjs.com/xlsx-0.20.3/package/dist/xlsx.full.min.js"></script>
-<script defer src="assets/port79-yard-account-sync.js?v=1&daily=20261207-idb-v1"></script>
+<script defer src="assets/port79-yard-account-sync.js?v=1&daily=20261207-idb-v1&mobileRead=20261209-v1"></script>
 <script defer src="assets/port79-home-drop-import.js?v=20261204-original-vessel-import-v2"></script>
 <script defer src="https://cdnjs.cloudflare.com/ajax/libs/jszip/3.10.1/jszip.min.js"></script>
 <script defer src="assets/port79-backup-excel.js?v=20261203-monthly-progress-download-lock"></script>
@@ -1963,11 +1963,11 @@ function renderHomeYardSummary(session,savedOverride){
   const saved=arguments.length>1?savedOverride:JSON.parse(localStorage.getItem(YARD_HOME_STORAGE_PREFIX+name)||'null');
   const rows=Array.isArray(saved?.rows)?saved.rows.map(p79YardPhysicalTeu):[];
   const latest=rows.filter(r=>r&&/^20\d\d-\d\d-\d\d$/.test(String(r.date))&&Number(r.heavyCap)>0&&Number(r.emptyCap)>0&&Number(r.heavyTotal)>=0&&Number(r.emptyTotal)>=0).sort((a,b)=>a.date.localeCompare(b.date)).at(-1);
-  if(!latest){note.textContent='此帳號尚未在本瀏覽器匯入 Excel。請進入「櫃場儲量管理」匯入後查看；不使用示意數字。';return;}
+  if(!latest){note.textContent='目前裝置尚無場存快取，正在核對帳號雲端資料；不使用示意數字。';return;}
   // Dashboard capacity follows configured TEU first, then the selected day's
   // manual capacity, then the original workbook. Actual inventory is never changed.
   const fmt=n=>Number(n).toLocaleString('zh-TW',{maximumFractionDigits:2});
-  const allowance=JSON.parse(localStorage.getItem(YARD_HOME_ALLOWED_PREFIX+name)||'null');
+  let allowance=null;try{allowance=JSON.parse(localStorage.getItem(YARD_HOME_ALLOWED_PREFIX+name)||'null');}catch(_){}
   let overrides={};try{overrides=JSON.parse(localStorage.getItem('p79_yard_capacity_overrides_v1_'+name)||'{}')||{};}catch(_){}
   const effective=p79ResolveHomeYardCapacity(latest,allowance,overrides);
   const heavyCap=effective.heavy.value,emptyCap=effective.empty.value;
@@ -2051,46 +2051,74 @@ function renderHomeYardSummary(session,savedOverride){
   note.textContent=[...capacityNotes,...(latest._physicalTeuIssues||[])].join('｜');
  }catch(error){note.textContent='本機儲位資料暫時無法讀取，請進入櫃場儲量管理確認 Excel 與容量設定。';}
 }
-let homeYardReadSequence=0;
+let homeYardReadSequence=0,homeYardCloudSnapshot=null,homeYardCloudPending=null;
+function p79HomeYardAccount(session){
+ const id=String(session?.empId||session?.employeeId||session?.id||session?.accountId||session?.email||session?.username||'').trim();
+ return id?encodeURIComponent(id.slice(0,120)):'';
+}
+function p79HomeYardStillCurrent(account,token){
+ return !!account&&getToken()===token&&canViewHomeYard(currentSession)&&p79HomeYardAccount(currentSession)===account;
+}
+function p79HomeYardStatus(message){
+ const note=$('p79HomeYardSource');
+ if(note)note.textContent=[$('p79HomeYardDate')?.textContent!=='—'?note.textContent:'',message].filter(Boolean).join('｜');
+}
+function p79HomeYardRows(local,cloud){
+ const byDate=new Map();
+ for(const r of [...(local?.rows||[]),...(cloud?.rows||[])])if(r&&/^20\d\d-\d\d-\d\d$/.test(String(r.date)))byDate.set(r.date,r);
+ return {rows:[...byDate.values()].sort((a,b)=>a.date.localeCompare(b.date))};
+}
 async function refreshHomeYardSummary(session){
  if(!canViewHomeYard(session)||!window.Port79YardAccountSync?.read){renderHomeYardSummary(session);return;}
- const seq=++homeYardReadSequence,token=getToken();
- const id=String(session.empId||session.employeeId||session.id||session.accountId||session.email||session.username||'').trim();
- if(!id){renderHomeYardSummary(session,null);return;}
- try{
-  const saved=await window.Port79YardAccountSync.read(encodeURIComponent(id.slice(0,120)));
-  if(seq!==homeYardReadSequence||getToken()!==token||!canViewHomeYard(currentSession))return;
-  renderHomeYardSummary(currentSession,saved);
- }catch(error){
-  if(seq!==homeYardReadSequence||getToken()!==token||!canViewHomeYard(currentSession))return;
-  renderHomeYardSummary(currentSession,null);
-  $('p79HomeYardSource').textContent='本機儲量資料讀取未完成，請進入櫃場儲量管理確認。';
+ const seq=++homeYardReadSequence,token=getToken(),account=p79HomeYardAccount(session);
+ if(!account){renderHomeYardSummary(session,null);return;}
+ let local=null;
+ try{local=await window.Port79YardAccountSync.read(account);}catch(error){
+  try{local=JSON.parse(localStorage.getItem(YARD_HOME_STORAGE_PREFIX+account)||'null');}catch(_){}
  }
+ if(seq!==homeYardReadSequence||!p79HomeYardStillCurrent(account,token))return;
+ const snapshot=homeYardCloudSnapshot?.account===account&&homeYardCloudSnapshot.token===token?homeYardCloudSnapshot.data:null;
+ renderHomeYardSummary(currentSession,p79HomeYardRows(local,snapshot));
+ if(snapshot?.rows?.length)p79HomeYardStatus('雲端場存已讀取；容許容量設定目前僅儲存在各裝置');
 }
 async function refreshHomeYardCloud(session){
  if(!window.Port79YardAccountSync||!canViewHomeYard(session))return;
- const id=String(session.empId||session.employeeId||session.id||session.accountId||session.email||session.username||'').trim();
- if(!id)return;
- const account=encodeURIComponent(id.slice(0,120)),token=getToken();
- try{
-  let data=await window.Port79YardAccountSync.sync(account);
-  if(getToken()!==token||!canViewHomeYard(currentSession))return;
-  if(!data.length&&location.hostname==='kuo-code-tw.github.io'&&
-     (session.adminRole==='superadmin'||session.systemPermissions?.efficiency==='manage')){
-   const local=await window.Port79YardAccountSync.read(account);
-   if(getToken()!==token||!canViewHomeYard(currentSession))return;
-   if(Array.isArray(local?.rows)&&local.rows.length){
-    const latest=local.rows.slice().sort((a,b)=>a.date.localeCompare(b.date)).slice(-366);
-    data=await window.Port79YardAccountSync.sync(account,latest);
+ const account=p79HomeYardAccount(session),token=getToken();
+ if(!account)return;
+ if(homeYardCloudPending?.account===account&&homeYardCloudPending.token===token)return homeYardCloudPending.promise;
+ const pending={account,token,promise:null};homeYardCloudPending=pending;
+ pending.promise=(async()=>{
+  try{
+   let data=await window.Port79YardAccountSync.sync(account);
+   if(!p79HomeYardStillCurrent(account,token))return;
+   let local=null;
+   try{local=await Promise.race([window.Port79YardAccountSync.read(account),new Promise(resolve=>setTimeout(()=>resolve(null),1200))]);}catch(_){}
+   if(!p79HomeYardStillCurrent(account,token))return;
+   if(!data.length&&location.hostname==='kuo-code-tw.github.io'&&
+      (session.adminRole==='superadmin'||session.systemPermissions?.efficiency==='manage')&&Array.isArray(local?.rows)&&local.rows.length){
+    data=await window.Port79YardAccountSync.sync(account,local.rows.slice().sort((a,b)=>a.date.localeCompare(b.date)).slice(-366));
    }
-  }
-  if(getToken()!==token||!canViewHomeYard(currentSession))return;
-  await window.Port79YardAccountSync.merge(account,data);
-  if(getToken()!==token||!canViewHomeYard(currentSession))return;
-  await refreshHomeYardSummary(currentSession);
- }catch(error){
-  console.warn('雲端儲量讀取未完成',String(error?.message||error));
- }
+   if(!p79HomeYardStillCurrent(account,token))return;
+   if(!data.length){
+    if(!local?.rows?.length)p79HomeYardStatus('雲端此帳號尚無場存資料；需確認原匯入裝置是否已成功同步');
+    else p79HomeYardStatus('雲端尚未確認場存，保留本機資料');
+    return;
+   }
+   const snapshot={rows:data};
+   homeYardCloudSnapshot={account,token,data:snapshot};
+   ++homeYardReadSequence;
+   // A successful cloud response is sufficient for display. IndexedDB is
+   // only a cache, not a prerequisite for viewing authorized cloud data.
+   renderHomeYardSummary(currentSession,p79HomeYardRows(local,snapshot));
+   p79HomeYardStatus('雲端場存已讀取；容許容量設定目前僅儲存在各裝置');
+   try{await window.Port79YardAccountSync.merge(account,data);}catch(error){
+    if(p79HomeYardStillCurrent(account,token))p79HomeYardStatus('本機快取未保存，不影響本次雲端顯示');
+   }
+  }catch(error){
+   if(p79HomeYardStillCurrent(account,token))p79HomeYardStatus('雲端場存讀取未完成：'+String(error?.message||error));
+  }finally{if(homeYardCloudPending===pending)homeYardCloudPending=null;}
+ })();
+ return pending.promise;
 }
 window.addEventListener('p79-home-import-complete',event=>{
  if(event?.detail?.kinds?.includes('yard')&&currentSession&&canViewHomeYard(currentSession))
@@ -2104,6 +2132,7 @@ function refreshHomeYardOnCapacityChange(event){
  const account=encodeURIComponent(id.slice(0,120));
  if(event?.type==='storage'&&event.key!==YARD_HOME_ALLOWED_PREFIX+account&&event.key!=='p79_yard_capacity_overrides_v1_'+account)return;
  void refreshHomeYardSummary(currentSession);
+ if(event?.type!=='storage')void refreshHomeYardCloud(currentSession);
 }
 window.addEventListener('storage',refreshHomeYardOnCapacityChange);
 window.addEventListener('focus',refreshHomeYardOnCapacityChange);
