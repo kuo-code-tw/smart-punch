@@ -7,7 +7,7 @@ const extract=n=>{
 const month='2026-10',day=d=>month+'-'+String(d).padStart(2,'0');
 const restDays=[1,2,7,8,13,15,19,21,27,28,30];
 const classes={例:[2,13,19,27],休:[1,8,15,21,30],國:[7,28]};
-const employees=Array.from({length:83},(_,i)=>({id:'E'+i,name:'測試員工'+i}));
+const employees=Array.from({length:83},(_,i)=>({id:'E'+i,name:'測試員工'+i,company:'合成公司'+(1+(i&1)),department:'合成單位'+(1+((i>>1)&1)),group:'合成組別'+(1+((i>>2)&1))}));
 const monthlyScheduleData={},monthlyScheduleMeta={};
 for(const e of employees){
  monthlyScheduleData[e.id]=Object.fromEntries(Array.from({length:31},(_,i)=>[day(i+1),restDays.includes(i+1)?'休':'早']));
@@ -15,7 +15,8 @@ for(const e of employees){
 }
 const initial=JSON.stringify(monthlyScheduleMeta);
 const c={window:null,Map,Set,Array,Number,Object,Date,Math,JSON,String,console,
- employees,monthlyScheduleData,monthlyScheduleMeta,p79RestQuota:()=>({days:31,counts:{例:4,休:5,國:2}}),
+ employees,monthlyScheduleData,monthlyScheduleMeta,activeCompanyFilter:'合成公司1',activeGroupFilter:'合成組別1',activeRoleTab:'合成單位1',
+ p79RestQuota:()=>({days:31,counts:{例:4,休:5,國:2}}),
  p79AllocateRestMonth:(roster,meta)=>({meta,quota:{例:4,休:5,國:2},unresolved:[]}),
  p79EmploymentStartDate:()=>'',p79EmployeeDateEligible:()=>true,approvedLeaveRecordsOnDate:d=>d===day(27)?[{empId:'E0'}]:[],
  approvedLeaveForEmployee:(id,d)=>id==='E0'&&d===day(27)?{leaveType:'颱風假'}:null,
@@ -42,6 +43,24 @@ a.equal(result.totals.needsUpdate,1);
 a.equal(result.totals.complete,82);
 a(result.findings.some(line=>line.includes('測試員工0')&&line.includes('例3天(02、13、19)')&&line.includes('例少1天')),'audit must explain whose example was hidden, dates and shortage');
 a.equal(JSON.stringify(monthlyScheduleMeta),initial,'audit must be read-only');
+// Reproduce one visible quota shortfall in each company/unit/group combination.
+const originalLeaveRecords=c.approvedLeaveRecordsOnDate;
+const originalApprovedLeave=c.approvedLeaveForEmployee;
+const crossScopePeople=employees.slice(0,8);
+const affectedIds=new Set(crossScopePeople.map(emp=>emp.id));
+c.approvedLeaveRecordsOnDate=d=>d===day(27)?crossScopePeople.map(emp=>({empId:emp.id})):[];
+c.approvedLeaveForEmployee=(id,d)=>affectedIds.has(id)&&d===day(27)?{leaveType:'颱風假'}:null;
+const beforeAudit=JSON.stringify({employees,monthlyScheduleData,monthlyScheduleMeta});
+const crossScope=c.p79RestQuotaAuditSnapshot(month);
+a.equal(new Set(crossScopePeople.map(e=>[e.company,e.department,e.group].join('|'))).size,8);
+a.deepEqual({...crossScope.totals},{checked:83,complete:75,needsUpdate:8,unresolved:8,blocked:0});
+a.equal(crossScope.findings.length,8);
+for(const emp of crossScopePeople){
+ a(crossScope.findings.some(line=>line.startsWith(emp.name+'：')&&line.includes('例少1天')),emp.name+' must be found outside the selected filters too');
+}
+a.equal(JSON.stringify({employees,monthlyScheduleData,monthlyScheduleMeta}),beforeAudit,'cross-scope audit is read-only');
+c.approvedLeaveRecordsOnDate=originalLeaveRecords;
+c.approvedLeaveForEmployee=originalApprovedLeave;
 // Regression: 宋文豪 had 國16-24 plus another visible 國, but old code showed 1/0.
 // The same omission affected timed 例 and 休, including verified working shifts.
 const first=monthlyScheduleData.E0;
