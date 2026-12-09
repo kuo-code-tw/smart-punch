@@ -1321,6 +1321,25 @@ body.p79-work-hours-page #attendanceStatsCompactTable{
 #adminContentOvertime #overtimeTableBody .p79-attribution-dot{display:inline-flex!important;align-items:center;justify-content:center;flex:none;font-size:9px!important;line-height:1!important;min-width:12px;cursor:help;white-space:nowrap!important}
 #adminContentOvertime #overtimeTableBody .p79-attribution-dot:focus-visible{outline:2px solid currentColor;outline-offset:3px;border-radius:50%}
 </style>
+<script>
+if(window.parent!==window&&new URLSearchParams(location.search).get('p79HomeOvertimeList')==='1')document.documentElement.classList.add('p79-home-overtime-embedded');
+</script>
+<style>
+html.p79-home-overtime-embedded body{padding:0!important;margin:0!important;min-height:100vh!important;display:block!important}
+html.p79-home-overtime-embedded body>header,html.p79-home-overtime-embedded body>footer,
+html.p79-home-overtime-embedded #viewEmployee,html.p79-home-overtime-embedded .desktop-side-rail,
+html.p79-home-overtime-embedded .admin-page-head,html.p79-home-overtime-embedded #p79SevenStandardMenu,
+html.p79-home-overtime-embedded #p79SevenMenuButton,html.p79-home-overtime-embedded #p79WorkhoursLauncher,
+html.p79-home-overtime-embedded .p79-overtime-compact-actions,html.p79-home-overtime-embedded .p79-overtime-metrics,
+html.p79-home-overtime-embedded #p79OvertimeJobTitleSummary{display:none!important}
+html.p79-home-overtime-embedded #viewAdmin,html.p79-home-overtime-embedded .admin-desktop-shell,
+html.p79-home-overtime-embedded .admin-desktop-content,html.p79-home-overtime-embedded #adminContentOvertime,
+html.p79-home-overtime-embedded .p79-overtime-unified{margin:0!important;padding:8px!important;max-width:none!important;width:100%!important;min-width:0!important;box-shadow:none!important;grid-template-columns:minmax(0,1fr)!important}
+html.p79-home-overtime-embedded .admin-desktop-shell{display:block!important}
+html.p79-home-overtime-embedded #adminContentOvertime.hidden{display:none!important}
+html.p79-home-overtime-embedded #adminContentRecords,html.p79-home-overtime-embedded #adminContentStats,
+html.p79-home-overtime-embedded #adminContentLive,html.p79-home-overtime-embedded #adminContentSettings{display:none!important}
+</style>
 </head>
 <!-- v2026.09.28.8.0：五大系統統一介面／重新整理／編輯模式同步／篩選樣式一致化；保留原系統資料與核心邏輯。 -->
 <body class="p79-work-hours-page bg-slate-50 text-slate-800 dark:bg-slate-900 dark:text-slate-100 min-h-screen flex flex-col justify-between transition-colors duration-200" data-p79-system="workhours">
@@ -19710,6 +19729,17 @@ window.addEventListener('focus',p79RefreshVisibleOvertimeEvidence);
 <!-- PORT79 approved overtime workspace: visual-only tabs; original records and handlers retained. -->
 <link rel="stylesheet" href="../assets/port79-overtime-approved-dashboard.css?v=20261125-color-toolbar-v5&icons=20261126-v1&compactMetrics=20261127-v1">
 <script defer src="../assets/port79-overtime-approved-dashboard.js?v=20261125-no-redundant-heading-v4&icons=20261126-v1&toolbar=20261127-v1&menuOrder=20261208-v1"></script>
+<script>
+if(document.documentElement.classList.contains('p79-home-overtime-embedded')){
+ window.p79HomeOvertimeCanClose=function(){
+  return !(typeof p79OvertimeWritePriority!=='undefined'&&p79OvertimeWritePriority>0)&&
+   !(typeof p79PlannedBulkBusy!=='undefined'&&p79PlannedBulkBusy)&&
+   !(typeof p79WorkhoursHasOpenEditor==='function'&&p79WorkhoursHasOpenEditor())&&
+   !document.querySelector('dialog[open]');
+ };
+ window.addEventListener('p79-overtime-report-saved',()=>window.parent.postMessage({type:'p79-home-overtime-saved'},location.origin));
+}
+</script>
 </body>
 </html>
 
