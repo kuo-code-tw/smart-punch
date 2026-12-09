@@ -1,0 +1,35 @@
+'use strict';
+const fs=require('fs'),assert=require('assert/strict');
+async function run(source,html,assert){
+ const g={};new Function('window',source)(g);
+ const old='DEV_FIXTURE_ORIGINAL',fresh='DEV_FIXTURE_NEW',other='DEV_FIXTURE_OTHER';
+ function setup({local='',cookie='',backup='',blocked=false,broken=false}={}){
+  const data={local,cookie,backup,writes:0,generated:0};
+  const api=g.P79CreatePunchDeviceIdentity({
+   readLocal:()=>{if(blocked)throw Error('blocked');return data.local},readCookie:()=>{if(blocked)throw Error('blocked');return data.cookie},
+   writeLocal:v=>{if(blocked)throw Error('blocked');data.local=v},writeCookie:v=>{if(blocked)throw Error('blocked');data.cookie=v},
+   generate:()=>{data.generated++;return fresh},readBackup:async()=>{if(broken)throw Error('offline');return data.backup},
+   writeBackup:async v=>{if(broken)throw Error('offline');data.backup=v;data.writes++}
+  });return{api,data};
+ }
+ let t=setup({local:old});assert.equal(await t.api.ready(),old);assert.equal(t.data.cookie,old);assert.equal(await t.api.confirm(old),true);assert.equal(t.data.backup,old);
+ t=setup({cookie:old});assert.equal(await t.api.ready(),old);assert.equal(t.data.local,old);
+ t=setup({backup:old});assert.equal(t.api.get(),fresh);assert.equal(await t.api.ready(),old);assert.equal(t.data.local,old);assert.equal(t.data.cookie,old);assert.equal(t.data.writes,0);
+ t=setup({local:fresh,backup:old});assert.equal(await t.api.ready(),fresh);assert.equal(t.data.backup,old);assert.equal(t.api.matchCloud(old),true);assert.equal(t.api.get(),old);
+ t=setup({backup:old,blocked:true});assert.equal(await t.api.ready(),old);assert.equal(t.api.get(),old);
+ t=setup({local:old,broken:true});assert.equal(await t.api.ready(),old);assert.equal(await t.api.confirm(old),true);assert.equal(t.api.get(),old);
+ t=setup({blocked:true,broken:true});assert.equal(await t.api.ready(),fresh);assert.equal(t.api.get(),fresh);assert.equal(t.api.get(),fresh);assert.equal(t.data.generated,1);
+ t=setup();await t.api.ready();assert.equal(t.api.matchCloud(old),false);assert.equal(await t.api.confirm(old),false);assert.equal(t.data.writes,0);
+ t=setup({local:old});await t.api.ready();assert.equal(t.api.matchCloud(other),false);assert.equal(t.api.get(),old);assert.equal(t.api.matchCloud(''),false);
+ t=setup({local:old,cookie:other});await t.api.ready();assert.equal(t.api.matchCloud(other),true);assert.equal(t.api.get(),other);
+ t=setup({backup:old});const p=t.api.ready(),q=t.api.ready();assert.equal(p,q);assert.equal(await q,old);
+ const start=html.indexOf('        function isSamePhysicalDeviceId(');
+ const same=new Function(html.slice(start,html.indexOf('\n        }',start)+10)+';return isSamePhysicalDeviceId')();
+ assert.equal(same(old,old),true);assert.equal(same(old,other),false);assert.equal(same('',''),false);
+ assert(html.includes('await p79VerifyFirstPunchFromMaster(statusText,preparedChecks.device)'));
+ assert(html.includes('void window.P79PunchDeviceIdentity.confirm(currentEmp.deviceId)'));
+ assert(html.includes('await window.P79PunchDeviceIdentity.ready()'));
+ return 13;
+}
+if(require.main===module)run(fs.readFileSync('assets/port79-punch-device-identity.js','utf8'),fs.readFileSync('attendance/index.html','utf8'),assert).then(n=>console.log('PASS '+n+' device recovery scenarios')).catch(e=>{console.error(e);process.exitCode=1});
+module.exports=run;

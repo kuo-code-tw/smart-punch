@@ -112,6 +112,7 @@
 <!-- PORT79 2026-10-04 GENERIC-CROSS-MONTH-DISPLAY：所有月份通用跨月顯示；正式歸屬仍依上班月份。 -->
 <!-- PORT79 2026-10-04 ATTENDANCE-DIRECT-SUPERADMIN：只有超級管理員直接進考勤後台；一般管理員維持打卡頁。 -->
 
+<script src="../assets/port79-punch-device-identity.js?v=20261209-restore1"></script>
 <script id="p79-v51029-cross-system-admin-entry">
 (function(){
 'use strict';
@@ -2315,7 +2316,7 @@ html.dark body[data-p79-system="attendance"] #adminRecordsTableBody tr td[data-p
                 </div>
                 <button type="button" onclick="closeFirstPunchVerifyModal()" class="w-9 h-9 rounded-xl bg-slate-100 dark:bg-slate-700 text-slate-500">✕</button>
             </div>
-            <p class="mb-4 rounded-xl bg-indigo-50 dark:bg-indigo-950/40 border border-indigo-100 dark:border-indigo-900 px-3 py-2 text-xs text-indigo-700 dark:text-indigo-300">第一次使用這台手機打卡，只需輸入本人電話號碼。驗證成功後會記住此手機；從手機桌面重新開啟也不會重複要求輸入。</p>
+            <p class="mb-4 rounded-xl bg-indigo-50 dark:bg-indigo-950/40 border border-indigo-100 dark:border-indigo-900 px-3 py-2 text-xs text-indigo-700 dark:text-indigo-300">第一次使用這台手機打卡，只需輸入本人電話號碼。驗證成功後會記住此手機；重新開啟時會自動恢復仍可確認的裝置資料。</p>
             <form onsubmit="submitFirstPunchVerification(event)" class="space-y-4">
                 <div>
                     <label class="block text-xs font-bold mb-1.5">電話號碼 *</label>
@@ -4002,6 +4003,7 @@ html.dark body[data-p79-system="attendance"] #adminRecordsTableBody tr td[data-p
         }
 
         function getDeviceId() {
+            if(window.P79PunchDeviceIdentity)return window.P79PunchDeviceIdentity.get();
             const cookieName = 'aqc_device_fingerprint';
             const readCookie = () => {
                 const prefix = `${cookieName}=`;
@@ -4871,7 +4873,7 @@ html.dark body[data-p79-system="attendance"] #adminRecordsTableBody tr td[data-p
         }
 
         // 舊版裝置 ID = DEV_<硬體指紋>_<隨機碼>。
-        // Safari 與「加入主畫面」可能各自產生不同隨機碼，但 DEV_<硬體指紋> 仍相同。
+        // Fingerprint prefix is legacy metadata only; never sufficient proof of the same device.
         function getDeviceFingerprintPrefix(deviceId) {
             const m = String(deviceId || '').trim().toUpperCase().match(/^(DEV_[A-Z0-9]+)(?:_|$)/);
             return m ? m[1] : '';
@@ -4881,10 +4883,8 @@ html.dark body[data-p79-system="attendance"] #adminRecordsTableBody tr td[data-p
             const x = String(a || '').trim().toUpperCase();
             const y = String(b || '').trim().toUpperCase();
             if (!x || !y) return false;
-            if (x === y) return true;
-            const px = getDeviceFingerprintPrefix(x);
-            const py = getDeviceFingerprintPrefix(y);
-            return !!px && px === py;
+            // Browser/screen fingerprints are not unique device credentials.
+            return x === y;
         }
 
         function markFirstPunchVerifiedLocally(emp) {
@@ -5155,6 +5155,7 @@ html.dark body[data-p79-system="attendance"] #adminRecordsTableBody tr td[data-p
                 } catch(e) {}
             }
 
+            if(p79FastEmployeeBoot && window.P79PunchDeviceIdentity){try{await window.P79PunchDeviceIdentity.ready();}catch(e){console.warn("手機裝置資料恢復暫未完成",e);}}
             // 本機資料已在 onload 最前面優先載入。
             // v10.2：管理員 / 超級管理員優先。先恢復管理 Session，才允許員工自動登入。
             // 舊順序會先把管理員 Session 當成員工流程清掉，造成「超級管理員又變一般員工」。
@@ -10027,8 +10028,7 @@ async function loadAttendanceCoreSyncData(showMessage = false) {
                 }
             } catch (e) {}
 
-            // Safari 與「加入主畫面」可能 localStorage 不共用；
-            // 只要雲端綁定仍屬於同一實體裝置，就補回本機驗證旗標。
+            // The exact retained device ID can restore the local verification flag.
             if (isSamePhysicalDeviceId(savedDeviceId, getDeviceId())) {
                 markFirstPunchVerifiedLocally(emp);
                 savePersistentEmployeeSession(emp);
@@ -10165,7 +10165,9 @@ async function loadAttendanceCoreSyncData(showMessage = false) {
                     pendingFirstPunchBindingAck = null;
                     throw Error('雲端尚未保存一致的電話與手機綁定，請重新確認');
                 }
-                finish(confirmed);
+                if(window.P79PunchDeviceIdentity && confirmed.deviceId)
+                    await window.P79PunchDeviceIdentity.confirm(confirmed.deviceId);
+                if(stillCurrent())finish(confirmed);
             } catch (error) {
                 if (!stillCurrent()) return;
                 errorBox.textContent = pendingFirstPunchBindingAck
@@ -10883,6 +10885,11 @@ async function loadAttendanceCoreSyncData(showMessage = false) {
             const master=(!tokenChanged && result?.master) || await window.P79PunchDeviceState.read(employee);
             if(String(currentEmp?.empId||'').trim().toUpperCase()!==empId)throw Error('登入身分已變更，請重試');
             currentEmp=normalizeEmployeeIdentifiers({...employee,...master,sessionFallback:false,masterTemporarilyUnavailable:false});
+            // Match only a device ID already held in this browser. Never adopt the cloud ID itself.
+            if(window.P79PunchDeviceIdentity && currentEmp.deviceId){
+                if(window.P79PunchDeviceIdentity.matchCloud(currentEmp.deviceId))
+                    void window.P79PunchDeviceIdentity.confirm(currentEmp.deviceId);
+            }
             if(currentEmp.allowPunchWithoutDeviceBinding===true ? !normalizeVerificationPhone(currentEmp.phone) : !String(currentEmp.deviceId||'').trim()){
                 try{const key=getFirstPunchVerificationKey(currentEmp);localStorage.removeItem(key);localStorage.removeItem(key+'_phone');}catch(e){}
             }
@@ -10928,8 +10935,7 @@ async function loadAttendanceCoreSyncData(showMessage = false) {
             const currentDeviceId = getDeviceId();
             const savedDeviceId = String(currentEmp.deviceId || '').trim();
 
-            // 一般日常打卡走快速路徑：允許 Safari 與「加入主畫面」使用不同的隨機尾碼，
-            // 只要 DEV_<硬體指紋> 相同就判定為同一支實體手機。
+            // A retained full device ID is required; different storage containers must verify independently.
             if (savedDeviceId) {
                 if (!isSamePhysicalDeviceId(savedDeviceId, currentDeviceId)) {
                     // Safari / 加入手機桌面 / 瀏覽器資料重建，都可能讓同一支手機取得新的裝置識別。
@@ -10938,21 +10944,7 @@ async function loadAttendanceCoreSyncData(showMessage = false) {
                     showToast('此裝置識別與舊綁定不同，請輸入人資主檔電話完成目前手機重新綁定。', 'warning');
                     return false;
                 }
-                // v10.12：同一實體手機若因 Safari／加入主畫面而隨機尾碼不同，
-                // 仍視為同一支手機；背景把雲端完整 Device ID 更新成目前值。
-                // 更新失敗不阻擋本次打卡，避免 GAS 短暫忙碌造成假性「換手機」。
-                if (savedDeviceId !== currentDeviceId && sysConfig.gasUrl) {
-                    performCloudRequest({ action:'setEmployeeDevice', empId, deviceId:currentDeviceId }, 20000)
-                        .then(result => {
-                            if (result?.ok) {
-                                currentEmp.deviceId = currentDeviceId;
-                                const localEmp = employees.find(emp => String(emp.empId || '').trim().toUpperCase() === empId);
-                                if (localEmp) localEmp.deviceId = currentDeviceId;
-                                saveEmployees();
-                            }
-                        })
-                        .catch(error => console.warn('同手機裝置 ID 背景更新未完成：', error));
-                }
+                // Exact ID match: no background rebinding or cloud overwrite is necessary.
                 markFirstPunchVerifiedLocally(currentEmp);
                 savePersistentEmployeeSession(currentEmp);
                 return true;
@@ -11014,7 +11006,7 @@ async function loadAttendanceCoreSyncData(showMessage = false) {
             // Read-only preparation. No binding or attendance writes run here.
             const result={device:null,location:null};
             const superAdmin=sysConfig.adminIds.includes(String(employee.empId||'').toUpperCase());
-            if(!superAdmin && employee.sessionFallback && !isFirstPunchVerified(employee) && window.P79PunchDeviceState){
+            if(!superAdmin && (sysConfig.gasUrl || (employee.sessionFallback && !isFirstPunchVerified(employee))) && window.P79PunchDeviceState){
                 const token=sessionStorage.getItem('port79_user_token');
                 result.device=window.P79PunchDeviceState.read(employee)
                     .then(master=>({master,token}),error=>({error,token}));
@@ -11084,6 +11076,13 @@ async function loadAttendanceCoreSyncData(showMessage = false) {
 
             const punchEmpId=String(currentEmp.empId||'').trim().toUpperCase();
             const samePunchEmployee=()=>String(currentEmp?.empId||'').trim().toUpperCase()===punchEmpId;
+            if(sysConfig.gasUrl && !sysConfig.adminIds.includes(punchEmpId)){
+                try{
+                    if(!window.P79PunchDeviceIdentity)throw Error('裝置資料元件尚未載入');
+                    await window.P79PunchDeviceIdentity.ready();
+                }catch(error){releasePunchGuard();showToast('手機裝置資料恢復未完成，請重新核對。','warning');return;}
+                if(!samePunchEmployee()){releasePunchGuard();return;}
+            }
             const preparedChecks=p79PreparePunchChecks(currentEmp);
 
             // 2026-10-10：簽到/簽退前必須重新核對雲端當月資料。
@@ -11134,7 +11133,14 @@ async function loadAttendanceCoreSyncData(showMessage = false) {
                 return;
             }
 
-            if (!isFirstPunchVerified(currentEmp)) {
+            // Cloud master is authoritative, including explicit HR unbinding, even for cached verified profiles.
+            if(sysConfig.gasUrl && !sysConfig.adminIds.includes(punchEmpId)){
+                p79SetPunchProgress('正在核對手機綁定…');
+                if(!await p79VerifyFirstPunchFromMaster(statusText,preparedChecks.device)){
+                    releasePunchGuard();
+                    return;
+                }
+            } else if (!isFirstPunchVerified(currentEmp)) {
                 // 首頁只帶入最小 Session 時，不再先跳「請重新整理」然後中止打卡。
                 // 直接用已登入 token 呼叫輕量 getAttendanceEmployeeMaster，
                 // 只抓目前員工的 phone / deviceId，成功後立即升級 currentEmp 並繼續原本流程。
