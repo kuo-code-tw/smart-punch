@@ -3,10 +3,9 @@
  'use strict';
  if(window.chrome?.webview?.postMessage||window.P79BrowserStartup)return;
  const KEY='p79BrowserCacheProgressV1',CHANNEL='p79-browser-cache-progress',RECEIPT='p79-auto-start-receipt-v2';
- // Navigation is not a new login. A short receipt is scoped to this tab, account, cloud endpoint, month and edit stamp.
- const RECHECK_MS=5*60*1000;
+ // A startup receipt is scoped to the tab, account, endpoint, month and edit context, not elapsed time.
  function receiptKey(ctx){const s=window.Port79DataCache?.startupContext?.();return s?.endpoint?JSON.stringify([ctx.viewer,ctx.scope,ctx.systems,s.endpoint,s.month,s.stamp]):'';}
- function recentReceipt(ctx){try{const key=receiptKey(ctx),r=JSON.parse(sessionStorage.getItem(RECEIPT)||'null');return !!key&&r?.key===key&&Date.now()-r.at>=0&&Date.now()-r.at<RECHECK_MS;}catch(_){return false;}}
+ function recentReceipt(ctx){try{const key=receiptKey(ctx),r=JSON.parse(sessionStorage.getItem(RECEIPT)||'null');return !!key&&r?.key===key&&Number.isFinite(r.at)&&Date.now()-r.at>=0;}catch(_){return false;}}
  function saveReceipt(ctx){try{const key=receiptKey(ctx);if(key)sessionStorage.setItem(RECEIPT,JSON.stringify({key,at:Date.now()}));}catch(_){}}
  // History uses direct month requests in history-data/index.html. Its optional
  // catalog is not required by that page or the six startup modules.
@@ -73,7 +72,8 @@
    const storage=await api.getFolderSyncStatus?.();
    if(!same(ctx))return;
    const failures=rows.filter(x=>!x.ok);
-   if(!failures.length)saveReceipt(ctx);
+   // Prevent repeated automatic batches after a bounded failed pass. Explicit sync can retry.
+   saveReceipt(ctx);
    const storageWarning=['permission','error'].includes(storage?.state);
    job.system='';job.monthCompleted=0;job.monthTotal=0;
    publish(failures.length||storageWarning?'partial':'complete',failures.length?
@@ -81,7 +81,7 @@
     storageWarning?'瀏覽器快取已保存，電腦資料夾尚未確認，請重新授權。':
     '啟動資料已處理。'+(rows.some(x=>x.deferred)?'完整歷史考勤按需下載，未重抓。':'已下載或沿用本機。')+(ctx.historyOnDemand?'歷史資料不列入啟動下載，請在歷史中心選月份讀取。':''));
   }catch(error){
-   if(same(ctx))publish('failed','背景下載未完成，保留已完成快取：'+String(error?.message||error));
+   if(same(ctx)){saveReceipt(ctx);publish('failed','背景核對未完成，保留已完成快取：'+String(error?.message||error));}
   }finally{
    if(timer!=null)window.clearInterval?.(timer);
    if(!same(ctx)&&job?.last&&['starting','downloading'].includes(job.last.phase))publish('interrupted','登入或權限已變更，停止背景下載。');

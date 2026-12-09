@@ -4,7 +4,10 @@
  const SYSTEMS=['attendance','workhours','leave','schedule','efficiency','hr','history'];
  const names={attendance:'考勤',workhours:'工時',leave:'請假',schedule:'排班',efficiency:'碼頭與船舶',hr:'人資',history:'歷史資料'};
  let running=false,sessionKey='',processed=0,successes=0,errors=0,completedInMemoryKey='',completedInMemoryAt=0,lastFailureKey='',lastNativeMessage='',lastActivityAt=0,lastHeartbeatAt=0,activeSystem='',activeDetail='',leftPage=false,monthCompleted=0,monthTotal=0;
- const STORE='p79-windows-last-download-v1',TWO_HOURS=2*60*60*1000,ATTEMPT_GRACE=20*60*1000;
+ const STORE='p79-windows-last-download-v1',ATTEMPT_GRACE=20*60*1000,AUTO_RECEIPT='p79-windows-auto-context-v2';
+ function autoContext(key,api){const x=api.startupContext?.();return x?.endpoint?JSON.stringify([key,x.endpoint,x.month,x.stamp]):'';}
+ function autoSeen(key){try{return !!key&&sessionStorage.getItem(AUTO_RECEIPT)===key}catch(_){return false}}
+ function markAuto(key){try{if(key)sessionStorage.setItem(AUTO_RECEIPT,key)}catch(_){}}
  let autoDismissTimer=null;
  const SUCCESS_NOTICE_MS=6000;
  function session(){
@@ -121,9 +124,8 @@
   if(!navigator.onLine){nativeProgress('waiting','網路離線，尚未下載','已下載的本機快取會保留；連線後才會核對雲端。',0);return;}
   if(!api||typeof api.downloadAll!=='function'){nativeProgress('waiting','等待本機快取模組','登入後會自動開始下載，原登入功能不受影響。',0);return;}
   const key=id.key+'|'+id.scope,last=record(key),now=Date.now();
-  if(!force&&((completedInMemoryKey===key&&now-completedInMemoryAt<TWO_HOURS)||(last.completed&&now-last.completed<TWO_HOURS))){
-   nativeProgress('cached','近期本機快取已完成','最近兩小時已完成下載；可從系統匣選擇重新下載。',7);return;
-  }
+  const contextKey=autoContext(key,api);
+  if(!force&&autoSeen(contextKey))return;
   if(!force&&last.attempt&&now-last.attempt<ATTEMPT_GRACE){
    if(lastFailureKey!==key)nativeProgress('waiting','上次下載尚未全部確認','為避免重複雲端請求暫停自動重試；可從系統匣手動重新下載。',0);
    return;
@@ -142,7 +144,8 @@
     window.chrome.webview.postMessage(JSON.stringify({
      kind:'port79-cache-command-v1',action:'download-resume'
     }));
-    nativeProgress('waiting','正在沿用本機快取','優先沿用本機已下載資料；只有缺少或逾期項目才讀雲端。可繼續操作。',0);
+    if(!force)markAuto(contextKey);
+    nativeProgress('waiting','正在沿用本機快取','優先沿用已下載資料，只核對版本或缺少項目；可繼續操作。',0);
    }catch(error){
     save(key,{attempt:0});
     nativeProgress('failed','背景同步沒有開始',String(error?.message||error),0);
@@ -171,7 +174,7 @@
     }
     const msg=(detail||names[sys]||sys)+(state==='error'?'（失敗）':state==='skipped'?'（未執行）':'')+'｜已處理 '+processed+'／'+total+'；成功 '+successes+' 項';
     view('正在下載 '+(names[sys]||sys),msg,processed);
-   });
+   },force?{quickFirst:true,historyOnDemand:true,prepareWorkhours:true,autoResume:true}:{quickFirst:true,resumeExisting:true,historyOnDemand:true,prepareWorkhours:true,automaticStartup:true,localFirst:true,autoResume:true});
    if(!session()||sessionKey!==key)return;
    errors=results.filter(x=>!x.ok&&!x.skipped).length;
    const skipped=results.filter(x=>x.skipped).length;
@@ -191,7 +194,7 @@
    }
   }catch(error){
    lastFailureKey=key;view('❌ 下載中斷，原快取保留',String(error&&error.message||error),processed,'failed');
-  }finally{running=false;}
+  }finally{if(!force&&!leftPage&&session()?.key===id.key&&session()?.scope===id.scope)markAuto(contextKey);running=false;}
  }
  // These seven downloads are sequential. The first (attendance) can contain
  // dozens of months; a completed-system counter can remain at 0 for minutes.

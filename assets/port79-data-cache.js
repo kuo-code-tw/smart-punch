@@ -480,7 +480,7 @@ async function managementSystemMetadata(){
  });
 }
 async function clear(){
- try{sessionStorage.removeItem('p79-auto-start-receipt-v2')}catch(_){}
+ try{sessionStorage.removeItem('p79-auto-start-receipt-v2');sessionStorage.removeItem('p79-windows-auto-context-v2')}catch(_){}
  await flushFolder();clearMemory();
  const db=await openDb();
  return new Promise((resolve,reject)=>{const tx=db.transaction(STORE,'readwrite');tx.objectStore(STORE).clear();tx.oncomplete=()=>resolve(true);tx.onerror=()=>reject(tx.error)});
@@ -1432,10 +1432,11 @@ async function reuseLocalFirstSystem(sys,readOptions,ctx,onCheck){
  if(!['leave','schedule','efficiency','hr'].includes(sys))return null;
  const assertContext=()=>{if(!ctx.same())throw Object.assign(Error('登入、權限或資料版本已變更，停止本機續用'),{code:'P79_SCOPE'});};
  // Wait for actual stored snapshot, rather than treating slow disk reads as missing.
- const row=await getSystemSnapshot(sys).catch(()=>null);assertContext();
+ const row=await getSystemSnapshot(sys);assertContext();
  if(!localFirstCandidate(row,sys,ctx))return null;
  const clean=row.savedAt>=ctx.stamp;
- const pending=()=>clean?{reused:true,detail:'沿用已下載本機資料（未重抓）；進入系統時核對正式雲端'}:null;
+ const pending=()=>clean?{reused:true,detail:'沿用已下載本機資料（未重抓）；進入系統時核對正式雲端'}:
+  readOptions.resumeExisting===true?{reused:false,deferred:true,detail:'保留本機資料；異動後由所屬系統核對正式版本（不重抓整庫）'}:null;
  if(sys==='efficiency'&&String(row.data.revision||'').trim()){
   onCheck?.('只核對效率雲端版本，不重抓作業明細');
   const meta=await fetchJson('gcGetSyncMeta',{gcToken:ctx.token},'',readOptions);assertContext();
@@ -1514,7 +1515,7 @@ async function downloadAll(onProgress,options={},settledRows=null){
    const allowed=role==='superadmin'||role==='admin'&&['workhours','attendance','schedule'].every(k=>['view','manage'].includes(String(session?.systemPermissions?.[k]||'')));
    if(allowed&&!session?.punchOnly){
     const guard=()=>batchViewer===viewerKey()&&batchToken===token()&&batchScope===displayScope()&&batchGas===gasUrl()&&batchStamp===mutationStamp()&&(typeof options.startupGuard!=='function'||options.startupGuard());
-    onProgress?.(sys,i,systems.length,'loading',null,'準備本月加班申報、班表與考勤');
+    onProgress?.(sys,i,systems.length,'loading',null,'核對本月加班申報、班表與考勤版本');
     try{const bundle=await window.P79WorkhoursCache.prepareForStartup({month:ymNow(),token:batchToken,url:batchGas,guard});
      if(!guard()||!bundle||bundle.preview!==false)throw Error('加班月份資料尚未確認');
      const reused=bundle.source==='本機有效快取';result.push({system:sys,ok:true,reused});onProgress?.(sys,i,systems.length,reused?'reused':'done',null,reused?'本月完整加班快取版本未變':'本月完整加班資料已保存本機');
@@ -1526,8 +1527,8 @@ async function downloadAll(onProgress,options={},settledRows=null){
    try{
     const hit=await reuseLocalFirstSystem(sys,readOptions,localContext,detail=>onProgress?.(sys,i,systems.length,'loading',null,detail));
     if(hit){
-     consecutiveTransportFailures=0;result.push({system:sys,ok:true,reused:hit.reused});
-     onProgress?.(sys,i,systems.length,hit.reused?'reused':'done',null,hit.detail);continue;
+     consecutiveTransportFailures=0;result.push({system:sys,ok:true,reused:hit.reused,...(hit.deferred?{deferred:true}:{})});
+     onProgress?.(sys,i,systems.length,hit.deferred?'deferred':hit.reused?'reused':'done',null,hit.detail);continue;
     }
    }catch(e){
     if(['P79_AUTH','P79_SCOPE'].includes(e?.code))connectionError=e;
@@ -1682,27 +1683,27 @@ async function downloadAllWithAutoResume(onProgress,options={}){
  const context=[viewerKey(),token(),displayScope(),gasUrl(),mutationStamp(),ymNow()].join('|');
  const same=()=>!!token()&&context===[viewerKey(),token(),displayScope(),gasUrl(),mutationStamp(),ymNow()].join('|')&&
   window.__port79CachedSessionRefreshPending!==true&&(typeof options.startupGuard!=='function'||options.startupGuard());
- const delays=[30000,60000,120000,300000];
+ const delays=[30000,60000];
  let rows=[],settled=null,round=0;
  while(same()){
   rows=await downloadAll(onProgress,{...options,autoResume:false,startupGuard:same},settled);
   if(!same()||rows.some(backgroundDownloadContextFailure))return rows;
   const pending=rows.filter(backgroundDownloadRetryable);
-  if(!pending.length)return rows;
+  if(!pending.length||round>=delays.length)return rows;
   // Carry forward completed and permanent-failure rows, even beyond the old three-minute reuse window.
   settled=rows.filter(row=>!backgroundDownloadRetryable(row));
-  let remaining=delays[Math.min(round++,delays.length-1)];
+  let remaining=delays[round++];
   const sys=pending[0].system,idx=rows.findIndex(row=>row.system===sys);
   // Keep the existing progress indicator alive; reconnect automatically without opening another popup.
-  while(same()&&(remaining>0||window.navigator?.onLine===false)){
+  while(same()&&remaining>0){
    const offline=window.navigator?.onLine===false;
    onProgress?.(sys,idx,rows.length,'detail',null,offline?
     '網路離線，已保存完成項目，恢復連線後自動續傳':
     '已保留 '+rows.filter(row=>row.ok).length+'/'+rows.length+' 項；'+Math.ceil(remaining/1000)+' 秒後自動補抓 '+pending.map(row=>SYSTEM_LABELS[row.system]||row.system).join('、'));
    const wait=offline?10000:Math.min(10000,remaining);
    await new Promise(resolve=>setTimeout(resolve,wait));
-   if(!offline)remaining-=wait;
-   else if(window.navigator?.onLine!==false)remaining=0;
+   remaining-=wait;
+   if(offline&&window.navigator?.onLine!==false)remaining=0;
   }
  }
  return rows;
@@ -1893,7 +1894,7 @@ async function nativeCloudSyncFromDesktop(){
     state==='error'||state==='skipped'?label+' 未完成：'+String(error?.message||error||'雲端讀取未完成'):
     '正在下載 '+label;
    status('downloading',message,done.size,month);
-  },{quickFirst:true,resumeExisting:window.__port79WorkerResumeOnly===true,historyOnDemand,prepareWorkhours:true,autoResume:true,localFirst:window.__port79WorkerResumeOnly===true});
+  },{quickFirst:true,resumeExisting:window.__port79WorkerResumeOnly===true,historyOnDemand,prepareWorkhours:true,autoResume:true,localFirst:window.__port79WorkerResumeOnly===true,automaticStartup:window.__port79WorkerResumeOnly===true});
   const success=result.filter(x=>x.ok).length,failures=result.filter(x=>!x.ok);
   fullyCompleted=success===total&&!failures.length;
   status(failures.length?(success?'partial':'failed'):'complete',
