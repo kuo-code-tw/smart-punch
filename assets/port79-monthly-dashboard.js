@@ -925,6 +925,34 @@ async function refreshImportedVessels(){
  }catch(error){if(valid())statusText('p79DashShipSource','最新船舶更新未完成，保留上次顯示：'+String(error.message||error));}
 }
 function onHomeVesselImportComplete(event){if(event?.detail?.kinds?.includes('vessel'))void refreshImportedVessels();}
+// One bounded read-only retry; no retry for authorization or invalid data.
+function homeAuditTransient(error){
+ const message=String(error?.message||error||'');
+ if(/權限|未授權|禁止|登入.*(?:失效|過期)|permission|unauthori[sz]ed|forbidden/i.test(message))return false;
+ return error?.name==='AbortError'||error?.name==='TypeError'||error?.retryable===true||
+  /忙碌|更新中|正在更新|正在處理|稍後|逾時|連線|timeout|network|failed to fetch|HTTP (?:408|429|50[0234])/i.test(message);
+}
+async function retryHomeAuditRead(read,valid,wait){
+ try{return await read(0);}
+ catch(error){
+  if(!valid()||!homeAuditTransient(error))throw error;
+  await wait(1200);
+  if(!valid())throw error;
+  return read(1);
+ }
+}
+// The first visible deadline is not the lifetime of an authoritative read.
+function observeHomeAuditCompletion(check,initial,valid,publish,onDeadline,onError){
+ // Once the authoritative result is published, a late deadline cannot overwrite it.
+ let done=false;
+ const accept=results=>{if(!done&&valid()){done=true;publish(results);}};
+ void check.then(accept).catch(error=>{if(!done&&valid()){done=true;onError(error);}});
+ void initial.then(results=>{
+  if(done||!valid())return;
+  if(results===null){onDeadline();return;}
+  accept(results);
+ }).catch(error=>{if(!done&&valid()){done=true;onError(error);}});
+}
 async function load(forceCloud=false){
  if(loading)return;
  const vesselEpochAtStart=vesselRefreshEpoch;
@@ -942,23 +970,39 @@ async function load(forceCloud=false){
  const failures=[];
  let scheduleSnapshot=null,attendanceSnapshot=null,leaveSnapshot=null,attendanceBoundaryError='';
  let authoritativePunchRendered=false;
- const validPunchRun=()=>month()===ym&&String(session()?.empId||'')===String(s.empId||'')&&
+ const auditScope=JSON.stringify([s.adminRole||s.role,s.systemPermissions||{},s.dataScope||{},s.dataScopeJobs||{}]);
+ const auditEndpoint=String(root.sessionStorage.getItem('port79_gas_url')||'');
+ const auditMutation=String(root.sessionStorage.getItem('port79_cache_mutated_at')||'');
+ const validAuditContext=()=>{const current=session();return month()===ym&&String(current?.empId||'')===String(s.empId||'')&&
+   JSON.stringify([current?.adminRole||current?.role,current?.systemPermissions||{},current?.dataScope||{},current?.dataScopeJobs||{}])===auditScope&&
+   String(root.sessionStorage.getItem('port79_gas_url')||'')===auditEndpoint&&
+   String(root.sessionStorage.getItem('port79_cache_mutated_at')||'')===auditMutation&&
    (root.sessionStorage.getItem('port79_user_token')||root.sessionStorage.getItem('port79_admin_token')||'')===token&&
-   permissions().attendance&&permissions().schedule&&$('systems')?.classList.contains('show');
+   $('systems')?.classList.contains('show');};
+ const validPunchRun=()=>validAuditContext()&&permissions().attendance&&permissions().schedule;
+ const auditWait=ms=>new Promise(resolve=>root.setTimeout(resolve,ms));
  // Start all mandatory sources at the same time. Previously the audit card
  // waited behind the entire vessel->attendance->schedule reporting sequence,
  // including 90-second official reads and cross-month reconciliation.
  // The independent audit cannot leave the operator staring at a dash forever.
  const attendanceAuditPromise=p.attendance?
-  request('attendance',ym,token,true,18000):Promise.reject(Error('缺少正式考勤檢視權限'));
+  retryHomeAuditRead(attempt=>request('attendance',ym,token,true,attempt?45000:18000).then(data=>{
+   if(!Array.isArray(data?.records))throw Error('正式考勤資料格式不完整');return data;
+  }),()=>validAuditContext()&&permissions().attendance,auditWait):Promise.reject(Error('缺少正式考勤檢視權限'));
  const rosterChecks=p.schedule?pendingAuditSchedule(ym,token):null;
  const scheduleAuditPromise=rosterChecks?rosterChecks.initial:Promise.reject(Error('缺少正式班表檢視權限'));
  const liveRosterRetry=rosterChecks?.live?rosterChecks.live.catch(error=>{
-  if(!validPunchRun())throw error;
+  if(!validPunchRun()||!homeAuditTransient(error))throw error;
   return requestHomeCurrentSchedule(ym,token,45000);
  }):null;
  if(liveRosterRetry)void liveRosterRetry.catch(()=>{});
- const leavePromise=requestApprovedLeave(token,16000);
+ const leavePromise=retryHomeAuditRead(attempt=>requestApprovedLeave(token,attempt?45000:16000),validAuditContext,auditWait);
+ // Publish approved leave as soon as the verified read succeeds, independently of vessels.
+ void leavePromise.then(data=>{
+  if(validAuditContext())root.P79ReferenceDashboard?.setLeaveReport(root.P79ApprovedLeaveSummary.aggregate({...data,month:ym}));
+ }).catch(error=>{
+  if(validAuditContext())root.P79ReferenceDashboard?.setLeaveReport({month:ym,error:'核准請假資料未完成核對：'+String(error?.message||error)});
+ });
  // Overtime must not be stranded on the first (possibly historical) roster.
  // Keep the audit's fast preview independent of the authoritative overtime report.
  const overtimeEpoch=overtimeRefreshEpoch;
@@ -998,15 +1042,10 @@ async function load(forceCloud=false){
  root.P79HomeEarlyPunchAlert?.unavailable(
   p.attendance&&p.schedule?'正在同時核對正式考勤、班表及核准請假；20 秒內顯示結果。':
    '權限不足：缺少正式考勤或班表檢視權限，無法確認待核班次。');
- void boundedCheck.then(results=>{
+ const publishAuditResults=results=>{
   if(auditDeadlineTimer)root.clearTimeout(auditDeadlineTimer);
   if(!validPunchRun())return;
   authoritativePunchRendered=true;
-  if(!results){
-   root.P79HomeEarlyPunchAlert?.unavailable(
-    '正式考勤、班表或請假來源超過 20 秒尚未全部回覆；目前不能確認待核數量。請檢查雲端連線後按「重新讀取」。');
-   return;
-  }
   const names=['正式考勤','正式班表','核准請假'];
   const errors=results.map((item,index)=>{
    if(item.status!=='fulfilled')return names[index]+'：'+String(item.reason?.message||item.reason||'無法讀取').slice(0,180);
@@ -1043,9 +1082,13 @@ async function load(forceCloud=false){
   root.P79HomeEarlyPunchAlert?.unavailable(
    (errors.length?errors.join('；'):'考勤與班表未同時取得')+
    '。請檢查資料權限或雲端連線後重新讀取。');
- }).catch(error=>{
+ };
+ observeHomeAuditCompletion(checkPromise,boundedCheck,validPunchRun,publishAuditResults,()=>{
+  authoritativePunchRendered=true;
+  root.P79HomeEarlyPunchAlert?.unavailable('正式來源仍在背景核對；雲端回覆後將自動更新，不需重開首頁。');
+ },error=>{
   if(auditDeadlineTimer)root.clearTimeout(auditDeadlineTimer);
-  if(validPunchRun())root.P79HomeEarlyPunchAlert?.unavailable('正式來源核對中斷：'+String(error?.message||error));
+  root.P79HomeEarlyPunchAlert?.unavailable('正式來源核對中斷：'+String(error?.message||error));
  });
  // Fast read-only preview uses already downloaded month snapshots. It never
  // writes attendance or claims that the cached count is formally verified.
@@ -1103,13 +1146,8 @@ async function load(forceCloud=false){
     else throw Error('該月份資料結構不完整');
    }catch(error){if(kind==='vessel'&&vesselEpochAtStart!==vesselRefreshEpoch)continue;const message=error?.message||String(error);failures.push((kind==='vessel'?'船舶':kind==='schedule'?'加班':'考勤')+'：'+message);statusText(captionId,'無法載入：'+message);if(kind==='schedule'&&validOvertimeRun()&&!overtimeSnapshot){root.P79ReferenceDashboard?.setOvertimeReport({month:ym,error:'加班申報資料讀取失敗：'+message});renderHomeOvertimeList(null);} }
   }
-  try{
-   const data=await leavePromise;
-   if(month()!==ym||session()?.empId!==s.empId||(root.sessionStorage.getItem('port79_user_token')||root.sessionStorage.getItem('port79_admin_token')||'')!==token)return;
-   root.P79ReferenceDashboard?.setLeaveReport(root.P79ApprovedLeaveSummary.aggregate({...data,month:ym}));
-   leaveSnapshot=data;
-   // Overtime HR enrichment is handled independently above; never restore the audit's older snapshot here.
-  }catch(error){if(month()===ym)root.P79ReferenceDashboard?.setLeaveReport({month:ym,error:'核准請假資料未完成核對：'+String(error.message||error)});}
+  // Shared leave read owns its chart; do not overwrite its newer result here.
+  try{leaveSnapshot=await leavePromise;}catch(_){}
   // The independent bounded audit above owns this card; do not overwrite a
   // confirmed result with this reporting loop's unrelated boundary error.
   loadedKey=ym;
