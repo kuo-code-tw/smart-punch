@@ -190,6 +190,7 @@ body[data-p79-system="hr"]>header.top{display:none!important}
 <link rel="stylesheet" href="../assets/port79-org-context.css?v=20261112-unified-v1">
 <script src="../assets/port79-org-context.js?v=20261206-hr-catalog-v1"></script>
 <script defer src="../assets/port79-hover-notes.js?v=20261125-hover-v1"></script>
+<style id="p79-hr-job-title-stroke-groups">#jobTitleList .p79-job-title-group{display:grid;gap:6px;min-width:0}#jobTitleList .p79-job-title-group-label{font-size:11px;font-weight:800;color:var(--muted,#64748b);padding:5px 4px}#jobTitleList [data-p79-title-group="hidden"]{border-top:1px solid var(--line,#dbe3ed);padding-top:7px;margin-top:5px}</style>
 </head>
 <!-- v2026.09.28.8.1：人員異動紀錄可安全清除＋GAS 舊網址自動回退；保留目前人員主檔與既有修正結果。 -->
 <body data-p79-system="hr">
@@ -341,7 +342,7 @@ body[data-p79-system="hr"]>header.top{display:none!important}
     <div class="orgbox"><h3>② 🏢 事業部</h3><div style="display:flex;gap:6px"><input id="newDivision" placeholder="新增事業部"><button class="btn primary" onclick="addOrgItem('divisions','newDivision')">新增</button></div><div id="divisionList" class="orglist"></div></div>
     <div class="orgbox"><h3>③ 🏬 事業處</h3><div style="display:flex;gap:6px"><input id="newOffice" placeholder="新增事業處"><button class="btn primary" onclick="addOrgItem('offices','newOffice')">新增</button></div><div id="officeList" class="orglist"></div></div>
     <div class="orgbox"><h3>④ 🧭 單位</h3><div style="display:flex;gap:6px"><input id="newSection" placeholder="新增單位（課／組／室／中心）"><button class="btn primary" onclick="addOrgItem('sections','newSection')">新增</button></div><div id="sectionList" class="orglist"></div></div>
-    <div class="orgbox"><h3>🎖️ 職稱（非組織層級）</h3><div class="muted" style="font-size:11px;margin-bottom:7px">勾選完成後按「儲存組織設定」統一套用；取消勾選可恢復顯示，不刪除員工或原始班表。</div><div style="display:flex;gap:6px"><input id="newJobTitle" placeholder="新增職稱"><button class="btn primary" onclick="addOrgItem('jobTitles','newJobTitle')">新增</button></div><div id="jobTitleList" class="orglist"></div></div>
+    <div class="orgbox"><h3>🎖️ 職稱（非組織層級）</h3><div class="muted" style="font-size:11px;margin-bottom:7px">職稱依筆畫排序；已隱藏職稱固定置底。勾選或取消後會立即移至對應區，按「儲存組織設定」統一套用，不刪除員工或原始班表。</div><div style="display:flex;gap:6px"><input id="newJobTitle" placeholder="新增職稱"><button class="btn primary" onclick="addOrgItem('jobTitles','newJobTitle')">新增</button></div><div id="jobTitleList" class="orglist"></div></div>
   </div>
   <div id="orgSaveStatus" role="status" aria-live="polite" style="margin-top:12px;font-size:13px;line-height:1.6"></div>
   <div class="footer"><div class="muted">可一次勾選多個職稱，再按「儲存組織設定」統一儲存。隱藏不會刪除人員、排班與歷史資料。</div><button class="btn primary" id="saveOrgBtn" onclick="saveOrgSettings()">💾 儲存組織設定</button></div>
@@ -990,6 +991,12 @@ async function openOrgSettings(){
     }
   }
 }
+// Display-only ordering. Keep the saved choices and hidden flags unchanged.
+function p79HrJobTitleDisplayGroups(rows){
+  const collator=new Intl.Collator('zh-Hant-TW-u-co-stroke',{numeric:true});
+  const order=(a,b)=>collator.compare(a.value,b.value)|| (a.value<b.value?-1:a.value>b.value?1:0);
+  return {visible:rows.filter(r=>!r.hidden).sort(order),hidden:rows.filter(r=>r.hidden).sort(order)};
+}
 function renderOrgSettings(){
   const draw=(kind,id)=>{
     const el=$(id);if(!el)return;
@@ -1000,16 +1007,18 @@ function renderOrgSettings(){
       ...configured.map(value=>({value,configured:true})),
       ...existing.map(value=>({value,configured:false}))
     ].map(row=>({...row,hidden:isJobTitle&&p79IsJobTitleHidden(row.value,orgDraft.hiddenJobTitles)}));
-    if(isJobTitle){
-      const {compare}=new Intl.Collator('zh-TW-u-co-stroke',{numeric:true});
-      rows.sort((a,b)=>Number(a.hidden)-Number(b.hidden)||compare(a.value,b.value));
-    }
-    const markup=rows.map(({value:v,configured,hidden})=>{
+    const renderRow=({value:v,configured,hidden})=>{
       if(!configured)return `<div class="orgitem p79-org-existing" title="人資名冊中的既有歸屬，並非新增或重新寫入組織設定"><span>${esc(v)}${hidden?'（已隱藏）':''}</span><small>人員現用</small></div>`;
       const toggle=kind==='jobTitles'?'<label class="p79-org-visibility" style="display:inline-flex;gap:5px;align-items:center;cursor:pointer;font-weight:800;color:#475569"><input type="checkbox" aria-label="隱藏職稱 '+esc(v)+'" onchange="setOrgJobTitleHidden('+JSON.stringify(v).replace(/"/g,'&quot;')+',this.checked)" '+(hidden?'checked':'')+' '+(!canHr('org.manage')?'disabled':'')+'><span>隱藏</span></label>':'';
       return `<div class="orgitem" ${hidden?'style="opacity:.65"':''}><span>${esc(v)}${hidden?'（已隱藏）':''}</span><span style="display:flex;gap:8px;align-items:center">${toggle}<button type="button" class="small-danger" onclick="removeOrgItem('${kind}',${JSON.stringify(v).replace(/"/g,'&quot;')})">移除</button></span></div>`;
-    });
-    el.innerHTML=markup.join('')||'<div class="muted">雲端選項與目前人員資料均無此項</div>';
+    };
+    let markup;
+    if(isJobTitle){
+      const groups=p79HrJobTitleDisplayGroups(rows);
+      const group=(items,label,kind)=>items.length?'<div class="p79-job-title-group" data-p79-title-group="'+kind+'"><div class="p79-job-title-group-label">'+label+'（'+items.length+'）</div>'+items.map(renderRow).join('')+'</div>':'';
+      markup=group(groups.visible,'顯示中職稱','visible')+group(groups.hidden,'已隱藏職稱','hidden');
+    }else markup=rows.map(renderRow).join('');
+    el.innerHTML=markup||'<div class="muted">雲端選項與目前人員資料均無此項</div>';
   };
   draw('headquarters','headquartersList');draw('divisions','divisionList');draw('offices','officeList');draw('sections','sectionList');draw('jobTitles','jobTitleList');
 }
