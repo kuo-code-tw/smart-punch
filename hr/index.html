@@ -382,7 +382,7 @@ body[data-p79-system="hr"]>header.top{display:none!important}
       <div class="field wide"><label>離職原因／備註</label><input id="terminationReason" placeholder="例如：自願離職、退休、契約期滿（可留空）"></div>
     </div>
   </div>
-<section class="hr-editor-section hr-editor-security" aria-label="帳號與權限"><h3 class="hr-editor-section-title"><span aria-hidden="true">🔑</span>帳號與權限</h3><div class="grid"><div class="field"><label>後台角色</label><select id="adminRole" onchange="onRoleChange()"><option value="employee">一般員工</option><option value="admin">管理員</option><option value="superadmin">超級管理員</option></select></div><div class="field"><label for="password">管理員登入密碼</label><div class="hr-password-row"><input id="password" type="text" autocomplete="new-password" spellcheck="false" autocapitalize="off" placeholder="輸入新密碼；留空維持原密碼"><button type="button" class="hr-password-toggle" id="hrPasswordToggle" aria-controls="password" aria-pressed="true" onclick="p79ToggleHrPassword()">隱藏</button></div><div class="muted">只有管理員／超級管理員可設定；一般員工此欄鎖定。</div></div><div class="field"><label>裝置綁定</label><input id="deviceState" disabled></div><div class="field wide" id="p79EditorLeavePermissionBox">
+<section class="hr-editor-section hr-editor-security" aria-label="帳號與權限"><h3 class="hr-editor-section-title"><span aria-hidden="true">🔑</span>帳號與權限</h3><div class="grid"><div class="field"><label>後台角色</label><select id="adminRole" onchange="onRoleChange()"><option value="employee">一般員工</option><option value="admin">管理員</option><option value="superadmin">超級管理員</option></select></div><div class="field"><label for="password">管理員登入密碼</label><div class="hr-password-row"><input id="password" type="text" autocomplete="new-password" spellcheck="false" autocapitalize="off" placeholder="輸入新密碼；留空維持原密碼"><button type="button" class="hr-password-toggle" id="hrPasswordToggle" aria-controls="password" aria-pressed="true" onclick="p79ToggleHrPassword()">隱藏</button></div><div class="muted">只有管理員／超級管理員可設定；一般員工此欄鎖定。</div></div><div class="field"><label for="deviceState">裝置綁定</label><div class="hr-device-row"><input id="deviceState" disabled><button type="button" class="btn danger" id="unbindBtn" onclick="unbindCurrent()">解除手機綁定</button></div><div class="muted" id="hrDeviceHint" role="status" aria-live="polite">解除後，下次打卡須依原規則驗證。</div></div><div class="field wide" id="p79EditorLeavePermissionBox">
     <label style="font-weight:850;font-size:15px">🔐 排班假別選取權限（此員工）</label>
     <div class="muted" style="margin:4px 0 10px">由超級管理員在人資替每位管理員決定可選的假別。管理員／超級管理員可依勾選權限在排班操作；一般員工鎖定。正式請假仍走請假管理。</div>
     <div id="p79EditorLeavePermissionChecks" style="display:flex;flex-wrap:wrap;gap:10px">
@@ -397,7 +397,7 @@ body[data-p79-system="hr"]>header.top{display:none!important}
   <div class="field wide"><label>系統權限（與首頁左側系統名稱一致；超級管理員固定全部管理） <small style="color:var(--muted,#64748b);font-weight:normal">版本 2026.11.30.202</small></label><div class="permgrid" id="permGrid"></div></div></div></section>
 
 </div>
-<div class="footer"><div class="muted" id="editHint">離職不會刪除歷史資料；考勤、請假、排班、效率紀錄都會保留。</div><div style="display:flex;gap:8px;flex-wrap:wrap;justify-content:flex-end"><button class="btn danger" id="resignBtn" onclick="resignCurrent()">🚪 辦理離職</button><button class="btn" id="restoreBtn" onclick="restoreCurrent()">↩ 恢復在職／重新到職</button><button class="btn" id="unbindBtn" onclick="unbindCurrent()">解除裝置</button><button type="button" class="btn" id="cancelEditBtn" onclick="editor.close()">取消</button><button class="btn primary" id="saveBtn" onclick="saveCurrent()">💾 儲存</button></div></div>
+<div class="footer"><div class="muted" id="editHint">離職不會刪除歷史資料；考勤、請假、排班、效率紀錄都會保留。</div><div style="display:flex;gap:8px;flex-wrap:wrap;justify-content:flex-end"><button class="btn danger" id="resignBtn" onclick="resignCurrent()">🚪 辦理離職</button><button class="btn" id="restoreBtn" onclick="restoreCurrent()">↩ 恢復在職／重新到職</button><button type="button" class="btn" id="cancelEditBtn" onclick="editor.close()">取消</button><button class="btn primary" id="saveBtn" onclick="saveCurrent()">💾 儲存</button></div></div>
 </div></form></dialog>
 
 <div id="port79CalendarModeBox" aria-label="年份顯示方式">
@@ -1494,10 +1494,10 @@ function openEditor(id=''){
   $('password').type='text';
   $('hrPasswordToggle').textContent='隱藏';
   $('hrPasswordToggle').setAttribute('aria-pressed','true');
-  $('deviceState').value=editing?.deviceBound?'已綁定':'未綁定';
+  p79HrRenderDeviceBinding();
   $('resignBtn').classList.toggle('hidden',!editing||p79HrEffectiveEmploymentStatus(editing)==='resigned');
   $('restoreBtn').classList.toggle('hidden',!editing||p79HrEffectiveEmploymentStatus(editing)==='active');
-  $('unbindBtn').classList.toggle('hidden',!editing?.deviceBound);
+
   if(String(session?.adminRole||'')!=='superadmin')$('adminRole').disabled=true;else $('adminRole').disabled=false;
   buildPermGrid(editing||{adminRole:'employee',systemPermissions:{attendance:'view',workhours:'view',leave:'view',schedule:'none',efficiency:'none',hr:'none',history:'none'}});
   onEmploymentStatusChange();
@@ -1514,6 +1514,7 @@ function openEditor(id=''){
 }
 let p79HrSaveRevision=0;
 async function saveCurrent(){
+  if(p79HrDeviceBusy)return;
   if($('saveBtn').disabled)return;
   if(editing&&!canHr('people.edit'))return alert('沒有修改人員權限');
   if(!editing&&!canHr('people.create'))return alert('沒有新增人員權限');
@@ -1687,7 +1688,58 @@ async function togglePunchDeviceBypass(empId, enabled){
   return setPunchBindingRequired(empId, !enabled, null);
 }
 
-async function unbindCurrent(){if(!canHr('device.unbind'))return alert('沒有解除裝置權限');if(!editing||!confirm(`解除 ${editing.name} 的打卡裝置綁定？`))return;try{await apiPost({action:'hrUnbindEmployeeDevice',empId:editing.empId});editor.close();await loadEmployees(false)}catch(e){alert('解除失敗：'+(e.message||e))}}
+let p79HrDeviceBusy=false;
+function p79HrHasBoundDevice(emp){
+ return !!emp&&(emp.deviceBound===true||emp.deviceBound===1||String(emp.deviceBound||'').toLowerCase()==='true'||!!String(emp.deviceId||'').trim());
+}
+function p79HrRenderDeviceBinding(){
+ const bound=p79HrHasBoundDevice(editing),allowed=canHr('device.unbind');
+ $('deviceState').value=editing?(bound?'已綁定':'未綁定'):'尚未建立';
+ const button=$('unbindBtn');
+ button.classList.toggle('hidden',!editing||!allowed);
+ button.disabled=!editing||!allowed||!bound||p79HrDeviceBusy||$('saveBtn').disabled;
+ $('hrDeviceHint').textContent=!editing?'儲存員工後才能管理裝置。':!allowed?'此帳號沒有解除裝置權限。':bound?'解除後，下次打卡須依原規則驗證。':'目前沒有已綁定的手機。';
+}
+async function unbindCurrent(){
+ if(!canHr('device.unbind'))return alert('沒有解除裝置權限');
+ if(p79HrDeviceBusy||$('saveBtn').disabled||!p79HrHasBoundDevice(editing))return;
+ const target=editing,empId=String(target.empId),name=target.name,initialToken=token,initialGas=GAS_URL;
+ if(!confirm('確定解除 '+name+'（'+empId+'）的手機打卡綁定？\n\n僅解除裝置，不修改員工資料、免綁設定或歷史考勤。'))return;
+ p79HrDeviceBusy=true;
+ const button=$('unbindBtn'),sameEditor=()=>editor.open&&editing===target;
+ button.disabled=true;button.textContent='核對中…';
+ $('hrDeviceHint').textContent='正在解除並核對雲端主檔…';
+ try{
+  if(token!==initialToken||!canHr('device.unbind'))throw Error('登入或權限已變更');
+  const ack=await apiPost({action:'hrUnbindEmployeeDevice',empId});
+  if(ack?.ok!==true)throw Error(ack?.error||'雲端未確認解除');
+  if(p79HrLoadPromise)await p79HrLoadPromise;
+  p79HrPrefetchPromise=null;
+  for(let i=0;i<3;i++){
+   if(i)await new Promise(resolve=>setTimeout(resolve,500*i));
+   if(token!==initialToken||GAS_URL!==initialGas||!canHr('device.unbind'))throw Error('登入或權限已變更，請重新核對');
+   const data=await apiGet('hrGetEmployees',30000);
+   if(token!==initialToken||GAS_URL!==initialGas)throw Error('登入已變更');
+   const row=Array.isArray(data?.employees)?data.employees.find(e=>String(e.empId)===empId):null;
+   const explicit=!!row&&(row.deviceBound===false||row.deviceBound===0||String(row.deviceBound).toLowerCase()==='false'||Object.prototype.hasOwnProperty.call(row,'deviceId')&&String(row.deviceId||'').trim()==='');
+   if(explicit&&!p79HrHasBoundDevice(row)){
+    p79ApplyHrEmployeesPayload(data,false,'cloud');
+    if(sameEditor()){
+     // Preserve unsaved form inputs while replacing the stale device fields.
+     editing={...target,deviceBound:false,deviceId:''};
+    }
+    $('status').textContent='✅ '+name+' 手機綁定已解除，雲端主檔已確認';
+    return;
+   }
+  }
+  throw Error('解除請求已送出，但雲端主檔尚未確認，請重新同步後核對，不要重複解除');
+ }catch(e){alert('解除狀態未完成確認：'+(e.message||e))}
+ finally{
+  p79HrDeviceBusy=false;
+  button.textContent='解除手機綁定';
+  p79HrRenderDeviceBinding();
+ }
+}
 
 async function p79HrCleanupBypassDeviceBindings(){
   if(!canHr('device.unbind'))return alert('沒有解除裝置權限');
@@ -2146,6 +2198,11 @@ html body[data-p79-system="hr"] main.wrap>.hr-people-summary>.stat>.v {
 </style>
 <style id="p79-hr-password-visibility-20261126">
 #editor .hr-password-row{display:flex;align-items:stretch;gap:5px;min-width:0;}
+#editor .hr-device-row{display:flex;align-items:stretch;gap:5px;min-width:0;flex-wrap:wrap;}
+#editor .hr-device-row #deviceState{flex:1 1 75px;min-width:0;width:0;}
+#editor .hr-device-row #unbindBtn{flex:0 0 auto;white-space:nowrap;font-size:12px;padding:0 9px;min-height:40px;}
+#editor .hr-device-row #unbindBtn.hidden{display:none!important;}
+#editor .hr-device-row #unbindBtn:disabled{opacity:.55;cursor:not-allowed;}
 #editor .hr-password-row #password{flex:1 1 0;min-width:0;width:0;}
 #editor .hr-password-toggle{flex:0 0 auto;border:1px solid var(--hr-edge,var(--border));border-radius:8px;background:var(--panel);color:var(--hr-ink,var(--text));font-size:12px;font-weight:750;padding:0 9px;min-height:40px;}
 #editor .hr-password-toggle:disabled{opacity:.5;cursor:not-allowed;}
