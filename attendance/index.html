@@ -24973,7 +24973,7 @@ window.p79UpdateAttendanceLiveProgress=update;
 
 
 <script src="../assets/port79-punch-device-state.js?v=20261022-self-binding"></script>
-<script id="p79-attendance-v5-clean-core" src="../assets/port79-attendance-core.js?v=20261116-bounded-retry-v2&dup=20261124-final-two-v1&sync=20261125-local-first-edit-v2&identical=20261125-v1&lane=20261126-v1&retryBudget=20261126-v2&withdraw=20261126-v1&recovery=20261126-v3&readRetry=20261201-v1&writeBusy=20261201-v1&preflightBusy=20261202-v1"></script>
+<script id="p79-attendance-v5-clean-core" src="../assets/port79-attendance-core.js?v=20261116-bounded-retry-v2&dup=20261124-final-two-v1&sync=20261125-local-first-edit-v2&identical=20261125-v1&lane=20261126-v1&retryBudget=20261126-v2&withdraw=20261126-v1&recovery=20261126-v3&readRetry=20261201-v1&writeBusy=20261201-v1&preflightBusy=20261202-v1&deleteQueue=20261210-v1"></script>
 
 
 
@@ -25791,7 +25791,7 @@ async function auditAllPaused(){
  }
  const auditRevision=withdrawRevision;
  auditBusy=true;verifiedPausedBatch=[];ambiguousPausedBatch=[];if(button)button.disabled=true;
- el.textContent='正在查詢正式月份主表，核對全部待同步及暫停修改；不會強制寫入。';
+ el.textContent='正在查詢正式主表與刪除狀態，核對待同步及暫停修改；不會強制寫入。';
  let resolved=0;
  try{
   const result=await window.p79V5AuditPausedQueue(progress=>{
@@ -25816,7 +25816,8 @@ async function auditAllPaused(){
    .filter(row=>row&&shownDrafts.has(row.key)&&Array.isArray(row.candidates)&&row.candidates.length>1)
    .map(row=>({...row,payload:JSON.parse(JSON.stringify(shownDrafts.get(row.key)))}));
   const overview='核對完成：已確認同步 '+result.confirmed+' 筆；正式紀錄不存在、已備份 '+result.archived+
-   ' 筆；仍待同步 '+Number(result.pending||0)+' 筆；仍需人工核對 '+result.needsReview+' 筆；讀取失敗 '+result.errors+' 筆。';
+   ' 筆；仍待同步 '+Number(result.pending||0)+' 筆；仍需人工核對 '+result.needsReview+' 筆；讀取失敗 '+result.errors+' 筆。'+
+   (result.deletePending?' 待刪除 '+result.deletePending+' 筆（正式資料仍存在 '+Number(result.deleteStillExists||0)+' 筆；尚未取得刪除確認 '+Number(result.deleteUnconfirmed||0)+' 筆）。':'');
   if(verifiedPausedBatch.length){
    el.innerHTML='<strong>'+safe(overview)+'</strong>'+
     '<p>下列 '+verifiedPausedBatch.length+' 筆已核實為相同員工、相同打卡紀錄，但雲端與原修改內容不同。' +
