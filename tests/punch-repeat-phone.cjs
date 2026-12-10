@@ -16,7 +16,7 @@ async function run(html,assert){
    openFirstPunchVerifyModal(s,o){events.push(o.deviceRebind?'rebind':'modal')},showToast(){events.push('warning')},
    p79RefreshPunchDeviceFromMaster:async()=>{events.push('refresh');if(readFail)throw Error('offline');ctx.currentEmp={...cloud}},
    performCloudRequest:async()=>{events.push('write');return{ok:!writeFail}},
-   window:{P79PunchDeviceState:{read:async()=>{events.push('readback');if(readBackFail)throw Error('offline');return cloud}}}};
+   window:{P79PunchDeviceIdentity:{prepareBinding:async()=> 'DEV_FIXTURE_A',confirm:async()=>true},P79PunchDeviceState:{read:async()=>{events.push('readback');if(readBackFail)throw Error('offline');return cloud}}}};
   const api=new Function('ctx','with(ctx){'+source+';return {isFirstPunchVerified,p79VerifyFirstPunchFromMaster,submitFirstPunchVerification}}')(ctx);
   return{ctx,api,events,data,errorBox};
  };
@@ -32,7 +32,8 @@ async function run(html,assert){
  t=setup({writeFail:true});await t.api.submitFirstPunchVerification(event);assert.deepEqual(t.events,['write']);assert.equal(t.data.size,0);
  t=setup();let resolve;t.ctx.performCloudRequest=()=>{t.events.push('write');return new Promise(r=>resolve=r)};const first=t.api.submitFirstPunchVerification(event);await t.api.submitFirstPunchVerification(event);assert.deepEqual(t.events,['write']);t.ctx.currentEmp={empId:'FIXTURE2'};resolve({ok:true});await first;assert.deepEqual(t.events,['write']);assert.equal(t.data.size,0);
  t=setup({master:{empId:'FIXTURE2'}});await t.api.submitFirstPunchVerification(event);assert.deepEqual(t.events,['write','readback']);assert.equal(t.data.size,0);
- return 11;
+ t=setup();t.ctx.window.P79PunchDeviceIdentity.prepareBinding=async()=>'';await t.api.submitFirstPunchVerification(event);assert.deepEqual(t.events,[]);assert.match(t.errorBox.textContent,/雲端綁定尚未變更/);
+ return 12;
 }
 if(require.main===module)run(fs.readFileSync('attendance/index.html','utf8'),assert).then(n=>console.log('PASS '+n+' synthetic repeat-phone scenarios')).catch(e=>{console.error(e);process.exitCode=1});
 module.exports=run;

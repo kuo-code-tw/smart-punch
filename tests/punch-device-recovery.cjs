@@ -23,13 +23,23 @@ async function run(source,html,assert){
  t=setup({local:old});await t.api.ready();assert.equal(t.api.matchCloud(other),false);assert.equal(t.api.get(),old);assert.equal(t.api.matchCloud(''),false);
  t=setup({local:old,cookie:other});await t.api.ready();assert.equal(t.api.matchCloud(other),true);assert.equal(t.api.get(),other);
  t=setup({backup:old});const p=t.api.ready(),q=t.api.ready();assert.equal(p,q);assert.equal(await q,old);
+ let pending='';
+ const io={readLocal:()=>old,readCookie:()=>'',readBackup:async()=>'',writeLocal(){},writeCookie(){},
+  generate:()=>fresh,writePending:async id=>{pending=id;return true;},readPending:async()=>pending};
+ const first=g.P79CreatePunchDeviceIdentity({...io,readLocal:()=>''});
+ assert.equal(await first.prepareBinding(),fresh);
+ const reopened=g.P79CreatePunchDeviceIdentity(io);
+ assert.equal(await reopened.ready(),old,'pending request does not overwrite the existing identity');
+ assert.equal(await reopened.recover(other),false,'unrelated cloud ID is never adopted');
+ assert.equal(await reopened.recover(fresh),true,'recover the saved request after the server commits');
+ assert.equal(reopened.get(),fresh);
  const start=html.indexOf('        function isSamePhysicalDeviceId(');
  const same=new Function(html.slice(start,html.indexOf('\n        }',start)+10)+';return isSamePhysicalDeviceId')();
  assert.equal(same(old,old),true);assert.equal(same(old,other),false);assert.equal(same('',''),false);
  assert(html.includes('await p79VerifyFirstPunchFromMaster(statusText,preparedChecks.device)'));
  assert(html.includes('void window.P79PunchDeviceIdentity.confirm(boundId)'));
  assert(html.includes('await window.P79PunchDeviceIdentity.ready()'));
- return 13;
+ return 14;
 }
 if(require.main===module)run(fs.readFileSync('assets/port79-punch-device-identity.js','utf8'),fs.readFileSync('attendance/index.html','utf8'),assert).then(n=>console.log('PASS '+n+' device recovery scenarios')).catch(e=>{console.error(e);process.exitCode=1});
 module.exports=run;

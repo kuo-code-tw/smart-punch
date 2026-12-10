@@ -1,6 +1,7 @@
 (function(g){
 'use strict';
 const KEY='aqc_device_fingerprint',DB='PORT79_PUNCH_DEVICE_ID_V1',STORE='identity';
+const PENDING_KEY=KEY+'_pending_binding';
 const valid=v=>/^DEV_[A-Z0-9]+_[A-Z0-9]+$/.test(String(v||'').trim().toUpperCase())?String(v).trim().toUpperCase():'';
 function create(io){
  let current='',pending=null,loaded=false,known=new Set();
@@ -37,6 +38,7 @@ function create(io){
   if(matchCloud(id))return true;
   readSync();
   if(matchCloud(id))return true;
+  if(await io.readPending?.(id)===id){known.add(id);return matchCloud(id);}
   for(let attempt=0;attempt<2;attempt++){
    try{
     const stored=valid(await io.readBackup());
@@ -47,6 +49,12 @@ function create(io){
    }
   }
   return false;
+ }
+ async function prepareBinding(){
+  // A committed POST can outlive this page. Keep its ID separately until GAS confirms it.
+  const id=await ready();
+  if(!id||!await io.writePending(id))return '';
+  return id;
  }
  // Match only full random IDs independently held in this browser, not arbitrary cloud IDs.
  function matchCloud(serverId){
@@ -65,10 +73,10 @@ function create(io){
   for(const read of [io.readLocal,io.readCookie])try{if(valid(read())===id)retained=true;}catch(_){}
   return retained;
  }
- return {get,ready,matchCloud,recover,confirm};
+ return {get,ready,matchCloud,recover,confirm,prepareBinding};
 }
 function browserIO(){
- const dbOp=(write,value)=>new Promise((resolve,reject)=>{
+ const dbOp=(write,value,key=KEY)=>new Promise((resolve,reject)=>{
   let done=false,db,tx;
   const finish=(error,result)=>{if(done)return;done=true;clearTimeout(timer);try{db?.close()}catch(_){};error?reject(error):resolve(result);};
   const timer=setTimeout(()=>{try{tx?.abort()}catch(_){};finish(Error('device storage timeout'));},1500);
@@ -82,7 +90,7 @@ function browserIO(){
     db=req.result;if(done){db.close();return;}
     try{
      tx=db.transaction(STORE,write?'readwrite':'readonly');
-     const store=tx.objectStore(STORE),op=write?store.put(value,KEY):store.get(KEY);
+     const store=tx.objectStore(STORE),op=write?store.put(value,key):store.get(key);
      tx.oncomplete=()=>finish(null,write?true:op.result);
      tx.onerror=tx.onabort=()=>finish(tx.error||Error('device storage transaction failed'));
      op.onerror=()=>finish(op.error||Error('device storage request failed'));
@@ -101,7 +109,20 @@ function browserIO(){
    const random=g.crypto?.randomUUID?g.crypto.randomUUID().replace(/-/g,'').slice(0,24):Array.from(g.crypto.getRandomValues(new Uint8Array(12)),b=>b.toString(16).padStart(2,'0')).join('');
    return 'DEV_'+Math.abs(hash).toString(36).toUpperCase()+'_'+random.toUpperCase();
   },
-  readBackup:()=>dbOp(false),writeBackup:v=>dbOp(true,v)
+  readBackup:()=>dbOp(false),writeBackup:v=>dbOp(true,v),
+  readPending:async id=>{
+   let local='';try{local=valid(g.localStorage.getItem(PENDING_KEY));}catch(_){}
+   if(local===id)return local;
+   try{return valid(await dbOp(false,undefined,PENDING_KEY));}catch(_){return '';}
+  },
+  writePending:async id=>{
+   let retained=false;
+   try{
+    g.localStorage.setItem(PENDING_KEY,id);
+    retained=g.localStorage.getItem(PENDING_KEY)===id;
+   }catch(_){}
+   try{return await dbOp(true,id,PENDING_KEY);}catch(_){return retained;}
+  }
  };
 }
 g.P79PunchDeviceIdentity=create(browserIO());
