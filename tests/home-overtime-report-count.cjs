@@ -20,6 +20,8 @@ state.cachePreview=false;state.restEvidenceError='failed';publish('2026-12',[]);
 child.p79CanReportOvertime=()=>false;publish('2026-12',[]);assert.equal(posted.at(-1).state,'denied');
 assert(html.includes('id="p79HomeOvertimeReportCount"'));assert(html.includes('reportCount=20261210-v2'));
 assert(!src.includes("setHomeOvertimeReportCount('ready',report)"));assert(work.includes("if(!window.P79HomeOvertimeCountOnly)p79WorkNoPunchAutoCancel?.offer(allOvertimeRows)"));assert(queue.includes('g.P79HomeOvertimeCountOnly'));
+assert(work.includes("if(window.P79HomeOvertimeCountOnly)return '';"));
+assert(work.includes("function savePersistentEmployeeSession(emp, baseSession) {\n            if(window.P79HomeOvertimeCountOnly)return null;"));
 new vm.Script(src);new vm.Script(queue);
 for(const tag of work.matchAll(/<script\b([^>]*)>([\s\S]*?)<\/script>/g))if(!/\bsrc=|application\/json|importmap/.test(tag[1]))new vm.Script(tag[2]);
 console.log('PASS homepage actionable count uses existing filing engine, verified month evidence, read-only guard and explicit states');

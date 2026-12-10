@@ -4140,6 +4140,8 @@ if(window.parent!==window&&new URLSearchParams(location.search).get('p79HomeOver
         }
 
         function getDeviceId() {
+            // Homepage's read-only counter must not create or replace punch credentials.
+            if(window.P79HomeOvertimeCountOnly)return '';
             const cookieName = 'aqc_device_fingerprint';
             const readCookie = () => {
                 const prefix = `${cookieName}=`;
@@ -4873,6 +4875,7 @@ if(window.parent!==window&&new URLSearchParams(location.search).get('p79HomeOver
         }
 
         function savePersistentEmployeeSession(emp, baseSession) {
+            if(window.P79HomeOvertimeCountOnly)return null;
             try {
                 const session = buildPersistentEmployeeSession(emp, baseSession);
                 if (!session) return null;
@@ -4887,6 +4890,7 @@ if(window.parent!==window&&new URLSearchParams(location.search).get('p79HomeOver
         }
 
         function restorePersistentEmployeeSessionToSession() {
+            if(window.P79HomeOvertimeCountOnly)return null;
             try {
                 let existing = null, adminSaved = null;
                 try { existing = JSON.parse(sessionStorage.getItem('port79_user_session') || 'null'); } catch (e) {}
@@ -4916,6 +4920,7 @@ if(window.parent!==window&&new URLSearchParams(location.search).get('p79HomeOver
         }
 
         function clearPersistentEmployeeSession() {
+            if(window.P79HomeOvertimeCountOnly)return;
             try { localStorage.removeItem(PORT79_PERSISTENT_EMPLOYEE_SESSION_KEY); } catch (e) {}
             try {
                 sessionStorage.removeItem('port79_user_session');
@@ -4942,6 +4947,7 @@ if(window.parent!==window&&new URLSearchParams(location.search).get('p79HomeOver
         }
 
         function markFirstPunchVerifiedLocally(emp) {
+            if(window.P79HomeOvertimeCountOnly)return;
             if (!emp) return;
             try { localStorage.setItem(getFirstPunchVerificationKey(emp), '1'); } catch (e) {}
         }
@@ -7422,6 +7428,7 @@ async function loadAttendanceCoreSyncData(showMessage = false) {
         }
 
         function logSessionEvent(emp, action, role = 'employee', options = {}) {
+            if(window.P79HomeOvertimeCountOnly)return;
             if (!emp || !['LOGIN', 'LOGOUT'].includes(action)) return null;
             const session = {
                 id: `${Date.now()}_${Math.random().toString(36).slice(2, 9)}`,
@@ -14348,7 +14355,7 @@ async function p79ExportOvertimeComparison(printMode){
             // The overtime roster already has the validated workhours dataScope.
             // Do not apply the unrelated attendance-admin "employee only" filter:
             // a 領班 may also be an admin account and still be explicitly authorized.
-            const embeddedMonth=window.parent!==window&&document.documentElement.classList.contains('p79-home-overtime-embedded')?new URLSearchParams(location.search).get('p79HomeOvertimeMonth'):'';
+            const embeddedMonth=window.parent&&window.parent!==window&&document.documentElement?.classList?.contains('p79-home-overtime-embedded')?new URLSearchParams(location.search).get('p79HomeOvertimeMonth'):'';
             const explicitMonth=/^\d{4}-(0[1-9]|1[0-2])$/.test(requestedMonth)?requestedMonth:/^\d{4}-(0[1-9]|1[0-2])$/.test(embeddedMonth||'')?embeddedMonth:'';
             const selectedMonth=explicitMonth||(typeof document!=='undefined'?document.getElementById('overtimeMonthFilter')?.value:'');
             const visibleMonths=/^\d{4}-\d{2}$/.test(selectedMonth||'')?new Set(p79WorkRestMonths(selectedMonth)):null;
@@ -14667,7 +14674,7 @@ async function p79ExportOvertimeComparison(printMode){
             const months = [...new Set(rows.map(p79WorkOvertimeLedgerMonth).filter(Boolean))].sort().reverse();
             const selectedBefore = monthEl.value;
             const firstLoad = monthEl.dataset.p79MonthInitialized !== '1';
-            const homeMonth=window.parent!==window&&document.documentElement.classList.contains('p79-home-overtime-embedded')?new URLSearchParams(location.search).get('p79HomeOvertimeMonth'):'';
+            const homeMonth=window.parent&&window.parent!==window&&document.documentElement?.classList?.contains('p79-home-overtime-embedded')?new URLSearchParams(location.search).get('p79HomeOvertimeMonth'):'';
             const now = new Date();
             const currentMonth = now.getFullYear() + '-' + String(now.getMonth()+1).padStart(2,'0');
             const desired = firstLoad ? (/^\d{4}-(0[1-9]|1[0-2])$/.test(homeMonth||'')?homeMonth:currentMonth) : (selectedBefore || currentMonth);
@@ -16251,7 +16258,7 @@ function p79OvertimePeriodLabel(report){
             const completedRows=rows.filter(row=>!p79WorkOvertimeIsUnconfirmedPlan(row));
             p79WorkOvertimeFilteredRows=rows;
             p79RefreshMainBulkReport(rows);
-            if(window.parent!==window&&document.documentElement.classList.contains('p79-home-overtime-embedded'))p79PublishHomeEligibleCount(month,p79OvertimeVisibleMainRows(allOvertimeRows).filter(row=>p79WorkOvertimeLedgerMonth(row)===month));
+            if(window.parent&&window.parent!==window&&document.documentElement?.classList?.contains('p79-home-overtime-embedded'))p79PublishHomeEligibleCount(month,p79OvertimeVisibleMainRows(allOvertimeRows).filter(row=>p79WorkOvertimeLedgerMonth(row)===month));
             const uniqueEmployees = new Set(rows.map(row => String(row.empId || row.attNo || row.name))).size;
             const todayKey=new Intl.DateTimeFormat('sv-SE',{timeZone:'Asia/Taipei'}).format(new Date());
             const monthEnd=/^\d{4}-\d{2}$/.test(month)?month+'-'+String(new Date(Number(month.slice(0,4)),Number(month.slice(5)),0).getDate()).padStart(2,'0'):todayKey;

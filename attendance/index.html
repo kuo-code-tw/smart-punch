@@ -112,7 +112,7 @@
 <!-- PORT79 2026-10-04 GENERIC-CROSS-MONTH-DISPLAY：所有月份通用跨月顯示；正式歸屬仍依上班月份。 -->
 <!-- PORT79 2026-10-04 ATTENDANCE-DIRECT-SUPERADMIN：只有超級管理員直接進考勤後台；一般管理員維持打卡頁。 -->
 
-<script src="../assets/port79-punch-device-identity.js?v=20261210-binding-persist"></script>
+<script src="../assets/port79-punch-device-identity.js?v=20261210-binding-persist&legacyProof=20261210-v1"></script>
 <script id="p79-v51029-cross-system-admin-entry">
 (function(){
 'use strict';
@@ -10064,7 +10064,7 @@ async function loadAttendanceCoreSyncData(showMessage = false) {
                         ? '此員工目前尚未綁定手機。請輸入人資主檔電話，驗證後完成此手機綁定。'
                         : '此員工目前尚未綁定手機，且人資主檔電話為空白。請輸入目前手機號碼；驗證後會寫回人資主檔並完成綁定。')
                     : '');
-            error.classList.toggle('hidden', !pendingDeviceRebindAfterPhoneVerify);
+            error.classList.toggle('hidden', !error.textContent);
             const modal = document.getElementById('firstPunchVerifyModal');
             modal.classList.remove('hidden');
             modal.classList.add('flex');
@@ -10895,7 +10895,7 @@ async function loadAttendanceCoreSyncData(showMessage = false) {
             // Match only a device ID already held in this browser. Never adopt the cloud ID itself.
             if(window.P79PunchDeviceIdentity && currentEmp.deviceId && currentEmp.allowPunchWithoutDeviceBinding!==true){
                 const boundId=currentEmp.deviceId;
-                const recovered=await window.P79PunchDeviceIdentity.recover(boundId);
+                const recovered=await window.P79PunchDeviceIdentity.recover(boundId,empId);
                 if(String(currentEmp?.empId||'').trim().toUpperCase()!==empId ||
                     String(currentEmp.deviceId||'')!==String(boundId))throw Error('員工或綁定資料已變更，請重試');
                 if(recovered)void window.P79PunchDeviceIdentity.confirm(boundId);

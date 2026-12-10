@@ -964,7 +964,7 @@ function stopHomeOvertimeCount(clearKey=false){
  if(clearKey)homeCountKey='';
 }
 function homeOvertimeListUrl(countOnly){
- const url='./work-hours/?p79HomeOvertimeList=1&p79HomeOvertimeMonth='+encodeURIComponent(month())+'&homeCount=20261210-v2'+(countOnly?'&p79HomeOvertimeCountOnly=1':'');
+ const url='./work-hours/?p79HomeOvertimeList=1&p79HomeOvertimeMonth='+encodeURIComponent(month())+'&homeCount=20261210-v2&deviceIsolation=20261210-v1'+(countOnly?'&p79HomeOvertimeCountOnly=1':'');
  return typeof root.buildSsoHref==='function'?root.buildSsoHref(url):url;
 }
 function startHomeOvertimeCount(force=false){

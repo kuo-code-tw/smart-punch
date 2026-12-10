@@ -33,13 +33,23 @@ async function run(source,html,assert){
  assert.equal(await reopened.recover(other),false,'unrelated cloud ID is never adopted');
  assert.equal(await reopened.recover(fresh),true,'recover the saved request after the server commits');
  assert.equal(reopened.get(),fresh);
+ // An existing employee-specific successful verification can survive loss of the
+ // generic local/cookie/IDB device slots. It must never restore another employee
+ // or a different cloud identifier, and cannot restore an unbound cloud master.
+ const oldProof=g.P79CreatePunchDeviceIdentity({...io,readLocal:()=>'',readPending:async()=>'',readVerified:(emp,id)=>emp==='E1'&&id===old});
+ assert.equal(await oldProof.recover(other,'E1'),false);
+ assert.equal(await oldProof.recover(old,'E2'),false);
+ assert.equal(await oldProof.recover('','E1'),false);
+ assert.equal(await oldProof.recover(old,'e1'),true);
+ assert.equal(oldProof.get(),old);
+ assert(html.includes('P79PunchDeviceIdentity.recover(boundId,empId)'));
  const start=html.indexOf('        function isSamePhysicalDeviceId(');
  const same=new Function(html.slice(start,html.indexOf('\n        }',start)+10)+';return isSamePhysicalDeviceId')();
  assert.equal(same(old,old),true);assert.equal(same(old,other),false);assert.equal(same('',''),false);
  assert(html.includes('await p79VerifyFirstPunchFromMaster(statusText,preparedChecks.device)'));
  assert(html.includes('void window.P79PunchDeviceIdentity.confirm(boundId)'));
  assert(html.includes('await window.P79PunchDeviceIdentity.ready()'));
- return 14;
+ return 18;
 }
 if(require.main===module)run(fs.readFileSync('assets/port79-punch-device-identity.js','utf8'),fs.readFileSync('attendance/index.html','utf8'),assert).then(n=>console.log('PASS '+n+' device recovery scenarios')).catch(e=>{console.error(e);process.exitCode=1});
 module.exports=run;

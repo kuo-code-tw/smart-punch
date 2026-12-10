@@ -31,13 +31,18 @@ function create(io){
  // An earlier boot may have timed out or another tab may have confirmed a
  // device since boot. Re-read retained credentials before asking for rebind.
  // Do not overwrite storage or adopt an arbitrary server-provided identifier.
- async function recover(serverId){
+ async function recover(serverId,employeeId=''){
   const id=valid(serverId);
   if(!id)return false;
   await ready();
   if(matchCloud(id))return true;
   readSync();
   if(matchCloud(id))return true;
+  // Older attendance versions kept a full device credential in the per-employee
+  // successful first-punch key. Restore it only if this exact independently
+  // retained credential matches the current authenticated cloud master.
+  const emp=String(employeeId||'').trim().toUpperCase();
+  if(emp&&io.readVerified?.(emp,id)===true){known.add(id);return matchCloud(id);}
   if(await io.readPending?.(id)===id){known.add(id);return matchCloud(id);}
   for(let attempt=0;attempt<2;attempt++){
    try{
@@ -110,6 +115,7 @@ function browserIO(){
    return 'DEV_'+Math.abs(hash).toString(36).toUpperCase()+'_'+random.toUpperCase();
   },
   readBackup:()=>dbOp(false),writeBackup:v=>dbOp(true,v),
+  readVerified:(emp,id)=>{try{return g.localStorage.getItem('sp_first_punch_verified_v1_'+emp+'_'+id)==='1';}catch(_){return false;}},
   readPending:async id=>{
    let local='';try{local=valid(g.localStorage.getItem(PENDING_KEY));}catch(_){}
    if(local===id)return local;
