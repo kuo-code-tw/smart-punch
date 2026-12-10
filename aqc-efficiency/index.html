@@ -11009,7 +11009,7 @@ function scanWorkbookBundleEvidence(book){
 
   const rows=XLSX.utils.sheet_to_json(ws,{header:1,raw:true,defval:''});
   const seen=new Set();
-  const rules=readBundleFormatRules();
+  const rules=typeof readBundleFormatRules==='function'?readBundleFormatRules():[];
   const columns=rules.length&&typeof workingReportColumnMap==='function'?workingReportColumnMap(rows):null;
   const remarkColumns=columns?.ok?[columns.stopItem,columns.remark]:[17,19];
 
@@ -11020,7 +11020,7 @@ function scanWorkbookBundleEvidence(book){
 
       // 任何同時含 BN 與 FR/FL 的內容都視為 Bundle 候選。
       // 即使 parser 解析失敗，也要列為 suspicious，不能靜默忽略。
-      const normalized=remarkColumns.includes(ci)?normalizeConfiguredBundleRemark(s,rules):s;
+      const normalized=rules.length&&remarkColumns.includes(ci)?normalizeConfiguredBundleRemark(s,rules):s;
       const parsed=parseBundleRemark(normalized);
       const looksBundle=parsed.items.length>0||(/BN/i.test(s)&&/(FR|FL|\d\s*[／/∕⁄])/i.test(s));
       if(!looksBundle)return;
