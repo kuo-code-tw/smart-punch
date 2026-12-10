@@ -2,7 +2,7 @@
  * No credentials on disk. Never replay an uncertain POST. */
 (function(g){
  'use strict';
- if(g.P79OvertimeUploadQueue)return;
+ if(g.P79OvertimeUploadQueue||g.P79HomeOvertimeCountOnly)return;
  const d=g.document,PREFIX='p79_overtime_review_outbox_v1:';
  let running=false,panel=null,notice='',scheduled=false;
  const labels={queued:'等待上傳',checking:'核對正式資料',writing:'寫入雲端',confirming:'確認儲存結果',done:'正式儲存成功',failed:'尚未寫入／待處理',review:'寫入結果待核對'};

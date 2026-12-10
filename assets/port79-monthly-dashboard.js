@@ -496,18 +496,18 @@ function renderHomeOvertimeList(data){
  if(rows.length>100)statusText('p79DashOvertimeCount',
   '共 '+rows.length+' 筆（含預排）；首頁先顯示最新100筆，完整明細請到加班管理');
 }
-// Count only confirmed formal reports, not plans, cancelled entries or stale snapshots.
+// Only the verified work-hours filing engine may supply the actionable count.
 function setHomeOvertimeReportCount(state,data){
- if(!homeOvertimeAllowed()||!permissions().schedule)state='denied';
- if(state==='ready'&&(data?.sourceWarning||!Number.isSafeInteger(data?.officialCount)||data.officialCount<0))state='unverified';
+ if(!homeOvertimeAllowed())state='denied';
+ if(state==='ready'&&(data?.sourceWarning||!Number.isSafeInteger(data?.eligibleCount)||data.eligibleCount<0))state='unverified';
  const labels={
-  loading:['讀取中','正在讀取本月申報統計…'],
-  updating:['更新中','更新加班統計中…'],
+  loading:['讀取中','正在核對可申報紀錄…'],
+  updating:['更新中','正在更新可申報筆數…'],
   unverified:['待核對','正式來源待核對，查看清單 ›'],
   error:['讀取失敗','統計待更新，查看清單 ›'],
-  denied:['無統計權限','查看清單需對應權限']
+  denied:['無申報權限','查看清單 ›']
  };
- const values=state==='ready'?[data.officialCount+' 筆','查看申報清單 ›']:labels[state]||labels.unverified;
+ const values=state==='ready'?[data.eligibleCount+' 筆','可申報，查看清單 ›']:labels[state]||labels.unverified;
  statusText('p79HomeOvertimeReportCount',values[0]);
  statusText('p79HomeOvertimeReportHint',values[1]);
 }
@@ -695,7 +695,6 @@ function showAttendance(a){
 function reset(){
  ++overtimeRefreshEpoch;
  lastOvertimeData=null;
- setHomeOvertimeReportCount('loading');
  statusText('p79DashOvertimeUnreported','未申報／預排資料待讀取');
  root.P79HomeEarlyPunchAlert?.reset();
  const list=$('p79DashOvertimeRecords'),section=$('p79DashOvertimeList');
@@ -954,16 +953,57 @@ let homeOvertimeOpening=false,homeOvertimeIdentity='';
 function homeOvertimeToken(){return root.sessionStorage.getItem('port79_user_token')||root.sessionStorage.getItem('port79_admin_token')||''}
 function homeOvertimeAllowed(){const s=session(),role=String(s?.adminRole||s?.role||'').toLowerCase();return !!s&&!s.punchOnly&&$('systems')?.classList.contains('show')&&(role==='superadmin'||role==='admin'&&['view','manage'].includes(s.systemPermissions?.workhours)&&s.finePermissions?.workhours?.['overtime.view']!==false)}
 function homeOvertimeFrame(){return $('p79HomeOvertimeListFrame')}
+let homeCountFrame=null,homeCountKey='',homeCountTimer=0;
+function homeCountIdentity(){
+ const s=session();
+ return [String(s?.empId||''),homeOvertimeToken(),month(),JSON.stringify(s?.dataScope||{}),JSON.stringify(s?.dataScopeJobs||{}),JSON.stringify(s?.finePermissions?.workhours||{})].join('|');
+}
+function stopHomeOvertimeCount(clearKey=false){
+ if(homeCountTimer)root.clearTimeout(homeCountTimer);homeCountTimer=0;
+ if(homeCountFrame){homeCountFrame.remove();homeCountFrame=null;}
+ if(clearKey)homeCountKey='';
+}
+function homeOvertimeListUrl(countOnly){
+ const url='./work-hours/?p79HomeOvertimeList=1&p79HomeOvertimeMonth='+encodeURIComponent(month())+'&homeCount=20261210-v2'+(countOnly?'&p79HomeOvertimeCountOnly=1':'');
+ return typeof root.buildSsoHref==='function'?root.buildSsoHref(url):url;
+}
+function startHomeOvertimeCount(force=false){
+ if(!homeOvertimeAllowed()||!homeOvertimeToken()){
+  stopHomeOvertimeCount(true);setHomeOvertimeReportCount('denied');return;
+ }
+ if($('p79HomeOvertimeListDialog')?.open)return;
+ const key=homeCountIdentity();if(!force&&homeCountKey===key)return;
+ stopHomeOvertimeCount();homeCountKey=key;setHomeOvertimeReportCount(force?'updating':'loading');
+ const frame=root.document.createElement('iframe');
+ frame.hidden=true;frame.style.display='none';frame.setAttribute('aria-hidden','true');
+ frame.setAttribute('sandbox','allow-same-origin allow-scripts');
+ frame.referrerPolicy='same-origin';frame.title='唯讀核對可申報筆數';
+ homeCountFrame=frame;frame.src=homeOvertimeListUrl(true);
+ root.document.body.appendChild(frame);
+ homeCountTimer=root.setTimeout(()=>{
+  if(homeCountFrame!==frame)return;
+  stopHomeOvertimeCount();if(homeCountIdentity()===key)setHomeOvertimeReportCount('error');
+ },120000);
+}
+function receiveHomeOvertimeCount(event,frame){
+ const data=event.data;
+ if(data?.type!=='p79-home-overtime-count'||data.month!==month()||!homeOvertimeAllowed())return false;
+ if(event.origin!==root.location.origin||event.source!==frame?.contentWindow)return false;
+ if(!['ready','denied','error','loading'].includes(data.state))return false;
+ setHomeOvertimeReportCount(data.state,data);
+ return data.state!=='loading';
+}
 function openHomeOvertime(){
  const dialog=$('p79HomeOvertimeListDialog'),frame=homeOvertimeFrame();
  if(!homeOvertimeAllowed()||!dialog||!frame||dialog.open)return;
  const token=homeOvertimeToken();
  if(!token){root.alert('請先登入管理員');return}
  homeOvertimeIdentity=String(session()?.empId||'')+'|'+token;
- const url='./work-hours/?p79HomeOvertimeList=1&v=20261209-home-list-v3';
+ stopHomeOvertimeCount(true);
+ const url=homeOvertimeListUrl(false);
  frame.style.visibility='hidden';
  const status=$('p79HomeOvertimeListStatus');if(status)status.textContent='正在載入原工時加班申報清單…';
- frame.src=typeof root.buildSsoHref==='function'?root.buildSsoHref(url):url;
+ frame.src=url;
  dialog.showModal();
 }
 function closeHomeOvertime(){
@@ -975,7 +1015,7 @@ function closeHomeOvertime(){
  dialog.close();
  if(frame){frame.style.visibility='hidden';frame.removeAttribute('src');}
  homeOvertimeIdentity='';
- if(homeOvertimeAllowed())void refreshHomeOvertimeAfterSave();
+ if(homeOvertimeAllowed()){startHomeOvertimeCount(true);void refreshHomeOvertimeAfterSave();}
 }
 function bindHomeOvertimeList(){
  const dialog=$('p79HomeOvertimeListDialog'),frame=homeOvertimeFrame();
@@ -993,7 +1033,11 @@ function bindHomeOvertimeList(){
   }catch(_){frame.style.visibility='hidden';statusText('p79HomeOvertimeListStatus','無法驗證清單專用版，請重新開啟。');}
  });
  root.addEventListener('message',event=>{
+  if(homeCountFrame&&homeCountKey===homeCountIdentity()&&event.source===homeCountFrame.contentWindow){
+   if(receiveHomeOvertimeCount(event,homeCountFrame))stopHomeOvertimeCount();return;
+  }
   if(event.origin!==root.location.origin||event.source!==frame?.contentWindow||!dialog?.open||homeOvertimeIdentity!==String(session()?.empId||'')+'|'+homeOvertimeToken()||!homeOvertimeAllowed())return;
+  if(event.data?.type==='p79-home-overtime-count'){receiveHomeOvertimeCount(event,frame);return;}
   if(event.data?.type==='p79-home-overtime-list-ready'){
    try{
     const doc=frame.contentDocument;
@@ -1003,23 +1047,21 @@ function bindHomeOvertimeList(){
    }catch(_){}
    return;
   }
-  if(event.data?.type==='p79-home-overtime-saved')void refreshHomeOvertimeAfterSave();
+  if(event.data?.type==='p79-home-overtime-saved'){setHomeOvertimeReportCount('updating');void refreshHomeOvertimeAfterSave();}
  });
 }
 
 async function refreshHomeOvertimeAfterSave(){
  const ym=month(),token=homeOvertimeToken(),account=String(session()?.empId||''),epoch=++overtimeRefreshEpoch;
  const valid=()=>epoch===overtimeRefreshEpoch&&month()===ym&&token===homeOvertimeToken()&&account===String(session()?.empId||'')&&homeOvertimeAllowed()&&permissions().schedule;
- if(!valid()){setHomeOvertimeReportCount('denied');return;}
- setHomeOvertimeReportCount('updating');
+ if(!valid())return;
  try{
   const data=await requestHomeOvertimeSchedule(ym,token,true,45000);
   if(!valid())return;
   if(data.p79HomeScheduleSource==='history-fallback')throw Error('即時班表未完成核對');
   const report=analyzeOvertime(data,ym);
-  setHomeOvertimeReportCount('ready',report);
   showOvertime(report);
- }catch(error){if(valid())setHomeOvertimeReportCount('error');}
+ }catch(error){/* hours and actionable count have independent sources */}
 }
 function onHomeVesselImportComplete(event){if(event?.detail?.kinds?.includes('vessel'))void refreshImportedVessels();}
 // Only retry transient read failures; never retry authorization or invalid data.
@@ -1039,7 +1081,6 @@ async function load(forceCloud=false){
  const vesselEpochAtStart=vesselRefreshEpoch;
  const s=session(),p=permissions();if(!s)return;
  if(!p.vessel&&!p.attendance&&!p.schedule){
-  setHomeOvertimeReportCount('denied');
   root.P79HomeEarlyPunchAlert?.unavailable('資料權限不足：此帳號沒有歷史考勤檢視權限。請管理員核對歷史查詢的考勤與班表權限。');
   return;
  }
@@ -1103,7 +1144,6 @@ async function load(forceCloud=false){
   const employees=[...(Array.isArray(data.employees)?data.employees:[]),...overtimeEmployeeRoster];
   const report={...analyzeOvertime({...data,employees},ym),
    sourceWarning:data.p79HomeLiveWarning||'',sourceMode:data.p79HomeScheduleSource||'history'};
-  setHomeOvertimeReportCount('ready',report);
   showOvertime(report);
  }
  if(rosterChecks){
@@ -1113,10 +1153,6 @@ async function load(forceCloud=false){
    // once with a longer deadline instead of freezing the chart on a snapshot.
    void liveRosterRetry.then(publishOvertime).catch(()=>{});
   }
-  // Resolve the card even if both independent roster reads fail. Never infer zero from a failed read.
-  void Promise.allSettled([rosterChecks.initial,...(liveRosterRetry?[liveRosterRetry]:[])]).then(()=>{
-   if(validOvertimeRun()&&(!overtimeSnapshot||overtimeSnapshot.p79HomeScheduleSource==='history-fallback'))setHomeOvertimeReportCount('error');
-  });
   void leavePromise.then(data=>{
    if(!validOvertimeRun())return;
    overtimeEmployeeRoster=Array.isArray(data.employees)?data.employees:[];
@@ -1253,9 +1289,9 @@ function showWhenAdmin(){
  const reportButton=$('p79HomeOvertimeReport');if(reportButton){reportButton.disabled=!homeOvertimeAllowed()||homeOvertimeOpening;reportButton.title=homeOvertimeAllowed()?'在首頁開啟原工時加班申報清單':'需要工時加班查看權限';}
  const el=$('systems'),s=session(),role=String(s?.adminRole||s?.role||'').toLowerCase();
  const allow=el?.classList.contains('show')&&['admin','superadmin'].includes(role)&&!s?.punchOnly;
- if(!allow){if(sessionStamp||loadedKey){sessionStamp='';loadedKey='';reset();}return;}
+ if(!allow){stopHomeOvertimeCount(true);setHomeOvertimeReportCount('denied');if(sessionStamp||loadedKey){sessionStamp='';loadedKey='';reset();}return;}
+ startHomeOvertimeCount();
  const can=permissions();
- if(!can.schedule||!homeOvertimeAllowed())setHomeOvertimeReportCount('denied');
  if(sessionStamp&&sessionStamp!==String(s.empId||'')){loadedKey='';reset();}
  if(!can.attendance||!can.schedule){
   root.P79HomeEarlyPunchAlert?.unavailable(
@@ -1291,11 +1327,11 @@ function init(){
  $('p79HomeOvertimeReport')?.addEventListener('click',openHomeOvertime);
  bindHomeOvertimeList();
  root.addEventListener?.('p79-home-import-complete',onHomeVesselImportComplete);
- root.addEventListener?.('pageshow',event=>{if(event.persisted)void refreshImportedVessels();});
+ root.addEventListener?.('pageshow',event=>{if(event.persisted){startHomeOvertimeCount(true);void refreshImportedVessels();}});
  ensurePendingReview();
  statusText('p79DashMonthLabel',selectedMonthTitle());statusText('p79DashMonthLabel2',selectedMonthTitle());
  selector?.addEventListener('change',()=>{loadedKey='';reset();statusText('p79DashMessage','正在準備所選月份資料…');statusText('p79DashMonthLabel',selectedMonthTitle());statusText('p79DashMonthLabel2',selectedMonthTitle());showWhenAdmin()});
- $('p79DashRefresh')?.addEventListener('click',()=>{loadedKey='';load(true).catch(e=>statusText('p79DashMessage',String(e?.message||e)))});
+ $('p79DashRefresh')?.addEventListener('click',()=>{startHomeOvertimeCount(true);loadedKey='';load(true).catch(e=>statusText('p79DashMessage',String(e?.message||e)))});
  const el=$('systems');if(el&&root.MutationObserver){const obs=new root.MutationObserver(showWhenAdmin);obs.observe(el,{attributes:true,attributeFilter:['class']})}
  showWhenAdmin();
 }

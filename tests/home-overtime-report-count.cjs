@@ -1,32 +1,25 @@
 'use strict';
 const fs=require('node:fs'),vm=require('node:vm'),assert=require('node:assert/strict');
-const src=fs.readFileSync('assets/port79-monthly-dashboard.js','utf8');
-const html=fs.readFileSync('index.html','utf8');
-const api=require('../assets/port79-monthly-dashboard.js');
-const fields={},ctx={statusText:(id,value)=>{fields[id]=value},homeOvertimeAllowed:()=>true,permissions:()=>({schedule:true}),Number};
-const start=src.indexOf('function setHomeOvertimeReportCount('),end=src.indexOf('function showOvertime(',start);
-assert(start>=0&&end>start);
-vm.runInNewContext(src.slice(start,end),ctx);
+const src=fs.readFileSync('assets/port79-monthly-dashboard.js','utf8'),html=fs.readFileSync('index.html','utf8'),work=fs.readFileSync('work-hours/index.html','utf8'),queue=fs.readFileSync('assets/port79-overtime-upload-queue.js','utf8');
+const fields={},ctx={statusText:(id,value)=>{fields[id]=value},homeOvertimeAllowed:()=>true,Number};
+vm.runInNewContext(src.slice(src.indexOf('function setHomeOvertimeReportCount('),src.indexOf('function showOvertime(')),ctx);
 const set=ctx.setHomeOvertimeReportCount,count=()=>fields.p79HomeOvertimeReportCount;
-const schedules=[{empId:'E1',schedule:{__meta:{
- '2026-12-01':{overtimeReport:{id:'A',declaredHours:4}},
- '2026-12-02':{overtimeReport:{id:'B',declaredHours:8,planned:true}},
- '2026-12-03':{overtimeReport:{id:'A',declaredHours:4}},
- '2026-12-04':{overtimeReport:{id:'C',declaredHours:8,revoked:true}}
-}}}];
-const report=api.analyzeOvertime({schedules},'2026-12');
-assert.equal(report.officialCount,1);
-set('ready',report);assert.equal(count(),'1 筆');
-set('ready',api.analyzeOvertime({schedules:[]},'2026-12'));assert.equal(count(),'0 筆');
-set('ready',{officialCount:0,sourceWarning:'live unavailable'});assert.equal(count(),'待核對');
-set('ready',{});assert.equal(count(),'待核對');
-set('loading');assert.equal(count(),'讀取中');
-set('updating');assert.equal(count(),'更新中');
-set('error');assert.equal(count(),'讀取失敗');
-ctx.permissions=()=>({schedule:false});set('ready',report);assert.equal(count(),'無統計權限');
-ctx.permissions=()=>({schedule:true});ctx.homeOvertimeAllowed=()=>false;set('ready',report);assert.equal(count(),'無統計權限');
-assert(html.includes('id="p79HomeOvertimeReportCount"'));
-assert(html.includes('reportCount=20261210-v1'));
-assert(src.includes("setHomeOvertimeReportCount('ready',report)"));
-new vm.Script(src);
-console.log('PASS home overtime formal report count: dedupe, planned/revoked excluded, verified zero, provisional/error/permission states');
+set('ready',{eligibleCount:5,officialCount:128});assert.equal(count(),'5 筆');
+set('ready',{eligibleCount:0});assert.equal(count(),'0 筆');
+set('ready',{officialCount:128});assert.equal(count(),'待核對');
+set('ready',{eligibleCount:0,sourceWarning:'live unavailable'});assert.equal(count(),'待核對');
+set('loading');assert.equal(count(),'讀取中');set('error');assert.equal(count(),'讀取失敗');
+ctx.homeOvertimeAllowed=()=>false;set('ready',{eligibleCount:7});assert.equal(count(),'無申報權限');
+const posted=[],parent={postMessage:d=>posted.push(d)},state={token:'T',ready:true,pending:false,cachePreview:false,restEvidenceLoaded:true,attendanceEvidence:{complete:true}};
+const child={window:{parent},document:{documentElement:{classList:{contains:()=>true}}},location:{search:'?p79HomeOvertimeMonth=2026-12',origin:'https://example.com'},URLSearchParams,Intl,Date,hasValidHomepageAdminSession:()=>true,p79CanReportOvertime:()=>true,currentPort79SsoToken:()=> 'T',p79WorkOvertimeMonths:new Map([['2026-12',state]]),p79MainBulkReportItems:rows=>rows.filter(r=>r.eligible)};
+vm.runInNewContext(work.slice(work.indexOf('function p79PublishHomeEligibleCount('),work.indexOf('function p79RefreshMainBulkReport(')),child);
+const publish=child.p79PublishHomeEligibleCount;
+publish('2026-12',[{eligible:true},{eligible:false},{eligible:true}]);assert.equal(posted.at(-1).eligibleCount,2);assert.equal(posted.at(-1).state,'ready');
+state.cachePreview=true;publish('2026-12',[]);assert.equal(posted.at(-1).state,'loading');assert.equal(posted.at(-1).eligibleCount,undefined);
+state.cachePreview=false;state.restEvidenceError='failed';publish('2026-12',[]);assert.equal(posted.at(-1).state,'error');
+child.p79CanReportOvertime=()=>false;publish('2026-12',[]);assert.equal(posted.at(-1).state,'denied');
+assert(html.includes('id="p79HomeOvertimeReportCount"'));assert(html.includes('reportCount=20261210-v2'));
+assert(!src.includes("setHomeOvertimeReportCount('ready',report)"));assert(work.includes("if(!window.P79HomeOvertimeCountOnly)p79WorkNoPunchAutoCancel?.offer(allOvertimeRows)"));assert(queue.includes('g.P79HomeOvertimeCountOnly'));
+new vm.Script(src);new vm.Script(queue);
+for(const tag of work.matchAll(/<script\b([^>]*)>([\s\S]*?)<\/script>/g))if(!/\bsrc=|application\/json|importmap/.test(tag[1]))new vm.Script(tag[2]);
+console.log('PASS homepage actionable count uses existing filing engine, verified month evidence, read-only guard and explicit states');

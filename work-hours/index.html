@@ -1,13 +1,30 @@
 <!DOCTYPE html>
 <html data-p79-design="vessel" lang="zh-TW" class="light">
 <head>
+<script>
+// A temporary homepage reader uses the same filing engine, never a writer.
+(function(){
+ const q=new URLSearchParams(location.search);
+ window.P79HomeOvertimeCountOnly=window.parent!==window&&q.get('p79HomeOvertimeCountOnly')==='1'&&q.get('p79HomeOvertimeList')==='1';
+ if(!window.P79HomeOvertimeCountOnly)return;
+ const original=window.fetch.bind(window);
+ window.fetch=function(input,init){
+  const url=new URL(typeof input==='string'||input instanceof URL?String(input):input.url,location.href);
+  const method=String(init?.method||input?.method||'GET').toUpperCase();
+  const action=url.searchParams.get('action')||'';
+  if(!['GET','HEAD'].includes(method)||url.hostname==='script.google.com'&&!/^(?:get|historyGet|verify|check|read|list)[A-Z]/.test(action))
+   return Promise.reject(Error('首頁可申報統計為唯讀模式'));
+  return original(input,init);
+ };
+})();
+</script>
 <script src="../assets/port79-attendance-review-navigation.js?v=20261030-v5"></script><script src="../assets/port79-official-calendar.js?v=20261023-special-overtime"></script><script src="../assets/port79-special-overtime.js?v=20261023-date-editor&pair=20261126-v1&election=20261129-v140b"></script><script>window.P79ManagementOptimizationMode=true;</script><script src="../assets/port79-attendance-edit-compare.js?v=20261021-shared-conflict"></script>
 <script src="../assets/port79-messages.js?v=20261018-chinese"></script>
 <!-- Official HR hidden job-title policy: selectors only; data and calculations unchanged. -->
 <script>window.p79AuthorizedManagementFilters=()=>{try{return typeof canReadAdminCloudData==='function'&&canReadAdminCloudData()&&hasValidHomepageAdminSession()&&['admin','superadmin'].includes(getAuthoritativeAdminSessionRole())&&sessionStorage.getItem('port79_entry_mode')!=='punch'&&sessionStorage.getItem('p79_workhours_permission')!=='none';}catch(_){return false}};</script>
 <script defer src="../assets/port79-hidden-job-titles.js?v=20261117-hr-hidden-v1&refresh=20261118-stable-v1&adminFilters=20261130-v1"></script>
 <script defer src="../assets/port79-workhours-hidden-job-ui.js?v=20261117-hr-filter-v1&refresh=20261118-stable-v1&compactNotice=20261127-v1&adminFilters=20261130-v1"></script>
-<script defer src="../assets/port79-overtime-upload-queue.js?v=20261125-local-outbox-v1"></script>
+<script defer src="../assets/port79-overtime-upload-queue.js?v=20261125-local-outbox-v1&homeCount=20261210-v2"></script>
 <script src="../assets/port79-overtime-report.js?mixedCover=20261130&v=20261114-fix-date-validation-v3&recovery=20261113-r3&monthlyPlan=20261124-v7-write-priority&outbox=20261125-v1&bulkReview=20261125-v2&pendingEdit=20261125-v1&punchTime=20261126-v1&eightHourAlert=20261127-v1&electionPunch=20261129-v146&configGuard=v147&ruleAudit=v164&electionReview=v167&mixedShared=v171&manualDateRange=20261130-v2&manualPreplanShift=20261130-v1&manualFormalDate=20261130-v1&manualPunchPriority=20261130-v1&sharedSpecialState=20261130-v2&roundedCoverage=20261207-v1&manualAdjustedPeriod=20261207-v1"></script>
 <script src="../assets/port79-overtime-shift-match.js?v=20261124-planned-review-v3"></script>
 <script src="../assets/port79-leave-cover-suggest.js?v=20261108-night-cover-credit-prev-day-v1"></script>
@@ -4599,6 +4616,7 @@ if(window.parent!==window&&new URLSearchParams(location.search).get('p79HomeOver
         }
 
         async function flushCloudOutbox(force = false) {
+            if(window.P79HomeOvertimeCountOnly)return false;
             if (cloudOutboxBusy || cloudDirectWriteBusy > 0 || !sysConfig?.gasUrl) return false;
             let queue = readCloudOutbox();
             if (!queue.length) return true;
@@ -4675,6 +4693,7 @@ if(window.parent!==window&&new URLSearchParams(location.search).get('p79HomeOver
         }
 
         function setupCloudAutoSync() {
+            if(window.P79HomeOvertimeCountOnly)return;
             // 自動事件只能處理「允許自動重試」的工作，絕對不能 force=true。
             // force=true 只保留給使用者主動點「立即重試」。
             window.addEventListener('online', () => flushCloudOutbox(false));
@@ -10008,7 +10027,7 @@ async function loadAttendanceCoreSyncData(showMessage = false) {
                 return;
             }
             applyAdminPermissionVisibility();
-            try { sessionStorage.setItem('aqc_admin_active_tab', tab); } catch (e) {}
+            try { if(!window.P79HomeOvertimeCountOnly)sessionStorage.setItem('aqc_admin_active_tab', tab); } catch (e) {}
             const tabs = ['records', 'live', 'overtime', 'leave', 'stats', 'employees', 'settings'];
             tabs.forEach(t => {
                 const btn = document.getElementById(`adminTab${t.charAt(0).toUpperCase() + t.slice(1)}`);
@@ -14101,6 +14120,22 @@ async function p79ExportOvertimeComparison(printMode){
             const counts=new Map();for(const x of items){const k=x.empId+'|'+x.date;counts.set(k,(counts.get(k)||0)+1);}
             return items.filter(x=>counts.get(x.empId+'|'+x.date)===1);
         }
+        function p79PublishHomeEligibleCount(month,rows){
+            if(window.parent===window||!document.documentElement.classList.contains('p79-home-overtime-embedded'))return;
+            const requested=new URLSearchParams(location.search).get('p79HomeOvertimeMonth');
+            if(month!==requested||!/^\d{4}-(0[1-9]|1[0-2])$/.test(month))return;
+            if(!hasValidHomepageAdminSession())return;
+            const state=p79WorkOvertimeMonths.get(month),token=currentPort79SsoToken();
+            let status='loading',eligibleCount;
+            if(!p79CanReportOvertime())status='denied';
+            else if(state?.token===token&&(state.error||state.restEvidenceError))status='error';
+            else if(state?.token===token&&state.ready&&!state.pending&&!state.cachePreview&&state.restEvidenceLoaded===true&&state.attendanceEvidence?.complete===true){
+                const today=new Intl.DateTimeFormat('sv-SE',{timeZone:'Asia/Taipei'}).format(new Date());
+                eligibleCount=p79MainBulkReportItems(rows,today).length;
+                status='ready';
+            }
+            window.parent.postMessage({type:'p79-home-overtime-count',month,state:status,eligibleCount},location.origin);
+        }
         function p79RefreshMainBulkReport(rows){
             const button=document.getElementById('p79MainBulkReport');if(!button)return;
             const today=new Intl.DateTimeFormat('sv-SE',{timeZone:'Asia/Taipei'}).format(new Date());
@@ -14313,7 +14348,8 @@ async function p79ExportOvertimeComparison(printMode){
             // The overtime roster already has the validated workhours dataScope.
             // Do not apply the unrelated attendance-admin "employee only" filter:
             // a 領班 may also be an admin account and still be explicitly authorized.
-            const explicitMonth=/^\d{4}-(0[1-9]|1[0-2])$/.test(requestedMonth)?requestedMonth:'';
+            const embeddedMonth=window.parent!==window&&document.documentElement.classList.contains('p79-home-overtime-embedded')?new URLSearchParams(location.search).get('p79HomeOvertimeMonth'):'';
+            const explicitMonth=/^\d{4}-(0[1-9]|1[0-2])$/.test(requestedMonth)?requestedMonth:/^\d{4}-(0[1-9]|1[0-2])$/.test(embeddedMonth||'')?embeddedMonth:'';
             const selectedMonth=explicitMonth||(typeof document!=='undefined'?document.getElementById('overtimeMonthFilter')?.value:'');
             const visibleMonths=/^\d{4}-\d{2}$/.test(selectedMonth||'')?new Set(p79WorkRestMonths(selectedMonth)):null;
             const scopedSchedules=(schedules||[]).filter(r=>!visibleMonths||visibleMonths.has(String(r.month||'')));
@@ -14631,9 +14667,10 @@ async function p79ExportOvertimeComparison(printMode){
             const months = [...new Set(rows.map(p79WorkOvertimeLedgerMonth).filter(Boolean))].sort().reverse();
             const selectedBefore = monthEl.value;
             const firstLoad = monthEl.dataset.p79MonthInitialized !== '1';
+            const homeMonth=window.parent!==window&&document.documentElement.classList.contains('p79-home-overtime-embedded')?new URLSearchParams(location.search).get('p79HomeOvertimeMonth'):'';
             const now = new Date();
             const currentMonth = now.getFullYear() + '-' + String(now.getMonth()+1).padStart(2,'0');
-            const desired = firstLoad ? currentMonth : (selectedBefore || currentMonth);
+            const desired = firstLoad ? (/^\d{4}-(0[1-9]|1[0-2])$/.test(homeMonth||'')?homeMonth:currentMonth) : (selectedBefore || currentMonth);
             const recentMonths=Array.from({length:12},(_,i)=>{const d=new Date(now.getFullYear(),now.getMonth()-i,1);return d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0')});
             const choices = [...new Set([...recentMonths,...months, currentMonth, ...(desired!=='ALL'?[desired]:[])])].sort().reverse();
             replaceOvertimeOptions(monthEl, '全部月份', choices);
@@ -16190,7 +16227,7 @@ function p79OvertimePeriodLabel(report){
             const formalRows=buildOvertimeStatisticsRows();
             const plannedRows=p79OvertimeCalculationCache?.plannedRows||[];
             const allOvertimeRows=p79OvertimeMainLedgerRows(formalRows,plannedRows);
-            p79WorkNoPunchAutoCancel?.offer(allOvertimeRows);
+            if(!window.P79HomeOvertimeCountOnly)p79WorkNoPunchAutoCancel?.offer(allOvertimeRows);
             initOvertimeFilters(allOvertimeRows);
             p79UpdateOvertimeChangeAlert();
             const month = document.getElementById('overtimeMonthFilter')?.value || 'ALL';
@@ -16214,6 +16251,7 @@ function p79OvertimePeriodLabel(report){
             const completedRows=rows.filter(row=>!p79WorkOvertimeIsUnconfirmedPlan(row));
             p79WorkOvertimeFilteredRows=rows;
             p79RefreshMainBulkReport(rows);
+            if(window.parent!==window&&document.documentElement.classList.contains('p79-home-overtime-embedded'))p79PublishHomeEligibleCount(month,p79OvertimeVisibleMainRows(allOvertimeRows).filter(row=>p79WorkOvertimeLedgerMonth(row)===month));
             const uniqueEmployees = new Set(rows.map(row => String(row.empId || row.attNo || row.name))).size;
             const todayKey=new Intl.DateTimeFormat('sv-SE',{timeZone:'Asia/Taipei'}).format(new Date());
             const monthEnd=/^\d{4}-\d{2}$/.test(month)?month+'-'+String(new Date(Number(month.slice(0,4)),Number(month.slice(5)),0).getDate()).padStart(2,'0'):todayKey;
