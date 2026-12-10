@@ -865,10 +865,10 @@ async function p79SendAttendanceInBrowserLane(payload,timeout,expectedKey=null){
     return send(payload,timeout);
   };
   if(!locks||typeof locks.request!=='function')return transmit();
-  const edit=['updateRecord','editRecord'].includes(String(payload?.action||''));
-  // Let already-queued edits acquire the exclusive lane in order, instead
-  // of repeatedly racing other tabs. Bound the wait and keep punch fast path.
-  if(edit&&typeof AbortController==='function'){
+  const correction=['updateRecord','editRecord','deleteRecord'].includes(String(payload?.action||''));
+  // Existing queued corrections, including deletes, wait for the same
+  // exclusive lane instead of repeatedly racing other tabs. Punch path unchanged.
+  if(correction&&typeof AbortController==='function'){
     const ctl=new AbortController(),timer=setTimeout(()=>ctl.abort(),10000);
     let acquired=false;
     try{
