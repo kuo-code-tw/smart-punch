@@ -245,7 +245,7 @@ body[data-p79-system="hr"]>header.top{display:none!important}
       <button class="btn" onclick="resetFilters()">清除</button>
     </div>
     <div class="tablewrap"><table><thead><tr>
-      <th>編輯</th><th>#</th><th>狀態</th><th>考勤號</th><th>工號</th><th>姓名</th>
+      <th>操作</th><th>#</th><th>狀態</th><th>考勤號</th><th>工號</th><th>姓名</th>
       <th><button class="thlink" onclick="focusFilter('fHQ')">總公司 🔎</button></th>
       <th><button class="thlink" onclick="focusFilter('fDivision')">事業部 🔎</button></th>
       <th><button class="thlink" onclick="focusFilter('fOffice')">事業處 🔎</button></th>
@@ -1381,7 +1381,7 @@ function render(){
     const p=normalizePerms(e),lb=e.leaveBalance||{},can=hrAccess==='manage',stt=p79HrEffectiveEmploymentStatus(e);
     const rowClass=stt==='resigned'?'row-resigned':stt==='leave'?'row-leave':'';
     return`<tr class="${rowClass}">
-      <td>${can?`<button class="btn" onclick="openEditor('${esc(e.empId)}')">編輯</button>`:'<span class="muted">查看</span>'}</td>
+      <td style="white-space:nowrap">${can?`<button class="btn" onclick="openEditor('${esc(e.empId)}')">編輯</button>`:'<span class="muted">查看</span>'}${p79CanDeleteEmployee(e)?` <button type="button" class="btn danger" style="color:#dc2626;border-color:#fca5a5" data-emp-id="${esc(e.empId)}" onclick="deleteHrEmployee(this.dataset.empId,this)">刪除</button>`:''}</td>
       <td>${i+1}</td><td><span class="empstatus ${employmentClass(stt)}">${employmentLabel(stt,e.terminationReason)}</span></td>
       <td>${esc(e.attNo||'')}</td><td><b>${esc(e.empId)}</b></td><td><b>${esc(e.name)}</b></td>
       <td>${esc(p79HrOrgValue(e,'headquarters')||'—')}</td><td>${esc(p79HrOrgValue(e,'divisions')||'—')}</td><td>${esc(p79HrOrgValue(e,'offices')||'—')}</td><td>${esc(p79HrOrgValue(e,'sections')||'—')}</td><td>${esc(e.jobTitle||e.deptDetail||'')}</td><td><b>${esc(normalizePhone(e.phone)||'—')}</b></td>
@@ -1624,7 +1624,46 @@ async function restoreCurrent(){
     editor.close();$('status').textContent=`✅ ${name} 已恢復在職`
   }catch(e){alert('恢復在職失敗：'+(e.message||e))}
 }
-async function deleteCurrent(){alert('人資主檔不再使用刪除員工；請改用「辦理離職」。')}
+let p79HrDeleteBusy=false;
+function p79CanDeleteEmployee(e){
+  const id=String(e?.empId||'').trim().toUpperCase();
+  const actor=String(session?.adminRole||session?.role||session?.actualAdminRole||'').toLowerCase();
+  const target=String(e?.adminRole||'employee').toLowerCase();
+  return p79HrCloudDataReady&&hrAccess==='manage'&&canHr('people.edit')&&!!id&&
+    id!==String(session?.empId||'').trim().toUpperCase()&&
+    !['ADMIN','ADMIN001','BOSS999','SUPERVIP'].includes(id)&&target!=='superadmin'&&
+    (target!=='admin'||actor==='superadmin');
+}
+async function deleteHrEmployee(empId,button){
+  if(p79HrDeleteBusy)return;
+  const id=String(empId||'').trim().toUpperCase();
+  const employee=employees.find(e=>String(e.empId||'').trim().toUpperCase()===id);
+  if(!p79CanDeleteEmployee(employee))return alert('沒有刪除此人員的權限，或雲端主檔尚未載入');
+  if(!confirm(`確定永久刪除 ${employee.name}（${id}）？\n\n將刪除雲端人資主檔，不是辦理離職。歷史考勤、請假、排班與效率紀錄不會刪除。`))return;
+  if(prompt('請輸入要刪除的人員工號 '+id+' 以確認永久刪除')!==id)return;
+  p79HrDeleteBusy=true;
+  const originalToken=token,originalGas=GAS_URL;
+  if(button)button.disabled=true;
+  try{
+    if(p79HrLoadPromise)await p79HrLoadPromise;
+    p79HrPrefetchPromise=null;
+    if(token!==originalToken||GAS_URL!==originalGas||!p79CanDeleteEmployee(employees.find(e=>String(e.empId||'').trim().toUpperCase()===id)))throw Error('登入、權限或人員資料已變更，請重新核對');
+    $('status').textContent='☁️ 正在刪除雲端人資主檔…';
+    const result=await apiPost({action:'hrDeleteEmployee',empId:id,confirmEmpId:id},30000);
+    if(result?.ok!==true||result.tombstoned!==true||String(result.empId||'').trim().toUpperCase()!==id||!Number.isInteger(result.deletedRows)||result.deletedRows<0)throw Error(result?.error||'雲端未確認永久刪除');
+    if(p79HrLoadPromise)await p79HrLoadPromise;
+    p79HrPrefetchPromise=null;
+    const data=await apiGet('hrGetEmployees',30000);
+    if(token!==originalToken||GAS_URL!==originalGas||!Array.isArray(data?.employees)||data.employees.some(e=>String(e.empId||'').trim().toUpperCase()===id))throw Error('雲端主檔尚未核對完成，請重新整理確認');
+    p79ApplyHrEmployeesPayload(data,true,'cloud');++p79HrSaveRevision;
+    if(editor.open&&String(editing?.empId||'').trim().toUpperCase()===id)editor.close();
+    $('status').textContent=`✅ ${employee.name}（${id}）已從雲端人資主檔刪除並核對完成`;
+  }catch(e){
+    $('status').textContent='⚠️ 刪除結果未確認，請重新整理核對雲端主檔';
+    alert('刪除未確認：'+(e.message||e));
+  }finally{p79HrDeleteBusy=false;if(button)button.disabled=false;}
+}
+async function deleteCurrent(){if(editing)await deleteHrEmployee(editing.empId)}
 
 async function setPunchBindingRequired(empId, required, checkbox){
   if(!canHr('device.unbind')){
