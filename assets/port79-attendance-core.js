@@ -535,7 +535,7 @@ function p79RestoreWithdrawnAttendanceDraft(backupId){
 // Never POST an old draft here; unresolved identity/time conflicts stay paused.
 async function p79AuditPausedAttendanceQueue(reportProgress,options={}){
  const candidates=readQueue()
-  .filter(x=>(x?.paused||options.includePending===true)&&['updateRecord','editRecord'].includes(String(x?.payload?.action||'')))
+  .filter(x=>(x?.paused||options.includePending===true)&&['updateRecord','editRecord','deleteRecord'].includes(String(x?.payload?.action||'')))
   .map(x=>({key:x.key,paused:!!x.paused,payload:JSON.parse(JSON.stringify(x.payload))}));
  const summary={total:candidates.length,checked:0,confirmed:0,archived:0,needsReview:0,pending:0,errors:0,lastError:'',verifiedConflicts:[],ambiguousConflicts:[]};
  if(!candidates.length){try{reportProgress?.({...summary})}catch(_){ }return summary;}
@@ -550,6 +550,30 @@ async function p79AuditPausedAttendanceQueue(reportProgress,options={}){
  // response/body must never keep the modal busy or count as an empty month.
  const auditDeadline=Date.now()+Math.min(30000,Math.max(1,Number(options.maxWaitMs)||30000));
  const monthCache=new Map();
+ let deleteStatusRead=null;
+ function officialDeleteStatus(){
+  if(!deleteStatusRead)deleteStatusRead=(async()=>{
+   const ids=[...new Set(candidates.filter(x=>x.payload.action==='deleteRecord').map(x=>payloadRecordId(x.payload)).filter(Boolean))];
+   const found=Object.create(null);
+   for(let offset=0;offset<ids.length;offset+=25){
+    const remaining=Math.min(15000,auditDeadline-Date.now());
+    if(remaining<=0)throw Error('刪除核對已逾時，待同步保留');
+    const controller=new AbortController();let timer;
+    try{
+     const read=(async()=>{
+      const url=base+(base.includes('?')?'&':'?')+'action=getAttendanceWriteStatus&ids='+encodeURIComponent(ids.slice(offset,offset+25).join(','))+'&token='+encodeURIComponent(access)+'&t='+Date.now();
+      const response=await fetch(url,{cache:'no-store',signal:controller.signal});
+      const data=await response.json();
+      if(!response.ok||data?.ok!==true||!data.found||typeof data.found!=='object'||Array.isArray(data.found))throw Error(data?.error||'正式刪除狀態核對失敗');
+      return data.found;
+     })();
+     Object.assign(found,await Promise.race([read,new Promise((_,reject)=>{timer=setTimeout(()=>{reject(Error('刪除核對已逾時，待同步保留'));controller.abort();},remaining);})]));
+    }finally{clearTimeout(timer);}
+   }
+   return found;
+  })();
+  return deleteStatusRead;
+ }
  function officialMonth(month){
   if(!monthCache.has(month)){
    monthCache.set(month,(async()=>{
@@ -581,6 +605,24 @@ async function p79AuditPausedAttendanceQueue(reportProgress,options={}){
  for(const candidate of candidates){
   try{
    const payload=candidate.payload,expected=payload.record||{},id=payloadRecordId(payload);
+   if(payload.action==='deleteRecord'){
+    if(!id){summary.needsReview++;continue;}
+    const found=await officialDeleteStatus();
+    if(token()!==access||gasUrl()!==base)throw Error('登入或正式資料來源已變更，原刪除請求保留');
+    if(!readQueue().some(x=>x.key===candidate.key&&JSON.stringify(x.payload)===JSON.stringify(payload))){
+     // The ordinary write/delta path already settled this item. This read
+     // does not itself certify deletion.
+     continue;
+    }
+    const row=found[id];
+    summary.pending++;
+    summary.deletePending=Number(summary.deletePending||0)+1;
+    if(row&&String(row.id??'')===id)summary.deleteStillExists=Number(summary.deleteStillExists||0)+1;
+    else summary.deleteUnconfirmed=Number(summary.deleteUnconfirmed||0)+1;
+    // Missing status is not a permanent deletion receipt. Keep the intent
+    // until the existing authoritative delete ACK or delta confirms it.
+    continue;
+   }
    const months=[...new Set([payload.originalTimeStr,expected.timeStr]
     .map(v=>String(v||'').replace(/\//g,'-').match(/^\d{4}-\d{2}/)?.[0]).filter(Boolean))];
    if(!id||(expected.id!=null&&String(expected.id)!==id)||
