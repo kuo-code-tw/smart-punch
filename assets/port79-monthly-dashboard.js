@@ -496,6 +496,21 @@ function renderHomeOvertimeList(data){
  if(rows.length>100)statusText('p79DashOvertimeCount',
   '共 '+rows.length+' 筆（含預排）；首頁先顯示最新100筆，完整明細請到加班管理');
 }
+// Count only confirmed formal reports, not plans, cancelled entries or stale snapshots.
+function setHomeOvertimeReportCount(state,data){
+ if(!homeOvertimeAllowed()||!permissions().schedule)state='denied';
+ if(state==='ready'&&(data?.sourceWarning||!Number.isSafeInteger(data?.officialCount)||data.officialCount<0))state='unverified';
+ const labels={
+  loading:['讀取中','正在讀取本月申報統計…'],
+  updating:['更新中','更新加班統計中…'],
+  unverified:['待核對','正式來源待核對，查看清單 ›'],
+  error:['讀取失敗','統計待更新，查看清單 ›'],
+  denied:['無統計權限','查看清單需對應權限']
+ };
+ const values=state==='ready'?[data.officialCount+' 筆','查看申報清單 ›']:labels[state]||labels.unverified;
+ statusText('p79HomeOvertimeReportCount',values[0]);
+ statusText('p79HomeOvertimeReportHint',values[1]);
+}
 function showOvertime(a){
  lastOvertimeData=a;
  const unverified=!!a.sourceWarning,missing=Number(a.missingConversion)||0,actual=overtimeDisplayMode==='actual';
@@ -680,6 +695,7 @@ function showAttendance(a){
 function reset(){
  ++overtimeRefreshEpoch;
  lastOvertimeData=null;
+ setHomeOvertimeReportCount('loading');
  statusText('p79DashOvertimeUnreported','未申報／預排資料待讀取');
  root.P79HomeEarlyPunchAlert?.reset();
  const list=$('p79DashOvertimeRecords'),section=$('p79DashOvertimeList');
@@ -993,15 +1009,17 @@ function bindHomeOvertimeList(){
 
 async function refreshHomeOvertimeAfterSave(){
  const ym=month(),token=homeOvertimeToken(),account=String(session()?.empId||''),epoch=++overtimeRefreshEpoch;
- const valid=()=>epoch===overtimeRefreshEpoch&&month()===ym&&token===homeOvertimeToken()&&account===String(session()?.empId||'')&&homeOvertimeAllowed();
- statusText('p79HomeOvertimeReportHint','更新加班統計中…');
+ const valid=()=>epoch===overtimeRefreshEpoch&&month()===ym&&token===homeOvertimeToken()&&account===String(session()?.empId||'')&&homeOvertimeAllowed()&&permissions().schedule;
+ if(!valid()){setHomeOvertimeReportCount('denied');return;}
+ setHomeOvertimeReportCount('updating');
  try{
   const data=await requestHomeOvertimeSchedule(ym,token,true,45000);
   if(!valid())return;
   if(data.p79HomeScheduleSource==='history-fallback')throw Error('即時班表未完成核對');
-  showOvertime(analyzeOvertime(data,ym));
-  statusText('p79HomeOvertimeReportHint','查看申報清單 ›');
- }catch(error){if(valid())statusText('p79HomeOvertimeReportHint','統計待更新，查看清單 ›');}
+  const report=analyzeOvertime(data,ym);
+  setHomeOvertimeReportCount('ready',report);
+  showOvertime(report);
+ }catch(error){if(valid())setHomeOvertimeReportCount('error');}
 }
 function onHomeVesselImportComplete(event){if(event?.detail?.kinds?.includes('vessel'))void refreshImportedVessels();}
 // Only retry transient read failures; never retry authorization or invalid data.
@@ -1020,7 +1038,8 @@ async function load(forceCloud=false){
  if(loading)return;
  const vesselEpochAtStart=vesselRefreshEpoch;
  const s=session(),p=permissions();if(!s)return;
- if(!p.vessel&&!p.attendance){
+ if(!p.vessel&&!p.attendance&&!p.schedule){
+  setHomeOvertimeReportCount('denied');
   root.P79HomeEarlyPunchAlert?.unavailable('資料權限不足：此帳號沒有歷史考勤檢視權限。請管理員核對歷史查詢的考勤與班表權限。');
   return;
  }
@@ -1082,8 +1101,10 @@ async function load(forceCloud=false){
   if(overtimeSnapshot?.p79HomeScheduleSource==='live'&&data.p79HomeScheduleSource!=='live')return;
   overtimeSnapshot=data;
   const employees=[...(Array.isArray(data.employees)?data.employees:[]),...overtimeEmployeeRoster];
-  showOvertime({...analyzeOvertime({...data,employees},ym),
-   sourceWarning:data.p79HomeLiveWarning||'',sourceMode:data.p79HomeScheduleSource||'history'});
+  const report={...analyzeOvertime({...data,employees},ym),
+   sourceWarning:data.p79HomeLiveWarning||'',sourceMode:data.p79HomeScheduleSource||'history'};
+  setHomeOvertimeReportCount('ready',report);
+  showOvertime(report);
  }
  if(rosterChecks){
   void rosterChecks.initial.then(publishOvertime).catch(()=>{});
@@ -1092,6 +1113,10 @@ async function load(forceCloud=false){
    // once with a longer deadline instead of freezing the chart on a snapshot.
    void liveRosterRetry.then(publishOvertime).catch(()=>{});
   }
+  // Resolve the card even if both independent roster reads fail. Never infer zero from a failed read.
+  void Promise.allSettled([rosterChecks.initial,...(liveRosterRetry?[liveRosterRetry]:[])]).then(()=>{
+   if(validOvertimeRun()&&(!overtimeSnapshot||overtimeSnapshot.p79HomeScheduleSource==='history-fallback'))setHomeOvertimeReportCount('error');
+  });
   void leavePromise.then(data=>{
    if(!validOvertimeRun())return;
    overtimeEmployeeRoster=Array.isArray(data.employees)?data.employees:[];
@@ -1230,6 +1255,8 @@ function showWhenAdmin(){
  const allow=el?.classList.contains('show')&&['admin','superadmin'].includes(role)&&!s?.punchOnly;
  if(!allow){if(sessionStamp||loadedKey){sessionStamp='';loadedKey='';reset();}return;}
  const can=permissions();
+ if(!can.schedule||!homeOvertimeAllowed())setHomeOvertimeReportCount('denied');
+ if(sessionStamp&&sessionStamp!==String(s.empId||'')){loadedKey='';reset();}
  if(!can.attendance||!can.schedule){
   root.P79HomeEarlyPunchAlert?.unavailable(
    '資料權限不足：需要歷史查詢的考勤檢視與班表檢視權限。請由權限管理員確認。');
