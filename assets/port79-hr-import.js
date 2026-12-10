@@ -42,7 +42,8 @@ function employeePayload(item,existing){
 }
 async function writeOne(ctx,item,existing){
  if(!(existing?ctx.canEdit():ctx.canCreate()))throw Error('人員'+(existing?'更新':'新增')+'權限已變更');
- for(let attempt=0;attempt<3;attempt++){try{const r=await ctx.upsert(employeePayload(item,existing));if(!r?.ok)throw Error(r?.error||'雲端未確認成功');return;}catch(error){if(attempt===2||!/雲端目前正在處理其他資料/.test(error.message))throw error;await new Promise(resolve=>setTimeout(resolve,1000*(attempt+1)));}}
+ const writeMode=existing?'edit':'create';
+ for(let attempt=0;attempt<3;attempt++){try{const r=await ctx.upsert(employeePayload(item,existing),writeMode);if(!r?.ok||r.ignoredDeleted)throw Error(r?.error||r?.message||'雲端未確認成功');return;}catch(error){if(attempt===2||!/雲端目前正在處理其他資料/.test(error.message))throw error;await new Promise(resolve=>setTimeout(resolve,1000*(attempt+1)));}}
 }
 async function open(){
  const ctx=global.p79HrImportContext;if(!ctx?.canCreate()&&!ctx?.canEdit())return alert('沒有新增或修改人員的權限');
