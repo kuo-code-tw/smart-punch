@@ -11,7 +11,7 @@ async function run(html,assert){
    document:{getElementById:k=>k==='firstPunchPhone'?{value:'0911111111'}:errorBox},
    localStorage:{get length(){return data.size},key:i=>[...data.keys()][i]||null,getItem:k=>data.get(k)||null,setItem:(k,v)=>data.set(k,v),removeItem:k=>data.delete(k)},
    getDeviceId:()=> 'DEV_FIXTURE_A',normalizeAdminRole:()=> 'employee',normalizeVerificationPhone:v=>String(v||'').replace(/\D/g,''),isSamePhysicalDeviceId:(a,b)=>a===b,normalizeEmployeeIdentifiers:x=>x,
-   markFirstPunchVerifiedLocally(e){events.push('mark');data.set('sp_first_punch_verified_v1_FIXTURE1_DEV_FIXTURE_A','1');data.set('sp_first_punch_verified_v1_FIXTURE1_DEV_FIXTURE_A_phone',e.phone)},
+   markFirstPunchVerifiedLocally(e){events.push('mark');const k=e.allowPunchWithoutDeviceBinding===true?'sp_first_punch_exempt_v2_FIXTURE1':'sp_first_punch_verified_v1_FIXTURE1_DEV_FIXTURE_A';data.set(k,'1');data.set(k+'_phone',e.phone)},
    saveEmployees(){},savePersistentEmployeeSession(){},loginEmployee(){},handlePunch(){events.push('punch')},closeFirstPunchVerifyModal(){events.push('close');ctx.pendingFirstPunchBindingAttempt=null;ctx.pendingFirstPunchBindingAck=null;ctx.pendingFirstPunchStatus=''},
    openFirstPunchVerifyModal(s,o){events.push(o.deviceRebind?'rebind':'modal')},showToast(){events.push('warning')},
    p79RefreshPunchDeviceFromMaster:async()=>{events.push('refresh');if(readFail)throw Error('offline');ctx.currentEmp={...cloud}},
@@ -44,6 +44,22 @@ async function run(html,assert){
  assert.equal(await t.api.p79VerifyFirstPunchFromMaster('上班簽到'),false);
  assert.deepEqual(t.events,['refresh','modal'],'new exempt user verifies identity, never enters rebind mode');
  const event={preventDefault(){}};
+ // Exempt employee with an existing HR phone and a stale binding must not
+ // issue any binding write. A fresh authenticated read is required.
+ t=setup({employee:{allowPunchWithoutDeviceBinding:true,deviceId:'DEV_OLD_B'},master:{allowPunchWithoutDeviceBinding:true,deviceId:'DEV_OLD_B'}});
+ await t.api.submitFirstPunchVerification(event);
+ assert.deepEqual(t.events,['readback','mark','close','punch']);
+ assert.equal(t.ctx.currentEmp.deviceId,'DEV_OLD_B','old cloud binding remains untouched');
+ assert.equal(t.api.isFirstPunchVerified(t.ctx.currentEmp),true);
+ t=setup({employee:{allowPunchWithoutDeviceBinding:true},master:{allowPunchWithoutDeviceBinding:false}});
+ await t.api.submitFirstPunchVerification(event);assert.deepEqual(t.events,['readback']);assert.equal(t.data.size,0);
+ t=setup({employee:{allowPunchWithoutDeviceBinding:true},master:{allowPunchWithoutDeviceBinding:true,phone:'0922222222'}});
+ await t.api.submitFirstPunchVerification(event);assert.deepEqual(t.events,['readback']);assert.equal(t.data.size,0);
+ t=setup({employee:{allowPunchWithoutDeviceBinding:true},master:{allowPunchWithoutDeviceBinding:true,empId:'FIXTURE2'}});
+ await t.api.submitFirstPunchVerification(event);assert.deepEqual(t.events,['readback']);assert.equal(t.data.size,0);
+ t=setup({employee:{allowPunchWithoutDeviceBinding:true},master:{allowPunchWithoutDeviceBinding:true},readBackFail:true});
+ await t.api.submitFirstPunchVerification(event);assert.deepEqual(t.events,['readback']);assert.equal(t.data.size,0);assert.match(t.errorBox.textContent,/電話身分核對未完成/);
+
  t=setup();await t.api.submitFirstPunchVerification(event);assert.deepEqual(t.events,['write','readback','mark','close','punch']);assert.equal(t.ctx.currentEmp.deviceId,'DEV_FIXTURE_A');
  t=setup({master:{deviceId:''}});await t.api.submitFirstPunchVerification(event);assert.deepEqual(t.events,['write','readback']);assert.equal(t.ctx.pendingFirstPunchBindingAck,null);assert.equal(t.data.size,0);
  t=setup({readBackFail:true});await t.api.submitFirstPunchVerification(event);assert.deepEqual(t.events,['write','readback']);assert(t.ctx.pendingFirstPunchBindingAck);t.ctx.window.P79PunchDeviceState.read=async()=>{t.events.push('readback');return{empId:'FIXTURE1',phone:'0911111111',deviceId:'DEV_FIXTURE_A'}};await t.api.submitFirstPunchVerification(event);assert.deepEqual(t.events,['write','readback','readback','mark','close','punch']);
@@ -51,7 +67,7 @@ async function run(html,assert){
  t=setup();let resolve;t.ctx.performCloudRequest=()=>{t.events.push('write');return new Promise(r=>resolve=r)};const first=t.api.submitFirstPunchVerification(event);await t.api.submitFirstPunchVerification(event);assert.deepEqual(t.events,['write']);t.ctx.currentEmp={empId:'FIXTURE2'};resolve({ok:true});await first;assert.deepEqual(t.events,['write']);assert.equal(t.data.size,0);
  t=setup({master:{empId:'FIXTURE2'}});await t.api.submitFirstPunchVerification(event);assert.deepEqual(t.events,['write','readback']);assert.equal(t.data.size,0);
  t=setup();t.ctx.window.P79PunchDeviceIdentity.prepareBinding=async()=>'';await t.api.submitFirstPunchVerification(event);assert.deepEqual(t.events,[]);assert.match(t.errorBox.textContent,/雲端綁定尚未變更/);
- return 19;
+ return 24;
 }
 if(require.main===module)run(fs.readFileSync('attendance/index.html','utf8'),assert).then(n=>console.log('PASS '+n+' synthetic repeat-phone scenarios')).catch(e=>{console.error(e);process.exitCode=1});
 module.exports=run;

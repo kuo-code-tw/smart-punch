@@ -10155,6 +10155,25 @@ async function loadAttendanceCoreSyncData(showMessage = false) {
                     finish({phone,deviceId:currentDeviceId});
                     return;
                 }
+                // HR-exempt employees with an existing phone need identity confirmation,
+                // not a device-binding mutation. Read the authenticated employee master
+                // again; never trust a cached exemption or an arbitrary entered number.
+                if(currentEmp.allowPunchWithoutDeviceBinding===true && expectedPhone){
+                    errorBox.textContent='☁️ 正在核對人資電話與免綁定設定…';
+                    errorBox.classList.remove('hidden');
+                    if(!window.P79PunchDeviceState)throw Error('手機驗證元件尚未載入');
+                    const master=await window.P79PunchDeviceState.read(currentEmp,{afterBinding:true});
+                    if(!stillCurrent())return;
+                    const confirmed=normalizeEmployeeIdentifiers({...master});
+                    if(String(confirmed.empId||'').trim().toUpperCase()!==empId||
+                        confirmed.allowPunchWithoutDeviceBinding!==true)
+                        throw Error('人資免綁定設定已變更或身分不一致，請重新開啟打卡核對');
+                    if(!normalizeVerificationPhone(confirmed.phone)||
+                        normalizeVerificationPhone(confirmed.phone)!==phone)
+                        throw Error('電話號碼與最新人資主檔不符，請重新核對');
+                    finish(confirmed);
+                    return;
+                }
                 const ack = pendingFirstPunchBindingAck;
                 const sameAck = ack && ack.empId === empId &&
                     ack.deviceId === currentDeviceId && ack.phone === phone;
@@ -10199,7 +10218,7 @@ async function loadAttendanceCoreSyncData(showMessage = false) {
                 if (!stillCurrent()) return;
                 errorBox.textContent = pendingFirstPunchBindingAck
                     ? '電話已驗證，雲端綁定確認暫未完成。請直接按確認重試，不必重輸電話：' + (error?.message || error)
-                    : '手機綁定未完成：' + (error?.message || error);
+                    : (currentEmp.allowPunchWithoutDeviceBinding===true?'電話身分核對未完成，請直接按確認重試：':'手機綁定未完成：') + (error?.message || error);
                 errorBox.classList.remove('hidden');
             } finally {
                 if (pendingFirstPunchBindingAttempt === attempt) pendingFirstPunchBindingAttempt = null;
