@@ -12,9 +12,9 @@ async function run(source,html,assert){
    writeBackup:async v=>{if(broken)throw Error('offline');data.backup=v;data.writes++}
   });return{api,data};
  }
- let t=setup({local:old});assert.equal(await t.api.ready(),old);assert.equal(t.data.cookie,old);assert.equal(await t.api.confirm(old),true);assert.equal(t.data.backup,old);
- t=setup({cookie:old});assert.equal(await t.api.ready(),old);assert.equal(t.data.local,old);
- t=setup({backup:old});assert.equal(t.api.get(),fresh);assert.equal(await t.api.ready(),old);assert.equal(t.data.local,old);assert.equal(t.data.cookie,old);assert.equal(t.data.writes,0);
+ let t=setup({local:old});assert.equal(await t.api.ready(),old);assert.equal(t.data.cookie,'');assert.equal(await t.api.confirm(old),true);assert.equal(t.data.cookie,old);assert.equal(t.data.backup,old);
+ t=setup({cookie:old});assert.equal(await t.api.ready(),old);assert.equal(t.data.local,'');
+ t=setup({backup:old});assert.equal(t.api.get(),fresh);assert.equal(await t.api.ready(),old);assert.equal(t.data.local,'');assert.equal(t.data.cookie,'');assert.equal(t.data.writes,0);
  t=setup({local:fresh,backup:old});assert.equal(await t.api.ready(),fresh);assert.equal(t.data.backup,old);assert.equal(t.api.matchCloud(old),true);assert.equal(t.api.get(),old);
  t=setup({backup:old,blocked:true});assert.equal(await t.api.ready(),old);assert.equal(t.api.get(),old);
  t=setup({local:old,broken:true});assert.equal(await t.api.ready(),old);assert.equal(await t.api.confirm(old),true);assert.equal(t.api.get(),old);
@@ -27,7 +27,7 @@ async function run(source,html,assert){
  const same=new Function(html.slice(start,html.indexOf('\n        }',start)+10)+';return isSamePhysicalDeviceId')();
  assert.equal(same(old,old),true);assert.equal(same(old,other),false);assert.equal(same('',''),false);
  assert(html.includes('await p79VerifyFirstPunchFromMaster(statusText,preparedChecks.device)'));
- assert(html.includes('void window.P79PunchDeviceIdentity.confirm(currentEmp.deviceId)'));
+ assert(html.includes('void window.P79PunchDeviceIdentity.confirm(boundId)'));
  assert(html.includes('await window.P79PunchDeviceIdentity.ready()'));
  return 13;
 }

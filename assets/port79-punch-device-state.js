@@ -2,13 +2,13 @@
 'use strict';
 let pending=null;
 const id=x=>String(x||'').trim().toUpperCase();
-async function read(employee){
+async function read(employee, {afterBinding=false}={}){
  const empId=id(employee?.empId),endpoint=getActiveGasUrl(),session=sessionStorage.getItem('port79_user_session')||'';
  let user=null;try{user=JSON.parse(session||'null');}catch(_){}
  const token=(String(user?.adminRole||user?.role||'').toLowerCase()==='employee'?sessionStorage.getItem('port79_user_token'):'')||getAttendanceEmployeeMasterToken();
  const same=()=>id(currentEmp?.empId)===empId&&getActiveGasUrl()===endpoint;
  if(!empId)throw Error('員工登入資料尚未就緒，請重新登入');
- const key=[empId,endpoint,token].join('|');if(pending?.key===key)return pending.promise;
+ const key=[empId,endpoint,token].join('|');if(!afterBinding&&pending?.key===key)return pending.promise;
  const entry={key};entry.promise=(async()=>{
   let tk=token;
   const fetchMaster=async()=>{const url=new URL(endpoint);url.searchParams.set('action','getAttendanceEmployeeMaster');url.searchParams.set('token',tk);url.searchParams.set('fresh','1');url.searchParams.set('t',String(Date.now()));return fetchGasJsonWithRetry(url.toString(),'本人手機綁定狀態',1,12000);};

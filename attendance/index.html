@@ -10155,7 +10155,7 @@ async function loadAttendanceCoreSyncData(showMessage = false) {
                 }
                 // Read authoritative self-master after the successful write, before recording proof.
                 if (!window.P79PunchDeviceState) throw Error('手機驗證元件尚未載入');
-                const master = await window.P79PunchDeviceState.read(currentEmp);
+                const master = await window.P79PunchDeviceState.read(currentEmp, {afterBinding:true});
                 if (!stillCurrent()) return;
                 const confirmed = normalizeEmployeeIdentifiers({...master});
                 if (String(confirmed.empId || '').trim().toUpperCase() !== empId ||
@@ -24972,7 +24972,7 @@ window.p79UpdateAttendanceLiveProgress=update;
 </script>
 
 
-<script src="../assets/port79-punch-device-state.js?v=20261022-self-binding"></script>
+<script src="../assets/port79-punch-device-state.js?v=20261210-binding-readback"></script>
 <script id="p79-attendance-v5-clean-core" src="../assets/port79-attendance-core.js?v=20261116-bounded-retry-v2&dup=20261124-final-two-v1&sync=20261125-local-first-edit-v2&identical=20261125-v1&lane=20261126-v1&retryBudget=20261126-v2&withdraw=20261126-v1&recovery=20261126-v3&readRetry=20261201-v1&writeBusy=20261201-v1&preflightBusy=20261202-v1&deleteQueue=20261210-v1"></script>
 
 
