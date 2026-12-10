@@ -135,6 +135,27 @@ function parseBundleRemark(text){
     }
   });
 
+
+  // BN 1/4 *2 means two groups, eight containers; a following unlabelled
+  // fraction is accepted only in the same explicitly introduced list.
+  const fraction = /\bBN\s*(\d+)\s*\/\s*(\d+)(?:\s*\*\s*(\d+))?(?![\d.]|\s*(?:FR|FL|\*|[./]))/gi;
+  const nextFraction = /\s*[,，+＋、;；]\s*(\d+)\s*\/\s*(\d+)(?:\s*\*\s*(\d+))?(?![\d.]|\s*(?:FR|FL|\*|[./]))/y;
+  const addFraction=(match,kind)=>{
+    const b=Number(match[1]),f=Number(match[2]),n=Number(match[3]||1);
+    if(![b,f,n,b*n,f*n].every(Number.isSafeInteger)||b<=0||f<b||n<=0)return false;
+    const before=items.length;
+    pushItem('',b*n,f*n,'FL',match[0],kind+':'+match.index+':'+match[0]);
+    return items.length>before;
+  };
+  while((m=fraction.exec(s))){
+    if(!addFraction(m,'S'))continue;
+    nextFraction.lastIndex=fraction.lastIndex;
+    let more;
+    while((more=nextFraction.exec(s))){
+      if(!addFraction(more,'SC'))break;
+      fraction.lastIndex=nextFraction.lastIndex;
+    }
+  }
   const deduct=items.reduce((a,x)=>a+num(x.deduct),0);
   const fl=items.reduce((a,x)=>a+num(x.fl),0);
   const bn=items.reduce((a,x)=>a+num(x.bn),0);

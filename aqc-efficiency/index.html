@@ -724,6 +724,7 @@ html[data-p79-home-vessel-import="1"] #p79WorkspaceTopbar{display:none!important
           <input id="excelImport" type="file" accept=".xlsx,.xls" multiple class="hidden"
                  onchange="importExcelFiles(this.files);this.value=''">
         </label>
+        <button type="button" onclick="openBundleSettingsDialog()" class="btn bg-slate-600 text-white text-sm">⚙ Bundle 設定</button>
         <button onclick="openExportDialog()" class="btn bg-indigo-600 text-white text-sm">📤 匯出船舶資料</button>
 
       </div>
@@ -1519,6 +1520,19 @@ html[data-p79-home-vessel-import="1"] #p79WorkspaceTopbar{display:none!important
     </div>
     <div id="dashboardAuditBody" class="space-y-2"></div>
     <div id="dashboardAuditActions" class="flex flex-wrap justify-end gap-2 border-t pt-3"></div>
+  </div>
+</dialog>
+
+<dialog id="bundleSettingsDialog" class="p-0 rounded-xl" style="width:min(620px,calc(100vw - 24px));max-height:85vh;overflow:auto">
+  <div class="bg-white text-slate-900 p-5 space-y-4">
+    <div class="flex items-center justify-between"><h2 class="font-black text-lg">Bundle 設定</h2><button type="button" class="btn bg-slate-200" onclick="document.getElementById('bundleSettingsDialog').close()">關閉</button></div>
+    <p class="text-sm">舊格式與多組倍數自動辨識，不必設定。特殊格式可輸入完整原始備註並建立組數／櫃數對照。本瀏覽器儲存，重新匯入後生效，不改原始 Excel 或已匯入紀錄。</p>
+    <label class="block text-sm font-bold" for="bundleSettingsExample">原始備註／試算</label>
+    <input id="bundleSettingsExample" type="text" maxlength="500" placeholder="例如 BN 1/4 *2 + 1/3*3" class="w-full border rounded-lg px-3 py-2" oninput="previewBundleFormat()">
+    <div id="bundleSettingsPreview" role="status" aria-live="polite" class="rounded-lg bg-slate-100 p-3 text-sm"></div>
+    <div class="grid grid-cols-2 gap-3"><label class="text-sm">組數 BN<input id="bundleSettingsBn" type="number" min="1" step="1" class="block w-full border rounded-lg px-3 py-2"></label><label class="text-sm">櫃數 FR/FL<input id="bundleSettingsFl" type="number" min="1" step="1" class="block w-full border rounded-lg px-3 py-2"></label></div>
+    <button type="button" class="btn bg-emerald-600 text-white" onclick="saveBundleFormatRule()">新增／更新特殊格式</button>
+    <div class="border-t pt-3"><h3 class="font-bold text-sm">已儲存的特殊格式</h3><div id="bundleSettingsRules" class="text-sm mt-2"></div></div>
   </div>
 </dialog>
 
@@ -10888,11 +10902,104 @@ function parseBundleRemark(text){
     }
   });
 
+
+  // BN 1/4 *2 means two groups, eight containers; a following unlabelled
+  // fraction is accepted only in the same explicitly introduced list.
+  const fraction = /\bBN\s*(\d+)\s*\/\s*(\d+)(?:\s*\*\s*(\d+))?(?![\d.]|\s*(?:FR|FL|\*|[./]))/gi;
+  const nextFraction = /\s*[,，+＋、;；]\s*(\d+)\s*\/\s*(\d+)(?:\s*\*\s*(\d+))?(?![\d.]|\s*(?:FR|FL|\*|[./]))/y;
+  const addFraction=(match,kind)=>{
+    const b=Number(match[1]),f=Number(match[2]),n=Number(match[3]||1);
+    if(![b,f,n,b*n,f*n].every(Number.isSafeInteger)||b<=0||f<b||n<=0)return false;
+    const before=items.length;
+    pushItem('',b*n,f*n,'FL',match[0],kind+':'+match.index+':'+match[0]);
+    return items.length>before;
+  };
+  while((m=fraction.exec(s))){
+    if(!addFraction(m,'S'))continue;
+    nextFraction.lastIndex=fraction.lastIndex;
+    let more;
+    while((more=nextFraction.exec(s))){
+      if(!addFraction(more,'SC'))break;
+      fraction.lastIndex=nextFraction.lastIndex;
+    }
+  }
   const deduct=items.reduce((a,x)=>a+num(x.deduct),0);
   const fl=items.reduce((a,x)=>a+num(x.fl),0);
   const bn=items.reduce((a,x)=>a+num(x.bn),0);
 
   return {items,deduct,fl,bn};
+}
+
+
+function bundleFormatRuleKey(value){
+  return String(value??'').trim().toUpperCase().replace(/\s+/g,' ');
+}
+function readBundleFormatRules(){
+  try{
+    const rules=JSON.parse(localStorage.getItem('p79_bundle_format_rules_v1')||'[]');
+    return Array.isArray(rules)?rules.filter(r=>r&&typeof r.text==='string'&&r.text.trim()&&
+      Number.isSafeInteger(r.bn)&&Number.isSafeInteger(r.fl)&&r.bn>0&&r.fl>=r.bn):[];
+  }catch{return [];}
+}
+// Only exact, previously unrecognised source cells may be mapped. Never
+// override a recognised legacy notation or change the persisted source note.
+function normalizeConfiguredBundleRemark(value,rules){
+  const source=String(value??'').trim();
+  if(!source||parseBundleRemark(source).items.length)return source;
+  const key=bundleFormatRuleKey(source);
+  const rule=(rules||readBundleFormatRules()).find(r=>bundleFormatRuleKey(r.text)===key);
+  return rule?rule.bn+'BN/'+rule.fl+'FL':source;
+}
+function openBundleSettingsDialog(){
+  if(!requireSuperAdminAccess())return;
+  renderBundleFormatRules();
+  previewBundleFormat();
+  document.getElementById('bundleSettingsDialog').showModal();
+}
+function previewBundleFormat(){
+  const value=document.getElementById('bundleSettingsExample').value;
+  const normalized=normalizeConfiguredBundleRemark(value);
+  const result=parseBundleRemark(normalized);
+  document.getElementById('bundleSettingsPreview').textContent=result.items.length?
+    '辨識 '+result.items.length+' 項｜組數 '+result.bn+'｜櫃數 '+result.fl+'｜應扣 '+result.deduct+' Moves':
+    '尚未辨識到 Bundle；可為此特殊備註新增對照規則。';
+}
+function renderBundleFormatRules(){
+  const target=document.getElementById('bundleSettingsRules');
+  target.replaceChildren();
+  const rules=readBundleFormatRules();
+  if(!rules.length){target.textContent='目前沒有自訂規則。';return;}
+  rules.forEach(rule=>{
+    const row=document.createElement('div');row.className='flex items-center justify-between gap-2 border-b py-2';
+    const description=document.createElement('span');
+    description.className='break-all';
+    description.textContent=rule.text+' → '+rule.bn+'BN/'+rule.fl+'FL（扣 '+(rule.fl-rule.bn)+'）';
+    const del=document.createElement('button');del.type='button';del.className='btn bg-rose-600 text-white text-xs';del.textContent='刪除';
+    del.onclick=()=>{
+      if(!requireSuperAdminAccess()||excelBatchImporting)return;
+      try{
+        localStorage.setItem('p79_bundle_format_rules_v1',JSON.stringify(readBundleFormatRules().filter(r=>bundleFormatRuleKey(r.text)!==bundleFormatRuleKey(rule.text))));
+        renderBundleFormatRules();previewBundleFormat();
+      }catch{toast('無法儲存 Bundle 設定');}
+    };
+    row.append(description,del);target.append(row);
+  });
+}
+function saveBundleFormatRule(){
+  if(!requireSuperAdminAccess())return;
+  if(excelBatchImporting){toast('匯入中，請待本批結束後再變更設定');return;}
+  const text=document.getElementById('bundleSettingsExample').value.trim();
+  const bn=Number(document.getElementById('bundleSettingsBn').value);
+  const fl=Number(document.getElementById('bundleSettingsFl').value);
+  if(!text||text.length>500||/[\r\n｜]/.test(text)||!Number.isSafeInteger(bn)||!Number.isSafeInteger(fl)||bn<=0||fl<bn){
+    toast('請填寫一筆完整備註及正確組數、櫃數（櫃數不得少於組數）');return;
+  }
+  if(parseBundleRemark(text).items.length){toast('此格式已自動辨識，不需另設規則');return;}
+  const rules=readBundleFormatRules().filter(r=>bundleFormatRuleKey(r.text)!==bundleFormatRuleKey(text));
+  rules.push({text,bn,fl});
+  try{localStorage.setItem('p79_bundle_format_rules_v1',JSON.stringify(rules));}
+  catch{toast('無法儲存 Bundle 設定');return;}
+  renderBundleFormatRules();previewBundleFormat();toast('已儲存本瀏覽器的 Bundle 規則，重新匯入時套用');
 }
 
 function scanWorkbookBundleEvidence(book){
@@ -10902,6 +11009,9 @@ function scanWorkbookBundleEvidence(book){
 
   const rows=XLSX.utils.sheet_to_json(ws,{header:1,raw:true,defval:''});
   const seen=new Set();
+  const rules=typeof readBundleFormatRules==='function'?readBundleFormatRules():[];
+  const columns=rules.length&&typeof workingReportColumnMap==='function'?workingReportColumnMap(rows):null;
+  const remarkColumns=columns?.ok?[columns.stopItem,columns.remark]:[17,19];
 
   rows.forEach((row,ri)=>{
     (row||[]).forEach((value,ci)=>{
@@ -10910,14 +11020,15 @@ function scanWorkbookBundleEvidence(book){
 
       // 任何同時含 BN 與 FR/FL 的內容都視為 Bundle 候選。
       // 即使 parser 解析失敗，也要列為 suspicious，不能靜默忽略。
-      const looksBundle=/BN/i.test(s)&&/(FR|FL)/i.test(s);
+      const normalized=rules.length&&remarkColumns.includes(ci)?normalizeConfiguredBundleRemark(s,rules):s;
+      const parsed=parseBundleRemark(normalized);
+      const looksBundle=parsed.items.length>0||(/BN/i.test(s)&&/(FR|FL|\d\s*[／/∕⁄])/i.test(s));
       if(!looksBundle)return;
 
       const key=`${ri+1}|${s.toUpperCase().replace(/\s+/g,' ')}`;
       if(seen.has(key))return;
       seen.add(key);
 
-      const parsed=parseBundleRemark(s);
       // A parsed 1BN/1FL is valid evidence with zero deduction, not a parse failure.
       if(parsed.items.length>0){
         result.hits.push({
@@ -12183,6 +12294,39 @@ function workingSheetOperationScope(rows, disc, load, inHatch, shift, bundle, tt
     removedEmptyDischarge:{20:delta20,40:delta40,total:removed},totalMoves:ttlMoves-removed};
 }
 
+
+function reconcileWorkingSheetOperationScope(summary,imported){
+  const audit=summary?.importAudit,scope=audit?.operationScope,original=scope?.original;
+  if(!scope||!original||!Array.isArray(imported)||!imported.length)return false;
+  const raw=imported.reduce((sum,r)=>sum+num(r.rawDisc)+num(r.rawLoad),0);
+  const adjusted=imported.reduce((sum,r)=>sum+num(r.disc)+num(r.load),0);
+  const deducted=imported.reduce((sum,r)=>sum+num(r.bundleDeduct),0);
+  const hatches=imported.reduce((sum,r)=>sum+num(r.hatches),0);
+  const same=(a,b)=>Math.abs(a-b)<=0.01;
+  // AQC SUB disagreement alone does not authorize subtracting from the
+  // original Excel TTL. Restore it only when independent driver rows prove
+  // gross, net, Bundle and H/C, not merely because a desired total matches.
+  if(!same(raw,num(original.totalContainers))||
+     !same(adjusted,num(original.totalMoves))||
+     !same(deducted,num(summary.bundleDeduct))||
+     !same(raw-adjusted,deducted)||!same(hatches,num(summary.hatches)))return false;
+  summary.totalContainers=num(original.disc)+num(original.load)-num(summary.bundleDeduct);
+  summary.totalMoves=num(original.totalMoves);
+  audit.disc=num(original.disc);
+  if(audit.sizeBreakdown?.disc){
+    audit.sizeBreakdown={...audit.sizeBreakdown,disc:{...audit.sizeBreakdown.disc,
+      20:num(audit.sizeBreakdown.disc[20])+num(scope.removedEmptyDischarge[20]),
+      40:num(audit.sizeBreakdown.disc[40])+num(scope.removedEmptyDischarge[40])}};
+  }
+  audit.operationScopeReview={reason:'REPORT_CORROBORATES_ORIGINAL_TTL',candidate:scope,raw,adjusted,deducted,hatches};
+  audit.operationScope=null;
+  imported.forEach(r=>{
+    r.sheetTotalContainers=summary.totalContainers;
+    r.sheetTotalMoves=summary.totalMoves;
+  });
+  return true;
+}
+
 function parseWorkingSheetSummary(book){
   const ws=book.Sheets['WORKING SHEET'];if(!ws)return null;
 
@@ -12551,6 +12695,8 @@ function isWorkingReportOperationRow(row,colMap){
 function workingReportContinuationInfo(rows,rowIndex,colMap){
   const col=colMap||{stopItem:17,stopTime:18,remark:19,name:4,start:1,end:3};
   const remarks=[];
+  const normalizedRemarks=[];
+  const rules=readBundleFormatRules();
   const sourceOccurrences=new Set();
   let stopMinutes=0;
 
@@ -12572,17 +12718,19 @@ function workingReportContinuationInfo(rows,rowIndex,colMap){
       if(sourceOccurrences.has(occurrence))return;
       sourceOccurrences.add(occurrence);
       remarks.push(s);
+      normalizedRemarks.push(normalizeConfiguredBundleRemark(s,rules));
     });
 
     const stopItem=String(row[col.stopItem]||'').trim();
     const stopRemark=String(row[col.remark]||'').trim();
     const mins=gcExcelDurationMinutes(row[col.stopTime]);
-    if(mins>0 && !parseBundleRemark(`${stopItem} ${stopRemark}`).deduct)stopMinutes+=mins;
+    if(mins>0 && !parseBundleRemark([normalizeConfiguredBundleRemark(stopItem,rules),normalizeConfiguredBundleRemark(stopRemark,rules)].join('｜')).deduct)stopMinutes+=mins;
   }
 
   const text=remarks.join('｜');
-  const bundle=parseBundleRemark(text);
-  return {text,stopMinutes,bundle};
+  const bundleText=normalizedRemarks.join('｜');
+  const bundle=parseBundleRemark(bundleText);
+  return {text,bundleText,stopMinutes,bundle};
 }
 
 function parseWorkingReportWorkbook(book,summary){
@@ -12634,7 +12782,7 @@ function parseWorkingReportWorkbook(book,summary){
     const hatches=num(row[col.hatches]);
     const continuation=workingReportContinuationInfo(rows,i,col);
     const remarkText=continuation.text;
-    const bundleAdjusted=applyBundleDeductionToWorkingReport(rawDisc,rawLoad,remarkText);
+    const bundleAdjusted=applyBundleDeductionToWorkingReport(rawDisc,rawLoad,continuation.bundleText??remarkText);
     const disc=num(bundleAdjusted.disc),load=num(bundleAdjusted.load);
 
     const timeHours=num(row[col.hours])||timeDiffHours(start,end);
@@ -12669,7 +12817,7 @@ function parseWorkingReportWorkbook(book,summary){
       timeHours:round(timeHours,4),disc,load,gph:round(gph,4),
       rawDisc:num(bundleAdjusted.rawDisc),rawLoad:num(bundleAdjusted.rawLoad),
       bundleDeduct:num(bundleAdjusted.bundleDeduct),bundleBn:num(bundleAdjusted.bundleInfo?.bn),bundleFl:num(bundleAdjusted.bundleInfo?.fl),
-      bundleInfo:Array.isArray(bundleAdjusted.bundleInfo?.items)?bundleAdjusted.bundleInfo.items:[],bundleRemark:remarkText,
+      bundleInfo:Array.isArray(bundleAdjusted.bundleInfo?.items)?bundleAdjusted.bundleInfo.items:[],bundleRemark:continuation.bundleText??remarkText,
       stopItem1:'',stopTime1:num(continuation.stopMinutes),stopRemark1:remarkText,
       stopItem2:'',stopTime2:0,stopRemark2:'',stopItem3:'',stopTime3:0,stopRemark3:'',
       workingNo:String(summary.workingNo||'').trim(),shipName:String(summary.vessel||'').trim(),
@@ -13312,6 +13460,11 @@ async function importExcel(file) {
 
     setExcelImportStage('解析 WORKING REPORT 人員作業明細',42);
     let imported=parseWorkingReportWorkbook(book,summary);
+    if(reconcileWorkingSheetOperationScope(summary,imported)){
+      Object.assign(summary,parseWorkingReportProductivity(book,summary));
+      imported.forEach(r=>Object.assign(r,{shipGph:num(summary.gph),shipGphHC:num(summary.gphHC),shipVph:num(summary.vph),shipVphHC:num(summary.vphHC)}));
+      console.warn('AQC 小計與原表不同，保留人員明細獨立證實的 TTL',summary.importAudit.operationScopeReview);
+    }
     imported=mergeWorkingReportRecords(imported).map(r=>({
       ...r,
       workingSheetImportedAt,
@@ -13363,6 +13516,7 @@ async function importExcel(file) {
       `WORKING SHEET TTL Moves：${num(audit.sheetTtlMoves)||'—'}\n`+
       `H/C：${summary.hatches}\n`+
       `總 Moves：${summary.totalMoves}\n\n`+
+      (audit.operationScopeReview?`⚠ AQC 小計與總表差 ${num(audit.operationScopeReview.candidate.removedEmptyDischarge.total)} 櫃；人員明細證實原表 TTL，保留原表，請核對 AQC 小計。\n`:'')+
       `GPH：${num(summary.gph).toFixed(2)}｜含H/C：${num(summary.gphHC).toFixed(2)}\n`+
       `VPH：${num(summary.vph).toFixed(2)}｜含H/C：${num(summary.vphHC).toFixed(2)}\n`+
       `Productivity來源：${psrc.usedLabelParsing?'WORKING REPORT 標籤':'fallback/重算'}\n`+
