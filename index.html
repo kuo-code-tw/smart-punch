@@ -426,16 +426,19 @@ html body.p79-workspace #p79Dashboard #p79HomeOvertimeReport .p79-home-ot-action
 </style>
 <style id="p79HomeYardDetailStyle">
 /* Equal-height home yard cards; overflow is local, never stretches neighboring cards. */
-#p79HomeYardPanel .p79-yard-panels{--p79-yard-panel-height:460px;align-items:start}
-#p79HomeYardPanel .p79-yard-panel{box-sizing:border-box;display:flex;flex-direction:column;height:var(--p79-yard-panel-height)!important;max-height:var(--p79-yard-panel-height)!important;min-height:0;overflow:hidden}
+#p79HomeYardPanel .p79-yard-panels{align-items:stretch;grid-auto-rows:1fr}
+#p79HomeYardPanel .p79-yard-panel{box-sizing:border-box;display:flex;flex-direction:column;min-height:0;overflow:hidden}
+/* Natural height of heavy, empty and count cards sets every row height; reefer does not contribute intrinsic size. */
+#p79HomeYardPanel .p79-yard-panel.reefer{contain:size}
 #p79HomeYardPanel .p79-yard-panel-head,#p79HomeYardPanel .p79-yard-donut-body{flex-shrink:0}
-#p79HomeYardPanel .p79-yard-detail-scroll,#p79HomeYardPanel .p79-yard-counts{flex:1 1 0;min-height:0;min-width:0;overflow-y:auto;overflow-x:hidden;scrollbar-width:thin;scrollbar-gutter:stable}
-#p79HomeYardPanel .p79-yard-detail-scroll{display:flex;flex-direction:column;gap:7px}
-#p79HomeYardPanel .p79-yard-detail-scroll>* ,#p79HomeYardPanel .p79-yard-counts>*{flex-shrink:0}
-#p79HomeYardPanel .p79-yard-detail-scroll:focus-visible,#p79HomeYardPanel .p79-yard-counts:focus-visible{outline:2px solid var(--yard-blue);outline-offset:-2px}
+#p79HomeYardPanel .p79-yard-detail-scroll{display:flex;flex-direction:column;gap:7px;flex:1 0 auto;min-width:0}
+#p79HomeYardPanel .p79-yard-panel.reefer .p79-yard-detail-scroll{flex:1 1 0;min-height:0;overflow-y:auto;overflow-x:hidden;scrollbar-width:thin;scrollbar-gutter:stable}
+#p79HomeYardPanel .p79-yard-detail-scroll>*,#p79HomeYardPanel .p79-yard-counts>*{flex-shrink:0}
+#p79HomeYardPanel .p79-yard-panel.reefer .p79-yard-detail-scroll:focus-visible{outline:2px solid var(--yard-blue);outline-offset:-2px}
 #p79HomeYardPanel .p79-yard-detail-change,#p79HomeYardPanel .p79-yard-detail-note{flex-shrink:0}
 #p79HomeYardPanel .p79-yard-panel:has(.p79-yard-detail) .p79-yard-donut-body{min-height:0;padding-bottom:9px}
-#p79HomeYardPanel .p79-yard-detail{margin:0 12px 12px;padding-top:8px;border-top:1px solid #dce6f0;display:flex;flex-direction:column;gap:7px;flex:1;min-height:0;overflow:hidden;font-size:11px;color:inherit}
+#p79HomeYardPanel .p79-yard-detail{margin:0 12px 12px;padding-top:8px;border-top:1px solid #dce6f0;display:flex;flex-direction:column;gap:7px;flex:1 0 auto;min-height:0;font-size:11px;color:inherit}
+#p79HomeYardPanel .p79-yard-panel.reefer .p79-yard-detail{flex:1 1 0;overflow:hidden}
 #p79HomeYardPanel .p79-yard-detail-summary,#p79HomeYardPanel .p79-yard-detail-change{display:flex;align-items:center;justify-content:space-between;gap:5px;flex-wrap:wrap;font-variant-numeric:tabular-nums}
 #p79HomeYardPanel .p79-yard-detail-summary b,#p79HomeYardPanel .p79-yard-detail-change b{font-weight:900;margin-left:3px}
 #p79HomeYardPanel .p79-yard-detail table{width:100%;border-collapse:collapse;font-size:11px;font-variant-numeric:tabular-nums}
@@ -665,7 +668,7 @@ html[data-theme="dark"] #p79HomeYardPanel .p79-yard-detail,html[data-theme="dark
             </div>
           </div>
           <div class="p79-yard-detail" aria-label="重櫃分類明細">
-            <div class="p79-yard-detail-scroll" tabindex="0" role="region" aria-label="重櫃明細，可上下捲動">
+            <div class="p79-yard-detail-scroll">
             <div class="p79-yard-detail-summary"><span>已知櫃數 <b id="p79HomeYardHeavyDetailCount">—</b></span><span>剩餘容量 <b id="p79HomeYardHeavyDetailFreePct">—</b></span></div>
             <table><thead><tr><th scope="col">分類</th><th scope="col">櫃數</th><th scope="col">TEU</th></tr></thead><tbody><tr><th scope="row">進口重櫃</th><td id="p79HomeYardHeavyDetailImportCount">—</td><td id="p79HomeYardHeavyDetailImportTeu">—</td></tr><tr><th scope="row">出口重櫃</th><td id="p79HomeYardHeavyDetailExportCount">—</td><td id="p79HomeYardHeavyDetailExportTeu">—</td></tr><tr><th scope="row">轉口重櫃</th><td id="p79HomeYardHeavyDetailTransitCount">—</td><td id="p79HomeYardHeavyDetailTransitTeu">—</td></tr><tr><th scope="row">冷凍重櫃</th><td id="p79HomeYardHeavyDetailReeferCount">—</td><td id="p79HomeYardHeavyDetailReeferTeu">—</td></tr></tbody></table>
             </div>
@@ -687,7 +690,7 @@ html[data-theme="dark"] #p79HomeYardPanel .p79-yard-detail,html[data-theme="dark
             </div>
           </div>
           <div class="p79-yard-detail" aria-label="空櫃分類明細">
-            <div class="p79-yard-detail-scroll" tabindex="0" role="region" aria-label="空櫃明細，可上下捲動">
+            <div class="p79-yard-detail-scroll">
             <div class="p79-yard-detail-summary"><span>已知櫃數 <b id="p79HomeYardEmptyDetailCount">—</b></span><span>剩餘容量 <b id="p79HomeYardEmptyDetailFreePct">—</b></span></div>
             <table><thead><tr><th scope="col">分類</th><th scope="col">櫃數</th><th scope="col">TEU</th></tr></thead><tbody><tr><th scope="row">一般空櫃</th><td id="p79HomeYardEmptyDetailGeneralCount">—</td><td id="p79HomeYardEmptyDetailGeneralTeu">—</td></tr><tr><th scope="row">冷凍空櫃</th><td id="p79HomeYardEmptyDetailReeferCount">—</td><td id="p79HomeYardEmptyDetailReeferTeu">—</td></tr></tbody></table>
             </div>
@@ -730,7 +733,7 @@ html[data-theme="dark"] #p79HomeYardPanel .p79-yard-detail,html[data-theme="dark
         </article>
         <article class="p79-yard-panel count">
           <div class="p79-yard-panel-head"><span class="p79-yard-panel-icon" aria-hidden="true">▣</span><b>櫃數統計（實際／容許）</b></div>
-          <div class="p79-yard-counts" tabindex="0" role="region" aria-label="櫃數統計，可上下捲動">
+          <div class="p79-yard-counts">
             <div class="p79-yard-count-line heavy"><span>重櫃</span><div class="p79-yard-count-right"><strong id="p79HomeYardHeavyCount">—</strong><small id="p79HomeYardHeavyLimit">容許：未設定（櫃）</small><small id="p79HomeYardHeavyTeu">換算 TEU：—</small></div></div>
             <div class="p79-yard-count-line empty"><span>空櫃</span><div class="p79-yard-count-right"><strong id="p79HomeYardEmptyCount">—</strong><small id="p79HomeYardEmptyLimit">容許：未設定（櫃）</small><small id="p79HomeYardEmptyTeu">換算 TEU：—</small></div></div>
             <div class="p79-yard-count-line reefer"><span>冷凍櫃</span><div class="p79-yard-count-right"><strong id="p79HomeYardReeferCount">—</strong><small id="p79HomeYardReeferLimit">容許：未設定（櫃）</small><small id="p79HomeYardReeferTeu">換算 TEU：—</small></div></div>
