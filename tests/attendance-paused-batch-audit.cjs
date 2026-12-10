@@ -100,6 +100,13 @@ function setup(items,cloudRecords,{failRead=false,failArchive=false}={}){
  assert.equal(timed.checked,2);assert.equal(timed.errors,2);assert.equal(timed.archived,0);
  assert.equal(stalled.queue.length,2,'a hung response body cannot erase drafts or leave the audit open');
  assert.match(timed.lastError,/逾時/);
+ const deletes=setup([{key:'D1',state:'pending',payload:{action:'deleteRecord',id:'1'}},{key:'D2',state:'pending',payload:{action:'deleteRecord',id:'2'}}],[]);
+ let deleteReads=0;
+ deletes.c.fetch=async(url,options)=>{deleteReads++;assert.equal(options.cache,'no-store');assert.equal(new URL(url).searchParams.get('action'),'getAttendanceWriteStatus');return {ok:true,json:async()=>({ok:true,found:{'1':{id:'1'}}})};};
+ const dr=await deletes.c.p79AuditPausedAttendanceQueue(null,{includePending:true});
+ assert.equal(dr.total,2);assert.equal(dr.pending,2);assert.equal(dr.deleteStillExists,1);assert.equal(dr.deleteUnconfirmed,1);assert.equal(dr.confirmed,0);assert.equal(deleteReads,1);assert.equal(deletes.queue.length,2);
+ deletes.c.fetch=async()=>({ok:true,json:async()=>({ok:false,error:'busy'})});
+ const df=await deletes.c.p79AuditPausedAttendanceQueue(null,{includePending:true});assert.equal(df.errors,2);assert.equal(deletes.queue.length,2);
  const backup=setup([makeItem('M')],[],{failArchive:true});
  const blocked=await backup.run();
  assert.equal(blocked.errors,1);
