@@ -67,7 +67,10 @@ async function run(){
  assert.match(css,/:focus-within/,'keyboard or tap reveals hidden overtime details');
  assert.match(css,/\.p79-overtime-hidden-detail \{ display: none !important; \}/,'overtime extras genuinely hidden by default');
  assert.match(css,/display: block !important/,'overtime extras displayed on hover');
- assert.match(html,/data-p79-overtime-hours tabindex="0" onclick="this\.focus\(\)".*attendanceRowOvertimeText\(row,overtimeView\)/,'only overtime-hours column uses selective reveal');
+ assert.match(html,/const overtimeHoursHtml = attendanceRowOvertimeText\(row,overtimeView,/,'overtime details come from the attendance overtime renderer');
+ const overtimeCell=html.split('\n').find(line=>line.includes('<td data-p79-overtime-hours '));
+ assert.match(overtimeCell,/tabindex="0" onclick="this\.focus\(\)".*>\$\{overtimeHoursHtml\}<\/td>/,'the overtime-hours cell uses selective reveal');
+ assert.equal(html.split('\n').filter(line=>line.includes('${overtimeHoursHtml}')).length,1,'no other cell renders the same overtime details');
  assert.match(html,/<th class="px-2 py-3 text-center whitespace-nowrap">加班時數<\/th>/,'column heading stays visible');
  saved++;
  const rejectStart=html.indexOf('        window.p79HandleRejectedPunch=function(id,reason){');

@@ -3,6 +3,15 @@ const fs=require('node:fs');
 // Apply to freshly exported production GAS, not a baseline or guessed route.
 // Keep the existing global lock, authorization, delete guards and finally.
 function apply(source){
+ const queuedWait = '      const lockWaitMs = singleAttendanceEdit && parseBoolean_(data._queuedRetry) ? 12000 : 5000;';
+ const deleteWait = "      const lockWaitMs = action === 'deleteRecord' ? 15000 : (singleAttendanceEdit && parseBoolean_(data._queuedRetry) ? 12000 : 5000);";
+ const lockPrefix = '      lock = LockService.getScriptLock();\n      // 背景補傳可以等前一個寫入完成，並繼續使用同一把鎖。\n';
+ const lockSuffix = '\n      if (!lock.tryLock(lockWaitMs)) {';
+ if (source.split(deleteWait).length === 2 && !source.includes(queuedWait) && source.includes(lockPrefix + deleteWait + lockSuffix)) return source;
+ if (source.split(queuedWait).length === 2 && !source.includes(deleteWait) && source.includes(lockPrefix + queuedWait + lockSuffix)) {
+  return source.replace(queuedWait, deleteWait);
+ }
+ if (source.includes(queuedWait) || source.includes(deleteWait)) throw Error('Production lock anchor differs; stop for review');
  const original="      lock = LockService.getScriptLock();\n      // 一般系統寫入仍維持原本快速回傳機制。\n      if (!lock.tryLock(5000)) {";
  const edited="      const attendanceEditLockWait = ['editRecord','updateRecord','p79RepairIdenticalAttendanceEditV1'].includes(action) ? 15000 : 5000;";
  const next="      const attendanceEditLockWait = ['editRecord','updateRecord','p79RepairIdenticalAttendanceEditV1','deleteRecord'].includes(action) ? 15000 : 5000;";
