@@ -8,7 +8,7 @@
  const day=v=>str(v).slice(0,10).replaceAll('/','-');
  const active=p=>!/^(resigned|terminated|inactive|leave|loa|離職|留停)$/.test(str(p?.employmentStatus||'active').toLowerCase());
  const kind=v=>str(v).replace(/\s+/g,'');
- const personUnit=p=>str(p?.unit||p?.unitName)||'未設定單位';
+ const personUnit=p=>root.P79LeaveCoverOrg?.unit(p)||'未設定單位';
  const personJob=p=>str(p?.jobTitle||p?.deptDetail||p?.role)||'未設定職稱';
  const stroke=new Intl.Collator('zh-TW-u-co-stroke',{numeric:true});
  const orderedOptions=list=>[...new Set(list)].sort(stroke.compare);
@@ -41,9 +41,9 @@
   return str(r[date]||r[date.slice(-2)]||r[String(Number(date.slice(-2)))]);
  }
  function candidates({people=[],target=null,date='',rosters=null,leaves=[],covers=[],excludeLeaveId=''}={}){
-  if(!target||!str(target.dept))return [];
+  if(!target||!root.P79LeaveCoverOrg?.unit(target))return [];
   const sameDept=people.filter(p=>norm(p.empId)&&norm(p.empId)!==norm(target.empId)&&
-    str(p.dept)===str(target.dept)&&active(p));
+    root.P79LeaveCoverOrg.sameUnit(p,target)&&active(p));
   const title=p=>str(p.jobTitle||p.deptDetail||p.role);
   const rotation=Number.isFinite(Date.parse(date+'T12:00:00Z'))?
     Math.floor(Date.parse(date+'T12:00:00Z')/86400000):0;
@@ -149,7 +149,7 @@
     return '<div class="p79-smart-cover-preview-row"><span>'+esc(p.person.name||id)+'</span><strong>'+esc(period(target,date,rosters,mode,i))+'</strong><small>加班待核對</small></div>';
   }).join('');
   const alert=!official?'尚未讀到完整正式班表，請人工核對；不會盲目自動勾選。':
-    mode==='two'&&qualified<2?'目前同部門僅有 '+qualified+' 位初步可選人員，尚無法完成兩人代班；請核對排班、請假與候選人。':
+    mode==='two'&&qualified<2?'目前同單位僅有 '+qualified+' 位初步可選人員，尚無法完成兩人代班；請核對排班、請假與候選人。':
     qualified===0?'當日沒有通過初步條件的代班人員；請核對班表與請假。':
     '優先推薦依排休與同職稱排序；儲存前仍核對請假、代班衝突與休息條件。';
   const countText='已勾選 '+valid.length+' / '+wanted+' 位｜顯示 '+matched.length+' 位候選人'+

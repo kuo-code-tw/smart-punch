@@ -11,7 +11,7 @@ function fixture({rows=[],mode='one',leaveStatus='已核准',denied=false,badRea
   normalizeEmpId_:v=>String(v||'').trim().toUpperCase(),normalizeText_:v=>String(v||'').trim(),
   SHEET_LEAVE:'leave',LEAVE_HEADERS:[],P79_LEAVE_COVER_SHEET:'covers',P79_LEAVE_COVER_HEADERS:Array(8),
   getSheetFast_:()=>({}),readLeaveRecords_:()=>leaves,p79DateOnly_:v=>v instanceof Date?v.toISOString().slice(0,10):String(v||'').slice(0,10),
-  p79GetEmployeeMasterCached_:()=>[{empId:'LEAVER',dept:'A'},{empId:'WORKER',dept:'A'},{empId:'SECOND',dept:'A'}],isEmployeeActive_:()=>true,
+  p79GetEmployeeMasterCached_:()=>[{empId:'LEAVER',dept:'A',section:'A'},{empId:'WORKER',dept:'A',section:'A'},{empId:'SECOND',dept:'A',section:'A'}],isEmployeeActive_:()=>true,
   Utilities:{formatDate:d=>d.toISOString().slice(0,10)},
   p79CleanupOrphanLeaveCovers_:()=>cleanups++,p79GetOvertimeReportContext_:()=>attendanceReads++,
   p79ReadLeaveCoverAssignments_:()=>conflict?[{leaveId:'OTHER',workerIds:['WORKER'],startDate:'2026-11-28',endDate:'2026-11-28'}]:[],

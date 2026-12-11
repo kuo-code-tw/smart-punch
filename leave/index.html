@@ -286,6 +286,7 @@ html.p79-leave-simple #globalStatus:not(.error):not(.warn){display:none}
 </style>
 <link rel="stylesheet" href="../assets/port79-org-context.css?v=20261112-unified-v1">
 <script src="../assets/port79-org-context.js?v=20261206-hr-catalog-v1"></script>
+<script src="../assets/port79-leave-cover-org.js?v=20261211-official-unit-v1"></script>
 <script defer src="../assets/port79-hover-notes.js?v=20261125-hover-v1"></script>
 </head>
 <!-- v2026.09.28.8.0：五大系統統一介面／重新整理／編輯模式同步／篩選樣式一致化；保留原系統資料與核心邏輯。 -->
@@ -697,7 +698,7 @@ function leaveBalanceMonthSummary(people){
 }
 function fmtDay(n){return Number.isFinite(Number(n))?Number(n).toFixed(1):'--'}
 function showEmployee(){
- if(!currentEmployee)return;$('employeeLoginCard').classList.add('hidden');$('employeeProfileCard').classList.remove('hidden');$('empName').textContent=currentEmployee.name||currentEmployee.empId;$('empMeta').textContent=`工號 ${currentEmployee.empId||'--'}｜考勤號 ${currentEmployee.attNo||'--'}｜${currentEmployee.dept||'未設定部門'}`;
+ if(!currentEmployee)return;$('employeeLoginCard').classList.add('hidden');$('employeeProfileCard').classList.remove('hidden');$('empName').textContent=currentEmployee.name||currentEmployee.empId;$('empMeta').textContent=`工號 ${currentEmployee.empId||'--'}｜考勤號 ${currentEmployee.attNo||'--'}｜${p79LeaveUnitOfPerson(currentEmployee)||'未設定單位'}`;
  const info=leaveBalanceInfo(currentEmployee);$('balanceEntitled').textContent=fmtDay(info.entitled);$('balanceUsed').textContent=fmtDay(info.used);$('balanceRemaining').textContent=fmtDay(info.effectiveRemaining);$('balanceAsOf').textContent=info.effectiveRemaining==null?'年假基準：尚無每月匯入資料':`年假基準：${info.asOf||'最近一次匯入'}${info.newlyApproved>0?`｜匯入後另核准 ${fmtDay(info.newlyApproved)} 天，已自動扣除`:''}`;renderMy()
 }
 function sameEmployee(l,e){return String(l.empId||'').trim().toUpperCase()===String(e.empId||'').trim().toUpperCase() || (String(l.attNo||'').trim()&&String(l.attNo||'').trim()===String(e.attNo||'').trim())}
@@ -1219,7 +1220,7 @@ function p79OpenLeaveCover(id){
  const modal=document.getElementById('p79LeaveCoverModal');
  const target=employees.find(e=>sameEmployee(leave,e));
  document.getElementById('p79LeaveCoverId').value=String(id);
- document.getElementById('p79LeaveCoverSummary').textContent=(leave.name||leave.empId)+'｜'+(leave.leaveType||'請假')+'｜'+String(leave.startTime||leave.startDate||'')+' ～ '+String(leave.endTime||leave.endDate||'')+'｜同部門：'+(target?.dept||'未設定');
+ document.getElementById('p79LeaveCoverSummary').textContent=(leave.name||leave.empId)+'｜'+(leave.leaveType||'請假')+'｜'+String(leave.startTime||leave.startDate||'')+' ～ '+String(leave.endTime||leave.endDate||'')+'｜同單位：'+(window.P79LeaveCoverOrg.unit(target)||'未設定');
  document.getElementById('p79LeaveCoverMode').value='one';
  document.getElementById('p79LeaveCoverJob').value='';document.getElementById('p79LeaveCoverSecondJob').value='';
  document.getElementById('p79LeaveCoverFirst').value='';
@@ -1243,8 +1244,8 @@ function p79OpenLeaveCover(id){
 }
 function p79FilterLeaveCoverPeople(){
  const leave=leaveRecords.find(x=>String(x.id)===String($('p79LeaveCoverId').value));
- const target=employees.find(e=>sameEmployee(leave||{},e)),dept=String(target?.dept||'').trim();
- const eligible=leaveCreatePeople().filter(e=>dept&&!sameEmployee(leave,e)&&String(e.dept||'').trim()===dept);
+ const target=employees.find(e=>sameEmployee(leave||{},e)),dept=window.P79LeaveCoverOrg.unit(target);
+ const eligible=leaveCreatePeople().filter(e=>dept&&!sameEmployee(leave,e)&&window.P79LeaveCoverOrg.sameUnit(e,target));
  const job=$('p79LeaveCoverJob');leaveFillJobFilter(job,eligible);
  const choices=eligible.filter(e=>!job.value||leavePersonJob(e)===job.value);
  const first=$('p79LeaveCoverFirst'),second=$('p79LeaveCoverSecond'),firstId=first.value,secondId=second.value;
@@ -1848,11 +1849,11 @@ if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',
 </div>
 <div id="p79LeaveCoverDailyRows" hidden></div>
 <p id="p79LeaveCoverAutoStatus" class="note" role="status" aria-live="polite" style="margin:12px 0">讀取正式排班後提供候選人勾選；實際出勤及加班仍待確認。</p>
-<p style="margin-top:10px;font-size:12px">僅可安排同部門、未核准請假的人員；選擇「排休代班」會由雲端確認請假日期均為排休。</p>
+<p style="margin-top:10px;font-size:12px">僅可安排同單位、未核准請假的人員；選擇「排休代班」會由雲端確認請假日期均為排休。</p>
 <div class="cover-actions"><button type="button" onclick="p79CloseLeaveCover()">取消</button><button type="button" id="p79LeaveCoverSave" onclick="p79SaveLeaveCover()">儲存並同步排班</button></div>
 </div></div>
-<script src="../assets/port79-smart-cover-picker.js?v=20261116-sameday-4h-stroke-v1"></script>
-<script src="../assets/port79-approved-cover-auto.js?v=20261116-sameday-4h-stroke-v1"></script>
+<script src="../assets/port79-smart-cover-picker.js?v=20261116-sameday-4h-stroke-v1&officialUnit=20261211-v1"></script>
+<script src="../assets/port79-approved-cover-auto.js?v=20261116-sameday-4h-stroke-v1&officialUnit=20261211-v1"></script>
 
 <style id="p79-leave-create-layout-v91">
 #adminCreateLeaveDialog [hidden]{display:none!important}
@@ -1935,14 +1936,14 @@ if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',
  <div class="p79-create-actions"><button class="btn btn-sec" type="button" onclick="document.getElementById('adminCreateLeaveDialog').close()">取消</button><button id="adminCreateLeaveSave" class="btn btn-pri" type="button" onclick="saveAdminCreateLeave()">儲存請假並安排代班</button></div>
 </dialog>
 
-<script src="../assets/port79-leave-cover-suggest.js?v=20261116-sameday-4h-v1"></script>
+<script src="../assets/port79-leave-cover-suggest.js?v=20261116-sameday-4h-v1&officialUnit=20261211-v1"></script>
 <script>
 let p79CreateDailyPlan=new Map();
 function p79DailyCreateDates(){const a=$('adminCreateLeaveStart').value,b=$('adminCreateLeaveEnd').value,out=[];if(!a||!b||a>b)return out;for(let day=new Date(a+'T12:00:00Z'),last=new Date(b+'T12:00:00Z');day<=last;day.setUTCDate(day.getUTCDate()+1)){out.push(day.toISOString().slice(0,10));if(out.length>62)return [];}return out;}
 function p79RenderDailyCreateCover(){
  const box=$('adminCreateLeaveDailyRows');if(!box)return;box.hidden=!$('adminCreateLeaveDaily').checked;if(box.hidden)return;
- const target=employees.find(e=>String(e.empId)===String($('adminCreateLeaveEmployee').value)),dept=String(target?.dept||'').trim();
- const available=leaveCreatePeople().filter(e=>String(e.empId)!==String(target?.empId)&&dept&&String(e.dept||'').trim()===dept);
+ const target=employees.find(e=>String(e.empId)===String($('adminCreateLeaveEmployee').value)),dept=window.P79LeaveCoverOrg.unit(target);
+ const available=leaveCreatePeople().filter(e=>String(e.empId)!==String(target?.empId)&&dept&&window.P79LeaveCoverOrg.sameUnit(e,target));
  const options=(people,selected,prompt)=>'<option value="">'+prompt+'</option>'+people.map(e=>'<option value="'+esc(e.empId)+'"'+(String(e.empId)===selected?' selected':'')+'>'+esc(e.name+'｜'+leavePersonJob(e))+'</option>').join('');
  const jobs=(selected)=>'<option value="">全部職稱</option>'+[...new Set(available.map(leavePersonJob))].map(j=>'<option value="'+esc(j)+'"'+(j===selected?' selected':'')+'>'+esc(j)+'</option>').join('');
  box.innerHTML=p79DailyCreateDates().map(date=>{let row=p79CreateDailyPlan.get(date);if(!row){row={first:$('adminCreateLeaveWorker').value,second:$('adminCreateLeaveWorkerSecond').value,firstJob:$('adminCreateLeaveWorkerJob').value,secondJob:$('adminCreateLeaveWorkerSecondJob').value};p79CreateDailyPlan.set(date,row);}
@@ -1954,7 +1955,7 @@ function p79RenderDailyCreateCover(){
 }
 function p79CollectDailyCreateCover(employee){
  const dates=p79DailyCreateDates();if(!dates.length)throw Error('請選擇有效日期，最多62天');
- return dates.map(date=>{const row=p79CreateDailyPlan.get(date)||{},ids=[row.first,row.second].filter(Boolean);if(!row.first||new Set(ids).size!==ids.length)throw Error(date+' 請選擇一位或兩位不同的代班人員');for(const id of ids){const e=employees.find(e=>String(e.empId)===String(id));if(!e||!leaveEmployeeIsActive(e)||String(e.empId)===String(employee.empId)||!employee.dept||String(e.dept||'').trim()!==String(employee.dept||'').trim())throw Error(date+' 請選擇同部門、在職的代班人員');}return {date,mode:ids.length===2?'two':'one',workerIds:ids};});
+ return dates.map(date=>{const row=p79CreateDailyPlan.get(date)||{},ids=[row.first,row.second].filter(Boolean);if(!row.first||new Set(ids).size!==ids.length)throw Error(date+' 請選擇一位或兩位不同的代班人員');for(const id of ids){const e=employees.find(e=>String(e.empId)===String(id));if(!e||!leaveEmployeeIsActive(e)||String(e.empId)===String(employee.empId)||!window.P79LeaveCoverOrg.sameUnit(e,employee))throw Error(date+' 請選擇同單位、在職的代班人員');}return {date,mode:ids.length===2?'two':'one',workerIds:ids};});
 }
 function p79PlanDailyCoverRequest(records,covers,request){
  const plan=request.dailyAssignments,existing=records.filter(l=>String(l.status)==='已核准'&&String(l.empId)===String(request.empId)&&String(l.leaveType)===String(request.leaveType)&&normalizeLeaveFilterDate(l.startTime||l.startDate)===request.startDate&&normalizeLeaveFilterDate(l.endTime||l.endDate||l.startTime||l.startDate)===request.endDate);
@@ -1983,8 +1984,8 @@ function filterAdminCreateLeaveApplicants(){
  window.p79RenderDailyCreateCover?.();
 }
 function filterAdminCreateLeavePeople(){
- const target=employees.find(e=>String(e.empId)===String($('adminCreateLeaveEmployee').value)),worker=$('adminCreateLeaveWorker'),previous=worker.value,dept=String(target?.dept||'').trim();
- const available=leaveCreatePeople().filter(e=>String(e.empId)!==String(target?.empId)&&dept&&String(e.dept||'').trim()===dept);
+ const target=employees.find(e=>String(e.empId)===String($('adminCreateLeaveEmployee').value)),worker=$('adminCreateLeaveWorker'),previous=worker.value,dept=window.P79LeaveCoverOrg.unit(target);
+ const available=leaveCreatePeople().filter(e=>String(e.empId)!==String(target?.empId)&&dept&&window.P79LeaveCoverOrg.sameUnit(e,target));
  const job=$('adminCreateLeaveWorkerJob');leaveFillJobFilter(job,available);job.disabled=!target;
  const choices=available.filter(e=>!job.value||leavePersonJob(e)===job.value);
  worker.innerHTML='<option value="">'+(!target?'先選左邊請假人員':choices.length?'請選擇代班人員':'此職稱沒有可代班人員')+'</option>'+choices.map(leavePersonOption).join('');
@@ -1997,7 +1998,7 @@ function filterAdminCreateLeavePeople(){
  if(otherChoices.some(e=>String(e.empId)===previousSecond))second.value=previousSecond;
  second.disabled=!target;
  p79RenderDailyCreateCover();
- $('adminCreateLeaveDepartment').textContent=target?'部門：'+(dept||'尚未設定')+'｜右側依職稱篩選同部門人員':'';
+ $('adminCreateLeaveDepartment').textContent=target?'單位：'+(dept||'尚未設定')+'｜右側依職稱篩選同單位人員':'';
 }
 let p79CreateCoverSuggestRequest=0,p79CreateCoverManual=false;
 function p79OnCreateLeaveEmployeeChange(){
@@ -2024,7 +2025,7 @@ async function p79SuggestCreateLeaveCover(){
  if(!window.P79LeaveCoverSuggest){notice.textContent='代班推薦模組尚未載入，請重新整理。';return;}
  const leave=employees.find(e=>String(e.empId)===String(selected));
  if(!leave)return;
- notice.textContent='正在核對同部門同職稱的正式班表、請假及前後 12 小時休息…';
+ notice.textContent='正在核對同單位同職稱的正式班表、請假及前後 12 小時休息…';
  try{
   const token=leaveRequestToken();if(!token)throw Error('管理員身分尚未驗證');
   const months=window.P79LeaveCoverSuggest.monthsFor(date);
@@ -2146,8 +2147,8 @@ async function saveAdminCreateLeave(){
  const worker=employees.find(e=>String(e.empId)===String(dailyAssignments?.[0]?.workerIds[0]||$('adminCreateLeaveWorker').value));
  const secondId=String(dailyAssignments?dailyAssignments[0].workerIds[1]||'':$('adminCreateLeaveWorkerSecond').value||'');
  const second=employees.find(e=>String(e.empId)===secondId);
- if(secondId&&(!second||!leaveEmployeeIsActive(second)||second.empId===employee?.empId||second.empId===worker?.empId||String(second.dept||'').trim()!==String(employee?.dept||'').trim())){$('adminCreateLeaveMessage').textContent='第二位需為同部門、不同的代班人員';return;}
- if(!worker||!leaveEmployeeIsActive(worker)||worker.empId===employee?.empId||!String(employee?.dept||'').trim()||String(worker.dept||'').trim()!==String(employee?.dept||'').trim()){$('adminCreateLeaveMessage').textContent='請選擇同部門的代班人員';return;}
+ if(secondId&&(!second||!leaveEmployeeIsActive(second)||second.empId===employee?.empId||second.empId===worker?.empId||!window.P79LeaveCoverOrg.sameUnit(second,employee))){$('adminCreateLeaveMessage').textContent='第二位需為同單位、不同的代班人員';return;}
+ if(!worker||!leaveEmployeeIsActive(worker)||worker.empId===employee?.empId||!window.P79LeaveCoverOrg.sameUnit(worker,employee)){$('adminCreateLeaveMessage').textContent='請選擇同單位的代班人員';return;}
  if(days>62){$('adminCreateLeaveMessage').textContent='一次代班最多62天，請分次安排';return;}
  if(!employee||!leaveEmployeeIsActive(employee)||!days){$('adminCreateLeaveMessage').textContent='請選擇請假人員及有效日期範圍';return;}
  let leaveSaved=false,coverSaved=false;
@@ -2751,7 +2752,7 @@ html.p79-leave-simple #p79LeaveHandoffBanner:not([hidden]){display:flex!importan
 @media(max-width:420px){.p79-smart-cover-slot-fields{grid-template-columns:minmax(0,1fr)}}
 </style>
 
-<script src="../assets/port79-leave-daily-simple.js?v=20261119-group-consecutive-leave-close-v1"></script>
+<script src="../assets/port79-leave-daily-simple.js?v=20261119-group-consecutive-leave-close-v1&officialUnit=20261211-v1"></script>
 <script>window.Port79OrgContext.configure({system:'leave',people:()=>employees,catalogRequest:()=>({gasUrl:GAS_URL,token:adminToken}),render:()=>{populateDepartments();renderAll();}});</script>
 <link rel="stylesheet" href="../assets/port79-leave-ui-v115.css?v=20261117-production-v115d-table-center">
 <link rel="stylesheet" href="../assets/port79-leave-reference-visual.css?v=20261116-reference-tab-stroke-v2&compat=20261117-production-reference-repaired-v1">

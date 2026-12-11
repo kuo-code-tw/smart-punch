@@ -1,7 +1,7 @@
 'use strict';
 const assert=require('node:assert/strict'),vm=require('node:vm'),fs=require('node:fs');
-const helper=fs.readFileSync('assets/port79-leave-cover-suggest.js','utf8');
-const ui=fs.readFileSync('assets/port79-approved-cover-auto.js','utf8');
+const helper=(fs.readFileSync('assets/port79-leave-cover-org.js','utf8')+'\n'+fs.readFileSync('assets/port79-leave-cover-suggest.js','utf8'));
+const ui=(fs.readFileSync('assets/port79-leave-cover-org.js','utf8')+'\n'+fs.readFileSync('assets/port79-approved-cover-auto.js','utf8'));
 const html=fs.readFileSync('leave/index.html','utf8');
 const elements=new Map();
 function el(id){
@@ -15,10 +15,10 @@ vm.runInNewContext(helper,context);vm.runInNewContext(ui,context);
 const api=window.P79ApprovedCoverAuto;
 const day='2026-11-27';
 const people=[
- {empId:'LEAVER',dept:'第二事業處',jobTitle:'指揮手',name:'請假者'},
- {empId:'MID',dept:'第二事業處',jobTitle:'指揮手',name:'中班甲'},
- {empId:'EARLY',dept:'第二事業處',jobTitle:'指揮手',name:'早班乙'},
- {empId:'OTHER',dept:'第二事業處',jobTitle:'F/L',name:'其他職稱'}
+ {empId:'LEAVER',dept:'第二事業處',section:'第二事業處',jobTitle:'指揮手',name:'請假者'},
+ {empId:'MID',dept:'第二事業處',section:'第二事業處',jobTitle:'指揮手',name:'中班甲'},
+ {empId:'EARLY',dept:'第二事業處',section:'第二事業處',jobTitle:'指揮手',name:'早班乙'},
+ {empId:'OTHER',dept:'第二事業處',section:'第二事業處',jobTitle:'F/L',name:'其他職稱'}
 ];
 const leave={id:'LEAVE_1',empId:'LEAVER',startDate:day,endDate:'2026-11-29',status:'已核准'};
 const scheduleData={ok:true,month:'2026-11',schedules:[

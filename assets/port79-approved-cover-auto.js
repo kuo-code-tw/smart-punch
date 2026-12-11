@@ -15,7 +15,7 @@
  function close(){serial++;state=null;const host=el('p79LeaveCoverDailyRows');if(host){host.hidden=true;host.innerHTML='';}const box=el('p79LeaveCoverDefaultWorkers');if(box)box.hidden=false;}
  function manual(){if(state)state.manual=true;}
  function eligible(state){
-  return state.people.filter(p=>key(p.dept)===key(state.target.dept)&&key(p.empId)!==key(state.target.empId)&&p.empId&&!['resigned','離職','terminated','inactive','leave','loa','留停'].includes(String(p.employmentStatus||'active').toLowerCase()));
+  return state.people.filter(p=>global.P79LeaveCoverOrg?.sameUnit(p,state.target)&&key(p.empId)!==key(state.target.empId)&&p.empId&&!['resigned','離職','terminated','inactive','leave','loa','留停'].includes(String(p.employmentStatus||'active').toLowerCase()));
  }
  function optionList(state,selected,exclude,required){
   const stroke=new Intl.Collator('zh-TW-u-co-stroke',{numeric:true});

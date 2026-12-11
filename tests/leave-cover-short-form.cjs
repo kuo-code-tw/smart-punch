@@ -1,12 +1,12 @@
 'use strict';
 const assert=require('node:assert/strict'),fs=require('node:fs'),vm=require('node:vm');
-const code=fs.readFileSync('assets/port79-smart-cover-picker.js','utf8');
-const create=fs.readFileSync('assets/port79-leave-daily-simple.js','utf8');
-const approved=fs.readFileSync('assets/port79-approved-cover-auto.js','utf8');
+const code=(fs.readFileSync('assets/port79-leave-cover-org.js','utf8')+'\n'+fs.readFileSync('assets/port79-smart-cover-picker.js','utf8'));
+const create=(fs.readFileSync('assets/port79-leave-cover-org.js','utf8')+'\n'+fs.readFileSync('assets/port79-leave-daily-simple.js','utf8'));
+const approved=(fs.readFileSync('assets/port79-leave-cover-org.js','utf8')+'\n'+fs.readFileSync('assets/port79-approved-cover-auto.js','utf8'));
 const page=fs.readFileSync('leave/index.html','utf8');
 const win={};vm.runInNewContext(code,{window:win,Map,Set,Date});
 const picker=win.P79SmartCoverPicker,date='2026-11-14';
-const staff=(empId,name,shift='休',dept='第二事業處')=>({empId,name,jobTitle:'F/L',dept,employmentStatus:'active'});
+const staff=(empId,name,shift='休',dept='第二事業處')=>({empId,name,jobTitle:'F/L',dept,section:dept,employmentStatus:'active'});
 const people=[staff('L','請假者','晚'),staff('A','第一人','中'),staff('B','第二人','早'),
  staff('C','已請假人','休'),staff('D','其他部門','休','別部門')];
 const rosters=new Map(people.map(p=>[p.empId,{[date]:p.name==='請假者'?'晚':p.name==='第一人'?'中':'休'}]));

@@ -33,7 +33,7 @@ function legacyRedraw(){
   const defaultEmpId=String($id('adminCreateLeaveEmployee')?.value||'');
   const leaveId=row.applicantOverride?row.applicant:defaultEmpId;
   const leave=people.find(p=>String(p.empId)===String(leaveId));
-  const available=leave?people.filter(p=>String(p.empId)!==String(leave.empId)&&String(p.dept||'').trim()===String(leave.dept||'').trim()):[];
+  const available=leave?people.filter(p=>String(p.empId)!==String(leave.empId)&&window.P79LeaveCoverOrg?.sameUnit(p,leave)):[];
   if(!available.some(p=>String(p.empId)===row.first))row.first='';
   if(!available.some(p=>String(p.empId)===row.second&&row.second!==row.first))row.second='';
   const field=(key,label,choices,placeholder)=>{
@@ -265,11 +265,11 @@ async function saveDaily(){
     const opts=window.P79SmartCoverPicker.candidates(smartOptions(date,row,employee,people));
     if(ids.some(id=>!opts.some(x=>x.id===id&&!x.disabled)))throw Error(date+' 已核准請假或重複代班人員不得儲存');
    }
-   if(!String(employee.dept||'').trim())throw Error(date+' 請假人員未設定部門');
+   if(!window.P79LeaveCoverOrg?.unit(employee))throw Error(date+' 請假人員未設定單位');
    for(const id of ids){
     const worker=people.find(p=>String(p.empId)===String(id));
-    if(!worker||String(worker.empId)===String(employee.empId)||String(worker.dept||'').trim()!==String(employee.dept||'').trim())
-     throw Error(date+' 代班人員必須是同部門在職的其他人員');
+    if(!worker||String(worker.empId)===String(employee.empId)||!window.P79LeaveCoverOrg?.sameUnit(worker,employee))
+     throw Error(date+' 代班人員必須是同單位在職的其他人員');
    }
    plans.push({date,id:row.id,employee,ids,mode:ids.length===2?'two':'one',
     overtimeTypeByWorker:{[String(row.first)]:row.firstOvertimeType||'',...(row.second?{[String(row.second)]:row.secondOvertimeType||''}:{})}});

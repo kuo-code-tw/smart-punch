@@ -19,8 +19,7 @@ function p79SaveLeaveCoverAssignment_(ss,data){
   const assigned=ids.map(function(id){return master.find(function(x){return normalizeEmpId_(x.empId)===id;});});
   if(assigned.some(function(x){return !x;}))throw new Error('代班人員不在人資主檔');
   if(ids.includes(normalizeEmpId_(leave.empId)))throw new Error('請假人員不能代班自己');
-  const department=normalizeText_(target.dept);
-  if(!department||assigned.some(function(x){return normalizeText_(x.dept)!==department;}))throw new Error('只能安排與請假人員相同部門的人員代班');
+  if(!p79LeaveCoverUnit_(target)||assigned.some(function(x){return !p79LeaveCoverSameUnit_(x,target);}))throw new Error('只能安排與請假人員相同正式單位的人員代班');
   if(assigned.some(function(x){return !isEmployeeActive_(x);}))throw new Error('代班人員已離職或不在職');
   const dates=[];for(let day=new Date(start+'T12:00:00Z'),last=new Date(end+'T12:00:00Z');day<=last;day.setUTCDate(day.getUTCDate()+1)){
     dates.push(Utilities.formatDate(day,'GMT','yyyy-MM-dd'));if(dates.length>62)throw new Error('一次代班安排最多 62 天');
@@ -72,4 +71,30 @@ function p79SaveLeaveCoverAssignment_(ss,data){
   return {ok:true,leaveId:leaveId,mode:mode,workerIds:ids,dates:dates.length,duplicate:duplicate,
     handoffContext:null,handoffDeferred:true,backendSavePipeline:'20261104-leave-overtime-fast-v1',
     message:'請假代班已保存並同步到排班管理'};
+}
+
+function p79LeaveCoverOrgValue_(person,fields,fallbackUnit){
+ const sources=[person,person?.orgHierarchy,person?.organization,person?.orgPath].filter(v=>v&&typeof v==='object'&&!Array.isArray(v));
+ const clean=v=>typeof v==='string'?v.trim():'';
+ let defined=false;
+ for(const source of sources)for(const field of fields){
+  if(!Object.prototype.hasOwnProperty.call(source,field))continue;
+  defined=true;const v=clean(source[field]);
+  if(v&&(!fallbackUnit||!/(?:總公司|事業部|事業處)$/.test(v)))return v;
+ }
+ if(defined||!fallbackUnit)return '';
+ for(const source of sources){const v=clean(source.unit);if(v&&!/(?:總公司|事業部|事業處)$/.test(v))return v;}
+ return '';
+}
+function p79LeaveCoverUnit_(person){return p79LeaveCoverOrgValue_(person,['section','orgUnit','sections'],true);}
+function p79LeaveCoverSameUnit_(a,b){
+ const unit=p79LeaveCoverUnit_(a);
+ if(!unit||unit!==p79LeaveCoverUnit_(b))return false;
+ // Preserve manual coverage across employers in the same operational unit,
+ // but never accept conflicting formal division or office.
+ for(const fields of [['division','businessDivision','divisions'],['office','businessOffice','offices']]){
+  const x=p79LeaveCoverOrgValue_(a,fields,false),y=p79LeaveCoverOrgValue_(b,fields,false);
+  if(x&&y&&x!==y)return false;
+ }
+ return true;
 }

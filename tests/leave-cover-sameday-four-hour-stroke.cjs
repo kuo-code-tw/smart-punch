@@ -4,8 +4,8 @@ const fs=require('node:fs'),vm=require('node:vm');
 const date='2026-11-14';
 const root={};
 const context={window:root,Date,Intl,Map,Set,Error,TextEncoder};
-vm.runInNewContext(fs.readFileSync('assets/port79-leave-cover-suggest.js','utf8'),context);
-vm.runInNewContext(fs.readFileSync('assets/port79-smart-cover-picker.js','utf8'),context);
+vm.runInNewContext((fs.readFileSync('assets/port79-leave-cover-org.js','utf8')+'\n'+fs.readFileSync('assets/port79-leave-cover-suggest.js','utf8')),context);
+vm.runInNewContext((fs.readFileSync('assets/port79-leave-cover-org.js','utf8')+'\n'+fs.readFileSync('assets/port79-smart-cover-picker.js','utf8')),context);
 vm.runInNewContext(fs.readFileSync('assets/port79-overtime-report.js','utf8'),context);
 
 const api=root.P79LeaveCoverSuggest;
@@ -19,11 +19,11 @@ assert.equal(api.coverWorkday(date,'晚','two',1).workDate,'2026-11-15',
  'historical cross-day reports remain interpretable without rewriting them');
 
 const people=[
- {empId:'L',name:'請假者',jobTitle:'F/L',dept:'79',employmentStatus:'active'},
- {empId:'A',name:'陳五',jobTitle:'F/L',dept:'79',employmentStatus:'active'},
- {empId:'B',name:'王二',jobTitle:'F/L',dept:'79',employmentStatus:'active'},
- {empId:'C',name:'張四',jobTitle:'F/L',dept:'79',employmentStatus:'active'},
- {empId:'D',name:'李三',jobTitle:'F/L',dept:'79',employmentStatus:'active'}
+ {empId:'L',name:'請假者',jobTitle:'F/L',dept:'79',section:'79',employmentStatus:'active'},
+ {empId:'A',name:'陳五',jobTitle:'F/L',dept:'79',section:'79',employmentStatus:'active'},
+ {empId:'B',name:'王二',jobTitle:'F/L',dept:'79',section:'79',employmentStatus:'active'},
+ {empId:'C',name:'張四',jobTitle:'F/L',dept:'79',section:'79',employmentStatus:'active'},
+ {empId:'D',name:'李三',jobTitle:'F/L',dept:'79',section:'79',employmentStatus:'active'}
 ];
 const rosters=new Map(people.map(p=>[p.empId,{[date]:p.empId==='L'?'晚':'休'}]));
 const picker=root.P79SmartCoverPicker;

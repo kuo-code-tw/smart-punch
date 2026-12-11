@@ -43,7 +43,7 @@
   return covers.some(c=>(c.workerIds||[]).some(id=>norm(id)===norm(personId))&&workdayCovered(date,String(c.startDate||''),String(c.endDate||'')));
  }
  function sameScope(person,target){
-  if(norm(person.empId)===norm(target.empId)||!norm(target.dept)||norm(person.dept)!==norm(target.dept))return false;
+  if(norm(person.empId)===norm(target.empId)||!global.P79LeaveCoverOrg?.sameUnit(person,target))return false;
   const title=p=>String(p.jobTitle||p.deptDetail||'').trim();
   if(!title(target)||title(person)!==title(target))return false;
   for(const key of ['company','companyName','unit','group','groupName','team','teamName']){
@@ -114,7 +114,7 @@
      {shiftDate:date,shift:'中',from:d+12*HOUR,to:d+24*HOUR,period:'12–24',overtime:'12–16'}];
   const scoped=people.filter(p=>sameScope(p,target));
   const slots=scenarios.map(plan=>({...plan,candidates:scoped.filter(p=>restEligible(p,plan.shiftDate,plan.shift,[plan.from,plan.to],rosters,leaves,covers))}));
-  if(slots.some(s=>s.candidates.length===0))return {leaveShift,slots,reason:'同部門同職稱沒有足夠人員通過班別與前後12小時休息核對，請檢查班表並手動安排'};
+  if(slots.some(s=>s.candidates.length===0))return {leaveShift,slots,reason:'同單位同職稱沒有足夠人員通過班別與前後12小時休息核對，請檢查班表並手動安排'};
   const first=slots[0].candidates[0],second=slots[1].candidates.find(p=>norm(p.empId)!==norm(first.empId));
   if(!second)return {leaveShift,slots,reason:'兩段支援沒有兩位不同的合格人員，請核對班表後手動安排'};
   return {leaveShift,slots,first,second,reason:''};

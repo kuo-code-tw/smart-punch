@@ -1,9 +1,9 @@
 'use strict';
 const fs=require('node:fs'),vm=require('node:vm'),assert=require('node:assert/strict');
 const page=fs.readFileSync('leave/index.html','utf8');
-const source=fs.readFileSync('assets/port79-leave-daily-simple.js','utf8').replace(/\}\)\(\);\s*$/, 'window.seedDaily=(date,value)=>rows.set(date,value);})();');
+const source=(fs.readFileSync('assets/port79-leave-cover-org.js','utf8')+'\n'+fs.readFileSync('assets/port79-leave-daily-simple.js','utf8')).replace(/\}\)\(\);\s*$/, 'window.seedDaily=(date,value)=>rows.set(date,value);})();');
 const dates=['2026-11-28','2026-11-29'],nodes=new Map(),el=id=>{if(!nodes.has(id))nodes.set(id,{value:'',checked:false,disabled:false,textContent:'',close(){this.closed=true;}});return nodes.get(id);};
-const people=[{empId:'LEAVER',name:'甲',dept:'A'},{empId:'WORKER',name:'乙',dept:'A'},{empId:'LEAVER2',name:'丙',dept:'A'}];
+const people=[{empId:'LEAVER',name:'甲',dept:'A',section:'A'},{empId:'WORKER',name:'乙',dept:'A',section:'A'},{empId:'LEAVER2',name:'丙',dept:'A',section:'A'}];
 const storage=new Map(),fresh={ok:true,leaveRecords:[],leaveCoverAssignments:[]};let fail=true,posts=0,reads=0,redirects=0;
 const c={document:{getElementById:el,addEventListener(){}},console,Map,Set,Date,JSON,
  adminSession:{adminRole:'superadmin'},leaveAccess:'manage',adminCreateLeaveBusy:false,
