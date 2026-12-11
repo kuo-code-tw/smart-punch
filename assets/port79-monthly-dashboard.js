@@ -11,30 +11,56 @@ const fmt=(v,d=0)=>v===null||v===undefined||!Number.isFinite(v)?'—':v.toLocale
 // Text after an employee's name is a job title, not part of the name or a roster group.
 function displayPersonName(value){return String(value||'').trim().replace(/\s*[（(]\s*AQC\s*[)）]\s*$/i,'').trim()}
 function rosterGroup(value){const v=String(value||'').trim().replace(/\s/g,'').toUpperCase();const m=v.match(/^([ABCD])(?:組)?$/);return m?m[1]+'組':''}
-// Group membership must come from a named roster group or an explicit ship-detail group.
-// An AQC suffix is a role label and must never be taken as an A/B/C/D group.
+// Prefer the recorded operation group; use schedule grouping only as a fallback.
+function operationGroup(record,groupMap){
+ const label=rosterGroup(first(record,['group','employeeGroup','team','groupName']));
+ const id=String(record?.groupId||'').trim().toUpperCase();
+ if(id&&groupMap.has(id))return groupMap.get(id);
+ const canonical={G1:'A組',G2:'B組',G3:'C組',G4:'D組'};
+ return label||canonical[id]||'';
+}
 function assignPersonGroups(people,scheduleData){
- const idMap=new Map(),nameMap=new Map();
+ const ids=new Set(),nameMap=new Map(),aliasMap=new Map(),groupMap=new Map(),titleMap=new Map();
+ const realId=v=>{const id=String(v||'').trim().toUpperCase();return id&&!id.startsWith('NAME:')?id:''};
+ const nameKey=v=>displayPersonName(v).replace(/\s+/g,'');
+ const add=(map,key,id)=>{if(!key||!id)return;if(!map.has(key))map.set(key,new Set());map.get(key).add(id)};
  for(const e of scheduleData?.employees||[]){
-  const group=rosterGroup(e.group||e.team||'');
-  if(!group)continue;
-  const keys=[e.empId,e.id,e.attendanceNo,e.attNo,e.attendanceId].filter(Boolean);
-  for(const key of keys)idMap.set(String(key).trim().toUpperCase(),group);
-  const name=displayPersonName(e.name||e.empName||'');
-  if(name){const old=nameMap.get(name);nameMap.set(name,old&&old!==group?null:group)}
+  const id=realId(e.empId||e.id);if(!id)continue;
+  ids.add(id);add(nameMap,nameKey(e.name||e.empName),id);
+  for(const a of [e.attendanceNo,e.attNo,e.attendanceId])add(aliasMap,realId(a),id);
+  const group=rosterGroup(e.group||e.team);if(group)groupMap.set(id,group);
+  const title=String(e.jobTitle||e.deptDetail||'').trim();if(title)titleMap.set(id,title);
  }
  for(const row of scheduleData?.schedules||[]){
-  const group=rosterGroup(row.schedule?.__personnel?.group||row.group||'');
-  if(!group)continue;
-  const id=String(row.empId||row.id||'').trim().toUpperCase();
-  if(id)idMap.set(id,group);
-  const name=displayPersonName(row.name||row.empName||'');
-  if(name){const old=nameMap.get(name);nameMap.set(name,old&&old!==group?null:group)}
+  const id=realId(row.empId||row.id);if(!id)continue;
+  ids.add(id);add(nameMap,nameKey(row.name||row.empName),id);
+  const group=rosterGroup(row.schedule?.__personnel?.group||row.group);
+  if(group)groupMap.set(id,group);
+  const title=String(row.jobTitle||row.schedule?.__personnel?.jobTitle||'').trim();if(title&&!titleMap.has(id))titleMap.set(id,title);
  }
- return (people||[]).map(p=>{
-  const id=String(p.id||'').trim().toUpperCase(),name=displayPersonName(p.name);
-  return {...p,name,group:idMap.get(id)||nameMap.get(name)||rosterGroup(p.group)||''};
- });
+ const unique=set=>set?.size===1?[...set][0]:'';
+ const merged=new Map();
+ for(const p of people||[]){
+  const name=displayPersonName(p.name),raw=realId(p.id),byName=unique(nameMap.get(nameKey(name)));
+  const alias=unique(aliasMap.get(raw));
+  const id=raw?(ids.has(raw)?raw:alias&&(!name||byName===alias)?alias:raw):byName;
+  const key=id?'EMP:'+id:'NAME:'+nameKey(name);
+  const explicit=[...new Set((p.operationGroups||[p.group]).map(rosterGroup).filter(Boolean))];
+  const current=merged.get(key);
+  if(!current){merged.set(key,{...p,id:id||p.id,name,operationGroups:explicit,jobTitle:titleMap.get(id)||p.jobTitle||''});continue;}
+  const hours=(Number(current.hours)||0)+(Number(p.hours)||0);
+  const timed=(Number(current.timedMoves)||0)+(Number(p.timedMoves)||0);
+  current.moves=(Number(current.moves)||0)+(Number(p.moves)||0);
+  current.hours=hours;current.timedMoves=timed;
+  current.hatches=current.hatches==null&&p.hatches==null?null:(Number(current.hatches)||0)+(Number(p.hatches)||0);
+  current.efficiency=hours>0?timed/hours:null;
+  current.operationGroups=[...new Set([...current.operationGroups,...explicit])];
+ }
+ return [...merged.values()].map(p=>{
+  const fallback=groupMap.get(realId(p.id))||'';
+  const groups=p.operationGroups.length?p.operationGroups:fallback?[fallback]:[];
+  return {...p,group:groups[0]||'',groups};
+ }).sort((a,b)=>(b.efficiency??-1)-(a.efficiency??-1)||b.moves-a.moves);
 }
 const isoMonth=()=>{const d=new Date();return d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0')};
 function importTimestamp(master){
@@ -213,6 +239,8 @@ function analyzeVessels(data){
  });
  vessels.sort((a,b)=>(b.moves??-1)-(a.moves??-1));
  const people=new Map(),jobHours=new Map();let workHours=0,timedRows=0;
+ const operationGroupMap=new Map();
+ for(const g of Array.isArray(data.groups)?data.groups:[]){const id=String(g?.id||g?.groupId||'').trim().toUpperCase();if(id)operationGroupMap.set(id,rosterGroup(g.name||g.groupName||g.label));}
  for(const r of details){
   if(!r||typeof r!=='object')continue;
   const hours=numberFrom(r,['timeHours','workingHours','effectiveHours']);
@@ -221,8 +249,10 @@ function analyzeVessels(data){
   const name=displayPersonName(first(r,['name','employeeName']));
   if(!id&&!name)continue;
   const key=id||'NAME:'+name;
-  const p=people.get(key)||{name:name||id,id,dept:String(first(r,['dept','department','unit'])||'—'),group:rosterGroup(first(r,['group','employeeGroup','team'])),moves:0,validMoves:0,timedMoves:0,hours:0,hatches:0,validHatches:0};
-  if(!p.group)p.group=rosterGroup(first(r,['group','employeeGroup','team']));
+  const p=people.get(key)||{name:name||id,id,dept:String(first(r,['dept','department','unit'])||'—'),group:'',operationGroups:[],moves:0,validMoves:0,timedMoves:0,hours:0,hatches:0,validHatches:0};
+  const group=operationGroup(r,operationGroupMap);
+  if(group&&!p.operationGroups.includes(group))p.operationGroups.push(group);
+  p.group=p.operationGroups[0]||'';
   // Hatch covers (H/C) are a separate measure from container Moves.
   // An absent hatch field is unknown, not an invented zero.
   const hatchCount=numberFrom(r,['hatches','hatchCover','hatchCovers','hatchCoverCount','hc']);

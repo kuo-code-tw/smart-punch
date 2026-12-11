@@ -51,9 +51,32 @@ const duplicate=analytics.assignPersonGroups([{id:'',name:'同名(AQC)',group:''
 assert.equal(duplicate[0].group,'','same-name ambiguity is not guessed');
 for(const team of ['ALL','A組','B組','C組','D組'])assert(html.includes('data-people-group="'+team+'"'),'filter button '+team);
 assert(html.includes('p79DashPeopleGroupFilters')&&script.includes("addEventListener('click'"),'real buttons have a click handler');
-assert(script.includes("matched.filter(p=>p.group===peopleGroup)"),'filter changes underlying table rows');
+assert(script.includes("matched.filter(p=>p.groups.includes(peopleGroup))"),'filter changes underlying table rows');
 assert(script.includes('renderPeople();'),'monthly roster updates rerender the table');
 assert(script.includes("aria-pressed"),'selected button is accessible');
 assert(css.includes('.p79r-people-panel .p79d-table-scroll'),'compact table stays within card');
 assert(/port79-reference-dashboard\.js\?v=[^"']+/.test(html)&&/port79-reference-dashboard\.css\?v=[^"']+/.test(html),'both dashboard assets have versioned URLs');
 console.log('PASS A/B/C/D grouping; AQC suffix removed in ranking only; unique-ID and name reconciliation, unknown/duplicate names safe; official data immutable; buttons wired and cache refreshed');
+
+const leaders=analytics.analyzeVessels({shipMasters:[],records:[
+ {empId:'L1',name:'組長甲',groupId:'G4',containers:264,timeHours:10.51},
+ {empId:'L2',name:'組長乙',containers:123,timeHours:6.01},
+ {empId:'NAME:組長乙',name:'組長乙',containers:38,timeHours:2},
+ {empId:'L3',name:'跨組作業',groupId:'G2',containers:10,timeHours:1},
+ {empId:'L3',name:'跨組作業',groupId:'G4',containers:20,timeHours:1}
+]});
+const leadRoster={employees:[{empId:'L1',name:'組長甲',jobTitle:'組長',group:'不分組'},{empId:'L2',name:'組長乙',jobTitle:'組長'},{empId:'L3',name:'跨組作業',group:'A組'}],schedules:[]};
+const fixed=analytics.assignPersonGroups(leaders.people,leadRoster);
+assert.equal(fixed.find(p=>p.id==='L1').group,'D組');
+assert.equal(fixed.find(p=>p.id==='L1').jobTitle,'組長');
+assert.equal(fixed.find(p=>p.id==='L1').moves,264);
+assert.equal(fixed.find(p=>p.id==='L1').efficiency.toFixed(2),'25.12');
+assert.equal(fixed.filter(p=>p.name==='組長乙').length,1);
+assert.equal(fixed.find(p=>p.id==='L2').moves,161);
+assert.equal(fixed.find(p=>p.id==='L2').efficiency.toFixed(2),'20.10');
+assert.deepEqual(fixed.find(p=>p.id==='L3').groups,['B組','D組']);
+assert.equal(analytics.assignPersonGroups(leaders.people,null).find(p=>p.id==='L1').group,'D組');
+const unknown=analytics.assignPersonGroups([{id:'UNKNOWN',name:'組長甲',group:'',moves:3},{id:'L1',name:'組長甲',group:'',moves:4}],leadRoster);
+assert.equal(unknown.length,2,'unknown real ID does not merge by name');
+assert.equal(analytics.analyzeVessels({shipMasters:[],groups:[{id:'G4',name:'C組'}],records:[{empId:'X',name:'X',groupId:'G4',containers:5,timeHours:1}]}).people[0].group,'C組','formal group catalog overrides fallback');
+console.log('PASS operation group ID priority, leader visibility, weighted same-person alias merge and identity isolation');
