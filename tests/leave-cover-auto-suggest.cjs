@@ -4,7 +4,7 @@ const source=(fs.readFileSync('assets/port79-leave-cover-org.js','utf8')+'\n'+fs
 const page=fs.readFileSync('leave/index.html','utf8');
 const global={};vm.runInNewContext(source,{window:global,Date,Map,Set,Error});
 const api=global.P79LeaveCoverSuggest,day='2026-11-07';
-const d=n=>api.addDays(day,n),person=(id,shift,title='指揮手')=>({empId:id,name:id,dept:'第二事業處',section:'第二事業處',jobTitle:title,employmentStatus:'active',shift});
+const d=n=>api.addDays(day,n),person=(id,shift,title='指揮手')=>({empId:id,name:id,dept:'第二事業處',section:'79W作業課',jobTitle:title,employmentStatus:'active',shift});
 const people=[person('LEAVER','晚'),person('MID','中'),person('EARLY','早'),person('OTHER','中','F/L')];
 const schedules=[
  {empId:'LEAVER',schedule:{[day]:'晚'}},

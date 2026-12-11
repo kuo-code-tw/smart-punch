@@ -7,7 +7,7 @@ const leave=fs.readFileSync('leave/index.html','utf8');
 const win={};vm.runInNewContext(js,{window:win,Date,Map,Set});
 const picker=win.P79SmartCoverPicker;
 const date='2026-11-14';
-const p=(id,name,job,shift)=>({empId:id,name,jobTitle:job,dept:'第二事業處',section:'第二事業處',employmentStatus:'active',shift});
+const p=(id,name,job,shift)=>({empId:id,name,jobTitle:job,dept:'第二事業處',section:'79W作業課',employmentStatus:'active',shift});
 const people=[
  p('LEAVER','郭昇龍','F/L','晚'),
  p('A','方乃慶','F/L','中'),

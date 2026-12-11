@@ -7,6 +7,8 @@ on:
       - 'assets/port79-leave-cover-suggest.js'
       - 'assets/port79-approved-cover-auto.js'
       - 'assets/port79-smart-cover-picker.js'
+      - 'assets/port79-leave-cover-org.js'
+      - 'tests/leave-cover-official-unit.cjs'
       - 'assets/port79-leave-daily-simple.js'
       - 'tests/leave-cover-two-independent-slots.cjs'
       - 'tests/leave-cover-sameday-four-hour-stroke.cjs'
@@ -22,6 +24,8 @@ on:
       - 'assets/port79-leave-cover-suggest.js'
       - 'assets/port79-approved-cover-auto.js'
       - 'assets/port79-smart-cover-picker.js'
+      - 'assets/port79-leave-cover-org.js'
+      - 'tests/leave-cover-official-unit.cjs'
       - 'assets/port79-leave-daily-simple.js'
       - 'tests/leave-cover-two-independent-slots.cjs'
       - 'tests/leave-cover-sameday-four-hour-stroke.cjs'
@@ -43,6 +47,7 @@ jobs:
           node-version: '22'
       - name: Test automatic cover candidate rest and no auto persistence
         run: |
+          node tests/leave-cover-official-unit.cjs
           node tests/leave-cover-auto-suggest.cjs
           node tests/leave-cover-sameday-four-hour-stroke.cjs
           node tests/leave-approved-cover-roster.cjs
