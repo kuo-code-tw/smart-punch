@@ -17,9 +17,10 @@ function renderPeople(){
  const source=peopleReport?.people||[];
  const activeMonth=$('p79DashMonth')?.value||'';
  const matched=model.assignPersonGroups(source,groupRosterMonth===activeMonth?groupRoster:null);
- const rows=peopleGroup==='ALL'?matched:matched.filter(p=>p.groups.includes(peopleGroup));
+ const rows=peopleGroup==='ALL'?matched:peopleGroup==='組長'?matched.filter(p=>String(p.jobTitle||'').trim()==='組長'):matched.filter(p=>p.groups.includes(peopleGroup));
  const noGroups=source.length>0&&!matched.some(p=>p.group);
- const message=peopleGroup!=='ALL'&&noGroups
+ const message=peopleGroup==='組長'?(groupRosterMonth===activeMonth&&groupRoster?'本月尚無可核對的組長作業效率資料':'組長職稱資料尚未載入，請重新讀取'):
+  peopleGroup!=='ALL'&&noGroups
    ?'尚無可核對的作業組別，請確認作業明細與排班組別'
    :peopleGroup!=='ALL'?'本月'+peopleGroup+'尚無可核對的人員效率資料':'本月尚無可核對的個人作業明細';
  table.innerHTML=rows.length?rows.map((r,i)=>'<tr><td>'+badge(i+1)+'</td><td>'+esc(model.displayPersonName(r.name)+(r.jobTitle==='組長'?'（組長）':''))+'</td><td>'+fmt(r.moves)+'</td><td>'+fmt(r.hatches)+'</td><td>'+fmt(r.efficiency,2)+'</td></tr>').join('')
@@ -27,7 +28,7 @@ function renderPeople(){
 }
 function setGroupRoster(data,month){groupRoster=Array.isArray(data?.schedules)?data:null;groupRosterMonth=String(month||'');renderPeople();}
 function choosePeopleGroup(group){
- if(!['ALL','A組','B組','C組','D組'].includes(group))return;
+ if(!['ALL','A組','B組','C組','D組','組長'].includes(group))return;
  peopleGroup=group;
  $('p79DashPeopleGroupFilters')?.querySelectorAll('[data-people-group]').forEach(b=>{
   const active=b.dataset.peopleGroup===group;b.classList.toggle('active',active);b.setAttribute('aria-pressed',String(active));

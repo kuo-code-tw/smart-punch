@@ -49,7 +49,7 @@ const duplicate=analytics.assignPersonGroups([{id:'',name:'同名(AQC)',group:''
  employees:[{empId:'X1',name:'同名',group:'A組'},{empId:'X2',name:'同名',group:'B組'}],schedules:[]
 });
 assert.equal(duplicate[0].group,'','same-name ambiguity is not guessed');
-for(const team of ['ALL','A組','B組','C組','D組'])assert(html.includes('data-people-group="'+team+'"'),'filter button '+team);
+for(const team of ['ALL','A組','B組','C組','D組','組長'])assert(html.includes('data-people-group="'+team+'"'),'filter button '+team);
 assert(html.includes('p79DashPeopleGroupFilters')&&script.includes("addEventListener('click'"),'real buttons have a click handler');
 assert(script.includes("matched.filter(p=>p.groups.includes(peopleGroup))"),'filter changes underlying table rows');
 assert(script.includes('renderPeople();'),'monthly roster updates rerender the table');
@@ -80,3 +80,24 @@ const unknown=analytics.assignPersonGroups([{id:'UNKNOWN',name:'組長甲',group
 assert.equal(unknown.length,2,'unknown real ID does not merge by name');
 assert.equal(analytics.analyzeVessels({shipMasters:[],groups:[{id:'G4',name:'C組'}],records:[{empId:'X',name:'X',groupId:'G4',containers:5,timeHours:1}]}).people[0].group,'C組','formal group catalog overrides fallback');
 console.log('PASS operation group ID priority, leader visibility, weighted same-person alias merge and identity isolation');
+
+// Exercise the real reference-dashboard filter and button-state logic in isolation.
+const leaderVm=require('node:vm');
+const leaderTable={innerHTML:''},leaderButtons=['ALL','A組','B組','C組','D組','組長'].map(group=>({dataset:{peopleGroup:group},classList:{toggle(_name,active){this.active=active;}},setAttribute(_name,value){this.pressed=value;}}));
+const leaderNodes={p79DashPeopleRanking:leaderTable,p79DashMonth:{value:'2026-12'},p79DashPeopleGroupFilters:{querySelectorAll:()=>leaderButtons}};
+const leaderContext={g:{P79MonthlyDashboard:analytics},$:id=>leaderNodes[id],badge:i=>String(i),esc:String,fmt:v=>String(v??'—'),peopleGroup:'ALL',peopleReport:leaders,groupRoster:leadRoster,groupRosterMonth:'2026-12'};
+leaderVm.createContext(leaderContext);
+const filterSource=script.slice(script.indexOf('function renderPeople(){'),script.indexOf('function empty('));
+leaderVm.runInContext(filterSource,leaderContext);
+leaderContext.choosePeopleGroup('組長');
+assert(leaderTable.innerHTML.includes('組長甲')&&leaderTable.innerHTML.includes('組長乙'),'leaders from all groups are shown');
+assert(!leaderTable.innerHTML.includes('跨組作業'),'non-leader is excluded');
+assert.equal(leaderButtons.find(b=>b.dataset.peopleGroup==='組長').pressed,'true');
+leaderContext.choosePeopleGroup('D組');
+assert(leaderTable.innerHTML.includes('跨組作業'),'existing D group remains unchanged');
+leaderContext.choosePeopleGroup('ALL');
+assert(leaderTable.innerHTML.includes('組長乙')&&leaderTable.innerHTML.includes('跨組作業'),'all remains unchanged');
+leaderContext.setGroupRoster(null,'2026-12');leaderContext.choosePeopleGroup('組長');
+assert(leaderTable.innerHTML.includes('組長職稱資料尚未載入'),'missing roster is not falsely described as no leader');
+assert(/data-people-group="D組"[^>]*>D組<\/button>\s*<button[^>]*data-people-group="組長"/.test(html),'leader button follows D group');
+console.log('PASS separate leader filter, group position, all and D group preserved, missing roster status');
