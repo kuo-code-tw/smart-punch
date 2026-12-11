@@ -5,7 +5,16 @@ const KEY='port79_attendance_audit_handoff_v1';
 const LIMIT_MS=120000;
 const norm=v=>String(v??'').trim().toUpperCase();
 const normAtt=v=>norm(v).replace(/^0+/,'')||norm(v);
-const clock=v=>String(v||'').trim().replace(/-/g,'/');
+// Compare the same wall-clock timestamp across Sheets and dashboard formatting.
+// Keep real seconds, date, record ID, side and employee identity checks intact.
+const clock=v=>{
+ const raw=String(v||'').trim().replace(/-/g,'/');
+ const m=raw.match(/^(\d{4})\/(\d{1,2})\/(\d{1,2})[ T](\d{1,2}):(\d{2})(?::(\d{2}))?$/);
+ if(!m)return raw;
+ const [,y,mo,d,h,mi,s='00']=m;
+ if(+mo<1||+mo>12||+d<1||+d>31||+h>23||+mi>59||+s>59)return raw;
+ return y+'/'+[mo,d].map(n=>n.padStart(2,'0')).join('/')+' '+[h,mi,s].map(n=>n.padStart(2,'0')).join(':');
+};
 const dateKey=v=>String(v||'').replace(/\//g,'-').slice(0,10);
 let pending=null,busy=false,tries=0,watch=null;
 function read(){
@@ -75,7 +84,7 @@ async function openOriginal(){
   const visible=typeof getAdminAttendanceEmployees==='function'?getAdminAttendanceEmployees():null;
   if(Array.isArray(visible)&&visible.length===0)return false;
  }
- let source=null;
+ let source=null,verifiedAnchor=null;
  if(matches.length===1){
   const ev=matches[0];
   const found=rows.filter(r=>norm(r.id)===norm(ev.id)&&clock(r.timeStr)===clock(ev.timeStr)&&
@@ -92,6 +101,7 @@ async function openOriginal(){
     recordType(r)===(p.side==='IN'?'OUT':'IN')&&matchingIdentity(r,p));
    if(other.length>1){fail('補卡配對目標有重複紀錄');return true;}
    if(!other.length)return false;
+   verifiedAnchor=other[0];
   }
   const base=dateKey(p.date),next=dayAfter(base);
   if(rows.some(r=>matchingIdentity(r,p)&&recordType(r)===p.side&&[base,next].includes(dateKey(r.timeStr)))){
@@ -110,7 +120,7 @@ async function openOriginal(){
    await add(encodeURIComponent(p.empId||p.attNo||p.name||''),encodeURIComponent(date),
     p.side==='IN'?'上班簽到':'下班簽退',encodeURIComponent(anchor?.id||''),
     encodeURIComponent(p.attNo||''),encodeURIComponent(p.name||''),
-    encodeURIComponent(anchor?.timeStr||''));
+    encodeURIComponent(verifiedAnchor?.timeStr||anchor?.timeStr||''));
   }
  }catch(error){notice('無法開啟原本的考勤表單：'+String(error?.message||error));}
  finally{busy=false;}
