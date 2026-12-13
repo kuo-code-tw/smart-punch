@@ -1852,8 +1852,8 @@ if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',
 <p style="margin-top:10px;font-size:12px">僅可安排同單位、未核准請假的人員；選擇「排休代班」會由雲端確認請假日期均為排休。</p>
 <div class="cover-actions"><button type="button" onclick="p79CloseLeaveCover()">取消</button><button type="button" id="p79LeaveCoverSave" onclick="p79SaveLeaveCover()">儲存並同步排班</button></div>
 </div></div>
-<script src="../assets/port79-smart-cover-picker.js?v=20261116-sameday-4h-stroke-v1&officialUnit=20261211-v1"></script>
-<script src="../assets/port79-approved-cover-auto.js?v=20261116-sameday-4h-stroke-v1&officialUnit=20261211-v1"></script>
+<script src="../assets/port79-smart-cover-picker.js?v=20261116-sameday-4h-stroke-v1&officialUnit=20261211-v1&shiftSlots=20261213-v1"></script>
+<script src="../assets/port79-approved-cover-auto.js?v=20261116-sameday-4h-stroke-v1&officialUnit=20261211-v1&shiftSlots=20261213-v1"></script>
 
 <style id="p79-leave-create-layout-v91">
 #adminCreateLeaveDialog [hidden]{display:none!important}
@@ -2752,7 +2752,7 @@ html.p79-leave-simple #p79LeaveHandoffBanner:not([hidden]){display:flex!importan
 @media(max-width:420px){.p79-smart-cover-slot-fields{grid-template-columns:minmax(0,1fr)}}
 </style>
 
-<script src="../assets/port79-leave-daily-simple.js?v=20261119-group-consecutive-leave-close-v1&officialUnit=20261211-v1"></script>
+<script src="../assets/port79-leave-daily-simple.js?v=20261119-group-consecutive-leave-close-v1&officialUnit=20261211-v1&shiftSlots=20261213-v1"></script>
 <script>window.Port79OrgContext.configure({system:'leave',people:()=>employees,catalogRequest:()=>({gasUrl:GAS_URL,token:adminToken}),render:()=>{populateDepartments();renderAll();}});</script>
 <link rel="stylesheet" href="../assets/port79-leave-ui-v115.css?v=20261117-production-v115d-table-center">
 <link rel="stylesheet" href="../assets/port79-leave-reference-visual.css?v=20261116-reference-tab-stroke-v2&compat=20261117-production-reference-repaired-v1">

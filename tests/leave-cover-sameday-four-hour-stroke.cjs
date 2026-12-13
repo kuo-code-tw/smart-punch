@@ -41,6 +41,24 @@ for(const slot of slots){
 assert(html.includes('第一位代班（早班加班 4 小時）'));
 assert(html.includes('第二位代班（晚班加班 4 小時）'));
 
+
+for(const title of ['ARMG','F/L']){
+ const team=['L','E','N','M','X','D'].map(empId=>({empId,name:empId,jobTitle:title,section:'79',employmentStatus:'active'}));
+ const day='2026-12-16',prev='2026-12-15',next='2026-12-17';
+ const roster=new Map(team.map(p=>[p.empId,{[prev]:'休',[day]:({L:'晚',E:'早',N:'晚',M:'中',X:'休',D:'晚'})[p.empId],[next]:'休'}]));
+ const params={people:team,target:team[0],date:day,rosters:roster,mode:'two',selected:['E'],leaves:[{empId:'D',startDate:day,endDate:day,status:'已核准'}],covers:[{leaveId:'OTHER',workerIds:['X'],startDate:day,endDate:day}]};
+ assert.equal(picker.candidates(params).find(p=>p.id==='N').disabled,false);
+ assert.equal(picker.candidates(params).find(p=>p.id==='D').disabled,true);
+ assert.equal(picker.candidates(params).find(p=>p.id==='X').disabled,true);
+ assert.deepEqual(Array.from(picker.recommend(params,'two')),['E','N']);
+ const second=picker.render(params).match(/<select data-smart-action="slot" data-smart-slot="1"[^>]*>[\s\S]*?<\/select>/)[0];
+ assert(second.includes('<option value="N">N（N）｜晚｜班前加班</option>'));
+ assert(second.includes('<option value="E" disabled>'));
+ assert(picker.render({...params,selected:['E','N']}).includes('已勾選 2 / 2 位'));
+ roster.get('N')[next]='早';
+ assert(!picker.recommend(params,'two').includes('N'));
+}
+
 const cloud={
  leaveCoverAssignments:[{leaveId:'L14',leaveEmpId:'L',workerIds:['A','B'],mode:'two',startDate:date,endDate:date}],
  schedules:[{empId:'L',schedule:{[date]:'晚'}},{empId:'A',schedule:{[date]:'早'}},{empId:'B',schedule:{[date]:'晚'}}]

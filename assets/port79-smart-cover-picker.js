@@ -40,7 +40,7 @@
   if(!r)return '';
   return str(r[date]||r[date.slice(-2)]||r[String(Number(date.slice(-2)))]);
  }
- function candidates({people=[],target=null,date='',rosters=null,leaves=[],covers=[],excludeLeaveId=''}={}){
+ function candidates({people=[],target=null,date='',rosters=null,leaves=[],covers=[],excludeLeaveId='',mode='one'}={}){
   if(!target||!root.P79LeaveCoverOrg?.unit(target))return [];
   const sameDept=people.filter(p=>norm(p.empId)&&norm(p.empId)!==norm(target.empId)&&
     root.P79LeaveCoverOrg.sameUnit(p,target)&&active(p));
@@ -53,21 +53,57 @@
     const leave=isLeave(person,date,leaves),occupied=hasCover(person,date,covers,excludeLeaveId);
     const targetShift=rosterLabel(rosters,target.empId,date);
     const sameScheduledShift=!!shift&&!!targetShift&&!rest&&kind(shift)===kind(targetShift);
-    const disabled=leave||occupied||sameScheduledShift;
+    // Same roster label does not imply overlap with either explicit same-day 4H slot.
+    const fullShiftConflict=mode!=='two'&&sameScheduledShift;
+    const disabled=leave||occupied||fullShiftConflict;
     const sameJob=!!title(target)&&title(target)===title(person);
     const verified=!!shift;
     const priority=!disabled&&rest&&sameJob;
-    const note=leave?'已有請假，無法指派':occupied?'已有其他代班，無法指派':sameScheduledShift?'與請假者同班次，禁止重疊指派':
+    const note=leave?'已有請假，無法指派':occupied?'已有其他代班，無法指派':fullShiftConflict?'整段代班與本人正常班重疊，無法指派':
       rest?'當日排休・加班類型待核對':
       shift?'當日班別：'+shift+'・需核對時間衝突':'班表待確認・僅供人工選擇';
     const score=disabled?100:rest?(sameJob?0:1):(sameJob?2:3);
     return {person,id:str(person.empId),shift,rest,verified,sameJob,disabled,priority,note,score,index};
   }).sort((a,b)=>a.score-b.score||((a.index+rotation)%Math.max(1,sameDept.length))-((b.index+rotation)%Math.max(1,sameDept.length)));
  }
+ const shiftKind=v=>/^(早|早班)$/.test(kind(v))?'早':/^(中|中班)$/.test(kind(v))?'中':/^(晚|晚班)$/.test(kind(v))?'晚':'';
+ const slotShift=i=>i===0?'早':'晚';
+ function slotNote(p,i){
+  if(p.rest)return '當日排休';
+  const shift=shiftKind(p.shift);
+  return shift===slotShift(i)?(i===0?'班後加班':'班前加班'):shift?'時段需核對':'班表待核';
+ }
+ function dateOffset(date,n){return new Date(Date.parse(date+'T12:00:00Z')+n*86400000).toISOString().slice(0,10);}
+ function verifiedExtension(p,params,i){
+  if(shiftKind(p.shift)!==slotShift(i)||!/^\d{4}-\d{2}-\d{2}$/.test(params.date||''))return false;
+  const start=i===0?8:20,end=i===0?20:32,ranges={早:[8,16],中:[16,24],晚:[24,32]};
+  // Verify surrounding official shifts before proposing a 12-hour extension.
+  for(const offset of [-1,1]){
+   const label=rosterLabel(params.rosters,p.id,dateOffset(params.date,offset));
+   if(isRest(label))continue;
+   const normal=ranges[shiftKind(label)];if(!normal)return false;
+   const a=offset*24+normal[0],b=offset*24+normal[1];
+   if(a<end&&start<b||b<=start&&start-b<12||a>=end&&a-end<12)return false;
+  }
+  if(i===1){
+   const next=dateOffset(params.date,1);
+   if(isLeave(p.person,next,params.leaves)||hasCover(p.person,next,params.covers,params.excludeLeaveId))return false;
+  }
+  return true;
+ }
  function recommend(params,mode){
-  const options=visible(candidates(params),params),take=mode==='two'?2:1;
-  // Auto-pick only when the official roster actually contains a rest entry.
-  return options.filter(p=>p.rest&&!p.disabled&&p.verified).slice(0,take).map(p=>p.id);
+  const options=visible(candidates({...params,mode}),params).filter(p=>!p.disabled&&p.verified);
+  if(mode!=='two')return options.filter(p=>p.rest).slice(0,1).map(p=>p.id);
+  const ids=[];
+  for(const i of [0,1]){
+   const slotJob=Array.isArray(params.slotJobs)?params.slotJobs[i]:undefined;
+   const scoped=options.filter(p=>!ids.includes(p.id)&&(!slotJob||personJob(p.person)===slotJob));
+   const preferred=scoped.find(p=>p.sameJob&&verifiedExtension(p,params,i))||
+    scoped.find(p=>p.sameJob&&p.rest)||scoped.find(p=>verifiedExtension(p,params,i))||scoped.find(p=>p.rest);
+   if(!preferred)break;
+   ids.push(preferred.id);
+  }
+  return ids;
  }
  function period(target,date,rosters,mode,index){
   const shift=rosterLabel(rosters,target?.empId,date);
@@ -82,7 +118,7 @@
   return index===0?'次日 00:00–04:00':'次日 04:00–08:00';
  }
  function render({people=[],target=null,date='',selected=[],mode='one',rosters=null,leaves=[],covers=[],excludeLeaveId='',scope='',jobFilter='',nameFilter='',advancedOpen=false,slotJobs=[]}={}){
-  const options=candidates({people,target,date,rosters,leaves,covers,excludeLeaveId});
+  const options=candidates({people,target,date,rosters,leaves,covers,excludeLeaveId,mode});
   const wanted=mode==='two'?2:1;
   const valid=selected.filter(id=>options.some(x=>x.id===str(id)&&!x.disabled)).slice(0,wanted);
   const official=rosters instanceof Map&&rosters.size>0;
@@ -124,7 +160,7 @@
      return '<option value="'+esc(x.id)+'"'+(x.id===id?' selected':'')+
       (unavailable?' disabled':'')+'>'+esc(str(x.person.name||x.id)+'（'+x.id+'）'+
       (chosenJob?'':'｜'+personJob(x.person))+
-      '｜'+(x.shift||'班表待核')+(x.id===other?'｜已選為另一位':x.disabled?'｜'+x.note:''))+'</option>';
+      '｜'+(x.shift||'班表待核')+(x.id===other?'｜已選為另一位':x.disabled?'｜'+x.note:mode==='two'?'｜'+slotNote(x,slot):''))+'</option>';
     }).join('');
     return '<div class="p79-smart-cover-slot">'+
      '<strong>'+slotLabel+'</strong>'+
@@ -146,12 +182,12 @@
    (x.priority?'<span class="p79-smart-cover-priority">優先推薦</span>':'')+'</label>').join('');
   const preview=valid.map((id,i)=>{
     const p=options.find(x=>x.id===id);
-    return '<div class="p79-smart-cover-preview-row"><span>'+esc(p.person.name||id)+'</span><strong>'+esc(period(target,date,rosters,mode,i))+'</strong><small>加班待核對</small></div>';
+    return '<div class="p79-smart-cover-preview-row"><span>'+esc(p.person.name||id)+'</span><strong>'+esc(period(target,date,rosters,mode,i))+'</strong><small>'+esc(mode==='two'?slotNote(p,i)+'・加班待核對':'加班待核對')+'</small></div>';
   }).join('');
   const alert=!official?'尚未讀到完整正式班表，請人工核對；不會盲目自動勾選。':
     mode==='two'&&qualified<2?'目前同單位僅有 '+qualified+' 位初步可選人員，尚無法完成兩人代班；請核對排班、請假與候選人。':
     qualified===0?'當日沒有通過初步條件的代班人員；請核對班表與請假。':
-    '優先推薦依排休與同職稱排序；儲存前仍核對請假、代班衝突與休息條件。';
+    '兩人代班依正式班表判別早班班後、晚班班前或排休；其他班別可人工核對，申報仍須核對實際工時。';
   const countText='已勾選 '+valid.length+' / '+wanted+' 位｜顯示 '+matched.length+' 位候選人'+
    ((jobFilter||nameFilter)?'（篩選不影響已勾選人員）':'');
   const totalText='合計 '+(valid.length*(mode==='two'?4:8))+' / 8 小時';

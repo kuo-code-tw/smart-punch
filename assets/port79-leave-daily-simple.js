@@ -81,7 +81,7 @@ function smartOptions(date,row,target,people){
 function refreshSmartRosters(){
  const picker=window.P79SmartCoverPicker,helper=window.P79LeaveCoverSuggest;
  if(!picker||!helper||!$id('adminCreateLeaveDialog')?.open)return;
- const dateList=days(),months=[...new Set(dateList.map(x=>x.slice(0,7)))];
+ const dateList=days(),months=[...new Set(dateList.flatMap(x=>helper.monthsFor(x)))];
  const requested=months.join(',');
  if(requested===smartMonthKey)return;
  smartMonthKey=requested;const serial=++smartSerial;
@@ -98,7 +98,7 @@ function refreshSmartRosters(){
   smartRosters=rosters;
   smartLeaves=[...(typeof leaveRecords!=='undefined'?leaveRecords:[]),...payloads.flatMap(x=>x.leaveRecords||[])];
   smartCovers=[...(window.p79LeaveCoverAssignments||[]),...payloads.flatMap(x=>x.leaveCoverAssignments||[])];
-  smartLoadStatus='正式班表已核對；排休人員優先推薦，實際加班仍需審核。';
+  smartLoadStatus='正式班表已核對；兩人代班依早班班後、晚班班前及排休推薦，實際加班仍需審核。';
   const people=leaveCreatePeople();
   dateList.forEach(date=>{
    const row=rows.get(date);if(!row||row.manual||row.first)return;
@@ -213,7 +213,7 @@ function redraw(){
   }else if(action.kind==='recommend'){
    const p=people.find(x=>String(x.empId)===String(entry.applicantOverride?entry.applicant:$id('adminCreateLeaveEmployee')?.value||''));
    const ids=picker.recommend(smartOptions(date,entry,p,people),entry.secondVisible?'two':'one');
-   if(!ids.length){$id('adminCreateLeaveMessage').textContent='當日沒有已核對的排休候選人，請人工選擇。';return;}
+   if(!ids.length){$id('adminCreateLeaveMessage').textContent='當日沒有符合已核對班別及休息條件的候選人，請人工選擇。';return;}
    entry.first=ids[0]||'';entry.second=ids[1]||'';
    entry.slotJobs=[]; // Auto-picked workers may use different job titles.
    entry.firstOvertimeType='';entry.secondOvertimeType='';

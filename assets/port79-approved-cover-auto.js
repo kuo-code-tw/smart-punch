@@ -90,7 +90,7 @@
        }else row.second=id;
      }else if(action.kind==='recommend'){
        const ids=picker.recommend(smartOptions(row),row.mode);
-       if(!ids.length){el('p79LeaveCoverAutoStatus').textContent='當天沒有已核對的排休候選人，請依班次及休息條件人工選擇。';return;}
+       if(!ids.length){el('p79LeaveCoverAutoStatus').textContent='當天沒有符合已核對班別及休息條件的候選人，請人工選擇。';return;}
        row.first=ids[0]||'';row.second=row.mode==='two'?(ids[1]||''):'';
        row.slotJobs=[]; // Recommended workers may have different job titles.
      }else if(action.kind==='pick'){
