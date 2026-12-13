@@ -507,7 +507,8 @@ function mutationStamp(){
  try{return Number(sessionStorage.getItem('port79_cache_mutated_at')||0)}catch(e){return 0}
 }
 function markMutation(){
- const now=Math.max(Date.now(),mutationStamp()+1);
+ // Exclude snapshots saved earlier in this same millisecond as well.
+ const now=Math.max(Date.now()+1,mutationStamp()+1);
  mutationGeneration++;
  try{sessionStorage.setItem('port79_cache_mutated_at',String(now))}catch(e){}
  clearMemory();
