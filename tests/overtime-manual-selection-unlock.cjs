@@ -1,0 +1,15 @@
+'use strict';
+const fs=require('node:fs'),vm=require('node:vm'),assert=require('node:assert/strict');
+const source=fs.readFileSync('assets/port79-overtime-report.js','utf8');
+const root={};vm.runInNewContext(source,{window:root,Date,Intl,Map,Set});
+const api=root.P79Overtime,p={leaveHandoffId:'L',date:'2026-12-13',empId:'E'};
+assert.equal(api.canChooseManualOvertime(p),true);
+for(const extra of [{savedReport:true},{reportId:'OLD'},{editPlannedOnly:true},{plannedReview:true},{manualPlan:true}])assert.equal(api.canChooseManualOvertime({...p,...extra}),false);
+assert.equal(api.canChooseManualOvertime(p,true),false);
+const next=api.manualOvertimePrefill({date:p.date,empId:p.empId,rule:['延','延04-08'],type:'平日延時加班',note:'note'});
+assert.equal(next.manualSelection,true);assert.equal(next.date,p.date);assert.equal(next.empId,p.empId);assert.equal(next.code,'延04-08');assert.equal(next.note,'note');
+for(const k of ['leaveHandoffId','forEmpId','reportId','overtimeDate','coverDate','savedReport','expectedSplitRule','attendance'])assert.equal(next[k],undefined);
+assert.match(source,/kind\.onchange=\(\)=>\{manuallySelectedType=true;manuallySelectedPeriod=false;prefill\.preferredType='';select\.value='';refresh\(\)/);
+assert.match(source,/!before&&!prefill\.leaveHandoffId&&!editingOriginal&&!manualSelection/);
+assert.match(source,/void openReport\(next\);return;/);
+console.log('PASS explicit manual filing drops inherited link and ID, keeps saved record locks and preserves manual period selection');
