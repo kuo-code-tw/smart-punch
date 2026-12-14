@@ -1637,15 +1637,27 @@ function showPreplanProgress(parent,total,mode='plan'){
  </style><div class="p79-pp-head"><span class="p79-pp-icon" data-icon aria-hidden="true">↻</span><h2 id="mrPreplanProgressTitle">正在儲存預排</h2></div><div class="p79-pp-summary"><span data-count></span><span data-percent></span></div><div class="p79-pp-track" role="progressbar" aria-label="雲端已確認筆數" aria-valuemin="0" aria-valuenow="0"><div class="p79-pp-fill"></div></div><div class="p79-pp-activity"><span class="p79-pp-spinner" aria-hidden="true"></span><span>正在處理，請勿關閉視窗</span></div><p id="mrPreplanProgressStatus" role="status" aria-live="polite"></p><p data-detail></p><div style="display:flex;justify-content:flex-end;flex-wrap:wrap;gap:8px;margin-top:16px"><button type="button" data-dismiss disabled>確定</button><button type="button" data-continue hidden disabled>繼續處理</button></div>`;
  const title=dialog.querySelector('h2'),count=dialog.querySelector('[data-count]'),percent=dialog.querySelector('[data-percent]'),bar=dialog.querySelector('[role=progressbar]'),fill=dialog.querySelector('.p79-pp-fill'),icon=dialog.querySelector('[data-icon]'),status=dialog.querySelector('[role=status]'),detail=dialog.querySelector('[data-detail]'),button=dialog.querySelector('[data-dismiss]'),continueButton=dialog.querySelector('[data-continue]');
  let finished=false,lastProcessed=0,usesProcessed=false;bar.setAttribute('aria-valuemax',String(total));
- const update=(message,confirmed=0,processed=null,issues=null)=>{
+ const started=Date.now();
+ let running=0,base='';
+ const tick=()=>{status.textContent=base+'｜已執行 '+Math.floor((Date.now()-started)/1000)+' 秒';};
+ const timer=filing&&typeof g!=="undefined"&&g.setInterval?g.setInterval(tick,1000):null;
+ const update=(message,confirmed=0,processed=null,issues=null,active=null)=>{
   const separate=processed!==null;
   if(separate){usesProcessed=true;lastProcessed=Math.max(lastProcessed,Math.min(total,processed));}
   const value=separate&&!filing?lastProcessed:confirmed;
   const pct=total>0?Math.round(Math.max(0,Math.min(total,value))/total*100):0;
   count.textContent=separate&&!filing?'已處理 '+value+'／'+total+' 筆':'雲端已確認 '+confirmed+'／'+total+' 筆';percent.textContent=pct+'%';bar.setAttribute('aria-label',separate&&!filing?'處理進度':'雲端已確認筆數');bar.setAttribute('aria-valuenow',String(value));bar.setAttribute('aria-valuetext',count.textContent+'（'+pct+'%）');fill.style.width=pct+'%';status.textContent=message+(separate?'\n雲端確認 '+confirmed+' 筆｜已處理未確認 '+Math.max(0,lastProcessed-confirmed)+' 筆｜尚待處理 '+Math.max(0,total-lastProcessed)+' 筆':'');
+  if(filing){
+   const processedCount=Math.max(confirmed,lastProcessed);
+   if(active!==null)running=active;
+   const current=finished?0:Math.min(total-processedCount,running||(!usesProcessed?1:0));
+   base=message+'\n已處理 '+processedCount+'／'+total+' 筆｜雲端已確認 '+confirmed+' 筆｜處理中 '+current+' 筆｜失敗或未確認 '+(processedCount-confirmed)+' 筆｜尚待處理 '+Math.max(0,total-processedCount-current)+' 筆';
+   tick();
+  }
   if(issues!==null)detail.textContent=issues;
  };
  const finish=(confirmed,failure,notes='',onContinue=null)=>{
+  if(timer!==null)g.clearInterval(timer);
   finished=true;const remaining=total-confirmed,success=remaining===0&&!failure&&!notes;
   dialog.dataset.state=success?'success':confirmed?'warning':'error';icon.textContent=success?'✓':confirmed?'!':'×';
   title.textContent=success?(filing?'正式申報完成':'預排儲存完成'):confirmed?noun+'處理結果':noun+'尚未確認完成';
@@ -1658,7 +1670,7 @@ function showPreplanProgress(parent,total,mode='plan'){
   else button.focus();
  };
  dialog.addEventListener('cancel',event=>{if(!finished)event.preventDefault();});
- dialog.addEventListener('close',()=>dialog.remove(),{once:true});
+ dialog.addEventListener('close',()=>{if(timer!==null)g.clearInterval(timer);dialog.remove();},{once:true});
  button.onclick=()=>{if(finished)dialog.close();};
  if(filing)title.textContent='正在正式申報';
  parent.appendChild(dialog);dialog.showModal();update(filing?'正在核對雲端版本與實際出勤，尚未寫入資料。':'正在核對雲端版本與額度，尚未寫入資料。');
@@ -2476,15 +2488,24 @@ async function open(settings={}){
     const key=id(r.empId)+'|'+r.category,n=(usage.get(key)||0)+1;usage.set(key,n);if(n>(available.get(id(r.empId))?.[r.category]||0))throw Error(r.name+'「'+r.category+'」勾選超過目前未休額度，請減少勾選或重新讀取');
    }
    paint();controls(true);
-   for(const r of selected){if(stop)break;if(r.saved)continue;activeRow=r;setStatus('正在申報 '+(count+1)+'／'+selected.length+'：'+r.name+' '+r.date+' '+r.rule[1]);
-    const current=count===0?fresh:await a.snapshot(loadedMonth,false,false,true);
+   const ctx=g.p79OvertimeContext,token=fresh.saveContext?.token,url=ctx?.gasUrl?.();
+   const rows=selected.filter(r=>!r.saved);
+   const submit=async(r,channel)=>{
+    if(stop)return;
+    activeRow=r;setStatus('正在申報 '+(count+1)+'／'+selected.length+'：'+r.name+' '+r.date+' '+r.rule[1]);
+    const current=channel?.shared.quota||(count===0?fresh:await a.snapshot(loadedMonth,false,false,true));
+    if(channel){
+     if(!channel.cloud?.ok||channel.cloud.empId!==id(r.empId)||channel.cloud.date!==r.date||channel.cloud.revision!==current.saveContext?.cloud?.revision)throw Error(channel.cloud?.error||'班表已變更，請重新核對');
+     channel.shared.quota=current;
+    }
     const emp=loadedPeople.find(e=>id(e.empId)===id(r.empId));
     const quotaIssue=monthlyQuotaWriteIssue(current,emp,loadedMonth,r.category,r.date,r.id);if(quotaIssue)throw Error(quotaIssue);
-    batch={...current.saveContext,monthlyQuotaSnapshot:current};
+    const scopedBatch={...current.saveContext,monthlyQuotaSnapshot:current};
     const draft={id:r.id,empId:r.empId,date:r.date,rule:g.P79Overtime.report(r.rule),monthlyRestEightHour:true,forEmpId:'',note:backfillContext(loadedMonth).note,preventReplace:false,createdAt:Date.now()};
     const hadUnconfirmedAttempt=!!r.attempted;
     sessionStorage.setItem(KEY,JSON.stringify(draft));r.attempted=true;r.status='送出中／待雲端讀回';paint();controls(true);
-    let result;try{result=await a.saveReport(draft,batch);}catch(error){
+    if(channel){draft.otChannel=channel;draft.batchReview=true;draft.deferPreplanNotice=true;}
+    let result;try{result=await a.saveReport(draft,scopedBatch);}catch(error){
      // An explicit edit-lock refusal is not an ambiguous write. Never re-read the
      // whole locked roster just to verify a request the server refused. Preserve
      // any earlier uncertain attempt, and never bypass another editor's lock.
@@ -2496,7 +2517,14 @@ async function open(settings={}){
     }
     if(result?.ok!==true||result.directOvertimeSaved!==true||result.id!==draft.id)throw Error('雲端尚未確認接收此筆申報');
     r.acknowledged=true;r.checked=false;r.status='雲端已接收／批次核對中';count++;paint();controls(true);
-   }
+   };
+   if(g.P79OtGroup&&token&&url&&rows.length>1){
+    try{
+     await g.P79OtGroup.run(rows,submit,()=>!stop&&ctx.token()===token&&ctx.gasUrl()===url&&a.canReport(),url,token);
+    }finally{
+     if(count&&ctx.token()===token&&ctx.gasUrl()===url)try{g.localStorage.setItem('p79_schedule_overtime_changed_v1',JSON.stringify({month:loadedMonth,at:Date.now(),source:'monthly-batch'}));}catch(_){}
+    }
+   }else for(const row of rows){if(stop)break;await submit(row);}
   }catch(e){failure=(activeRow?activeRow.name+' '+activeRow.date+'：':'')+String(e?.message||e);if(activeRow&&!activeRow.attempted&&!activeRow.saved)activeRow.status='申報核對失敗：'+failure;}
   finally{
    const pending=model.rows.filter(r=>r.attempted&&!r.saved);

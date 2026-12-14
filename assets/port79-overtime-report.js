@@ -778,6 +778,15 @@
   // Two simultaneous GETs can compete with the GAS data lock. Sequence
   // them so one filing does not generate its own cloud contention.
   policy.onStage?.('核對換算');
+  const group=request.otChannel;
+  if(group){
+   const [employee,date,cover,overtime,leave]=group.scope,c=group.cloud;
+   if(group.url!==url||group.token!==token||employee!==scope.empId||date!==scope.date||cover!==scope.coverDate||overtime!==scope.overtimeDate||leave!==scope.leaveHandoffId||
+      !c?.ok||c.empId!==employee||c.date!==date||c.revision==null||!Array.isArray(c.records)||!c.schedules?.some(row=>String(row.empId).trim().toUpperCase()===employee))
+    throw Error(c?.error||'批次出勤或身分核對失敗');
+   saveValidationContexts.set(request,{cloud:c,checkedAt:Date.now(),...credentials,...scope});
+   return {rules:group.rules,cloud:c};
+  }
   const rules=checkRules?await loadRules(onRetry,policy):null;
   policy.onStage?.('核對出勤');
   const context=await read();

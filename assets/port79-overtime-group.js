@@ -1,0 +1,145 @@
+(function(g){
+ 'use strict';
+ const emp=x=>String(x).trim().toUpperCase();
+ const wait=ms=>new Promise(resolve=>setTimeout(resolve,ms));
+ async function request(url,options,timeout){
+  const ctl=new AbortController(),timer=setTimeout(()=>ctl.abort(),timeout);
+  try{
+   const r=await fetch(url,{...options,signal:ctl.signal}),data=await r.json();
+   if(!r.ok)throw new TypeError('HTTP '+r.status);
+   return data;
+  }finally{clearTimeout(timer);}
+ }
+ async function digest(values){
+  const hash=await crypto.subtle.digest('SHA-256',new TextEncoder().encode(JSON.stringify(values)));
+  return Array.from(new Uint8Array(hash),x=>x.toString(16).padStart(2,'0')).join('');
+ }
+ const prefix=async(url,month)=>'p79.ot.pending.'+await digest([url,g.p79OvertimeContext?.uploadIdentity?.(),month])+'.';
+ const signature=(employee,date,r)=>digest([emp(employee),date,r.overtimeDate||date,r.category,r.code,Number(r.declaredHours),String(r.convertedHours??''),r.normalStart,r.normalEnd,r.overtimeStart,r.overtimeEnd,r.position,r.attendanceInId,r.attendanceOutId]);
+ async function pendingId(item,url){
+  const rule=g.P79Overtime.report(item.rule);
+  const key=await prefix(url,item.date.slice(0,7))+await signature(item.empId,item.date,{...rule,overtimeDate:item.overtimeDate,attendanceInId:item.row.clockIn.id,attendanceOutId:item.row.clockOut.id});
+  const id=localStorage.getItem(key)||'OT-'+crypto.randomUUID();
+  localStorage.setItem(key,id);
+  return {id,clear(){try{if(localStorage.getItem(key)===id)localStorage.removeItem(key);}catch(_){}}};
+ }
+ // Reconcile only from a fresh, permission-filtered monthly roster.
+ // Store no punches, employee details or credentials, and never auto-submit.
+ async function reconcile(month,rows,url,guard){
+  const scope=await prefix(url,month),pending=new Map();
+  for(let i=0;i<localStorage.length;i++){
+   const k=localStorage.key(i);if(k?.startsWith(scope))pending.set(localStorage.getItem(k),k);
+  }
+  if(!pending.size||!guard())return;
+  let confirmed=0;
+  for(const row of rows)for(const [date,meta] of Object.entries(row.schedule?.__meta||{})){
+   for(const r of [meta?.overtimeReport,...(meta?.overtimeReports||[])]){
+    if(!r||!pending.has(r.id)||r.planned!==false||date!==r.workDate||date.slice(0,7)!==month)continue;
+    const key=scope+await signature(row.empId,date,r);
+    if(guard()&&pending.get(r.id)===key&&localStorage.getItem(key)===r.id){localStorage.removeItem(key);pending.delete(r.id);confirmed++;}
+   }
+  }
+  if(guard())return {confirmed,remaining:pending.size};
+ }
+ // A month has one revision. Stage validation in display order (including
+ // operator confirmations), then submit exactly one locked mutation.
+ async function run(items,attempt,guard,url,token,activity=()=>{}){
+  const start=performance.now(),api=g.P79Overtime;
+  let legacy=false;
+  const check=()=>{if(!guard())throw Error('登入、來源、視窗或權限已變更');};
+  for(let i=0;i<items.length;){
+   check();
+   const first=items[i],group=[],keys=new Set(),exclusive=new Set();
+   while(i<items.length&&group.length<40){
+    const row=items[i],key=emp(row.empId||row.row.empId);
+    if(group.length&&(legacy||first.mixed||row.mixed||row.date.slice(0,7)!==first.date.slice(0,7)||keys.has(key)&&(row.kind!=='new'||exclusive.has(key))))break;
+    keys.add(key);if(row.kind!=='new')exclusive.add(key);
+    group.push(row);i++;
+   }
+   activity(group.length);
+   if(legacy||first.mixed||group.length===1){await attempt(first);activity(0);continue;}
+   const t=performance.now();
+   const scopes=group.map(x=>[emp(x.empId||x.row.empId),x.date,x.report?.coverDate||x.date,x.report?.overtimeDate||x.overtimeDate||x.date,x.report?.leaveId||'']);
+   const query=new URLSearchParams({action:'getOvertimeReportContext',token,gcToken:token,empId:scopes[0][0],date:first.date,otGroup:JSON.stringify(scopes),_:Date.now()});
+   // Keep the request below commonly enforced request-line limits.
+   if(url.length+query.toString().length>6000){
+    i-=group.length;
+    while(group.length>1&&url.length+query.toString().length>6000){
+     group.pop();scopes.pop();query.set('otGroup',JSON.stringify(scopes));
+    }
+    i+=group.length;activity(group.length);
+    if(group.length===1){await attempt(first);activity(0);continue;}
+   }
+   let data;
+   for(let n=0;n<3;n++){
+    check();
+    try{
+     data=await request(url+'?'+query,{cache:'no-store'},25000);
+     if(!data.retryable||n===2)break;
+    }catch(e){if(n===2)throw e;}
+    await wait(350*(n+1));
+   }
+   check();
+   if(!data.ok)throw Error(data.error||'正式批次核對失敗');
+   if(!data.contexts&&data.schedules){legacy=true;i-=group.length;continue;}
+   if(data.contexts?.length!==group.length)throw Error('批次核對筆數不符');
+   const read=performance.now(),rules=await api.loadRules(undefined,{maxAttempts:3,rulesTimeout:15000});
+   const validated=performance.now(),jobs=[],writes=[],merged=new Set(),shared={};
+   let closed=false;
+   for(const [index,item] of group.entries()){
+    if(!guard())break;
+    let ready;
+    const staged=new Promise(resolve=>{ready=resolve;});
+    const channel={shared,merged,index,cloud:data.contexts[index],scope:scopes[index],rules,url,token,post(body){
+     if(closed)throw Error('本批已結束，請重新核對');
+     return new Promise((resolve,reject)=>{writes.push({body,resolve,reject,channel});ready();});
+    }};
+    const job=Promise.resolve().then(()=>attempt(item,channel));
+    job.then(ready,ready);jobs.push(job);
+    await staged;
+   }
+   closed=true;
+   const prepared=performance.now();
+   if(writes.length){
+    try{
+     check();
+     const otGroup=writes.map(({body:{token,gcToken,...row}})=>row);
+     const reply=await request(url,{method:'POST',headers:{'Content-Type':'text/plain;charset=utf-8'},
+      body:JSON.stringify({action:'saveOvertimeReportDirect',date:first.date,token,gcToken:token,otGroup})},45000);
+     check();
+     if(reply.ok===false&&!reply.queued&&!reply.localOnly&&!reply.directOvertimeSaved&&!reply.day&&!reply.report&&reply.retryable===true&&/雲端目前正在處理其他資料/.test(reply.error)&&!reply.results){
+      writes.forEach(w=>w.resolve(reply));
+     }else{
+      if(reply.ok!==true||!Array.isArray(reply.results)||reply.results.length!==writes.length||reply.results.some((r,k)=>!r||r.uncertain||r.ok&&r.id!==writes[k].body.id))throw new TypeError(reply.error||'批次回應不完整');
+      console.info('OT GAS ms',reply.timing);
+      writes.forEach((w,k)=>{
+       const r=reply.results[k];
+       w.resolve(r);
+      });
+     }
+    }catch(e){
+     // Never replay an uncertain POST. Reconcile the entire chunk once.
+     let recovered;
+     try{
+      check();query.set('_',Date.now());
+      recovered=await request(url+'?'+query,{cache:'no-store'},25000);
+      check();
+     }catch(_){recovered=null;}
+     for(const w of writes){
+      const c=recovered?.contexts?.[w.channel.index];
+      if(c?.ok&&c.empId===emp(w.body.empId)&&c.date===w.body.date&&c.revision!=null){
+       w.channel.readback=c;
+       w.reject(new TypeError('連線中斷，依原編號核對'));
+      }else w.reject(Error('寫入結果尚未確認，已保留原編號：'+(c?.error||e.message)));
+     }
+    }
+   }
+   const results=await Promise.allSettled(jobs);
+   activity(0);
+   console.info('OT ms',{rows:group.length,context:read-t,rules:validated-read,validate:prepared-validated,saveAndVerify:performance.now()-prepared,total:performance.now()-start});
+   const failed=results.find(x=>x.status==='rejected');if(failed)throw failed.reason;
+   check();
+  }
+ }
+ g.P79OtGroup={run,pendingId,reconcile};
+})(window);
