@@ -1,0 +1,47 @@
+'use strict';
+const fs=require('node:fs'),vm=require('node:vm'),assert=require('node:assert/strict');
+const source=fs.readFileSync('assets/port79-overtime-report.js','utf8');
+const root={};vm.runInNewContext(source,{window:root,Date,Intl,Map,Set});
+const api=root.P79Overtime,date='2026-12-12';
+const start=source.indexOf('   let submissionBusy=false;'),end=source.indexOf('\n   };',start);
+assert(start>=0&&end>start);
+const handler=source.slice(start,end)+'\n   };';
+const mid=['延','延24-04',4,6.02,'16','24','24','04','after','平日延時加班'];
+const early=['延','延16-20',4,6.02,'08','16','16','20','after','平日延時加班'];
+const wrongCover=['代','代24-04',4,6.02,'','','24','04','full','休假代班加班'];
+const expected={overtimeStart:'16',overtimeEnd:'20',declaredHours:4,sameDayCover:true};
+async function submit({chosen=mid,shift='中',editing=false,capabilities={},failSave=false}={}){
+ const nodes=new Map(),node=id=>{if(!nodes.has(id))nodes.set(id,{value:'',textContent:'',disabled:false});return nodes.get(id);};
+ const el={isConnected:true,open:true,querySelector:node};
+ const calls={preflight:[],posts:[],advance:[]};
+ const c={el,editingOriginal:editing,prefill:{date,workDate:date,overtimeDate:date,coverDate:date,empId:'E',forEmpId:'L',leaveHandoffId:'L1',sameDayCover:true,expectedSplitRule:expected},
+  dateInput:node('#p79OtDate'),empSelect:node('#p79OtEmp'),kind:node('#p79OtKind'),select:node('#p79OtCode'),forSelect:node('#p79OtForEmp'),
+  manualPlanDateIssue:()=>'',calendarRange:null,planToday:()=> '2026-12-14',selectedRow:()=>chosen,approvedDates:[date],people:[{empId:'E'},{empId:'L'}],
+  chosenMatchesLeaveSplit:api.chosenMatchesLeaveSplit,independentShiftOvertimeIssue:api.independentShiftOvertimeIssue,
+  verifyPlannedReviewSelection:()=>false,isElectionRule:()=>false,
+  prepareSaveValidation:async req=>{calls.preflight.push({...req});return {cloud:{schedules:[{empId:'E',schedule:{[date]:shift}}],capabilities},rules:{rows:[chosen],config:{}}};},
+  activeReportRows:r=>r,typeOptions:()=>[{name:api.ruleType(chosen)}],ruleType:api.ruleType,report:api.report,specialTypes:[],
+  validateLeaveLinkedOvertimeDate:()=>{},reportPair:()=>({forEmpId:'L',forName:'Leave'}),auth:()=>({url:'fixture'}),
+  crypto:{randomUUID:()=> 'REPORT-ID'},sessionStorage:{getItem:()=>null,setItem(){},removeItem(){}},KEY:'fixture',
+  awaitOvertimeSaveConfirmation:x=>x,verifySavedReport:(d,r)=>api.verifySavedReport(d,r),
+  closeConfirmedReportDialog:e=>{e.open=false;e.isConnected=false;},
+  advanceLeaveHandoff:(draft,prefill)=>{calls.advance.push({draft,prefill});return{};},
+  global:{p79OvertimeContext:{saveReport:async draft=>{calls.posts.push({...draft});if(failSave)throw Error('正式出勤配對不足');return{ok:true,directOvertimeSaved:true,id:draft.id,report:{...draft.rule,id:draft.id,overtimeDate:draft.overtimeDate}};}}}
+ };
+ c.dateInput.value=date;c.empSelect.value='E';c.forSelect.value='L';c.kind.value='平日延時加班';c.select.value='0';
+ vm.createContext(c);vm.runInContext(handler,c);await node('#p79OtStage').onclick();
+ return {...calls,status:node('#p79OtStatus').textContent,open:el.open};
+}
+(async()=>{
+ let t=await submit();
+ assert.equal(t.preflight.length,1);assert.equal(t.posts.length,1);assert.equal(t.posts[0].rule.code,'延24-04');
+ assert.equal(t.posts[0].date,date);assert.equal(t.posts[0].overtimeDate,date);assert.equal(t.posts[0].leaveHandoffId,'');assert.equal(t.posts[0].forEmpId,'');assert.equal(t.posts[0].coverPeriodMode,undefined);
+ assert.equal(t.advance.length,1);assert.equal(t.advance[0].draft.leaveHandoffId,'');assert.equal(t.open,false);
+ t=await submit({shift:'早'});assert.equal(t.posts.length,0);assert.match(t.status,/08-16/);
+ t=await submit({chosen:wrongCover});assert.equal(t.posts.length,0);assert.match(t.status,/代班類型必須符合/);
+ t=await submit({editing:true});assert.equal(t.posts.length,0);assert.match(t.status,/未覆蓋原申報/);
+ t=await submit({chosen:early,shift:'早'});assert.equal(t.posts.length,0);assert.match(t.status,/同日兩位各 4 小時/);
+ t=await submit({chosen:early,shift:'早',capabilities:{sameDayCoverFourHourV1:true}});assert.equal(t.posts.length,1);assert.equal(t.posts[0].leaveHandoffId,'L1');assert.equal(t.posts[0].coverPeriodMode,'same-day');
+ t=await submit({failSave:true});assert.equal(t.posts.length,1);assert.equal(t.advance.length,0);assert.equal(t.open,true);
+ console.log('PASS new independent 24–04 from same-day 16–20 plan; roster, linked slot, editing, cloud rejection guards');
+})().catch(e=>{console.error(e);process.exitCode=1;});

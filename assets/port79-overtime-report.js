@@ -2686,8 +2686,11 @@
        expected&&!chosenMatchesLeaveSplit(chosen,expected)));
      if(independentFiling&&chosen[0]==='代')
       throw Error('代班類型必須符合請假代班關聯；請選擇實際延時或休假日加班的時段。');
-     if(!deletedLeaveIndependent&&prefill.sameDayCover&&expected&&!chosenMatchesLeaveSplit(chosen,expected))
-      throw Error('這位代班人員的加班時段固定為 '+expected.overtimeStart+'–'+expected.overtimeEnd+'（同日 4 小時）；目前選擇不符，未送出申報。');
+     // A NEW independent filing must not inherit the same-day cover slot lock.
+     // Existing linked records still require their own authorized correction flow.
+     if(!deletedLeaveIndependent&&prefill.sameDayCover&&expected&&!chosenMatchesLeaveSplit(chosen,expected)&&
+        (!independentFiling||editingOriginal||prefill.editPlannedOnly===true))
+      throw Error('原代班申報須保留正確時段與關聯；請依原紀錄的正式修改程序核對，未覆蓋原申報。');
      const manualCoverage=verifyPlannedReviewSelection(chosen)===true;
      if(prefill.editPlannedOnly===true&&((prefill.leaveHandoffId&&!['延','代'].includes(chosen[0]))||(!prefill.leaveHandoffId&&chosen[0]==='代')))throw Error('請保留原代班關聯，另行核對申報類型');
      const selectionKey=()=>JSON.stringify([dateInput.value,empSelect.value,kind.value,select.value,forSelect.value,el.querySelector('#p79OtNote').value,selectedRow(),!!prefill.independentOvertime]);
@@ -2730,7 +2733,7 @@
      if(prefill.editPlannedOnly===true&&validation.cloud?.capabilities?.plannedOvertimeEditV1!==true)throw Error('正式後端尚未支援修改預排，原預排保留。');
      if(manualCoverage&&validation.cloud?.capabilities?.manualOvertimeCoverageV1!==true)throw Error('正式後端尚未支援實際加班時段核對，原預排保留。');
      // Older GAS stores only the punch/work date. Never silently credit 04-08 to 11/08.
-     if(!deletedLeaveIndependent&&prefill.sameDayCover&&validation.cloud?.capabilities?.sameDayCoverFourHourV1!==true)
+     if(validationRequest.coverPeriodMode==='same-day'&&validation.cloud?.capabilities?.sameDayCoverFourHourV1!==true)
       throw Error('正式 GAS 尚未部署同日兩位各 4 小時代班申報驗證；保留申報資料，禁止寫入錯誤日期或時段。');
      if(validationRequest.overtimeDate!==date&&validation.cloud?.capabilities?.nightCoverOvertimeAccountingV1!==true)
       throw Error('正式 GAS 尚未支援跨日加班歸屬日 '+validationRequest.overtimeDate+'（出勤日 '+date+'）；保留代班安排，禁止錯日送出申報。');
