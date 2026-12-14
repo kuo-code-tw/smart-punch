@@ -1,0 +1,17 @@
+'use strict';
+const fs=require('node:fs'),vm=require('node:vm'),assert=require('node:assert/strict');
+const html=fs.readFileSync('leave/index.html','utf8');
+const a=html.indexOf('function p79LeaveReportDates('),b=html.indexOf('function p79ApplyCompletion(',a);
+const ctx={Date,Map,Set};vm.createContext(ctx);vm.runInContext(html.slice(a,b),ctx);
+const date='2026-12-12',next='2026-12-13',entry={date,empId:'W',forEmpId:'P'},report={id:'R',leaveId:'L',coverDate:date,workDate:next,overtimeDate:date,planned:false,code:'延04-16'};
+const meta={[date]:{},[next]:{forEmpId:'P',overtimeReport:report}};
+const months=new Map([['2026-12',{schedules:[{empId:'W',schedule:{__meta:meta}}]}]]);
+const resolve=()=>ctx.p79ResolveLeaveOvertime('L',entry,months);
+assert.equal(resolve().state,'reported');assert.equal(resolve().date,next);
+report.planned=true;assert.equal(resolve().state,'planned');report.planned=false;
+report.leaveId='';meta[next].forEmpId='';report.note='本人加班（非代班）';assert.equal(resolve().state,'unverified');
+report.leaveId='L';meta[next].forEmpId='P';report.overtimeDate=next;assert.equal(resolve().state,'pending');report.overtimeDate=date;
+meta[next].overtimeRevocations=[{confirmed:true,reportId:'R'}];assert.equal(resolve().state,'pending');delete meta[next].overtimeRevocations;
+meta[next].overtimeReports=[{...report,id:'SECOND',forEmpId:'P'}];assert.equal(resolve().state,'unverified');
+assert(ctx.p79LeaveReportDates({date:'2026-12-31'}).includes('2027-01-01'));
+console.log('PASS leave completion uses original credit and actual roster date, preserves independent and revoked records');
