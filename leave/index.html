@@ -937,6 +937,40 @@ function p79ResolveLeaveOvertime(leaveId,entry,cloudMonths){
  if(other.length)return {state:'unverified',reason:other.some(x=>!x.report.leaveId&&!x.report.leaveHandoffId&&/本人加班/.test(String(x.report.note||'')))?'已有正式本人加班（非代班），未關聯本請假單；請核對原申報，不要重複新增。':'已有加班紀錄，但尚未證實屬於本筆請假代班；請核對原報單。',other};
  return {state:'pending',other};
 }
+// The monthly roster endpoint is revision-cached and may lag direct
+// overtime receipts. A negative monthly result is not proof of no report.
+// Read the authorized overtime context for each candidate work date.
+async function p79ReadScopedLeaveOvertime(leaveId,entry,readContext){
+ const norm=v=>String(v||'').trim().toUpperCase();
+ const days=p79LeaveReportDates(entry),months=new Map();
+ if(!days.length)return {state:'unverified',reason:'代班日期無效'};
+ let revision='';
+ for(const date of days){
+  const month=date.slice(0,7);
+  let cloud;
+  try{cloud=await readContext(date);}catch(error){return {state:'unverified',reason:'正式加班讀回未完成：'+String(error.message||error)+'；不得視為未申報'};}
+  if(cloud?.ok!==true||norm(cloud.empId)!==norm(entry.empId)||String(cloud.date||'')!==date||!cloud.revision||
+     !Array.isArray(cloud.schedules))return {state:'unverified',reason:'正式加班讀回身分或日期不符，不可判定未申報'};
+  const version=String(cloud.revision).replace(/:\d{4}-\d{2}$/,'');
+  if(revision&&revision!==version)return {state:'unverified',reason:'核對期間正式資料版本已變更，請重新核對'};
+  revision=version;
+  const row=cloud.schedules.find(x=>norm(x.empId)===norm(entry.empId));
+  if(!row?.schedule||typeof row.schedule!=='object')return {state:'unverified',reason:'正式加班未提供本人班表'};
+  const raw=row.schedule.__meta?.[date]||{};
+  if(cloud.report?.id&&String(raw.overtimeReport?.id||'')!==String(cloud.report.id))
+   return {state:'unverified',reason:'正式申報回覆與班表不一致，保留原報單待核對'};
+  if(!months.has(month))months.set(month,{schedules:[{empId:entry.empId,schedule:{__meta:{}}}]});
+  months.get(month).schedules[0].schedule.__meta[date]=raw;
+ }
+ return p79ResolveLeaveOvertime(leaveId,entry,months);
+}
+async function p79FetchScopedLeaveOvertime(leaveId,entry,token){
+ return p79ReadScopedLeaveOvertime(leaveId,entry,date=>jsonFetch(GAS_URL+'?action=getOvertimeReportContext&gcToken='+encodeURIComponent(token)+
+  '&empId='+encodeURIComponent(entry.empId)+'&date='+encodeURIComponent(date)+
+  '&coverDate='+encodeURIComponent(entry.coverDate||entry.overtimeDate||entry.date)+
+  '&overtimeDate='+encodeURIComponent(entry.coverDate||entry.overtimeDate||entry.date)+
+  '&leaveHandoffId='+encodeURIComponent(leaveId)+'&t='+Date.now(),{cache:'no-store',redirect:'follow'},45000));
+}
 function p79ApplyCompletion(leaveId,coverComplete,overtimeComplete){
  const root=$('adminLeaveBody');if(!root)return;
  for(const el of root.querySelectorAll('[data-p79-completion-button],[data-p79-completion-status]')){
@@ -985,6 +1019,9 @@ function p79AuditVisibleLeaveOvertime(visible){
   if(p79LeaveListAudit!==request||leaveRequestToken()!==token)return;
   for(const {leave,coverage} of records){
    const done=p79OvertimeComplete(leave,coverage,cloud);
+   const verified=p79LeaveOvertimeVerified.get(String(leave.id));
+   // A negative cached month is not newer than a directly verified detail.
+   if(!done&&verified?.source==='scoped-detail'&&verified.signature===coverage.signature&&Date.now()-verified.at<90000)continue;
    p79LeaveOvertimeVerified.set(String(leave.id),{signature:coverage.signature,complete:done,at:Date.now()});
    p79ApplyCompletion(leave.id,true,done);
   }
@@ -1161,14 +1198,20 @@ async function p79ReportSavedLeaveCover(id){
     try{
      for(const month of new Set(p79LeaveReportDates(entry).map(d=>d.slice(0,7)))){
       if(monthContexts.has(month))continue;
-      const cloud=await jsonFetch(GAS_URL+'?action=getScheduleDataSecure&gcToken='+encodeURIComponent(token)+
-       '&month='+encodeURIComponent(month)+'&_='+Date.now(),{cache:'no-store',redirect:'follow'},45000);
-      if(!cloud?.ok||!Array.isArray(cloud.schedules)||cloud.month&&String(cloud.month)!==month)
-       throw Error(cloud?.error||'雲端班表核對失敗');
-      monthContexts.set(month,cloud);
+      try{
+       const cloud=await jsonFetch(GAS_URL+'?action=getScheduleDataSecure&gcToken='+encodeURIComponent(token)+
+        '&month='+encodeURIComponent(month)+'&_='+Date.now(),{cache:'no-store',redirect:'follow'},45000);
+       if(cloud?.ok&&Array.isArray(cloud.schedules)&&(!cloud.month||String(cloud.month)===month))monthContexts.set(month,cloud);
+      }catch(error){console.warn('月份班表讀取未完成，改核對本人正式加班',error);}
      }
      if(!dialog.isConnected)return;
-     const resolved=p79ResolveLeaveOvertime(id,entry,monthContexts),report=resolved.report;
+     let resolved=p79ResolveLeaveOvertime(id,entry,monthContexts);
+     if(resolved.state!=='reported'&&resolved.state!=='planned'){
+      cell.textContent='月份班表未確認，正在核對本人正式加班及相鄰出勤日…';
+      resolved=await p79FetchScopedLeaveOvertime(id,entry,token);
+      if(!dialog.isConnected)return;
+     }
+     const report=resolved.report;
      if(resolved.state==='unverified'){
       cell.textContent=resolved.reason||'原申報狀態尚未確認，不可重複新增。';
       unverified++;continue;
@@ -1214,7 +1257,7 @@ async function p79ReportSavedLeaveCover(id){
    const coverage=p79LeaveCoverage(leave,fresh.leaveCoverAssignments||[],fresh.leaveCoverCancellations||[]);
    const complete=coverage.complete&&coverage.units.length===entries.length&&
     reported===entries.length&&planned===0&&pending.length===0&&restCovers===0&&unverified===0;
-   p79LeaveOvertimeVerified.set(String(id),{signature:coverage.signature,complete,at:Date.now()});
+   p79LeaveOvertimeVerified.set(String(id),{signature:coverage.signature,complete,source:'scoped-detail',at:Date.now()});
    p79ApplyCompletion(id,coverage.complete,complete);
    // An unresolved report belongs to its own employee/day. It must not
    // prevent another verified, unfiled worker from continuing. Only the
