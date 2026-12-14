@@ -30,7 +30,7 @@ assert(html.includes('dateInput.min=workDate;dateInput.max=workDate'),'work day 
 assert(html.includes("dateInput.readOnly=true"),'the leave day cannot override actual work date');
 assert(html.includes('｜加班歸屬日 '),'user must see original leave day explicitly');
 assert(html.includes('prefill.workdayShiftMismatch===true||'),'roster mismatch must prevent attributing selected time to original leave cover');
-assert(html.includes("if(independentFiling&&chosen[0]==='延')"),'independently chosen extension undergoes its own official shift check');
+assert(html.includes("if((independentFiling||actualLinked)&&chosen[0]==='延')"),'both independently chosen and verified linked extensions undergo the actual workday official shift check');
 assert(html.includes('independentShiftOvertimeIssue(ownRoster[date],chosen)'),'a next-day late shift still cannot claim a pre-shift early-slot extension');
 assert(!html.includes("請假代班申報日期不可變更；原請假／代班日期是"),'misleading legacy date error must be removed');
 new vm.Script(html);

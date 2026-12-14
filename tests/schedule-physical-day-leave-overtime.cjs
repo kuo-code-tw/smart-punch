@@ -14,7 +14,7 @@ const leaveRecords=[
  {id:'U',empId:'U',status:'已核准',startDate:p,endDate:p}
 ];
 const monthlyScheduleData={L:{[p]:'事',[d]:'早'},E:{[d]:'早'},H:{[p]:'中',[d]:'休'},M:{'2026-11-30':'晚'},P:{[p]:'晚'},U:{[p]:'事'},X:{[d]:'早'}};
-const early={id:'E1',category:'延',code:'延04-16',position:'before',workDate:d,overtimeDate:p,overtimeStart:'04',overtimeEnd:'08'};
+const early={id:'E1',category:'延',code:'延04-16',position:'before',planned:false,workDate:d,overtimeDate:p,overtimeStart:'04',overtimeEnd:'08'};
 const night={id:'H1',category:'延',code:'延16-04',position:'after',normalEnd:'24',workDate:p,overtimeDate:p,overtimeStart:'24',overtimeEnd:'04'};
 const monthlyScheduleMeta={L:{[p]:{leaveOriginalShift:'晚'}},E:{[d]:{overtimeReport:early,overtimeReports:[early]}},H:{[p]:{overtimeReport:night}}};
 const c={leaveRecords,monthlyScheduleData,monthlyScheduleMeta};
@@ -35,6 +35,14 @@ assert.equal(view('E').punches[0],'03:50–16:03');
 assert.equal(view('E').overtime.length,1,'same report ID never duplicates its physical segment');
 assert.equal(view('E').overtime[0].label,'延時加班 04–08');
 assert.equal(view('E').overtime[0].credit,p);
+assert.equal(view('E').overtime[0].creditOnly,true,'next-day physical audit survives while visible code belongs only to credit day');
+assert.equal(view('H').overtime[0].creditOnly,false,'other physical overtime is not suppressed');
+assert.equal(view('E').overtime.filter(o=>!o.creditOnly||o.credit===d).length,0,'next day normal cell has no repeated overtime label');
+assert.equal(view('E',d,'早').punches.length,1,'physical workday punches remain available');
+assert(html.includes('const physicalVisible=!selected.creditOnlyDisplay'));
+assert(html.includes('const visibleCode=String(creditOnlyDisplay?creditedOvertime:'));
+assert(html.includes('earlyExtensionWithRegularShift:earlyExtensionWithRegularShift&&!creditOnlyDisplay'));
+assert(html.includes('const shiftVal=noPunchRest?')&&html.includes('workDays++;'),'attendance count remains separate from display label');
 assert.equal(view('H').overtime[0].label,'延時加班 00–04');
 assert.equal(view('H',p).overtime.length,0);
 assert.equal(view('X').leaves[0].label,'請假 10:00–12:00');
