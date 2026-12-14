@@ -25,5 +25,7 @@ jobs:
       - name: Protect historical report and show correct overtime sub-period
         run: |
           node tests/leave-saved-cover-overtime-period.cjs
+          node tests/leave-cross-date-completion-reconcile.cjs
+          node tests/leave-scoped-overtime-receipt-fallback.cjs
           node tests/overtime-night-leave-cover-individual-workday.cjs
           node tests/overtime-leave-handoff-nextday-preplan.cjs

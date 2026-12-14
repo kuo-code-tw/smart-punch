@@ -29,6 +29,7 @@ async function simulate({code='延16-04',mode='success'}={}){
   crypto:{randomUUID:()=> 'SAME-ID'},setTimeout:callback=>{callback();return 0;},clearTimeout:()=>{},
   el,editingOriginal:false,prefill:{leaveHandoffId:'L1',date:day,workDate:day,coverDate:day,overtimeDate:day,empId:'FIRST',forEmpId:'LEAVER',expectedSplitRule:split.expectedSplitRule},
   dateInput:node('#p79OtDate'),empSelect:node('#p79OtEmp'),kind:node('#p79OtKind'),select:node('#p79OtCode'),forSelect:node('#p79OtForEmp'),
+  calendarRange:null,planToday:()=>day,manualPlanDateIssue:()=>'',isElectionRule:api.isElectionRule,overtimeFilingRelation:api.overtimeFilingRelation,
   selectedRow:()=>chosen,chosenMatchesLeaveSplit:api.chosenMatchesLeaveSplit,independentShiftOvertimeIssue:api.independentShiftOvertimeIssue,verifyPlannedReviewSelection:()=>{},approvedDates:[day],people:[{empId:'FIRST'},{empId:'LEAVER'}],
   prepareSaveValidation:async()=>{validationCalls++;return{cloud:{revision:'rev1',capabilities:{nightCoverOvertimeAccountingV1:true},schedules:[{empId:'FIRST',schedule:{[day]:'中',__meta:{}}}]},rules:{rows:[chosen],config:{}}}},
   activeReportRows:rows=>rows,typeOptions:()=>[{name:'平日延時加班'}],specialTypes:[],
@@ -59,8 +60,8 @@ async function simulate({code='延16-04',mode='success'}={}){
  assert.deepEqual(t.posts,['SAME-ID','SAME-ID','SAME-ID'],'all safe retries preserve the idempotent report identity');
  assert.equal(t.el.open,false,'confirmed save closes after lock release');
  t=await simulate({mode:'lock-forever'});
- assert.equal(t.postCalls,3,'bounded lock retry never loops indefinitely');
- assert.equal(t.el.open,true);assert.match(t.status,/排班編輯鎖仍被占用/);
+ assert.equal(t.postCalls,5,'bounded lock retry never loops indefinitely');
+ assert.equal(t.el.open,true);assert.match(t.status,/本次尚未寫入加班/);
  assert.equal(t.drafts.length,1,'draft survives lock refusal');
  t=await simulate({mode:'unknown'});
  assert.equal(t.postCalls,1,'unknown write results must NEVER be submitted twice');

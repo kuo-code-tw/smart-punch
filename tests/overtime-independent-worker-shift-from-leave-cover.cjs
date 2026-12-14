@@ -39,7 +39,7 @@ const nextStart=source.indexOf(' function advanceLeaveHandoff(draft,sourcePrefil
 const nextEnd=source.indexOf(' // Match the currently selected overtime TYPE',nextStart);
 assert(nextStart>=0&&nextEnd>nextStart,'production queue handoff helper exists');
 const nextHelper=source.slice(nextStart,nextEnd);
-async function submit({officialShift='早',selected=valid}={}){
+async function submit({officialShift='早',selected=valid,explicitIndependent=true}={}){
  const nodes=new Map(),node=id=>{if(!nodes.has(id))nodes.set(id,{value:'',textContent:'',disabled:false});return nodes.get(id);};
  const el={isConnected:true,open:true,querySelector:node};
  let writes=0,validated=0,resultDraft=null;
@@ -50,10 +50,11 @@ async function submit({officialShift='早',selected=valid}={}){
  const jumps=[];
  const ctx={Error,Promise,Date,Math,Number,String,Boolean,Object,JSON,
   console:{warn(){}},crypto:{randomUUID:()=> 'UNIQUE-INDEPENDENT'},
-  el,editingOriginal:false,prefill:{date,empId:'WORKER',workDate:date,coverDate:date,overtimeDate:date,forEmpId:'LEAVER',leaveHandoffId:'L-14',workdayShiftMismatch:true,expectedSplitRule:linked.expectedSplitRule},
+  el,editingOriginal:false,prefill:{date,empId:'WORKER',workDate:date,coverDate:date,overtimeDate:date,forEmpId:'LEAVER',leaveHandoffId:'L-14',workdayShiftMismatch:true,independentOvertime:explicitIndependent,expectedSplitRule:linked.expectedSplitRule},
   dateInput:node('#p79OtDate'),empSelect:node('#p79OtEmp'),kind:node('#p79OtKind'),select:node('#p79OtCode'),forSelect:node('#p79OtForEmp'),
+  calendarRange:null,planToday:()=>date,manualPlanDateIssue:()=>'',isElectionRule:api.isElectionRule,overtimeFilingRelation:api.overtimeFilingRelation,
   selectedRow:()=>selected,verifyPlannedReviewSelection:()=>{},
-  prepareSaveValidation:async request=>{validated++;assert.equal(request.leaveHandoffId,'');assert.equal(request.overtimeDate,date);
+  prepareSaveValidation:async request=>{validated++;assert.equal(request.leaveHandoffId,explicitIndependent?'':'L-14');assert.equal(request.overtimeDate,date);
    return{cloud:{revision:'rev',schedules:[{empId:'WORKER',schedule:{[date]:officialShift,__meta:{}}}]},
     rules:{rows:[selected],config:{}}};},
   independentShiftOvertimeIssue:api.independentShiftOvertimeIssue,chosenMatchesLeaveSplit:api.chosenMatchesLeaveSplit,
@@ -62,8 +63,8 @@ async function submit({officialShift='早',selected=valid}={}){
   report:row=>({category:row[0],code:row[1],declaredHours:row[2],convertedHours:row[3],
    normalStart:row[4],normalEnd:row[5],overtimeStart:row[6],overtimeEnd:row[7],position:row[8],typeName:row[9]}),
   validateLeaveLinkedOvertimeDate:()=>{},ruleAttendanceIssue:()=>null,
-  reportPair:(cat,emp,forEmp)=>{throw Error('Independently filed period must not call reportPair');},
-  people:[{empId:'WORKER'}],approvedDates:[],
+  reportPair:(cat,emp,forEmp)=>{assert.equal(explicitIndependent,false,'independently filed period must not call reportPair');return {forEmpId:forEmp,forName:'LEAVER'};},
+  people:[{empId:'WORKER'}],approvedDates:[date],
   auth:()=>({url:'test'}),sessionStorage:{
     getItem:key=>storage.get(key)||null,
     setItem:(key,value)=>{storage.set(key,value);if(key==='independent-overtime')resultDraft=JSON.parse(value);},
@@ -71,7 +72,8 @@ async function submit({officialShift='早',selected=valid}={}){
    },KEY:'independent-overtime',
   awaitOvertimeSaveConfirmation:task=>task,verifySavedReport:(draft,resp)=>assert.equal(draft.id,resp.id),
   closeConfirmedReportDialog:node=>{node.isConnected=false;node.open=false},
-  global:{p79OvertimeContext:{saveReport:async draft=>{writes++;assert.equal(draft.leaveHandoffId,'');assert.equal(draft.forEmpId,'');assert.equal(draft.overtimeDate,date);
+  global:{p79OvertimeContext:{saveReport:async draft=>{writes++;assert.equal(draft.leaveHandoffId,explicitIndependent?'':'L-14');assert.equal(draft.forEmpId,explicitIndependent?'':'LEAVER');assert.equal(draft.overtimeDate,date);
+   if(!explicitIndependent)throw Error('正式後端核對原代班時段不符');
    return{ok:true,directOvertimeSaved:true,id:draft.id,report:{id:draft.id,overtimeDate:date}};}},dispatchEvent:()=>{},
     p79OpenLeaveOvertimeHandoff:async autoContinue=>{
       assert.equal(el.open,false,'first confirmed filing closes before the second form opens');
@@ -101,6 +103,11 @@ async function submit({officialShift='早',selected=valid}={}){
  assert.deepEqual(result.jumps,[true],'confirmed first employee filing must launch second automatically');
  assert.equal(result.handoff.entries.length,2,'independent filing keeps original approved cover pending');
  assert.equal(result.handoff.entries[0].empId,'SECOND');
+ const linkedManual=await submit({explicitIndependent:false});
+ assert.equal(linkedManual.writes,1,'manual period reaches authoritative leave validation');
+ assert.equal(linkedManual.resultDraft.leaveHandoffId,'L-14','manual selection never silently clears original leave');
+ assert.equal(linkedManual.jumps.length,0,'rejected original leave remains pending');
+ assert.match(linkedManual.status,/正式後端核對原代班時段不符/);
  result=await submit({officialShift:'中'});
  assert.equal(result.jumps.length,0,'failed save must never advance to the second worker');
  assert.equal(result.writes,0,'mismatched current roster cannot POST');
@@ -109,11 +116,11 @@ async function submit({officialShift='早',selected=valid}={}){
  result=await submit({selected:other});
  assert.equal(result.writes,0,'24–04 is not an extension from an early shift');
  assert.match(result.status,/08-16/);
- assert(source.includes('const pair=independentFiling?{forEmpId:'),'automatic branch clears original leave person even though shown in the modal');
+ assert(source.includes("independentFiling?{forEmpId:'',forName:''}"),'explicit independent filing clears the original leave person');
  assert(source.includes("leaveHandoffId:independentFiling?'':"),'no leave handoff in preflight for unrelated chosen period');
  assert(source.includes("leaveHandoffId:validationRequest.leaveHandoffId"),'draft cannot reattach prior leave');
  assert(source.includes('chosenMatchesLeaveSplit(chosen,expected)'),'system automatically separates original cover from chosen actual period');
- assert(leave.includes('if(previous?.id&&String(previous.id)!==String(draft.id))'),'host refuses overwriting another same-day report');
+ assert(leave.includes('if(previous?.id&&String(previous.id)!==String(draft.id)&&!orphanId&&!appendSegment)'),'host refuses overwriting another same-day report without a verified append or orphan path');
  assert(leave.includes('P79Overtime.ruleAttendanceIssue'),'host validates actual punches and selected time');
  new vm.Script(source);
  console.log('PASS independently file 08–16/16–20 overtime without false night-cover attribution; live roster and punch guards maintained');

@@ -1,0 +1,14 @@
+'use strict';
+const fs=require('node:fs'),vm=require('node:vm'),assert=require('node:assert/strict');
+const source=fs.readFileSync('assets/port79-overtime-report.js','utf8'),root={};vm.runInNewContext(source,{window:root,Date,Intl,Map,Set});
+const api=root.P79Overtime,good=["延","延24-04",4,6.02,"16","24","24","04","after","平日延時加班"],own=["延","延16-20",4,6.02,"08","16","16","20","after","平日延時加班"],p={"leaveHandoffId":"L","expectedSplitRule":{"normalStart":"16","normalEnd":"24","overtimeStart":"24","overtimeEnd":"04","declaredHours":4}};
+assert.equal(api.overtimeFilingRelation(p,good,false).independent,false);
+assert.equal(api.overtimeFilingRelation(p,own,false).independent,false);
+assert.equal(api.overtimeFilingRelation(p,own,false).linkedPeriodDiffers,true);
+assert.equal(api.overtimeFilingRelation({...p,workdayShiftMismatch:true},own,true).independent,false);
+assert.equal(api.overtimeFilingRelation({...p,independentOvertime:true},own,false).independent,true);
+assert.equal(api.overtimeFilingRelation(p,own,false,true).independent,true);
+assert.equal(api.manualOvertimeRuleIndex([own,good],'平日延時加班',good),1);
+assert.equal(api.manualOvertimeRuleIndex([own],'平日延時加班',good),-1);
+assert.equal(api.manualOvertimeRuleIndex([[...good.slice(0,3),7,...good.slice(4)]],'平日延時加班',good),-1);
+console.log('PASS manual period selection preserves leave association, exact selection and formal conversion');

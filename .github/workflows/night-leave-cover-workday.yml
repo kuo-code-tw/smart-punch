@@ -48,6 +48,7 @@ jobs:
           node tests/overtime-leave-handoff-nextday-preplan.cjs
           node tests/overtime-leave-handoff-dual-date-form.cjs
           node tests/overtime-leave-handoff-save-guard.cjs
+          node tests/overtime-manual-relation-selection.cjs
           node tests/overtime-independent-worker-shift-from-leave-cover.cjs
           node tests/overtime-two-person-handoff-queue.cjs
           node tests/leave-handoff-independent-overtime-queue.cjs
