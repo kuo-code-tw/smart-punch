@@ -2022,6 +2022,7 @@ if(window.parent!==window&&new URLSearchParams(location.search).get('p79HomeOver
                     </div>
                 </div>
 
+                <p id="p79AttendanceStatsSyncStatus" role="status" aria-live="polite" class="text-xs text-slate-500"></p>
                 <div id="attendanceStatsSummary" class="rounded-2xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 px-4 py-3 text-sm font-semibold text-slate-700 dark:text-slate-200 shadow-sm"></div>
 
                 <div class="p79-stats-legend flex flex-wrap items-center gap-2 text-xs">
@@ -2031,9 +2032,9 @@ if(window.parent!==window&&new URLSearchParams(location.search).get('p79HomeOver
                 </div>
 
                 <div class="flex justify-end">
-                    <button id="p79AttendanceRosterToggle" type="button" aria-controls="p79AttendanceRosterDetails" aria-expanded="false" onclick="p79ToggleAttendanceRoster()" class="px-3 py-2 rounded-xl border border-indigo-200 bg-indigo-50 text-indigo-800 text-xs font-bold hover:bg-indigo-100">☷ 展開名單</button>
+                    <button id="p79AttendanceRosterToggle" type="button" aria-controls="p79AttendanceRosterDetails" aria-expanded="true" onclick="p79ToggleAttendanceRoster()" class="px-3 py-2 rounded-xl border border-indigo-200 bg-indigo-50 text-indigo-800 text-xs font-bold hover:bg-indigo-100">☷ 收合名單</button>
                 </div>
-                <div id="p79AttendanceRosterDetails" hidden>
+                <div id="p79AttendanceRosterDetails">
                 <div class="p79-stats-table-shell">
                     <div class="p79-stats-table-wrap overflow-auto rounded-2xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 shadow-sm">
                         <table id="attendanceStatsCompactTable" class="w-full border-collapse text-center">
@@ -6266,6 +6267,10 @@ const now = new Date();
 
         
         function getRequestedAttendanceCloudMonth() {
+            if (p79AttendanceStatsVisible()) {
+                const statsMonth = String(document.getElementById('attendanceStatsMonth')?.value || '').trim();
+                if (/^\d{4}-\d{2}$/.test(statsMonth)) return statsMonth;
+            }
             const selected = String(document.getElementById('filterMonthSelect')?.value || '').trim();
             if (/^\d{4}-\d{2}$/.test(selected)) return selected;
             const now = new Date();
@@ -10034,6 +10039,16 @@ async function loadAttendanceCoreSyncData(showMessage = false) {
                 showToast(tab==='stats'?'尚未開放「查看出勤統計」，請至人資權限勾選該項目':tab==='overtime'?'尚未開放「查看加班統計」，請至人資權限勾選該項目':'尚未開放此功能的查看權限，請核對人資細項權限', 'warning');
                 return;
             }
+            // The reference dashboard hides native panels with display:none!important.
+            // Leave it only after the existing per-tab authorization succeeds.
+            if (tab === 'stats') {
+                document.getElementById('viewAdmin')?.classList.remove('p79-ref-active');
+                document.body.dataset.p79WorkhoursActiveTab = 'stats';
+                window.P79OvertimeTabs?.syncTo?.('stats');
+            } else if (tab === 'overtime') {
+                document.body.dataset.p79WorkhoursActiveTab = 'overtime';
+                if (location.hash === '#stats') history.replaceState(history.state, '', location.pathname + location.search);
+            }
             applyAdminPermissionVisibility();
             try { if(!window.P79HomeOvertimeCountOnly)sessionStorage.setItem('aqc_admin_active_tab', tab); } catch (e) {}
             const tabs = ['records', 'live', 'overtime', 'leave', 'stats', 'employees', 'settings'];
@@ -10054,7 +10069,11 @@ async function loadAttendanceCoreSyncData(showMessage = false) {
             if (tab === 'live') renderAdminLiveTable();
             if (tab === 'overtime') renderOvertimeStats();
             if (tab === 'leave') { renderLeaveBalanceImportSummary(); initLeaveBalanceFilters(); initLeaveFilters(); renderAdminLeaveTable(); }
-            if (tab === 'stats') { initAttendanceStatsFilters(); renderAttendanceStatsTable(); }
+            if (tab === 'stats') {
+                initAttendanceStatsFilters();
+                renderAttendanceStatsTable(true);
+                void p79RefreshAttendanceStatsMonth();
+            }
             if (tab === 'employees') { initEmployeeFilters(); applyEmployeeListAccessUI(); renderAdminEmployeeTable(); }
             if (tab === 'settings') { applySysConfigUI(); renderDepartmentManager(); renderJobTitleManager(); }
         }
@@ -16564,7 +16583,7 @@ function p79OvertimePeriodLabel(report){
             }
             return live;
         }
-        function p79WorkhoursScopeAllowsEmployee(emp,principal=p79WorkhoursScopePrincipal()) {
+        function p79WorkhoursScopeAllowsEmployee(emp,principal=p79WorkhoursScopePrincipal(),action='overtime.view') {
             if(!emp||!String(emp.empId||'').trim()||String(emp.empId).trim().toUpperCase()==='ADMIN')return false;
             if(isCurrentViewerSuperAdmin())return true;
             if(sessionStorage.getItem('p79_workhours_permission')==='none')return false;
@@ -16572,7 +16591,7 @@ function p79OvertimePeriodLabel(report){
             if(role!=='admin')return false;
             if(!['view','manage'].includes(String(principal?.systemPermissions?.workhours||'').toLowerCase()))return false;
             const fine=principal.finePermissions?.workhours||{};
-            if(Object.prototype.hasOwnProperty.call(fine,'overtime.view')&&fine['overtime.view']!==true)return false;
+            if(Object.prototype.hasOwnProperty.call(fine,action)&&fine[action]!==true)return false;
             const scope=String(principal.dataScope?.workhours||'department').toLowerCase();
             const viewerId=String(principal.empId||'').trim().toUpperCase();
             const title=String(emp.jobTitle||emp['職稱']||emp['職務']||emp.title||emp.position||emp.deptDetail||emp.role||'').trim().normalize('NFKC').toUpperCase();
@@ -16588,12 +16607,12 @@ function p79OvertimePeriodLabel(report){
         }
         // Only 主任以上職稱 are excluded from overtime management by policy.
         // 領班 remains eligible even if their account also has adminRole='admin'.
-        function p79WorkhoursEligibleEmployees() {
+        function p79WorkhoursEligibleEmployees(action='overtime.view') {
             const supervisorTitle = /主任|副主任|課長|副課長|襄理|副理|經理|協理|處長|副處長|部長|副部長|總監|副總|總經理|董事長|執行長|廠長|副廠長/;
             const principal=p79WorkhoursScopePrincipal();
             return employees.filter(emp =>
                 !supervisorTitle.test(String(emp.jobTitle||emp['職稱']||emp['職務']||emp.title||emp.position||emp.deptDetail||emp.role||'').normalize('NFKC').replace(/\s+/g,''))&&
-                p79WorkhoursScopeAllowsEmployee(emp,principal)
+                p79WorkhoursScopeAllowsEmployee(emp,principal,action)
             );
         }
 
@@ -16606,7 +16625,7 @@ function p79OvertimePeriodLabel(report){
             if (!monthEl.value) monthEl.value = getCurrentYearMonthValue();
 
             const visibleEmployees = sortEmployeesById(
-                p79WorkhoursEligibleEmployees()
+                p79WorkhoursEligibleEmployees('attendance.view').filter(emp=>!window.p79OrgScope||window.p79OrgScope.matches(emp))
             );
             const fillOptions = (element, allLabel, items, valueGetter, labelGetter) => {
                 const current = element.value || 'ALL';
@@ -16651,10 +16670,63 @@ function p79OvertimePeriodLabel(report){
             );
         }
 
+        function p79AttendanceStatsVisible() {
+            const panel = document.getElementById('adminContentStats');
+            return !!panel && !panel.classList.contains('hidden') &&
+                !document.getElementById('viewAdmin')?.classList.contains('p79-ref-active');
+        }
+
+        let p79AttendanceStatsFlight = null;
+        async function p79RefreshAttendanceStatsMonth() {
+            if (!p79AttendanceStatsVisible() || !canOpenAdminTab('stats')) return false;
+            const month = document.getElementById('attendanceStatsMonth')?.value || getCurrentYearMonthValue();
+            if (!/^\d{4}-\d{2}$/.test(month)) return false;
+            const token = currentPort79SsoToken();
+            const status = document.getElementById('p79AttendanceStatsSyncStatus');
+            if (!token) {
+                if (status) status.textContent = '尚未確認登入，無法讀取雲端考勤。';
+                return false;
+            }
+            const current = () => token === currentPort79SsoToken() &&
+                canOpenAdminTab('stats') && p79AttendanceStatsVisible() &&
+                document.getElementById('attendanceStatsMonth')?.value === month;
+            if (p79AttendanceStatsFlight) {
+                if (p79AttendanceStatsFlight.month === month && p79AttendanceStatsFlight.token === token)
+                    return p79AttendanceStatsFlight.promise;
+                await p79AttendanceStatsFlight.promise.catch(() => false);
+                return current() ? p79RefreshAttendanceStatsMonth() : false;
+            }
+            if (status) status.textContent = month + ' 正在讀取雲端考勤…';
+            const flight = {month, token, promise:null};
+            p79AttendanceStatsFlight = flight;
+            flight.promise = (async () => {
+                try {
+                    await preloadAttendanceEmployeeMaster(false, false);
+                    if (!current()) return false;
+                    const ok = await loadAttendanceMonthFromCloud(month, false);
+                    if (!current()) return false;
+                    initAttendanceStatsFilters();
+                    renderAttendanceStatsTable(true);
+                    if (status) status.textContent = ok
+                        ? month + ' 考勤讀取流程已完成（空回應時保留原有資料）。'
+                        : month + ' 雲端考勤讀取未完成，畫面可能仍為原有資料。';
+                    return ok;
+                } catch (error) {
+                    console.warn('出勤天數統計讀取失敗', error);
+                    if (current() && status) status.textContent = '雲端考勤讀取失敗，已保留原有資料。';
+                    return false;
+                } finally {
+                    if (p79AttendanceStatsFlight === flight) p79AttendanceStatsFlight = null;
+                }
+            })();
+            return flight.promise;
+        }
+
         function onAttendanceStatsMonthChange() {
             resetFilterControls(['attendanceStatsDept', 'attendanceStatsJobTitle', 'attendanceStatsEmployee']);
             initAttendanceStatsFilters();
-            renderAttendanceStatsTable();
+            renderAttendanceStatsTable(true);
+            void p79RefreshAttendanceStatsMonth();
         }
 
         function onAttendanceStatsDeptChange() {
@@ -16682,7 +16754,8 @@ function p79OvertimePeriodLabel(report){
                 if (element) element.value = 'ALL';
             });
             initAttendanceStatsFilters();
-            renderAttendanceStatsTable();
+            renderAttendanceStatsTable(true);
+            void p79RefreshAttendanceStatsMonth();
         }
 
         function normalizeAttendanceStatsAttNo(value) {
@@ -16760,7 +16833,7 @@ window.p79AttendanceRoleOrderDefault=['領班','AQC','ARMG','F/L','指揮手'];
                     }
                 });
             }
-            const available=[...new Set(p79WorkhoursEligibleEmployees().map(e=>String(e.jobTitle||e.deptDetail||'未設定').trim()).filter(Boolean))];
+            const available=[...new Set(p79WorkhoursEligibleEmployees('attendance.view').filter(emp=>!window.p79OrgScope||window.p79OrgScope.matches(emp)).map(e=>String(e.jobTitle||e.deptDetail||'未設定').trim()).filter(Boolean))];
             const stored=window.p79GetAttendanceRoleOrder();
             dialog._roles=[...stored.filter(x=>available.includes(x)),...available.filter(x=>!stored.includes(x)).sort((a,b)=>a.localeCompare(b,'zh-Hant'))];
             dialog._render=function(){
@@ -16785,7 +16858,7 @@ window.p79AttendanceRoleOrderDefault=['領班','AQC','ARMG','F/L','指揮手'];
             const summary = document.getElementById('attendanceStatsSummary');
             const monthEl = document.getElementById('attendanceStatsMonth');
             const pagination = document.getElementById('attendanceStatsPagination');
-            if (!head || !body || !summary || !monthEl) return;
+            if (!head || !body || !summary || !monthEl || !p79AttendanceStatsVisible() || !canOpenAdminTab('stats')) return;
 
             initAttendanceStatsFilters();
             const monthValue = monthEl.value || getCurrentYearMonthValue();
@@ -16803,10 +16876,6 @@ window.p79AttendanceRoleOrderDefault=['領班','AQC','ARMG','F/L','指揮手'];
             if (!window.p79AttendanceStatsState) {
                 window.p79AttendanceStatsState = { page: 1, pageSize: 24, filterKey: '' };
             }
-            if (!window.p79AttendanceStatsCache) {
-                window.p79AttendanceStatsCache = { key: '', allRows: [] };
-            }
-
             const p79RoleOrder = window.p79GetAttendanceRoleOrder();
             const p79RoleRank = emp => {
                 const role = String(emp.jobTitle || emp.deptDetail || '未設定').trim().toUpperCase().replace(/\s+/g,'');
@@ -16814,30 +16883,16 @@ window.p79AttendanceRoleOrderDefault=['領班','AQC','ARMG','F/L','指揮手'];
                 const index = p79RoleOrder.findIndex(value => value.toUpperCase() === normalized);
                 return index < 0 ? p79RoleOrder.length : index;
             };
-            const baseEmployees = sortEmployeesById(p79WorkhoursEligibleEmployees())
+            const baseEmployees = sortEmployeesById(p79WorkhoursEligibleEmployees('attendance.view').filter(emp=>!window.p79OrgScope||window.p79OrgScope.matches(emp)))
                 .sort((a,b) => p79RoleRank(a) - p79RoleRank(b));
-            const cacheKey = [year, month, records.length, employees.length, baseEmployees.length].join('|');
-
-            if (window.p79AttendanceStatsCache.key !== cacheKey) {
-                const allRowMap = new Map(baseEmployees.map(emp => [String(emp.empId || ''), { emp, days: new Set(), totalDays: 0 }]));
-                const visibleRecords = records.filter(canCurrentAdminViewDataRow);
-                buildDailyAttendanceRows(visibleRecords).forEach(session => {
-                    const dateMatch = String(session.accountingDateKey || session.dateKey || '').match(/^(\d{4})[\/-](\d{2})[\/-](\d{2})$/);
-                    if (!dateMatch || Number(dateMatch[1]) !== year || Number(dateMatch[2]) !== month) return;
-                    const emp = findEmployeeForAttendanceIdentity(session, baseEmployees);
-                    if (!emp) return;
-                    const row = allRowMap.get(String(emp.empId || ''));
-                    if (!row) return;
-                    row.days.add(Number(dateMatch[3]));
-                });
-                const allRows = baseEmployees.map(emp => {
-                    const row = allRowMap.get(String(emp.empId || '')) || { days: new Set() };
-                    return { emp, days: row.days, totalDays: row.days.size };
-                });
-                window.p79AttendanceStatsCache = { key: cacheKey, allRows };
-            }
-
-            const filteredRows = window.p79AttendanceStatsCache.allRows.filter(row =>
+            // Use the same attendance-day builder as Excel, not a row-count cache.
+            // A corrected punch can change the date without changing record count.
+            const attendanceDays = buildAttendanceDayMapByShift(baseEmployees, year, month);
+            const allRows = baseEmployees.map(emp => {
+                const days = attendanceDays.get(String(emp.empId || '')) || new Set();
+                return { emp, days, totalDays: days.size };
+            });
+            const filteredRows = allRows.filter(row =>
                 (selectedDept === 'ALL' || String(row.emp.dept || '一般') === selectedDept) &&
                 (selectedJob === 'ALL' || String(row.emp.jobTitle || row.emp.deptDetail || '未設定') === selectedJob) &&
                 (selectedEmployee === 'ALL' || String(row.emp.empId || '') === selectedEmployee)
@@ -16945,7 +17000,7 @@ window.p79AttendanceRoleOrderDefault=['領班','AQC','ARMG','F/L','指揮手'];
 
         async function exportAttendanceStatsExcel() {
           await window.p79EnsureXlsx();
-            if (!requireAdminAction('attendanceExport', '匯出出勤天數統計')) return;
+            if (!canOpenAdminTab('stats') || !requireAdminAction('attendanceExport', '匯出出勤天數統計')) return;
             if (!ensureExcelLibrary()) return;
             initAttendanceStatsFilters();
 
@@ -16962,7 +17017,7 @@ window.p79AttendanceRoleOrderDefault=['領班','AQC','ARMG','F/L','指揮手'];
             const selectedJob = document.getElementById('attendanceStatsJobTitle')?.value || 'ALL';
             const selectedEmployee = document.getElementById('attendanceStatsEmployee')?.value || 'ALL';
 
-            let visibleEmployees = p79WorkhoursEligibleEmployees();
+            let visibleEmployees = p79WorkhoursEligibleEmployees('attendance.view').filter(emp=>!window.p79OrgScope||window.p79OrgScope.matches(emp));
             visibleEmployees = sortEmployeesById(visibleEmployees.filter(emp =>
                 (selectedDept === 'ALL' || String(emp.dept || '一般') === selectedDept) &&
                 (selectedJob === 'ALL' || String(emp.jobTitle || emp.deptDetail || '未設定') === selectedJob) &&
@@ -16973,6 +17028,10 @@ window.p79AttendanceRoleOrderDefault=['領班','AQC','ARMG','F/L','指揮手'];
                 return;
             }
 
+            if (p79AttendanceStatsFlight) {
+                await p79AttendanceStatsFlight.promise;
+                if (document.getElementById('attendanceStatsMonth')?.value !== monthValue || !canOpenAdminTab('stats')) return;
+            }
             const attendanceDays = buildAttendanceDayMapByShift(visibleEmployees, year, month);
 
             const dayHeaders = Array.from({ length: 31 }, (_, index) => index + 1);
@@ -18607,7 +18666,8 @@ function p79ShowWorkHoursImmediately(){
     }
     document.getElementById('adminContentOvertime')?.classList.toggle('hidden',wanted!=='overtime');
     document.getElementById('adminContentStats')?.classList.toggle('hidden',wanted!=='stats');
-    if(document.body.dataset.p79WorkhoursActiveTab!==wanted){
+    if(document.body.dataset.p79WorkhoursActiveTab!==wanted||
+       (wanted==='stats'&&admin?.classList.contains('p79-ref-active'))){
       document.body.dataset.p79WorkhoursActiveTab=wanted;
       if(typeof window.switchAdminTab==='function')window.switchAdminTab(wanted);
     }
@@ -19795,7 +19855,7 @@ window.addEventListener('focus',p79RefreshVisibleOvertimeEvidence);
 <script src="../assets/port79-management-workspace.js?v=20261115-shared-user-activity-v3&sidebar=20261130-settings-role-v1"></script>
 <!-- User-approved work-hours dashboard: private to this page; original controller stays intact. -->
 <link rel="stylesheet" href="../assets/port79-workhours-reference-dashboard.css?v=20261123-reference-home-tabs-v3&listFilters=20261126-inline-v4">
-<script defer src="../assets/port79-workhours-reference-dashboard.js?v=20261123-reference-home-tabs-v3&reuse=20261117-local-first-v3&refresh=20261118-stable-v1&columns=20261118-no-id-v1&kpis=20261118-ops-v1&query=20261125-official-retry-v1&overviewLocal=20261125-v1&listFilters=20261126-inline-v4&personfilter=20261127-v1&monthRollover=20261201-v1&menuOrder=20261208-v1&homeListOnly=20261209-v3"></script>
+<script defer src="../assets/port79-workhours-reference-dashboard.js?v=20261123-reference-home-tabs-v3&reuse=20261117-local-first-v3&refresh=20261118-stable-v1&columns=20261118-no-id-v1&kpis=20261118-ops-v1&query=20261125-official-retry-v1&overviewLocal=20261125-v1&listFilters=20261126-inline-v4&personfilter=20261127-v1&monthRollover=20261201-v1&menuOrder=20261208-v1&homeListOnly=20261209-v3&attendanceStatsRoute=20261214-v1"></script>
 <script>window.Port79OrgContext.configure({system:'workhours',container:()=>document.getElementById('viewAdmin'),people:()=>employees,catalogRequest:()=>({gasUrl:getActiveGasUrl(),token:currentPort79SsoToken()}),render:()=>{if(typeof p79RenderOnlyVisibleAttendanceView==='function')p79RenderOnlyVisibleAttendanceView();}});</script>
 <script>window.p79WorkhoursRosterForVisibility=()=>typeof employees==='undefined'||!Array.isArray(employees)?[]:employees;</script>
 <!-- PORT79 approved overtime workspace: visual-only tabs; original records and handlers retained. -->
