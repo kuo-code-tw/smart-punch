@@ -10383,19 +10383,15 @@ async function p79SaveScheduleOvertimeDraft(draft){
       if(selectedRoles.some(p79ScheduleTitleHidden))return alert('所選職稱已隱藏，請重新選擇');
       const selectedEmployees=window.P79ScheduleTransferRoles.filter(employees,selectedRoles).filter(emp=>!p79ScheduleTitleHidden(window.P79ScheduleTransferRoles.role(emp)));
       if(!selectedEmployees.length)return alert('已勾選的職稱目前沒有人員');
-      const {sortedEmps,exportHeaders,exportRows,exportTyphoonNotes,groupWarning}=p79BuildOfficialScheduleExport(yearMonth,selectedEmployees,showOvertime);
+      const {sortedEmps,exportHeaders,exportRows,groupWarning}=p79BuildOfficialScheduleExport(yearMonth,selectedEmployees,showOvertime);
 
       const ws = XLSX.utils.json_to_sheet(exportRows, {
         header: exportHeaders,
         skipHeader: false
       });
 
-      for(const note of exportTyphoonNotes){
-        const address=XLSX.utils.encode_cell({r:note.row,c:note.col});
-        if(ws[address]){
-          ws[address].c=[{a:'排班系統',t:note.text}];
-        }
-      }
+      // Export a clean roster: never attach Excel cell notes/comments.
+      // The on-screen details and separate overtime worksheets remain unchanged.
       // 固定欄寬，避免打開 試算表 時左側資料看起來像不見。
       ws['!cols'] = [
         { wch: 16 }, // 工號

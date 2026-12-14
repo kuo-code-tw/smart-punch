@@ -23408,10 +23408,8 @@ function p79EmployeeDateEligible(emp,date) {
                 if(!requireAdminAction('attendanceExport','匯出考勤')||!p79RequireScheduleExport())return;
                 const scheduleSheet=XLSX.utils.json_to_sheet(report.rows,{header:report.headers,skipHeader:false});
                 scheduleSheet['!cols']=[16,12,12,10,14,...Array(report.headers.length-5).fill(6)].map(wch=>({wch}));
-                for(const note of report.notes){
-                    const address=XLSX.utils.encode_cell({r:note.row,c:note.col});
-                    if(scheduleSheet[address])scheduleSheet[address].c=[{a:'排班系統',t:note.text}];
-                }
+                // Keep the exported roster free of Excel notes/comments.
+                // The official cell values and other workbook sheets remain unchanged.
                 XLSX.utils.book_append_sheet(workbook,scheduleSheet,exportMonth+'職稱班表');
                 rosterGroupWarning=String(report.groupWarning||'');
                 if(rosterGroupWarning){
