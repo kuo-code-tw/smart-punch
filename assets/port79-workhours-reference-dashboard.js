@@ -501,6 +501,12 @@
  // separate destination that must be reached via an extra back button.
  function showReference(){
   const view=id('viewAdmin');if(!view||!id('p79WorkhoursReference'))return false;
+  // An explicit return to the overview exits the attendance deep link.
+  if(location.hash==='#stats'){
+   history.replaceState(history.state,'',location.pathname+location.search);
+   if(typeof window.canOpenAdminTab==='function'&&window.canOpenAdminTab('overtime'))
+    window.switchAdminTab?.('overtime');
+  }
   view.classList.add('p79-ref-active');
   const back=id('prReturn');if(back)back.hidden=true;
   refresh();return true;
@@ -544,7 +550,13 @@
    if(filter==='prJob')id('prPerson').value='ALL';
    state.page=1;refresh()
   });
-  showReference();window.P79OvertimeTabs?.syncTo?.('home');
+  // The asynchronous template must never override an authorized stats choice.
+  const statsSelected=location.hash==='#stats'&&
+   typeof window.canOpenAdminTab==='function'&&window.canOpenAdminTab('stats');
+  if(statsSelected){
+   id('viewAdmin')?.classList.remove('p79-ref-active');
+   window.P79OvertimeTabs?.syncTo?.('stats');
+  }else{showReference();window.P79OvertimeTabs?.syncTo?.('home');}
   lastAutoSignature=autoSignature();
  }
  function init(){
