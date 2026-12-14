@@ -162,7 +162,13 @@
    }else{v[4]='';v[5]='';v[8]='full';}
    const label=code.match(/(\d{2}(?::\d{2})?)-(\d{2}(?::\d{2})?)$/);
    if(v[0]!=='延'&&(hour(label[1])%1440!==hour(v[6])%1440||hour(label[2])%1440!==hour(v[7])%1440))throw Error(code+' 代碼時段與加班時段不一致');
-   if(v[0]==='延'&&v[8]==='before'&&(hour(label[1])%1440!==hour(v[6])%1440||hour(label[2])%1440!==hour(v[5])%1440))throw Error(code+' 班前加班代碼須包含完整出勤時段');
+   // Accept overtime-only codes and legacy full-attendance codes without changing saved identities.
+   if(v[0]==='延'&&v[8]==='before'){
+    const startMatches=hour(label[1])%1440===hour(v[6])%1440;
+    const endMatches=hour(label[2])%1440===hour(v[7])%1440||
+      hour(label[2])%1440===hour(v[5])%1440;
+    if(!startMatches||!endMatches)throw Error(code+' 班前加班代碼須符合加班時段或完整出勤時段');
+   }
    // Retain the original legacy label INSIDE the cloud rule record.
    // The display is unified by ruleType(), not by overwriting history.
    if(v.length===10&&(!v[9]||isBuiltinType(v[9])&&
@@ -1306,6 +1312,7 @@
   }).join('');
   return '<p>加班類型、出勤時段、實際與換算時數，均以本管理表儲存到雲端的設定為準。刪除的類型或時段不供新增、推薦或重新申報；缺少設定時顯示待設定，不自動補回。</p>'+
    '<p>正常班與加班分開計算。晚班請假分由兩人支援時：中班出勤 16:00–翌日04:00，其中 16:00–24:00 為正常班、24:00–04:00 為加班；早班出勤翌日04:00–16:00，其中 08:00–16:00 為正常班、04:00–08:00 為加班。兩段加班歸屬原晚班請假日，實際出勤及打卡日期各自保留；只有管理表存在符合時段時才提供申報。</p>'+
+   '<p>平日延時加班代碼可直接填加班時段（例如延20-24、延04-08）；既有完整出勤代碼（例如延20-08、延04-16）仍可使用。正常班、加班及班前／班後以各獨立欄位核對，不改動舊申報。</p>'+
    '<p>預排可先申報已設定時數，實際出勤須待正式打卡核對。代班安排只記錄支援關係，不會自行產生「代」加班。舊正式申報保留原始資料供核對，刪除選項不會刪除既有工時。</p>'+
    '<p>以下依目前表格內容顯示；編輯後須按「儲存加班類型與出勤時段」才生效。</p><table style="width:100%;border-collapse:collapse"><thead><tr><th>加班類型</th><th>正常班</th><th>加班時段</th><th>實際時數</th><th>換算時數</th></tr></thead><tbody>'+lines+'</tbody></table>';
  }
