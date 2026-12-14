@@ -18843,7 +18843,11 @@ async function p79SaveWorkOvertimeDraft(draft,batch=null,lockRetry=0){
    draft.manualReviewCoverage!==true||!draft.plannedReview||!draft.preventReplace))
   throw Error('正式 GAS 尚未支援調班與加班同步，原申報保留');
  const existingReport=existingMeta.overtimeReport;
- if(draft.bulkNewReport===true&&(existingReport?.id||existingMeta.overtimeReports?.some(r=>r?.id)||existingMeta.forEmpId||existingMeta.coverAssignmentId||
+ const appendSegment=!!(cloud.capabilities?.sameDaySegmentsV1===true&&existingReport?.id&&draft.id&&
+  String(existingReport.id)!==String(draft.id)&&!draft.preventReplace&&!draft.manualPlan&&!draft.editPlannedOnly&&
+  !draft.plannedReview&&!draft.adjustedRosterShift&&!draft.mixedRestExtension&&!existingMeta.overtimeExcluded&&
+  !existingReport.mixedOvertimeExtensionId);
+ if(draft.bulkNewReport===true&&!appendSegment&&(existingReport?.id||existingMeta.overtimeReports?.some(r=>r?.id)||existingMeta.forEmpId||existingMeta.coverAssignmentId||
    (cloud.leaveCoverAssignments||[]).some(c=>draft.date>=c.startDate&&draft.date<=c.endDate&&
     (String(c.leaveEmpId||'').trim().toUpperCase()===employeeId||(c.workerIds||[]).some(id=>String(id).trim().toUpperCase()===employeeId)))))
   throw Error('正式班表已有申報或請假代班連結，未新增');
@@ -18868,7 +18872,7 @@ async function p79SaveWorkOvertimeDraft(draft,batch=null,lockRetry=0){
  const independentAdjusted=draft.adjustedIndependentReview===true;
  if(independentAdjusted&&(cloud?.capabilities?.adjustedOvertimeReviewV1!==true||!draft.plannedReview||!draft.preventReplace||!draft.sourceLeaveHandoffId||!draft.sourceForEmpId||draft.leaveHandoffId||draft.forEmpId||draft.coverDate!==draft.date||overtimeDate!==draft.date||existingReport?.planned!==true||String(existingReport?.leaveId||'')!==draft.sourceLeaveHandoffId||String(existingMeta.forEmpId||existingReport?.forEmpId||'').trim().toUpperCase()!==String(draft.sourceForEmpId).trim().toUpperCase()))throw Error('原代班關聯已變更或正式 GAS 尚未支援調班改為本人加班，未送出');
  const orphanId=cloud.capabilities?.deletedLeaveOrphanPlanV1===true&&String(cloud.empId||'').trim().toUpperCase()===employeeId&&String(cloud.date||'')===String(draft.date)&&!!cloud.revision&&!draft.preventReplace&&!draft.editPlannedOnly&&!draft.plannedReview&&existingReport?.planned===true&&existingReport?.id&&String(existingReport.id)!==String(draft.id)&&String(cloud.orphanPlannedReportId||'')===String(existingReport.id)?String(existingReport.id):'';
- if(existingReport?.id&&String(existingReport.id)!==String(draft.id)&&!orphanId&&!splitAppendCandidate){
+ if(existingReport?.id&&String(existingReport.id)!==String(draft.id)&&!orphanId&&!splitAppendCandidate&&!appendSegment){
   if(existingReport.planned===true&&existingReport.leaveId&&cloud.capabilities?.deletedLeaveOrphanPlanV1!==true)throw Error('此人當日有請假代班預排；正式後端尚未支援已刪請假核對，未覆蓋原紀錄。');
   if(existingReport.planned===true)throw Error('此人當日有未解除的加班預排，原紀錄仍有效或無法確認已失效，請核對原紀錄，避免覆蓋。');
   throw Error('此人當日已有申報或預排，請開啟原紀錄處理，避免覆蓋。');
@@ -18964,7 +18968,7 @@ async function p79SaveWorkOvertimeDraft(draft,batch=null,lockRetry=0){
    String(existingReport.attendanceInId)===String(pairs[0].row.clockIn.id)&&
    String(existingReport.attendanceOutId)===String(pairs[0].row.clockOut.id)&&
    segments.some(part=>matchesSegment(existingReport,part))&&segments.some(part=>matchesSegment(draft.rule,part)));
- if(splitAppendCandidate&&!appendSpecial&&!orphanId)throw Error('此人當日已有申報，請核對既有紀錄及特殊日分段。');
+ if(splitAppendCandidate&&!appendSpecial&&!orphanId&&!appendSegment)throw Error('此人當日已有申報，請核對既有紀錄及特殊日分段。');
  if(draft.preventReplace&&(!previous||String(previous.id)!==String(draft.id)))throw Error('原申報已變更或不存在，停止修改以免建立重複申報');
  // Persist special-day and leave-cover reasons in the official report
  // so accountants can recognize them even on a different browser/account.
@@ -18975,7 +18979,7 @@ async function p79SaveWorkOvertimeDraft(draft,batch=null,lockRetry=0){
  const originalNote=String(draft.note||'').trim(),reasonNote=reason?.exempt?reason.label:'';
  const finalNote=reasonNote&&!originalNote.includes(reasonNote)
    ?[reasonNote,originalNote].filter(Boolean).join('／'):originalNote;
- const body={action:'saveOvertimeReportDirect',token,gcToken:token,id:draft.id,empId:draft.empId,date:draft.date,workDate:draft.date,overtimeDate,category:draft.rule.category,code:draft.rule.code,typeName:draft.rule.typeName,forEmpId:draft.forEmpId||'',leaveHandoffId:draft.leaveHandoffId||'',note:finalNote,coverDate:draft.coverDate||draft.date,expectedRevision:cloud.revision,replaceReportId:orphanId||appendSpecial?'':previous?.id||'',orphanPlannedReportId:orphanId,planned,editPlannedOnly:draft.editPlannedOnly===true,manualReviewCoverage:draft.manualReviewCoverage===true,...(draft.manualAdjustedPeriod===true?{manualAdjustedPeriod:true}:{}),...(draft.adjustedRosterShift?{adjustedRosterShift:draft.adjustedRosterShift}:{}),attendanceInId:planned?'':pairs[0]?.row.clockIn.id||'',attendanceOutId:planned?'':pairs[0]?.row.clockOut.id||'',...(independentAdjusted?{adjustedIndependentReview:true,sourceLeaveHandoffId:draft.sourceLeaveHandoffId,sourceForEmpId:draft.sourceForEmpId}:{})};
+ const body={action:'saveOvertimeReportDirect',token,gcToken:token,id:draft.id,empId:draft.empId,date:draft.date,workDate:draft.date,overtimeDate,category:draft.rule.category,code:draft.rule.code,typeName:draft.rule.typeName,forEmpId:draft.forEmpId||'',leaveHandoffId:draft.leaveHandoffId||'',note:finalNote,coverDate:draft.coverDate||draft.date,expectedRevision:cloud.revision,replaceReportId:appendSegment||orphanId||appendSpecial?'':previous?.id||'',orphanPlannedReportId:orphanId,planned,editPlannedOnly:draft.editPlannedOnly===true,manualReviewCoverage:draft.manualReviewCoverage===true,...(draft.manualAdjustedPeriod===true?{manualAdjustedPeriod:true}:{}),...(draft.adjustedRosterShift?{adjustedRosterShift:draft.adjustedRosterShift}:{}),attendanceInId:planned?'':pairs[0]?.row.clockIn.id||'',attendanceOutId:planned?'':pairs[0]?.row.clockOut.id||'',...(independentAdjusted?{adjustedIndependentReview:true,sourceLeaveHandoffId:draft.sourceLeaveHandoffId,sourceForEmpId:draft.sourceForEmpId}:{})};
  const ctl=new AbortController(),timer=setTimeout(()=>ctl.abort(),draft.directRow?30000:45000);
  try{
   p79AssertDirectReportActive(draft.directOperation);
@@ -19002,7 +19006,8 @@ async function p79SaveWorkOvertimeDraft(draft,batch=null,lockRetry=0){
    const fresh=draft.otChannel?.readback||await read('getOvertimeReportContext','正式申報讀回');
    if(currentPort79SsoToken()!==token||!p79CanReportOvertime()||getActiveGasUrl()!==url)throw Error('登入或資料來源已變更，未確認寫入結果');
    const readbackRoster=fresh.schedules?.find(row=>String(row.empId).trim().toUpperCase()===employeeId)?.schedule||{};
-   const saved=readbackRoster.__meta?.[draft.date]?.overtimeReport;
+   const readDay=readbackRoster.__meta?.[draft.date];
+   const saved=[readDay?.overtimeReport,...(readDay?.overtimeReports||[])].find(r=>r?.id===draft.id);
    if(draft.adjustedRosterShift&&(readbackRoster[draft.date]!==draft.adjustedRosterShift.to||
       saved?.adjustedRosterShift?.from!==draft.adjustedRosterShift.from||saved?.adjustedRosterShift?.to!==draft.adjustedRosterShift.to))
     throw Error('連線中斷後尚未確認正式班別同步，勿重複送出');
@@ -19058,7 +19063,7 @@ async function p79SaveWorkOvertimeDraft(draft,batch=null,lockRetry=0){
   if(savedRow){
    savedRow.schedule.__meta=savedRow.schedule.__meta||{};
    const savedDay=savedRow.schedule.__meta[draft.date]||{};
-   savedRow.schedule.__meta[draft.date]=appendSpecial?
+   savedRow.schedule.__meta[draft.date]=appendSegment||appendSpecial?
     {...savedDay,overtimeReports:[...(savedDay.overtimeReports||[]).filter(r=>r.id!==result.report.id),result.report]}:
     {...savedDay,overtimeReport:result.report,forEmpId:draft.forEmpId||''};
    if(draft.adjustedRosterShift){
