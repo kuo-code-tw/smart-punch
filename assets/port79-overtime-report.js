@@ -219,10 +219,30 @@
     String(r.forEmpId||(r===meta.overtimeReport?meta.forEmpId:'')||'').trim().toUpperCase()===String(draft.forEmpId).trim().toUpperCase()&&
     String(r.note||'').trim()===String(draft.note||'').trim()&&
     String(r.typeName||'')===String(draft.rule.typeName||'')&&r.attendanceInId&&r.attendanceOutId);
-  if(same.length!==1||rows.filter(r=>r.id===same[0].id).length!==1)return null;
+  if(same.length!==1||rows.filter(r=>r.id===same[0].id).length!==1||same[0].revoked||same[0].deleted)return null;
   const r=same[0];
   try{
-    verifySavedReport({...draft,id:r.id},{report:r});
+    // Old before-shift codes encode the full attendance interval (04-16);
+    // new codes encode only the overtime (04-08). Recognize only these two
+    // legal spellings of the same rule, not arbitrary different codes.
+    const minute=value=>{
+      const m=String(value??'').match(/^(\d{2})(?::(\d{2}))?$/);
+      if(!m||Number(m[1])>24||Number(m[2]||0)>59||(m[1]==='24'&&Number(m[2]||0)!==0))return NaN;
+      return Number(m[1])*60+Number(m[2]||0);
+    };
+    const codeWindow=code=>{
+      const m=String(code||'').match(/^延(\d{2}(?::\d{2})?)-(\d{2}(?::\d{2})?)$/);
+      return m?[minute(m[1]),minute(m[2])]:null;
+    };
+    if(r.code!==draft.rule.code){
+      const a=codeWindow(r.code),b=codeWindow(draft.rule.code),start=minute(draft.rule.overtimeStart),
+        end=minute(draft.rule.overtimeEnd),normalEnd=minute(draft.rule.normalEnd);
+      if(!a||!b||!Number.isFinite(start)||!Number.isFinite(end)||!Number.isFinite(normalEnd)||end===normalEnd||
+         a[0]!==start||b[0]!==start||!((a[1]===end&&b[1]===normalEnd)||(a[1]===normalEnd&&b[1]===end)))return null;
+    }
+    // Keep the saved identity; still compare category, both actual periods,
+    // position, declared and converted hours with the original strict receipt check.
+    verifySavedReport({...draft,id:r.id,rule:{...draft.rule,code:r.code}},{report:r});
     const pairs=reportAttendancePairs(cloud.records,draft.empId,draft.date,draft.rule);
     if(pairs.length!==1||String(pairs[0].row.clockIn.id)!==String(r.attendanceInId)||String(pairs[0].row.clockOut.id)!==String(r.attendanceOutId))return null;
     const rule=[draft.rule.category,draft.rule.code,draft.rule.declaredHours,draft.rule.convertedHours??'',draft.rule.normalStart||'',draft.rule.normalEnd||'',draft.rule.overtimeStart,draft.rule.overtimeEnd,draft.rule.position,draft.rule.typeName||''];
@@ -2922,7 +2942,10 @@
        let result,confirmedIndependent=false;
        const recovered=actualLinked?global.P79Overtime?.findConfirmedCrossDateReport?.(draft,validation.cloud):null;
        if(recovered){
+        // This is a read-only confirmation: preserve the original stored code
+        // and ID in the receipt; never post a second report or rewrite history.
         draft.id=recovered.id;
+        draft.rule={...draft.rule,code:recovered.code};
         result={ok:true,directOvertimeSaved:true,id:recovered.id,report:recovered,cloudReadbackConfirmed:true,recoveredExisting:true};
        }
        for(let attempt=0;!recovered&&attempt<5;attempt++){
