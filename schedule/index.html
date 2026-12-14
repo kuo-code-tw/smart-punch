@@ -6737,6 +6737,72 @@ document.documentElement.dataset.p79SchedulePage=new URLSearchParams(location.se
       return '';
     }
 
+    // Calendar-date evidence is separate from payroll/roster accounting dates.
+    // Read-only: never write reports, infer an approval, or count this overlay as hours.
+    function p79SchedulePhysicalDayDetails(empId,date,rosterShift,evidence){
+      const key=String(empId||'').trim().toUpperCase()+'|'+date;
+      const base=Date.parse(date+'T00:00:00+08:00'),hour=3600000;
+      if(!Number.isFinite(base))return {normal:'',punches:[],overtime:[]};
+      const ready=evidence?.complete===true;
+      const pairs=ready?(evidence.calendarPairedDetails?.[key]||[]).filter(p=>
+        Number.isFinite(p.startEpoch)&&Number.isFinite(p.endEpoch)&&p.endEpoch>p.startEpoch&&
+        p.startEpoch<base+24*hour&&p.endEpoch>base):[];
+      const clock=ms=>new Date(ms+8*hour).toISOString().slice(11,16);
+      const stamp=ms=>{
+        const d=new Date(ms+8*hour).toISOString().slice(0,10);
+        return (d===date?'':d.slice(5)+' ')+clock(ms);
+      };
+      const punches=[...new Set(pairs.map(p=>stamp(p.startEpoch)+'–'+stamp(p.endEpoch)))];
+      const normalPeriods={早:'08–16',中:'16–24',晚:'24–08'};
+      const normal=normalPeriods[rosterShift]?'正常班 '+normalPeriods[rosterShift]+'（原排）':'';
+      const minute=value=>{
+        const m=/^(\d{1,2})(?::([0-5]\d))?$/.exec(String(value??'').trim());
+        if(!m||+m[1]>24||(+m[1]===24&&+m[2]))return null;
+        return +m[1]*60+Number(m[2]||0);
+      };
+      const timeLabel=m=>String(Math.floor(m/60)).padStart(2,'0')+
+        (m%60?':'+String(m%60).padStart(2,'0'):'');
+      const rows=monthlyScheduleMeta?.[empId]||{};
+      const overtime=[],seen=new Set();
+      // Include both the main report and multiple independently saved periods.
+      // Deduplicate repeated references to the same report by id and segment.
+      for(const [storedDate,meta] of Object.entries(rows)){
+        if(meta?.overtimeExcluded===true)continue;
+        for(const report of [meta?.overtimeReport,...(Array.isArray(meta?.overtimeReports)?meta.overtimeReports:[])]){
+          const id=String(report?.id||'').trim();
+          if(!id||(meta.overtimeRevocations||[]).some(r=>r?.confirmed===true&&String(r.reportId)===id))continue;
+          const label=p79OvertimePeriodLabel(report);
+          const match=/^([代延休例國選颱]?)(\d{1,2}(?::\d{2})?)-(\d{1,2}(?::\d{2})?)$/.exec(label);
+          const start=minute(report.overtimeStart??match?.[2]),end=minute(report.overtimeEnd??match?.[3]);
+          if(start===null||end===null||start===end)continue;
+          const workDate=String(report.workDate||storedDate);
+          if(!/^\d{4}-\d{2}-\d{2}$/.test(workDate))continue;
+          const origin=Date.parse(workDate+'T00:00:00+08:00');
+          if(!Number.isFinite(origin))continue;
+          let a=start,b=end;
+          // Middle-shift after-extension 24–04 (also stored as 00–04)
+          // belongs to the next physical date, not the payroll credit date.
+          if(a<480&&report.position==='after'&&minute(report.normalEnd)===1440)a+=1440;
+          if(b<=a)b+=1440;
+          if(b<=a||b-a>1440)continue;
+          const from=Math.max(base,origin+a*60000),to=Math.min(base+24*hour,origin+b*60000);
+          if(to<=from)continue;
+          const dedup=id+'|'+from+'|'+to;
+          if(seen.has(dedup))continue;
+          seen.add(dedup);
+          const prefix=match?.[1]||(report.category==='延'?'延':'');
+          const period=timeLabel(Math.round((from-base)/60000))+'–'+timeLabel(Math.round((to-base)/60000));
+          const credit=String(report.overtimeDate||storedDate);
+          const verified=pairs.some(p=>p.startEpoch<to&&p.endEpoch>from);
+          const status=report.planned===true?'預排':'已申報';
+          overtime.push({label:(prefix==='延'?'延時加班':prefix==='代'?'代班加班':prefix?'加班（'+prefix+'）':'加班')+' '+period,
+            status,credit,verified,ready,from});
+        }
+      }
+      overtime.sort((a,b)=>a.from-b.from||a.label.localeCompare(b.label));
+      return {normal,punches,overtime};
+    }
+
     function p79LeaveCoverBadge(empId,dayStr){return '';}
 
     let p79ApprovedLeaveSource;
@@ -7795,6 +7861,13 @@ async function p79SaveScheduleOvertimeDraft(draft){
             part,officialSpecialMeta,part.workDate||dayStr,part.holidayDate||dayStr,part.punch)!=='reported');
           const pendingSpecialText=pendingSpecial?.map?.(part=>p79OvertimePeriodLabel(P79Overtime.report(part.row))+' '+Math.floor(part.minutes/60)+'h'+
             (part.minutes%60?' '+part.minutes%60+'分':'')).join('／')||'';
+          const physical=p79SchedulePhysicalDayDetails(emp.id,dayStr,rosterShift,attendanceEvidence);
+          const physicalVisible=physical.overtime.length>0||physical.punches.length>0;
+          const physicalHtml=physicalVisible?`<div class="mt-0.5 space-y-0.5 leading-tight text-[10px] text-left" data-p79-calendar-attendance>
+            ${physical.normal?`<div class="text-emerald-800" title="原排正常班；實際出勤以打卡配對為準">${scheduleEscapeHtml(physical.normal)}</div>`:''}
+            ${physical.punches.map(p=>`<div class="text-slate-700" title="正式配對打卡，實際時間非計薪時數">打卡 ${scheduleEscapeHtml(p)}</div>`).join('')}
+            ${physical.overtime.map(o=>`<div class="text-orange-800 font-bold" title="${scheduleEscapeHtml(o.status+'｜加班歸屬 '+o.credit+(o.verified?'｜有配對打卡重疊':o.ready?'｜打卡時段待核':'｜考勤同步中'))}">${scheduleEscapeHtml(o.label)}<div class="text-[9px] font-normal">${scheduleEscapeHtml(o.status+(o.credit!==dayStr?'｜歸屬 '+o.credit.slice(5):'')+(o.verified?'':o.ready?'｜打卡待核':'｜考勤同步中'))}</div></div>`).join('')}
+          </div>`:'';
           const cellTitle=[p79ShortScheduleDayTitle(selected,{pairedDetails,pendingDetails,subRec,coverHours}),
             specialLate?'特殊日遲到｜預定 '+specialStart:'',pendingSpecialText?'待申報 '+pendingSpecialText:''].filter(Boolean).join('\n');
           cellsHtml += `
@@ -7823,6 +7896,7 @@ async function p79SaveScheduleOvertimeDraft(draft){
               ${selected.specialAttendanceLabel&&!selected.specialAttendancePreview&&!/^[選颱]/.test(visibleSubstituteLabel)?`<span class="block text-[9px] font-bold text-indigo-700" title="特殊日實際出勤">${scheduleEscapeHtml(selected.specialAttendanceLabel)}</span>`:''}
                ${pendingSpecialText?`<span class="block text-[9px] font-bold text-indigo-700" title="${scheduleEscapeHtml(pendingSpecialText)}">待申報 ${scheduleEscapeHtml(pendingSpecialText)}</span>`:''}
               ${specialLate?'<span class="block text-[9px] font-bold text-rose-700">遲到</span>':''}
+              ${physicalHtml}
               ${combinedMarker}
               ${showRosterDifference&&!combinedMarker?`<span class="p79-combined-dot no-print" tabindex="0" role="img" aria-label="${scheduleEscapeHtml(cellTitle)}" title="${scheduleEscapeHtml(cellTitle)}">●</span>`:''}
               ${'' /* 班別差異僅保留在日期格 title 與全員考勤對帳明細，避免誤把「原排中」當成目前班別。 */}
@@ -8891,8 +8965,8 @@ async function p79SaveScheduleOvertimeDraft(draft){
       // when a historic manual roster label differs. Never mutate that manual
       // roster metadata here; authorized editing and statutory leave stay intact.
       const actualShift=['早','中','晚'].includes(candidate)&&!ownApprovedLeave&&
-        !originalMeta.forEmpId&&
-        !p79LeaveCoverOnDay(emp.id,dayStr).length?candidate:'';
+        ((!originalMeta.forEmpId&&!p79LeaveCoverOnDay(emp.id,dayStr).length)||
+          (candidate===rosterShift&&Number(ctx.attendanceEvidence.actualWorkedMinutes?.[String(emp.id).trim().toUpperCase()+'|'+dayStr])>=360))?candidate:'';
       const attendanceRosterConflict=!!actualShift&&['早','中','晚'].includes(rosterShift)&&rosterShift!==actualShift;
       const shortWorkMinutes=actualShift&&ctx.attendanceEvidence.actualWorkedMinutes?.[String(emp.id).trim().toUpperCase()+'|'+dayStr]<180
         ?ctx.attendanceEvidence.actualWorkedMinutes[String(emp.id).trim().toUpperCase()+'|'+dayStr]:0;
