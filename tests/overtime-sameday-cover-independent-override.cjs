@@ -9,7 +9,7 @@ const handler=source.slice(start,end)+'\n   };';
 const mid=['延','延24-04',4,6.02,'16','24','24','04','after','平日延時加班'];
 const early=['延','延16-20',4,6.02,'08','16','16','20','after','平日延時加班'];
 const dawn=['延','延04-08',4,6.02,'08','16','04','08','before','平日延時加班'];
-const candidate={workDate:next,normalStart:'08',normalEnd:'16',overtimeStart:'04',overtimeEnd:'08',declaredHours:4};
+const candidate={workDate:next,overtimeDate:date,position:'before',normalStart:'08',normalEnd:'16',overtimeStart:'04',overtimeEnd:'08',declaredHours:4};
 const wrongCover=['代','代24-04',4,6.02,'','','24','04','full','休假代班加班'];
 const expected={overtimeStart:'16',overtimeEnd:'20',declaredHours:4,sameDayCover:true};
 async function submit({chosen=mid,shift='中',editing=false,capabilities={},failSave=false,actualCoverCandidate=null}={}){
@@ -19,7 +19,7 @@ async function submit({chosen=mid,shift='中',editing=false,capabilities={},fail
  const c={el,editingOriginal:editing,prefill:{date,workDate:date,overtimeDate:date,coverDate:date,empId:'E',forEmpId:'L',leaveHandoffId:'L1',sameDayCover:true,expectedSplitRule:expected,actualCoverCandidate},
   dateInput:node('#p79OtDate'),empSelect:node('#p79OtEmp'),kind:node('#p79OtKind'),select:node('#p79OtCode'),forSelect:node('#p79OtForEmp'),
   manualPlanDateIssue:()=>'',calendarRange:null,planToday:()=> '2026-12-14',selectedRow:()=>chosen,approvedDates:[date],people:[{empId:'E'},{empId:'L'}],
-  selectedLeaveWorkDate:api.selectedLeaveWorkDate,chosenMatchesLeaveSplit:api.chosenMatchesLeaveSplit,independentShiftOvertimeIssue:api.independentShiftOvertimeIssue,
+  selectedLeaveWorkDate:api.selectedLeaveWorkDate,matchesActualLeaveCover:api.matchesActualLeaveCover,chosenMatchesLeaveSplit:api.chosenMatchesLeaveSplit,independentShiftOvertimeIssue:api.independentShiftOvertimeIssue,
   verifyPlannedReviewSelection:()=>false,isElectionRule:()=>false,
   prepareSaveValidation:async req=>{calls.preflight.push({...req});return {cloud:{schedules:[{empId:'E',schedule:{[date]:shift,[next]:shift}}],capabilities},rules:{rows:[chosen],config:{}}};},
   activeReportRows:r=>r,typeOptions:()=>[{name:api.ruleType(chosen)}],ruleType:api.ruleType,report:api.report,specialTypes:[],
@@ -45,18 +45,23 @@ async function submit({chosen=mid,shift='中',editing=false,capabilities={},fail
  t=await submit({chosen:early,shift:'早'});assert.equal(t.posts.length,0);assert.match(t.status,/同日兩位各 4 小時/);
  t=await submit({chosen:early,shift:'早',capabilities:{sameDayCoverFourHourV1:true}});assert.equal(t.posts.length,1);assert.equal(t.posts[0].leaveHandoffId,'L1');assert.equal(t.posts[0].coverPeriodMode,'same-day');
  t=await submit({failSave:true});assert.equal(t.posts.length,1);assert.equal(t.advance.length,0);assert.equal(t.open,true);
- t=await submit({chosen:dawn,shift:'早',actualCoverCandidate:candidate});
+ t=await submit({chosen:dawn,shift:'早',actualCoverCandidate:candidate,capabilities:{nightCoverOvertimeAccountingV1:true}});
  assert.equal(t.preflight.length,1);assert.equal(t.preflight[0].date,next);assert.equal(t.posts.length,1);
- assert.equal(t.posts[0].date,next);assert.equal(t.posts[0].overtimeDate,next);assert.equal(t.posts[0].leaveHandoffId,'');
+ assert.equal(t.posts[0].date,next);assert.equal(t.posts[0].overtimeDate,date);assert.equal(t.posts[0].leaveHandoffId,'L1');
+ assert.equal(t.posts[0].forEmpId,'L');assert.equal(t.posts[0].coverPeriodMode,undefined);
  assert.equal(t.advance[0].prefill.workDate,date,'original pending plan date remains intact');
- t=await submit({chosen:dawn,shift:'中',actualCoverCandidate:candidate});assert.equal(t.posts.length,0);assert.match(t.status,/16-24/);
- t=await submit({chosen:dawn,shift:'早',actualCoverCandidate:candidate,failSave:true});assert.equal(t.posts.length,1);assert.equal(t.advance.length,0);assert.equal(t.open,true);
+ t=await submit({chosen:dawn,shift:'中',actualCoverCandidate:candidate,capabilities:{nightCoverOvertimeAccountingV1:true}});assert.equal(t.posts.length,0);assert.match(t.status,/16-24/);
+ t=await submit({chosen:dawn,shift:'早',actualCoverCandidate:candidate,capabilities:{nightCoverOvertimeAccountingV1:true},failSave:true});assert.equal(t.posts.length,1);assert.equal(t.advance.length,0);assert.equal(t.open,true);
  const pf={date,workDate:date,empId:'E',leaveHandoffId:'L1',sameDayCover:true,expectedSplitRule:expected,actualCoverCandidate:candidate};
  assert.equal(api.selectedLeaveWorkDate(pf,dawn,'E'),next);
+ assert.equal(api.matchesActualLeaveCover(pf,dawn,'E'),true);
+ assert.equal(api.matchesActualLeaveCover(pf,mid,'E'),false);
+ assert.equal(api.matchesActualLeaveCover(pf,dawn,'OTHER'),false);
+ assert.equal(api.matchesActualLeaveCover(pf,dawn,'E',true),false);
  assert.equal(api.selectedLeaveWorkDate(pf,dawn,'OTHER'),date);
  assert.equal(api.selectedLeaveWorkDate(pf,dawn,'E',true),date);
  assert.equal(api.selectedLeaveWorkDate(pf,mid,'E'),date);
  assert.equal(api.selectedLeaveWorkDate({...pf,actualCoverCandidate:null},dawn,'E'),date);
  assert.equal(api.selectedLeaveWorkDate({...pf,date:'2026-12-31',workDate:'2026-12-31',actualCoverCandidate:{...candidate,workDate:'2027-01-01'}},dawn,'E'),'2027-01-01');
- console.log('PASS same-day override, next-day 04–08 workdate, exact worker/period, year boundary, roster mismatch and cloud rejection');
+ console.log('PASS independent override and verified linked next-day 04–08: workdate 13, credit 12, exact worker/period, roster mismatch and cloud rejection');
 })().catch(e=>{console.error(e);process.exitCode=1;});

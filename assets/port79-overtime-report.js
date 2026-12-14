@@ -1098,6 +1098,18 @@
  // A different real extension may belong to an adjacent roster date.
  // Only an exact match to the verified leave-shift candidate moves the
  // date; never search for any convenient punch or modify a saved report.
+ // Only the exact verified night/early cover split can use its original
+ // leave credit. Unrelated overtime remains independent.
+ function matchesActualLeaveCover(prefill,rule,empId,editingOriginal=false){
+  const candidate=prefill.actualCoverCandidate;
+  return !!(!editingOriginal&&!prefill.editPlannedOnly&&!prefill.savedReport&&!prefill.reportId&&
+   prefill.leaveHandoffId&&prefill.sameDayCover&&candidate&&
+   String(empId||'').trim().toUpperCase()===String(prefill.empId||'').trim().toUpperCase()&&
+   rule?.[0]==='延'&&rule[8]===candidate.position&&
+   candidate.overtimeDate===String(prefill.coverDate||prefill.date||'')&&
+   chosenMatchesLeaveSplit(rule,candidate)&&
+   !chosenMatchesLeaveSplit(rule,prefill.expectedSplitRule));
+ }
  function selectedLeaveWorkDate(prefill,rule,empId,editingOriginal=false){
   const base=String(prefill.workDate||prefill.date||'');
   const candidate=prefill.actualCoverCandidate;
@@ -2011,8 +2023,9 @@
     if(!prefill.leaveHandoffId||editingOriginal)return;
     const day=selectedLeaveWorkDate(prefill,rule,empSelect.value,editingOriginal);
     if(!/^\d{4}-\d{2}-\d{2}$/.test(day))return;
-    const independent=!!(prefill.workdayShiftMismatch||prefill.expectedSplitRule&&rule&&!chosenMatchesLeaveSplit(rule,prefill.expectedSplitRule));
-    const leaveDate=String(prefill.coverDate||prefill.date||day),credit=independent?day:String(prefill.overtimeDate||leaveDate);
+    const actualLinked=matchesActualLeaveCover(prefill,rule,empSelect.value,editingOriginal);
+    const independent=!actualLinked&&!!(prefill.workdayShiftMismatch||prefill.expectedSplitRule&&rule&&!chosenMatchesLeaveSplit(rule,prefill.expectedSplitRule));
+    const leaveDate=String(prefill.coverDate||prefill.date||day),credit=actualLinked?prefill.actualCoverCandidate.overtimeDate:independent?day:String(prefill.overtimeDate||leaveDate);
     dateInput.min=day;dateInput.max=day;dateInput.value=day;
     dateInput.title='依所選時段核對正式出勤日期 '+day;
     const summary=el.querySelector('#p79OtLeaveDateSummary');
@@ -2718,26 +2731,28 @@
        deletedLeaveIndependent=true;
       }
      }
+     const actualLinked=!!prefill.actualCoverCandidate&&!deletedLeaveIndependent&&
+      matchesActualLeaveCover(prefill,chosen,empId,editingOriginal);
      const independentFiling=deletedLeaveIndependent||prefill.independentOvertime===true||
-      !!(prefill.leaveHandoffId&&(prefill.workdayShiftMismatch===true||
-       expected&&!chosenMatchesLeaveSplit(chosen,expected)));
-     if(shiftedCoverDate&&!independentFiling)throw Error('跨日出勤須依原代班或本人加班關聯核對，未送出申報。');
+      (!actualLinked&&!!(prefill.leaveHandoffId&&(prefill.workdayShiftMismatch===true||
+       expected&&!chosenMatchesLeaveSplit(chosen,expected))));
+     if(shiftedCoverDate&&!independentFiling&&!actualLinked)throw Error('跨日出勤須依原代班或本人加班關聯核對，未送出申報。');
      if(independentFiling&&chosen[0]==='代')
       throw Error('代班類型必須符合請假代班關聯；請選擇實際延時或休假日加班的時段。');
      // A NEW independent filing must not inherit the same-day cover slot lock.
      // Existing linked records still require their own authorized correction flow.
      if(!deletedLeaveIndependent&&prefill.sameDayCover&&expected&&!chosenMatchesLeaveSplit(chosen,expected)&&
-        (!independentFiling||editingOriginal||prefill.editPlannedOnly===true))
+        ((!independentFiling&&!actualLinked)||editingOriginal||prefill.editPlannedOnly===true))
       throw Error('原代班申報須保留正確時段與關聯；請依原紀錄的正式修改程序核對，未覆蓋原申報。');
      const manualCoverage=verifyPlannedReviewSelection(chosen)===true;
      if(prefill.editPlannedOnly===true&&((prefill.leaveHandoffId&&!['延','代'].includes(chosen[0]))||(!prefill.leaveHandoffId&&chosen[0]==='代')))throw Error('請保留原代班關聯，另行核對申報類型');
      const selectionKey=()=>JSON.stringify([dateInput.value,empSelect.value,kind.value,select.value,forSelect.value,el.querySelector('#p79OtNote').value,selectedRow(),!!prefill.independentOvertime]);
      const selection=selectionKey();
      const validationRequest={empId,date,
-      overtimeDate:independentFiling?date:(prefill.overtimeDate||date),
+      overtimeDate:actualLinked?prefill.actualCoverCandidate.overtimeDate:independentFiling?date:(prefill.overtimeDate||date),
       coverDate:independentFiling?date:(prefill.coverDate||date),
       leaveHandoffId:independentFiling?'':(prefill.leaveHandoffId||''),
-      ...(prefill.sameDayCover&&!independentFiling?{coverPeriodMode:'same-day'}:{})};
+      ...(prefill.sameDayCover&&!independentFiling&&!actualLinked?{coverPeriodMode:'same-day'}:{})};
      // Existing independent planned-review edits can be durably staged
      // BEFORE network validation. Leave-linked, cross-date and manual monthly
      // plans keep their original synchronous validation/handoff workflow.
@@ -2788,7 +2803,7 @@
        throw Error('所選加班類型或時段已從雲端刪除、停用或換算已更新，請重新讀取雲端選項後核對。');
      }
      const selectedCategoryNow=chosen?.[0];
-     if(independentFiling&&chosen[0]==='延'){
+     if((independentFiling||actualLinked)&&chosen[0]==='延'){
       const ownRoster=validation.cloud.schedules.find(row=>
        String(row.empId).trim().toUpperCase()===String(empId).trim().toUpperCase())?.schedule||{};
       const shiftIssue=independentShiftOvertimeIssue(ownRoster[date],chosen);
@@ -2805,7 +2820,7 @@
        String(prefill.empId||'')===String(empId)&&String(prefill.date||'')===date&&
        String(prefill.forEmpId||'')===String(forSelect.value||'');
      if(prefill.editPlannedOnly!==true&&!independentFiling&&!originalExtensionReview&&['代','延'].includes(chosen?.[0]))validateLeaveLinkedOvertimeDate(
-      date,forSelect.value,approvedDates,prefill.leaveHandoffId?String(prefill.workDate||prefill.date):'',
+      date,forSelect.value,approvedDates,prefill.leaveHandoffId?selectedWorkDate:'',
       prefill.leaveHandoffId?String(prefill.coverDate||prefill.overtimeDate||''):'');
      // A moved date must be verified against fresh official punches; never reuse
      // the source-day pair or auto-convert a past day to a planned report.
@@ -2952,7 +2967,7 @@
    };
   }catch(e){el.querySelector('#p79OtStatus').textContent='❌ '+e.message}
  }
- global.P79Overtime={selectedLeaveWorkDate,directManualFiling,runQueuedReview,checkQueuedReview,chosenMatchesLeaveSplit,independentShiftOvertimeIssue,RECOVERY_STORAGE,overtimeRecoverySnapshot,rememberOvertimeOptions,recoverableOvertimeOptions,ruleGuide,prepareSaveValidation,takeSaveContext,ROLE_DEFAULTS_CONFIG,ARCHIVED_CONFIG,HIDDEN_MANAGER_RULES,reportPeriodDiagnostic,managerVisibleRules,normalizeRoleTypeDefaults,preferredOvertimeTypeForRole,DELETED_CONFIG,canonicalType,deletedBuiltins,activeReportRows,activeReportRules,activeSupportPeriods,officialOvertimeTypeHint,matchingReportPeriod,resolvedRule,verifySavedReport,specialRows,ensureSpecialRule,suggestRule,activeSavedOvertimeReport,formalSavedOvertimeReport,specialPartReportState,specialPriorityPart,specialRegularExtensions,specialSplit,specialExtensionKind,isElectionRule,electionWorkParts,electionRuleIssue,matchElectionRule,plannedElectionReview,mixedRestExtensionPreview,declarationEnd,declarationWindow,canonicalReportPunchEpoch,reportAttendancePairs,reportAttendanceIssueDetail,ruleAttendanceIssue,manualPlannedReviewCovers,manualAdjustedPeriodOverlaps,advanceLeaveHandoff,KEY,CONFIG,defaults,validate,excelRows,parseExcelRows,report,interval,overtimeMinutes,inferRule,matchReport,reportRules,showReportLoading,loadRules,resolveLeaveCoverReport,normalizeLeaveCoverHandoffEntry,matchesReportType,displayPeriodCode,filterReportEmployees,reportEmployeeRole,prefillReportRole,reportPair,approvedLeaveDateChoices,deletedLeaveExtensionEligible,validateLeaveLinkedOvertimeDate,typeOptions,ruleType,openRules,openReport,time};
+ global.P79Overtime={matchesActualLeaveCover,selectedLeaveWorkDate,directManualFiling,runQueuedReview,checkQueuedReview,chosenMatchesLeaveSplit,independentShiftOvertimeIssue,RECOVERY_STORAGE,overtimeRecoverySnapshot,rememberOvertimeOptions,recoverableOvertimeOptions,ruleGuide,prepareSaveValidation,takeSaveContext,ROLE_DEFAULTS_CONFIG,ARCHIVED_CONFIG,HIDDEN_MANAGER_RULES,reportPeriodDiagnostic,managerVisibleRules,normalizeRoleTypeDefaults,preferredOvertimeTypeForRole,DELETED_CONFIG,canonicalType,deletedBuiltins,activeReportRows,activeReportRules,activeSupportPeriods,officialOvertimeTypeHint,matchingReportPeriod,resolvedRule,verifySavedReport,specialRows,ensureSpecialRule,suggestRule,activeSavedOvertimeReport,formalSavedOvertimeReport,specialPartReportState,specialPriorityPart,specialRegularExtensions,specialSplit,specialExtensionKind,isElectionRule,electionWorkParts,electionRuleIssue,matchElectionRule,plannedElectionReview,mixedRestExtensionPreview,declarationEnd,declarationWindow,canonicalReportPunchEpoch,reportAttendancePairs,reportAttendanceIssueDetail,ruleAttendanceIssue,manualPlannedReviewCovers,manualAdjustedPeriodOverlaps,advanceLeaveHandoff,KEY,CONFIG,defaults,validate,excelRows,parseExcelRows,report,interval,overtimeMinutes,inferRule,matchReport,reportRules,showReportLoading,loadRules,resolveLeaveCoverReport,normalizeLeaveCoverHandoffEntry,matchesReportType,displayPeriodCode,filterReportEmployees,reportEmployeeRole,prefillReportRole,reportPair,approvedLeaveDateChoices,deletedLeaveExtensionEligible,validateLeaveLinkedOvertimeDate,typeOptions,ruleType,openRules,openReport,time};
 })(typeof window==='undefined'?globalThis:window);
 
 
