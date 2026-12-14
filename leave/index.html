@@ -2253,9 +2253,15 @@ async function p79SaveWorkOvertimeDraft(draft){
  const previous=cloud.schedules?.find(row=>String(row.empId).trim().toUpperCase()===employeeId)?.schedule?.__meta?.[draft.date]?.overtimeReport;
  const roster=cloud.schedules?.find(row=>String(row.empId).trim().toUpperCase()===employeeId)?.schedule||{},dayMeta=roster.__meta?.[draft.date]||{},normal=dayMeta.reportOriginalShift??dayMeta.overtimeOriginalShift??roster[draft.date];
  const orphanId=cloud.capabilities?.deletedLeaveOrphanPlanV1===true&&String(cloud.empId||'').trim().toUpperCase()===employeeId&&String(cloud.date||'')===String(draft.date)&&!!cloud.revision&&!draft.preventReplace&&!draft.editPlannedOnly&&!draft.plannedReview&&previous?.planned===true&&previous?.id&&String(previous.id)!==String(draft.id)&&String(cloud.orphanPlannedReportId||'')===String(previous.id)?String(previous.id):'';
- if(previous?.id&&String(previous.id)!==String(draft.id)&&!orphanId){
+ // GAS V168 owns interval overlap, revision, attendance and leave checks. Never replace the primary report for a new segment.
+ const appendSegment=!!(!orphanId&&cloud.capabilities?.sameDaySegmentsV1===true&&cloud.revision&&previous?.id&&draft.id&&
+  String(previous.id)!==String(draft.id)&&!planned&&!draft.preventReplace&&!draft.manualPlan&&!draft.editPlannedOnly&&
+  !draft.plannedReview&&!draft.adjustedRosterShift&&!draft.mixedRestExtension&&!dayMeta.overtimeExcluded&&
+  !previous.mixedOvertimeExtensionId);
+ if(previous?.id&&String(previous.id)!==String(draft.id)&&!orphanId&&!appendSegment){
   if(previous.planned===true&&previous.leaveId&&cloud.capabilities?.deletedLeaveOrphanPlanV1!==true)throw Error('此人當日有請假代班預排；正式後端尚未支援已刪請假核對，未覆蓋原紀錄。');
   if(previous.planned===true)throw Error('此人當日有未解除的加班預排，原紀錄仍有效或無法確認已失效，請核對原紀錄，避免覆蓋。');
+  if(cloud.capabilities?.sameDaySegmentsV1!==true&&!planned&&!draft.preventReplace&&!draft.manualPlan&&!draft.editPlannedOnly&&!draft.plannedReview)throw Error('此人當日已有申報或預排；正式 GAS 未回覆多時段申報能力 sameDaySegmentsV1，未送出，原紀錄保留。');
   throw Error('此人當日已有申報或預排，請開啟原紀錄處理，避免覆蓋。');
  }
  if(draft.preventReplace&&String(previous?.id||'')!==String(draft.id))throw Error('原申報已變更或不存在，請重新讀取核對。');
@@ -2269,7 +2275,7 @@ async function p79SaveWorkOvertimeDraft(draft){
   date:draft.date,workDate:draft.date,overtimeDate,category:draft.rule.category,code:draft.rule.code,typeName:draft.rule.typeName,
   forEmpId:draft.forEmpId||'',leaveHandoffId:draft.leaveHandoffId||'',note:draft.note||'',coverDate:draft.coverDate||draft.date,
    coverPeriodMode:draft.coverPeriodMode||'',
-  expectedRevision:cloud.revision,replaceReportId:orphanId?'':previous?.id||'',orphanPlannedReportId:orphanId,planned,
+  expectedRevision:cloud.revision,replaceReportId:appendSegment||orphanId?'':previous?.id||'',orphanPlannedReportId:orphanId,planned,
   attendanceInId:pairs[0]?.row.clockIn.id||'',attendanceOutId:pairs[0]?.row.clockOut.id||''};
  const ctl=new AbortController(),timer=setTimeout(()=>ctl.abort(),45000);
  try{
@@ -2286,6 +2292,7 @@ async function p79SaveWorkOvertimeDraft(draft){
    }
    throw issue;
   }
+  if(appendSegment){P79Overtime.verifySavedReport(draft,result);if(result.report?.planned!==false||String(result.report?.workDate||'')!==draft.date||String(result.report?.overtimeDate||'')!==overtimeDate)throw Error('新增時段的正式日期或狀態讀回不符，保留原申報 ID 待核對。');}
   if(overtimeDate!==String(draft.date)&&String(result.report?.overtimeDate||'')!==overtimeDate)
    throw Error('正式 GAS 未確認加班歸屬日；請核對原申報 ID，不可重複新增。');
   return result;
