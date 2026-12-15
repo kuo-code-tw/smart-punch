@@ -1757,13 +1757,15 @@ if(window.parent!==window&&new URLSearchParams(location.search).get('p79HomeOver
                 <div class="p79-overtime-unified rounded-2xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 p-3 sm:p-4 shadow-sm">
 <style id="p79-overtime-source-buttons-20261215">
 #adminContentOvertime .p79-overtime-compact-filters>div{
- grid-template-columns:repeat(4,minmax(0,155px))!important;
- max-width:100%!important;overflow:visible!important;
+ grid-template-columns:max-content repeat(4,minmax(105px,145px))!important;
+ grid-template-rows:auto!important;align-items:end!important;
+ max-width:100%!important;overflow-x:auto!important;overflow-y:hidden!important;
+ gap:8px!important;padding:3px 3px 5px!important;
 }
-#adminContentOvertime .p79-ot-source-group{grid-column:1/-1;min-width:0!important;}
+#adminContentOvertime .p79-ot-source-group{grid-column:auto;min-width:max-content!important;}
 #adminContentOvertime #overtimeSourceFilter{display:none!important;}
-#adminContentOvertime #p79OtSourceButtons{display:flex;flex-wrap:wrap;gap:6px;align-items:center}
-#adminContentOvertime .p79-ot-source-btn{display:inline-flex;align-items:center;justify-content:center;gap:6px;min-height:34px;padding:6px 11px;border:1px solid #cbd5e1;border-radius:8px;background:#f8fafc;color:#334155;font-size:12px;font-weight:700;white-space:nowrap;cursor:pointer;line-height:1.25}
+#adminContentOvertime #p79OtSourceButtons{display:flex;flex-wrap:nowrap;gap:5px;align-items:center}
+#adminContentOvertime .p79-ot-source-btn{display:inline-flex;align-items:center;justify-content:center;gap:6px;flex:0 0 auto;height:33px;min-height:33px;padding:5px 9px;border:1px solid #cbd5e1;border-radius:8px;background:#f8fafc;color:#334155;font-size:12px;font-weight:700;white-space:nowrap;cursor:pointer;line-height:1.25}
 #adminContentOvertime .p79-ot-source-btn[data-ot-source="ready"]{background:#ecfdf5;color:#065f46;border-color:#a7f3d0}
 #adminContentOvertime .p79-ot-source-btn[data-ot-source="check"]{background:#fffbeb;color:#92400e;border-color:#fcd34d}
 #adminContentOvertime .p79-ot-source-btn[data-ot-source="review"]{background:#fef2f2;color:#991b1b;border-color:#fecaca}
@@ -1772,7 +1774,7 @@ if(window.parent!==window&&new URLSearchParams(location.search).get('p79HomeOver
 #adminContentOvertime .p79-ot-source-btn[aria-pressed="true"]{background:#4338ca!important;color:white!important;border-color:#4338ca!important;box-shadow:0 0 0 2px #a5b4fc}
 #adminContentOvertime .p79-ot-source-btn:hover{filter:brightness(.95)}
 #adminContentOvertime .p79-ot-source-btn:focus-visible{outline:2px solid #2563eb;outline-offset:2px}
-@media(max-width:640px){#adminContentOvertime .p79-overtime-compact-filters>div{grid-template-columns:repeat(2,minmax(0,1fr))!important}}
+/* Keep one horizontal row at every width; scroll rather than wrap on narrow displays. */
 </style>
                 <div class="p79-overtime-compact-first">
                   <div class="p79-overtime-compact-filters">
