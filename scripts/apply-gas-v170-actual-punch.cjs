@@ -15,6 +15,16 @@ function patch(source){
  if(!source.includes('leaveCoverIntegrityV1:true'))throw Error('Expected the version 170 leave-link guard');
  if(source.includes('function p79DirectActualPunchCoverV1_')||source.includes('function p79DirectOriginalFormalReviewV1_'))
   throw Error('Expected an unpatched version 170 source');
+ // The deployed snapshot omits the GitHub comments before the same-day branch.
+ const [sameDayBefore,sameDayAfter]=formal.at(-1);
+ const sameDayBranch=" if(request.coverPeriodMode==='same-day'){";
+ if(!source.includes(sameDayBefore)){
+  const plannedReturn="  return {overtimeDate:String(review.old.overtimeReport.overtimeDate||date)};\n }\n";
+  const comments=sameDayBefore.slice(0,-sameDayBranch.length);
+  if(!sameDayBefore.endsWith(sameDayBranch)||!sameDayAfter.endsWith(sameDayBefore))
+   throw Error('Unexpected same-day patch operation');
+  formal[formal.length-1]=[plannedReturn+sameDayBranch,plannedReturn+sameDayAfter.replace(comments,'')];
+ }
  for(const [before,after] of [...cover,...formal]){
   if(source.split(before).length!==2)throw Error('GAS source differs: '+before.slice(0,110));
   source=source.replace(before,()=>after);
