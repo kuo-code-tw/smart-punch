@@ -10726,6 +10726,29 @@ async function loadAttendanceCoreSyncData(showMessage = false) {
             });
         }
 
+        function p79WorkhoursCacheScopedRecords(rows,people,masterEmployees=employees){
+            // Resolve against the full known HR master before applying the
+            // authenticated roster scope. Legacy IDs can differ from HR IDs.
+            const allowed=new Set((people||[]).map(e=>String(e.empId||'').trim().toUpperCase()).filter(Boolean));
+            const master=new Map();
+            for(const e of [...(masterEmployees||[]),...(people||[])]){
+                const id=String(e?.empId||'').trim().toUpperCase();
+                if(id)master.set(id,e);
+            }
+            const normalized=(rows||[]).filter(Boolean).map(normalizeAttendanceRecordIdentifiers);
+            const resolved=p79WorkhoursDisplayPairingRows(normalized,[...master.values()]);
+            const scoped=[];
+            normalized.forEach((raw,i)=>{
+                const id=String(raw.empId||'').trim().toUpperCase(),r=resolved[i];
+                // Preserve authorized direct records for identity-conflict review.
+                if(allowed.has(id)){scoped.push(raw);return;}
+                // Never reassign a known out-of-scope ID or conflicting number.
+                if(master.has(id)||r?.__p79PairIdentity)return;
+                if(allowed.has(String(r?.empId||'').trim().toUpperCase()))scoped.push(r);
+            });
+            return scoped;
+        }
+
         function p79WorkhoursAssessAttendanceRow(row,now=Date.now()) {
             const input=!!row.clockIn,output=!!row.clockOut;
             if((row.records||[]).some(r=>r.__p79PairIdentity))return {...row,attendanceAssessment:'ABNORMAL',attendanceStatus:'員工身分待核對'};
@@ -14427,7 +14450,19 @@ async function p79ExportOvertimeComparison(printMode){
             const selectedMonth=explicitMonth||(typeof document!=='undefined'?document.getElementById('overtimeMonthFilter')?.value:'');
             const visibleMonths=/^\d{4}-\d{2}$/.test(selectedMonth||'')?new Set(p79WorkRestMonths(selectedMonth)):null;
             const scopedSchedules=(schedules||[]).filter(r=>!visibleMonths||visibleMonths.has(String(r.month||'')));
-            const rawSource=Array.isArray(verifiedAttendanceRows)?verifiedAttendanceRows:records;
+            // Use the same verified month as the dashboard, not a mutable
+            // global array refreshed by other views.
+            let rawSource=Array.isArray(verifiedAttendanceRows)?verifiedAttendanceRows:records;
+            if(!Array.isArray(verifiedAttendanceRows)&&visibleMonths&&
+               typeof p79WorkOvertimeMonthVerified==='function'&&p79WorkOvertimeMonthVerified(selectedMonth)&&
+               !p79WorkhoursIsEditing()){
+                const cached=window.P79WorkhoursCache?.verifiedRawMonths?.(selectedMonth,currentPort79SsoToken());
+                if(Array.isArray(cached)&&cached.length===visibleMonths.size&&
+                   cached.every(b=>visibleMonths.has(b.month)&&Array.isArray(b.records))){
+                    const merged=p79WorkhoursLosslessMerge(cached.map(b=>b.records));
+                    rawSource=applyPendingOperationsToCloudData({records:merged,employees}).records;
+                }
+            }
             const sourceRecords = p79WorkOvertimeScopedPunches(rawSource.filter(record=>
                 !visibleMonths||visibleMonths.has(attendanceRecordMonthKey(record))),visibleEmployeeIds);
 
@@ -19251,13 +19286,13 @@ document.addEventListener('DOMContentLoaded',()=>{
 <script src="../assets/port79-schedule-punch-restore.js?v=20261129-shared-rest-audit"></script>
 <script src="../assets/port79-schedule-rest-evidence.js?v=20261129-shared-rest-audit"></script>
 
-<script src="../assets/port79-workhours-cache.js?v=20261116-attendance-preview-v1&reuse=20261117-local-first-v2&prewarm=20261125-v1&componentSync=20261127-v1&rowDelta=20261127-v1&attendanceUnified=20261201-v3&fullMonthEvidence=20261215-v3"></script>
+<script src="../assets/port79-workhours-cache.js?v=20261116-attendance-preview-v1&reuse=20261117-local-first-v2&prewarm=20261125-v1&componentSync=20261127-v1&rowDelta=20261127-v1&attendanceUnified=20261201-v3&fullMonthEvidence=20261215-v4"></script>
 <script>
 // One read service for main table, monthly report and amendment/accounting views.
 window.P79WorkhoursCacheContext={
  token:()=>currentPort79SsoToken(),url:()=>getActiveGasUrl(),
  normalizePunch:normalizeAttendanceRecordIdentifiers,
- scopeRecords:(rows,people)=>{const ids=new Set(people.map(e=>String(e.empId||'').trim().toUpperCase()).filter(Boolean)),nums=new Set(people.map(e=>normalizeAttendanceStatsAttNo(e.attNo)).filter(Boolean));return rows.map(normalizeAttendanceRecordIdentifiers).filter(r=>ids.has(r.empId)||!r.empId&&nums.has(normalizeAttendanceStatsAttNo(r.attNo)));},
+ scopeRecords:(rows,people)=>p79WorkhoursCacheScopedRecords(rows,people),
  canRead:()=>hasValidHomepageAdminSession(),
  cacheAccess:()=>isVerifiedSuperAdminSession()||['workhours','attendance','schedule'].every(k=>['view','manage'].includes(String(currentEmp?.systemPermissions?.[k]||''))),
  // Share same-session secure roster reads rather than fetching an identical month twice.

@@ -91,7 +91,7 @@ async function readAttendanceSources(s,month,center){
  }
  // Do not use a delta against this composite snapshot: its raw revisions
  // describe only the primary server response, not a delta-compatible base.
- assert(s);const unique=[...new Map(rows.map(row=>[JSON.stringify(row),row])).values()];return {...raw,records:unique,recordCount:unique.length,attendanceSourcesVersion:6};
+ assert(s);const unique=[...new Map(rows.map(row=>[JSON.stringify(row),row])).values()];return {...raw,records:unique,recordCount:unique.length,attendanceSourcesVersion:7};
 }
 async function meta(s,month,force=false){
  const k=key(s,month)+'|'+s.token+'|'+s.stamp+'|'+s.generation,m=metaMemo.get(k);
@@ -101,7 +101,7 @@ async function meta(s,month,force=false){
 }
 function valid(b,month,s){
  const months=monthsFor(month);
- return (!s.scope||b?.localScope===s.scope)&&b?.schema===1&&b.attendanceSourcesVersion===6&&b.month===month&&b.viewer===s.viewer&&b.url===s.url&&typeof b.version==='string'&&b.version&&b.config?.ok===true&&b.config.config&&typeof b.config.config==='object'&&b.roster?.ok===true&&b.roster.month===month&&b.meta?.version===b.version&&Array.isArray(b.roster.employees)&&Array.isArray(b.roster.schedules)&&b.roster.schedules.every(r=>r&&String(r.month)===month&&r.schedule&&typeof r.schedule==='object'&&!Array.isArray(r.schedule))&&months.every(m=>b.raw?.[m]?.ok===true&&b.raw[m].month===m&&Array.isArray(b.raw[m].records));
+ return (!s.scope||b?.localScope===s.scope)&&b?.schema===1&&b.attendanceSourcesVersion===7&&b.month===month&&b.viewer===s.viewer&&b.url===s.url&&typeof b.version==='string'&&b.version&&b.config?.ok===true&&b.config.config&&typeof b.config.config==='object'&&b.roster?.ok===true&&b.roster.month===month&&b.meta?.version===b.version&&Array.isArray(b.roster.employees)&&Array.isArray(b.roster.schedules)&&b.roster.schedules.every(r=>r&&String(r.month)===month&&r.schedule&&typeof r.schedule==='object'&&!Array.isArray(r.schedule))&&months.every(m=>b.raw?.[m]?.ok===true&&b.raw[m].month===m&&Array.isArray(b.raw[m].records)&&!(context()?.normalizePunch&&b.raw[m].scopeResolutionDeferred));
 }
 async function saved(s,month,versionCheckOnly=false){
  const k=key(s,month),stamp=Number(s.stamp)||0;if(valid(memory.get(k),month,s)&&Number(memory.get(k).savedAt||0)>0&&(versionCheckOnly||Number(memory.get(k).savedAt||0)>=stamp))return memory.get(k);
@@ -175,11 +175,18 @@ function load(month,options={}){
     batches.push(...group);assert(s);
    }
    const raw=reuse.raw?copy(candidate.raw):Object.fromEntries(months.map((m,i)=>[m,batches[i]]));
-   if(Array.isArray(roster.employees))Object.values(raw).forEach(d=>{if(Array.isArray(d.records)&&context().scopeRecords){d.records=context().scopeRecords(d.records,roster.employees);d.recordCount=d.records.length;delete d.missingNameSamples;}});
+   if(Array.isArray(roster.employees))Object.values(raw).forEach(d=>{if(Array.isArray(d.records)&&context().scopeRecords){
+    const beforeCount=d.records.length;
+    d.records=context().scopeRecords(d.records,roster.employees);
+    // Background prewarm lacks the full HR index. Re-read narrowed snapshots
+    // when the original page can safely resolve legacy IDs.
+    if(context().backgroundScope&&d.records.length!==beforeCount)d.scopeResolutionDeferred=true;
+    d.recordCount=d.records.length;delete d.missingNameSamples;
+   }});
    if(!months.every(m=>raw[m]?.ok===true&&raw[m].month===m&&Array.isArray(raw[m].records)))throw Error('跨月考勤尚未讀齊');
    publish(k,'onAttendance',{month,roster,raw,meta:before,preview:true,source:reuse.raw?'考勤版本未變，沿用本機，背景核對版本中':'雲端考勤已讀取，背景核對版本中'});
    const config=await request(s,'getOvertimeConfig',month);assert(s);
-   const b={schema:1,attendanceSourcesVersion:6,month,viewer:s.viewer,url:s.url,localScope:s.scope,version:before.version,roster,raw,config,meta:before};
+   const b={schema:1,attendanceSourcesVersion:7,month,viewer:s.viewer,url:s.url,localScope:s.scope,version:before.version,roster,raw,config,meta:before};
    if(!valid(b,month,s))throw Error('完整班表或跨月考勤尚未讀齊，未覆蓋原快取');
    const after=await meta(s,month,true);assert(s);
    if(before.version!==after.version||!compatible(b,after)){before=after;continue;}
@@ -228,7 +235,7 @@ function prepareForStartup(input){
  const session=()=>{try{return JSON.parse(g.sessionStorage?.getItem('port79_user_session')||'null')}catch(_){return null}};
  const allowed=()=>{const s=session(),r=String(s?.adminRole||s?.role||'').toLowerCase();return input.guard()&&!!s&&!s.punchOnly&&(r==='superadmin'||r==='admin'&&['workhours','attendance','schedule'].every(k=>['view','manage'].includes(String(s.systemPermissions?.[k]||''))));};
  if(!allowed())return Promise.reject(Error('沒有完整加班月份快取權限'));
- backgroundContext={token:()=>input.token,url:()=>input.url,canRead:allowed,cacheAccess:allowed,
+ backgroundContext={token:()=>input.token,url:()=>input.url,canRead:allowed,cacheAccess:allowed,backgroundScope:true,
   scopeRecords:(rows,people)=>{const ids=new Set(people.map(e=>String(e.empId||'').trim().toUpperCase()).filter(Boolean)),numbers=new Map();for(const e of people){const n=normalize(e.attNo);if(n)numbers.set(n,(numbers.get(n)||0)+1);}return rows.filter(r=>{const id=String(r.empId||'').trim().toUpperCase();return id?ids.has(id):numbers.get(normalize(r.attNo))===1;});}};
  return Promise.resolve().then(()=>load(input.month,{persist:true})).finally(()=>{backgroundContext=null;});
 }
