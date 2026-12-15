@@ -65,8 +65,10 @@ async function readAttendanceSources(s,month,center){
  // Match attendance management's full-month fallback, not just its
  // two primary endpoints. A partial raw response must not hide workdays.
  let rows=[...raw.records,...direct.records];
- const physicalDate=r=>{const m=String(r?.timeStr||r?.time||r?.dateTime||'').match(/^(\d{3,4})[-/](\d{1,2})[-/](\d{1,2})/);return m?String(Number(m[1])<1911?Number(m[1])+1911:Number(m[1]))+'-'+m[2].padStart(2,'0')+'-'+m[3].padStart(2,'0'):'';};
- const monthRows=list=>list.filter(r=>physicalDate(r).slice(0,7)===month);
+ const physicalDate=r=>{const m=String(r?.timeStr||r?.time||r?.dateTime||'').trim().match(/^(\d{3,4})[-/](\d{1,2})[-/](\d{1,2})/);return m?String(Number(m[1])<1911?Number(m[1])+1911:Number(m[1]))+'-'+m[2].padStart(2,'0')+'-'+m[3].padStart(2,'0'):'';};
+ const normalize=r=>context()?.normalizePunch?.(r)||r;
+ const monthRows=list=>list.filter(Boolean).map(normalize).filter(r=>physicalDate(r).slice(0,7)===month);
+ rows=monthRows(rows);
 
  // Equal row counts do not prove that the same dates or workers are present.
  // Reconcile the complete compatible month and core sources, even if raw and
@@ -89,7 +91,7 @@ async function readAttendanceSources(s,month,center){
  }
  // Do not use a delta against this composite snapshot: its raw revisions
  // describe only the primary server response, not a delta-compatible base.
- assert(s);const unique=[...new Map(rows.map(row=>[JSON.stringify(row),row])).values()];return {...raw,records:unique,recordCount:unique.length,attendanceSourcesVersion:5};
+ assert(s);const unique=[...new Map(rows.map(row=>[JSON.stringify(row),row])).values()];return {...raw,records:unique,recordCount:unique.length,attendanceSourcesVersion:6};
 }
 async function meta(s,month,force=false){
  const k=key(s,month)+'|'+s.token+'|'+s.stamp+'|'+s.generation,m=metaMemo.get(k);
@@ -99,7 +101,7 @@ async function meta(s,month,force=false){
 }
 function valid(b,month,s){
  const months=monthsFor(month);
- return (!s.scope||b?.localScope===s.scope)&&b?.schema===1&&b.attendanceSourcesVersion===5&&b.month===month&&b.viewer===s.viewer&&b.url===s.url&&typeof b.version==='string'&&b.version&&b.config?.ok===true&&b.config.config&&typeof b.config.config==='object'&&b.roster?.ok===true&&b.roster.month===month&&b.meta?.version===b.version&&Array.isArray(b.roster.employees)&&Array.isArray(b.roster.schedules)&&b.roster.schedules.every(r=>r&&String(r.month)===month&&r.schedule&&typeof r.schedule==='object'&&!Array.isArray(r.schedule))&&months.every(m=>b.raw?.[m]?.ok===true&&b.raw[m].month===m&&Array.isArray(b.raw[m].records));
+ return (!s.scope||b?.localScope===s.scope)&&b?.schema===1&&b.attendanceSourcesVersion===6&&b.month===month&&b.viewer===s.viewer&&b.url===s.url&&typeof b.version==='string'&&b.version&&b.config?.ok===true&&b.config.config&&typeof b.config.config==='object'&&b.roster?.ok===true&&b.roster.month===month&&b.meta?.version===b.version&&Array.isArray(b.roster.employees)&&Array.isArray(b.roster.schedules)&&b.roster.schedules.every(r=>r&&String(r.month)===month&&r.schedule&&typeof r.schedule==='object'&&!Array.isArray(r.schedule))&&months.every(m=>b.raw?.[m]?.ok===true&&b.raw[m].month===m&&Array.isArray(b.raw[m].records));
 }
 async function saved(s,month,versionCheckOnly=false){
  const k=key(s,month),stamp=Number(s.stamp)||0;if(valid(memory.get(k),month,s)&&Number(memory.get(k).savedAt||0)>0&&(versionCheckOnly||Number(memory.get(k).savedAt||0)>=stamp))return memory.get(k);
@@ -177,7 +179,7 @@ function load(month,options={}){
    if(!months.every(m=>raw[m]?.ok===true&&raw[m].month===m&&Array.isArray(raw[m].records)))throw Error('跨月考勤尚未讀齊');
    publish(k,'onAttendance',{month,roster,raw,meta:before,preview:true,source:reuse.raw?'考勤版本未變，沿用本機，背景核對版本中':'雲端考勤已讀取，背景核對版本中'});
    const config=await request(s,'getOvertimeConfig',month);assert(s);
-   const b={schema:1,attendanceSourcesVersion:5,month,viewer:s.viewer,url:s.url,localScope:s.scope,version:before.version,roster,raw,config,meta:before};
+   const b={schema:1,attendanceSourcesVersion:6,month,viewer:s.viewer,url:s.url,localScope:s.scope,version:before.version,roster,raw,config,meta:before};
    if(!valid(b,month,s))throw Error('完整班表或跨月考勤尚未讀齊，未覆蓋原快取');
    const after=await meta(s,month,true);assert(s);
    if(before.version!==after.version||!compatible(b,after)){before=after;continue;}

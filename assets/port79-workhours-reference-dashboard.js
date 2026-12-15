@@ -110,7 +110,7 @@
   if(!token)return null;
   // A new official revision or confirmed edit must invalidate the local hours view.
   const official=typeof p79WorkOvertimeMonths!=='undefined'?p79WorkOvertimeMonths.get(month):null;
-  const revision=JSON.stringify([official?.appliedCacheBundle||official?.revision||'',
+  const revision=JSON.stringify([official?.appliedCacheBundle||official?.revision||'',official?.appliedCacheSavedAt||0,
     typeof lastAttendanceCloudRevision==='undefined'?'':lastAttendanceCloudRevision,
     window.sessionStorage?.getItem?.('port79_cache_mutated_at')||'']);
   if(rawCloud.month!==month||rawCloud.token!==token||rawCloud.revision!==revision){
