@@ -14255,28 +14255,99 @@ async function p79ExportOvertimeComparison(printMode){
         }
         // One eligibility snapshot for filtering, row labels, counts and the batch.
         // Duplicate workdays must not become eligible just by hiding another row.
-        function p79MainBulkReportSelection(rows,todayKey){
+        // Check the same relation that the final writer protects. Ordinary
+        // independent extensions do not require a leave person or assignment.
+        function p79MainBulkCloudRelationIssue(empId,date,meta,covers){
+            if(meta?.overtimeReport?.id||meta?.overtimeReports?.some(r=>r?.id)||meta?.forEmpId||meta?.coverAssignmentId)
+                return '正式班表已有申報或請假代班連結，未新增';
+            const id=String(empId||'').trim().toUpperCase();
+            if((covers||[]).some(c=>date>=c.startDate&&date<=c.endDate&&
+                (String(c.leaveEmpId||'').trim().toUpperCase()===id||(c.workerIds||[]).some(x=>String(x).trim().toUpperCase()===id))))
+                return '正式班表已有請假代班連結，請核對原代班或本人延時加班';
+            return '';
+        }
+        const p79MainBulkQuotaPreviews=new Map();
+        function p79MainBulkQuotaPreview(month,state){
+            const token=currentPort79SsoToken(),url=getActiveGasUrl();
+            const key=JSON.stringify([token,url,state.revision,state.restEvidenceRevision,lastAttendanceCloudRevision]);
+            const old=p79MainBulkQuotaPreviews.get(month);
+            if(old?.key===key)return old;
+            const entry={key,pending:true,snapshot:null,error:''};
+            p79MainBulkQuotaPreviews.set(month,entry);
+            // Monthly rest quota requires the existing official absence audit.
+            // Fetch once per month/revision, not once per row; no writes.
+            Promise.resolve().then(()=>window.p79MonthlyRestContext.snapshot(month,false,false,true)).then(snapshot=>{
+                if(currentPort79SsoToken()!==token||getActiveGasUrl()!==url||p79MainBulkQuotaPreviews.get(month)!==entry)return;
+                if(snapshot?.saveContext?.token!==token||snapshot.saveContext?.month!==month||
+                    snapshot.saveContext?.ready!==true||String(snapshot.saveContext.cloud?.revision)!==String(state.revision)||
+                    snapshot.attendanceEvidence?.complete!==true||snapshot.attendanceEvidence?.absenceAuditReady!==true)
+                    entry.error='最新正式班表或整月考勤額度尚未核對，請重新讀取';
+                else entry.snapshot=snapshot;
+            }).catch(error=>{entry.error='整月假別額度核對未完成：'+String(error?.message||error);}).finally(()=>{
+                entry.pending=false;
+                if(currentPort79SsoToken()===token&&getActiveGasUrl()===url&&p79MainBulkQuotaPreviews.get(month)===entry){
+                    if(p79WorkhoursIsEditing())p79DeferredOvertimeDisplay=true;
+                    else renderOvertimeStats();
+                }
+            });
+            return entry;
+        }
+        function p79MainBulkPrecheck(item){
+            try{
+                const month=item.date.slice(0,7),state=p79WorkOvertimeMonths.get(month);
+                if(!p79WorkOvertimeMonthVerified(month))return '最新正式班表尚未核對';
+                const roster=state.rows.find(r=>String(r.empId||'').trim().toUpperCase()===item.empId)?.schedule;
+                if(!roster)return '缺少人員正式班表';
+                const meta=roster.__meta?.[item.date]||{};
+                if(item.kind==='new'){
+                    const issue=p79MainBulkCloudRelationIssue(item.empId,item.date,meta,state.covers);
+                    if(issue)return issue;
+                }
+                const monthly=window.P79MonthlyRest,original=item.kind==='planned'?item.report:null;
+                const draft={id:original?.id||'',empId:item.empId,date:item.date,rule:window.P79Overtime.report(item.rule),
+                    plannedReview:!!original,note:original?.note||'',forEmpId:original?.forEmpId||item.row.forEmpId||'',leaveHandoffId:original?.leaveId||''};
+                if(!monthly?.monthlyQuotaRequiresCheck)return '假別額度核對模組尚未載入';
+                if(monthly.monthlyQuotaRequiresCheck(draft,meta)){
+                    const preview=p79MainBulkQuotaPreview(month,state);
+                    if(preview.pending)return '正在核對整月例／休／國額度';
+                    if(!preview.snapshot)return preview.error||'整月假別額度尚未核對';
+                    const emp=p79WorkhoursEligibleEmployees().find(e=>String(e.empId||'').trim().toUpperCase()===item.empId);
+                    return monthly.monthlyQuotaWriteIssue(preview.snapshot,emp,month,draft.rule.category,item.date,draft.id)||'';
+                }
+                return '';
+            }catch(error){return '正式班表或額度核對異常：'+String(error?.message||error);}
+        }
+        function p79MainBulkEligibility(rows,todayKey,precheck=p79MainBulkPrecheck){
             const candidates=[],reasons=new Map(),counts=new Map();
             for(const row of rows||[]){
                 const diagnostic={};
                 const item=p79MainBulkReportCandidate(row,todayKey,null,null,diagnostic);
                 if(!item){reasons.set(row,diagnostic.reason||'申報資料待核對');continue;}
+                // Count all plausible same-day candidates before precheck so a
+                // blocked sibling cannot silently make a duplicate eligible.
                 candidates.push(item);
                 const key=item.empId+'|'+item.date;
                 counts.set(key,(counts.get(key)||0)+1);
             }
             const items=candidates.filter(item=>{
-                if(counts.get(item.empId+'|'+item.date)===1)return true;
-                reasons.set(item.row,'同一人同一天有多筆可申報紀錄，請核對避免重複');
-                return false;
+                if(counts.get(item.empId+'|'+item.date)!==1){
+                    reasons.set(item.row,'同一人同一天有多筆可申報紀錄，請核對避免重複');return false;
+                }
+                const reason=precheck(item);
+                if(reason){reasons.set(item.row,reason);return false;}
+                return true;
             });
+            return {items,reasons};
+        }
+        function p79MainBulkReportSelection(rows,todayKey){
+            const {items,reasons}=p79MainBulkEligibility(rows,todayKey);
             const ready=new Set(items.map(item=>item.row));
             const statuses=new Map((rows||[]).map(row=>[row,p79OvertimeFilingStatus(row,todayKey,ready.has(row))]));
             return {items,statuses,reasons};
         }
-        function p79MainBulkReportItems(rows,todayKey,scope=rows){
+        function p79MainBulkReportItems(rows,todayKey,scope=rows,precheck=p79MainBulkPrecheck){
             const visible=new Set(rows||[]);
-            return p79MainBulkReportSelection(scope,todayKey).items.filter(item=>visible.has(item.row));
+            return p79MainBulkEligibility(scope,todayKey,precheck).items.filter(item=>visible.has(item.row));
         }
         function p79PublishHomeEligibleCount(month,rows){
             if(window.parent===window||!document.documentElement.classList.contains('p79-home-overtime-embedded'))return;
@@ -14289,8 +14360,9 @@ async function p79ExportOvertimeComparison(printMode){
             else if(state?.token===token&&(state.error||state.restEvidenceError))status='error';
             else if(state?.token===token&&state.ready&&!state.pending&&!state.cachePreview&&state.restEvidenceLoaded===true&&state.attendanceEvidence?.complete===true){
                 const today=new Intl.DateTimeFormat('sv-SE',{timeZone:'Asia/Taipei'}).format(new Date());
-                eligibleCount=p79MainBulkReportItems(rows,today).length;
-                status='ready';
+                const selection=p79MainBulkReportSelection(rows,today);
+                if([...selection.reasons.values()].includes('正在核對整月例／休／國額度'))status='loading';
+                else{eligibleCount=selection.items.length;status='ready';}
             }
             window.parent.postMessage({type:'p79-home-overtime-count',month,state:status,eligibleCount},location.origin);
         }
@@ -14301,6 +14373,7 @@ async function p79ExportOvertimeComparison(printMode){
             selection=selection||p79MainBulkReportSelection(scope,today);
             const visible=new Set(rows||[]);
             const count=selection.items.filter(item=>visible.has(item.row)).length;
+            const quotaReading=[...selection.reasons.values()].some(reason=>reason==='正在核對整月例／休／國額度');
             const counts=p79OvertimeSourceOptionCounts(rows||[],selection.statuses);
             const hint=document.getElementById('p79MainBulkPendingCount');
             const month=document.getElementById('overtimeMonthFilter')?.value;
@@ -14308,7 +14381,7 @@ async function p79ExportOvertimeComparison(printMode){
             const reading=state&&(state.pending||state.restEvidencePending||state.cachePreview);
             const incomplete=state&&(state.error||state.restEvidenceError);
             if(hint)hint.textContent='待申報 '+counts.ready+' 筆｜待核對申報 '+counts.check+' 筆｜可直接批次 '+count+' 筆｜已申報 '+counts.arranged+' 筆'+
-                (reading?'｜整月考勤核對中，筆數可能增加':incomplete?'｜考勤核對未完成，請勿視為完整筆數':month==='ALL'?'｜全部月份僅含目前已載入資料，選定月份可完整核對':'');
+                (reading||quotaReading?'｜整月考勤／假別額度核對中，筆數可能增加':incomplete?'｜考勤核對未完成，請勿視為完整筆數':month==='ALL'?'｜全部月份僅含目前已載入資料，選定月份可完整核對':'');
             button.textContent=p79PlannedBulkBusy?'申報處理中…':'全部申報（'+count+' 筆）';
             button.disabled=p79PlannedBulkBusy||!count||!p79CanReportOvertime();
         }
@@ -14330,7 +14403,7 @@ async function p79ExportOvertimeComparison(printMode){
             const show=window.P79MonthlyRest?.showPreplanProgress;
             if(typeof show!=='function'){showToast('申報進度視窗尚未載入，請重新整理','warning');return;}
             let modal;try{modal=show(document.body,items.length,'report');}catch(error){showToast('無法開啟申報進度視窗：'+String(error?.message||error),'warning');return;}
-            const failures=[],changedMonths=new Set();let done=0,processed=0;
+            const failures=[],changedMonths=new Set(),recheckMonths=new Set();let done=0,processed=0;
             const markMonth=month=>changedMonths.add(month);
             p79PlannedBulkBusy=true;p79OvertimeWritePriority++;
             try{
@@ -14358,6 +14431,8 @@ async function p79ExportOvertimeComparison(printMode){
                             const validation=await api.prepareSaveValidation(draft,true,undefined,{maxAttempts:4,maxDelay:6500,rulesTimeout:15000,contextTimeout:25000,onStage:progress});
                             if(currentPort79SsoToken()!==token||getActiveGasUrl()!==url||!p79CanReportOvertime())throw Error('登入或權限已變更');
                             const roster=validation.cloud.schedules.find(r=>String(r.empId).trim().toUpperCase()===item.empId)?.schedule;
+                            const relationIssue=p79MainBulkCloudRelationIssue(item.empId,item.date,roster?.__meta?.[item.date],validation.cloud.leaveCoverAssignments);
+                            if(relationIssue)throw Error(relationIssue);
                             const rules=api.activeReportRows(validation.rules.rows,validation.rules.config);
                             const fresh=roster&&p79MainBulkReportCandidate(item.row,today,rules,roster);
                             if(!fresh||fresh.kind!=='new'||fresh.recoveredExclusion!==item.recoveredExclusion||fresh.overtimeDate!==draft.overtimeDate||JSON.stringify(api.report(fresh.rule))!==JSON.stringify(draft.rule))throw Error('正式班表或加班規則已變更，請單筆核對');
@@ -14369,7 +14444,9 @@ async function p79ExportOvertimeComparison(printMode){
                         done++;
                     }catch(error){
                         if(error?.p79BatchPrewriteRefusal&&!retried.has(item)){retried.add(item);retry.push(item);active--;return;}
-                        failures.push((item.row.name||item.empId)+' '+item.date+'：'+String(error?.message||error));}
+                        const reason=String(error?.message||error);
+                        if(/正式班表|代班連結|額度|超額|原預排|原申報已/.test(reason))recheckMonths.add(item.date.slice(0,7));
+                        failures.push((item.row.name||item.empId)+' '+item.date+'：'+reason);}
                     processed++;active=Math.max(0,active-1);
                     progress('已處理 '+processed+'／'+items.length+' 筆');
                     if(failures.length&&/寫入結果尚未確認|登入或資料來源已變更，未確認寫入結果|正式雙日期讀回不符/.test(failures[failures.length-1])){failures.push('已停止後續申報，請先核對雲端原報單，勿重複送出。');modal.update('已停止後續申報',done,processed,failures.join('\n'));halt=true;return;}
@@ -14388,6 +14465,10 @@ async function p79ExportOvertimeComparison(printMode){
                 try{renderOvertimeStats();p79RefreshMainBulkReport(p79WorkOvertimeFilteredRows);}catch(error){failures.push('畫面更新：'+String(error?.message||error));}
                 const message='全部申報完成：成功 '+done+'／'+items.length+' 筆；尚未確認 '+(items.length-done)+' 筆。'+(failures.length?'\n'+failures.join('\n'):'');
                 for(const month of changedMonths){try{localStorage.setItem('p79_schedule_overtime_changed_v1',JSON.stringify({month,at:Date.now(),source:'main-bulk-report-verified'}));}catch(_){}}
+                for(const month of recheckMonths){
+                    p79MainBulkQuotaPreviews.delete(month);
+                    p79QueueConfirmedRosterRecheck(month);
+                }
                 say(message);modal.finish(done,failures.join('\n'),Math.max(0,skipped)?'另有 '+Math.max(0,skipped)+' 筆不符合自動申報條件，保留個別核對。':'');
             }
         }
