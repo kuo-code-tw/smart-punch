@@ -26,6 +26,7 @@
 <div class="pr-lower">
  <section class="pr-panel pr-application-panel"><div class="pr-panel-head pr-table-head"><span class="pr-icon">▣</span><strong>加班申請列表</strong>
   <button type="button" class="pr-tab is-current" data-pr-tab="all" id="prTaball">全部</button>
+  <button type="button" class="pr-tab" data-pr-tab="unfiled" id="prTabunfiled">出勤待申報</button>
   <button type="button" class="pr-tab" data-pr-tab="review" id="prTabreview">待審核</button>
   <button type="button" class="pr-tab" data-pr-tab="approved" id="prTabapproved">已核准</button>
   <button type="button" class="pr-tab" data-pr-tab="rejected" id="prTabrejected">已駁回</button>
@@ -35,7 +36,7 @@
   <label><select id="prListName" aria-label="姓名" title="姓名"><option value="ALL">全部姓名</option></select></label>
   <label><select id="prListType" aria-label="加班類型" title="加班類型"><option value="ALL">全部類型</option></select></label>
   <button type="button" id="prListReset" title="清除篩選" aria-label="清除篩選">↻ 清除</button>
- </div></div><div class="pr-table-scroll"><table aria-label="正式加班申報紀錄"><thead><tr><th>□</th><th>申請日期</th><th>姓名</th><th>單位</th><th>職稱</th><th>加班日期</th><th>加班時數</th><th>加班類型</th><th>申請原因</th><th>狀態</th><th>操作</th></tr></thead><tbody id="prTableBody"></tbody></table></div>
+ </div></div><p id="prUnfiledStatus" role="status" aria-live="polite" style="padding:6px 12px;color:inherit">正在核對出勤待申報紀錄…</p><div class="pr-table-scroll"><table aria-label="正式加班及出勤待申報紀錄"><thead><tr><th>□</th><th>申請日期</th><th>姓名</th><th>單位</th><th>職稱</th><th>加班日期</th><th>加班時數</th><th>加班類型</th><th>申請原因</th><th>狀態</th><th>操作</th></tr></thead><tbody id="prTableBody"></tbody></table></div>
  <div class="pr-table-footer"><strong id="prShown">尚未讀取資料</strong><div class="pr-pages" id="prPages"></div></div></section>
  <div class="pr-side">
   <section class="pr-panel"><div class="pr-panel-head"><span class="pr-icon">♙</span><strong>本月個人工時統計（<span id="prPersonalTitle">請選擇姓名</span>）</strong></div>
