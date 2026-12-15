@@ -362,8 +362,11 @@
    const estimate=regular+special||(issue&&duration>510?duration-480:0);
    if(!(estimate>0))continue;
    const linked=!!(row.forEmpId||row.coverCandidate||row.coverAlreadyArranged||row.p79ArrangedCovers?.length);
-   const claimedAlready=claimed.has(key)||claimedDays.has(who+'|'+workDate);
-   if(claimedAlready&&!row.specialSplitPart&&!row.specialPriorityReviewPart&&!row.electionConflict)continue;
+   const samePunch=claimed.has(key),sameDay=claimedDays.has(who+'|'+workDate);
+   const claimedAlready=samePunch||sameDay;
+   // Another complete punch pair on the same date is not a duplicate.
+   // Preserve it for manual overlap/period review instead of hiding it.
+   if(samePunch&&!row.specialSplitPart&&!row.specialPriorityReviewPart&&!row.electionConflict)continue;
    const part=row.specialSplitPart?.row;
    const unique=key+(part?'|'+String(part[0])+'|'+String(part[1]):'');
    if(seen.has(unique))continue;seen.add(unique);
