@@ -26,7 +26,7 @@
 <script defer src="../assets/port79-workhours-hidden-job-ui.js?v=20261117-hr-filter-v1&refresh=20261118-stable-v1&compactNotice=20261127-v1&adminFilters=20261130-v1"></script>
 <script defer src="../assets/port79-overtime-upload-queue.js?v=20261125-local-outbox-v1&homeCount=20261210-v2"></script>
 <script src="../assets/port79-overtime-group.js?v=20261215-1"></script>
-<script src="../assets/port79-overtime-report.js?mixedCover=20261130&v=20261114-fix-date-validation-v3&recovery=20261113-r3&monthlyPlan=20261124-v7-write-priority&outbox=20261125-v1&bulkReview=20261125-v2&pendingEdit=20261125-v1&punchTime=20261126-v1&eightHourAlert=20261127-v1&electionPunch=20261129-v146&configGuard=v147&ruleAudit=v164&electionReview=v167&mixedShared=v171&manualDateRange=20261130-v2&manualPreplanShift=20261130-v1&manualFormalDate=20261130-v1&manualPunchPriority=20261130-v1&sharedSpecialState=20261130-v2&roundedCoverage=20261207-v1&manualAdjustedPeriod=20261207-v1&group=20261214&shortExtension=20261214-v1&coverOverride=20261214-v1&coverWorkDate=20261214-v1&coverCredit=20261214-v1&crossDateReceipt=20261214-v1&legacyReceipt=20261214-v2&manualSelection=20261214-v1&manualRelation=20261214-v2&noLeaveOption=20261215-v1&compactDialog=20261215-v1"></script>
+<script src="../assets/port79-overtime-report.js?mixedCover=20261130&v=20261114-fix-date-validation-v3&recovery=20261113-r3&monthlyPlan=20261124-v7-write-priority&outbox=20261125-v1&bulkReview=20261125-v2&pendingEdit=20261125-v1&punchTime=20261126-v1&eightHourAlert=20261127-v1&electionPunch=20261129-v146&configGuard=v147&ruleAudit=v164&electionReview=v167&mixedShared=v171&manualDateRange=20261130-v2&manualPreplanShift=20261130-v1&manualFormalDate=20261130-v1&manualPunchPriority=20261130-v1&sharedSpecialState=20261130-v2&roundedCoverage=20261207-v1&manualAdjustedPeriod=20261207-v1&group=20261214&shortExtension=20261214-v1&coverOverride=20261214-v1&coverWorkDate=20261214-v1&coverCredit=20261214-v1&crossDateReceipt=20261214-v1&legacyReceipt=20261214-v2&manualSelection=20261214-v1&manualRelation=20261214-v2&noLeaveOption=20261215-v1&compactDialog=20261215-v1&actualPunchCover=20261215-v1"></script>
 <script src="../assets/port79-overtime-shift-match.js?v=20261124-planned-review-v3"></script>
 <script src="../assets/port79-leave-cover-suggest.js?v=20261108-night-cover-credit-prev-day-v1"></script>
 <!-- 2026-10-27: 班別改變時先暫估，完整打卡與雲端覆核後以原申報 ID 修改；列表、統計、匯出共享正式申報。 -->
@@ -16094,8 +16094,10 @@ function p79OvertimePeriodLabel(report){
                 (selected[1]!==report.code||!matcher.sameReport(report,selected))){
                 const shift=String(roster[date]||'').trim();
                 const normal={早:[480,960],中:[960,0],晚:[0,480]}[shift];
-                if(report.category!=='延'||selected[0]!=='延'||!normal||
-                    matcher.minute(selected[4])%1440!==normal[0]||matcher.minute(selected[5])%1440!==normal[1]||
+                const actual=api.actualPunchExtensionRule?.(start,end,date,rules);
+                const actualMatches=actual&&JSON.stringify(api.report(actual))===JSON.stringify(api.report(selected));
+                if(report.category!=='延'||selected[0]!=='延'||
+                    (!actualMatches&&(!normal||matcher.minute(selected[4])%1440!==normal[0]||matcher.minute(selected[5])%1440!==normal[1]))||
                     String(report.workDate||date)!==date)return null;
             }
             return {row,date,report,start,end,rule:selected,key:p79PlannedBulkKey(row)};
@@ -16367,8 +16369,12 @@ function p79OvertimePeriodLabel(report){
                 const normal={早:[480,960],中:[960,0],晚:[0,480]}[shift];
                 const minute=v=>{const m=String(v??'').match(/^(\d{2})(?::(\d{2}))?$/);return m?(Number(m[1])*60+Number(m[2]||0))%1440:NaN;};
                 const fits=r=>!!normal&&r?.[0]==='延'&&minute(r[4])===normal[0]&&minute(r[5])===normal[1]&&['before','after'].includes(r[8]);
-                if(!normal)throw Error('最新正式班表未確認早、中、晚班，保留原申報，未寫入。');
-                if(!fits(item.rule)){
+
+                const punchRule=validation.cloud?.capabilities?.actualPunchCoverV1===true&&draft.leaveHandoffId&&draft.forEmpId?
+                    api.actualPunchExtensionRule?.(item.start,item.end,draft.date,active):null;
+                const punchMatches=punchRule&&JSON.stringify(api.report(punchRule))===JSON.stringify(rule);
+                if(!normal&&!punchMatches)throw Error('完整打卡或正常班尚未確認，原申報保留。');
+                if(!fits(item.rule)&&!punchMatches){
                     if(draft.batchReview)throw Error('實際加班與正式班別不同；批次保留原班表及代班關聯，不自動調班');
                     // A formally adjusted workday can differ from the stored roster.
                     // Use the same authenticated punch pairing as the actual writer.
@@ -19772,7 +19778,13 @@ async function p79SaveWorkOvertimeDraft(draft,batch=null,lockRetry=0){
  const originalNote=String(draft.note||'').trim(),reasonNote=reason?.exempt?reason.label:'';
  const finalNote=reasonNote&&!originalNote.includes(reasonNote)
    ?[reasonNote,originalNote].filter(Boolean).join('／'):originalNote;
- const body={action:'saveOvertimeReportDirect',token,gcToken:token,id:draft.id,empId:draft.empId,date:draft.date,workDate:draft.date,overtimeDate,category:draft.rule.category,code:draft.rule.code,typeName:draft.rule.typeName,forEmpId:draft.forEmpId||'',leaveHandoffId:draft.leaveHandoffId||'',note:finalNote,coverDate:draft.coverDate||draft.date,expectedRevision:cloud.revision,replaceReportId:appendSegment||orphanId||appendSpecial?'':previous?.id||'',orphanPlannedReportId:orphanId,planned,editPlannedOnly:draft.editPlannedOnly===true,manualReviewCoverage:draft.manualReviewCoverage===true,...(draft.manualAdjustedPeriod===true?{manualAdjustedPeriod:true}:{}),...(draft.adjustedRosterShift?{adjustedRosterShift:draft.adjustedRosterShift}:{}),attendanceInId:planned?'':pairs[0]?.row.clockIn.id||'',attendanceOutId:planned?'':pairs[0]?.row.clockOut.id||'',...(independentAdjusted?{adjustedIndependentReview:true,sourceLeaveHandoffId:draft.sourceLeaveHandoffId,sourceForEmpId:draft.sourceForEmpId}:{})};
+ // Shared writer: only a fresh uniquely matched pair can request attendance-first linked validation.
+ const actualCoverRule=cloud?.capabilities?.actualPunchCoverV1===true&&!planned&&!draft.editPlannedOnly&&
+  !draft.adjustedIndependentReview&&!draft.adjustedRosterShift&&!draft.manualAdjustedPeriod&&draft.leaveHandoffId&&draft.forEmpId&&pairs.length===1&&
+  !p79OvertimeAttendanceIssue(pairs[0].row,pairs[0].start,pairs[0].end)?
+  P79Overtime.actualPunchExtensionRule?.(pairs[0].start,pairs[0].end,draft.date,P79Overtime.activeReportRules()):null;
+ const actualCoverProof=actualCoverRule&&JSON.stringify(P79Overtime.report(actualCoverRule))===JSON.stringify(draft.rule);
+ const body={action:'saveOvertimeReportDirect',token,gcToken:token,id:draft.id,empId:draft.empId,date:draft.date,workDate:draft.date,overtimeDate,...(actualCoverProof?{actualPunchCoverV1:true}:{}),category:draft.rule.category,code:draft.rule.code,typeName:draft.rule.typeName,forEmpId:draft.forEmpId||'',leaveHandoffId:draft.leaveHandoffId||'',note:finalNote,coverDate:draft.coverDate||draft.date,expectedRevision:cloud.revision,replaceReportId:appendSegment||orphanId||appendSpecial?'':previous?.id||'',orphanPlannedReportId:orphanId,planned,editPlannedOnly:draft.editPlannedOnly===true,manualReviewCoverage:draft.manualReviewCoverage===true,...(draft.manualAdjustedPeriod===true?{manualAdjustedPeriod:true}:{}),...(draft.adjustedRosterShift?{adjustedRosterShift:draft.adjustedRosterShift}:{}),attendanceInId:planned?'':pairs[0]?.row.clockIn.id||'',attendanceOutId:planned?'':pairs[0]?.row.clockOut.id||'',...(independentAdjusted?{adjustedIndependentReview:true,sourceLeaveHandoffId:draft.sourceLeaveHandoffId,sourceForEmpId:draft.sourceForEmpId}:{})};
  const ctl=new AbortController(),timer=setTimeout(()=>ctl.abort(),draft.directRow?30000:45000);
  try{
   p79AssertDirectReportActive(draft.directOperation);
