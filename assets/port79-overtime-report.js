@@ -1345,6 +1345,29 @@
     #p79OvertimeOptionsDialog .p79-ot-table-wrap{min-height:140px!important}
    }
    @media(max-width:600px){.p79-overtime-dialog{padding:12px!important;width:calc(100vw - 20px)!important;max-width:calc(100vw - 20px)!important;max-height:calc(100dvh - 20px)!important}.p79-ot-dialog-header{padding:0 65px}.p79-ot-dialog-header h2{font-size:17px}.p79-ot-new-type-controls input,.p79-ot-new-type-controls select{width:100%!important}.p79-ot-actions button{padding:8px!important}}
+  /* Compact report form only: keep every field, warning and existing action. */
+  #p79OvertimeDialog[open]{display:grid!important;grid-template-columns:repeat(2,minmax(0,1fr));align-content:start;align-items:start;gap:4px 8px!important;width:min(800px,calc(100vw - 24px))!important;max-width:calc(100vw - 24px)!important;padding:10px 12px!important}
+  #p79OvertimeDialog>div,#p79OvertimeDialog>p{grid-column:1/-1}
+  #p79OvertimeDialog .p79-ot-dialog-header{min-height:30px;padding:0 70px}
+  #p79OvertimeDialog .p79-ot-dialog-header h2{font-size:17px;line-height:1.3}
+  #p79OvertimeDialog .p79-report-grid{gap:4px 10px!important;margin:2px 0!important;align-items:start}
+  #p79OvertimeDialog .p79-report-grid label{display:grid;grid-template-columns:minmax(88px,auto) minmax(0,1fr);align-items:center;gap:2px 6px!important;font-size:12px!important;line-height:1.3;text-align:left!important}
+  #p79OvertimeDialog .p79-report-grid label>input,#p79OvertimeDialog .p79-report-grid label>select{grid-column:2;min-height:32px!important;height:32px!important;padding:4px 6px!important;font-size:13px!important;font-weight:700!important;line-height:1.3!important;letter-spacing:0!important}
+  #p79OvertimeDialog .p79-report-grid label>span,#p79OvertimeDialog .p79-report-grid label>small{grid-column:1/-1;margin:0!important;font-size:11px!important;line-height:1.3!important;overflow-wrap:anywhere}
+  #p79OvertimeDialog .p79-report-grid label:has(#p79OtNote){grid-column:1/-1}
+  #p79OvertimeDialog>p{margin:0!important;padding:2px 5px!important;font-size:12px!important;line-height:1.35!important;overflow-wrap:anywhere}
+  #p79OvertimeDialog>p:empty{display:none!important}
+  #p79OvertimeDialog #p79OtPreview,#p79OvertimeDialog #p79OtCoverPlanPreview,#p79OvertimeDialog #p79OtIndependentNotice,#p79OvertimeDialog .p79-planned-review-evidence{margin:0!important;padding:4px 7px!important;font-size:12px!important;line-height:1.4!important;overflow-wrap:anywhere}
+  #p79OvertimeDialog button{font-size:12px!important;line-height:1.3!important;min-height:32px!important;padding:5px 9px!important}
+  #p79OvertimeDialog>button{width:100%!important;margin:0!important}
+  #p79OvertimeDialog>#p79OtStage{font-weight:700}
+  @media(max-width:620px){
+   #p79OvertimeDialog[open]{padding:8px!important;gap:4px!important}
+   #p79OvertimeDialog .p79-report-grid{grid-template-columns:minmax(0,1fr);gap:4px!important}
+   #p79OvertimeDialog .p79-report-grid label{grid-template-columns:minmax(100px,auto) minmax(0,1fr)}
+   #p79OvertimeDialog .p79-report-grid label>input,#p79OvertimeDialog .p79-report-grid label>select{min-height:36px!important;height:36px!important}
+   #p79OvertimeDialog button{min-height:36px!important}
+  }
   </style><div class="p79-ot-dialog-header"><h2>`+esc(title)+'</h2><button type="button" id="p79OtClose">✕ 關閉</button></div>'+content;
   // A manual preplan launched from the planned-review dialog must remain in
   // that dialog and must never navigate to the homepage or touch login state.
