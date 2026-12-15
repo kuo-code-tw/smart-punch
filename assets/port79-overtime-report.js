@@ -1102,7 +1102,7 @@
     return {code:'',category:'代',sameDayCover:true,periodMode:'same-day',requirePeriodSelection:true,actualCoverCandidate,
      expectedSplitRule:{overtimeStart:split.overtimeStart,overtimeEnd:split.overtimeEnd,declaredHours:4,sameDayCover:true},
      overtimeDate:leaveDate,workDate:leaveDate,
-     periodHint:'代班加班 '+split.overtimeStart+':00–'+split.overtimeEnd+':00（4 小時）；申報日期 '+leaveDate+'。所有雲端已啟用時段均可自行選擇；原代班時段僅供參考。'};
+     periodHint:'代班 '+split.overtimeStart+':00–'+split.overtimeEnd+':00（4 小時）'};
    }
    if(date!==split.workDate)throw Error('本筆實際出勤日期應為 '+split.workDate+'（原請假日 '+leaveDate+'）；請重新核對代班預排，尚未正式申報');
    if(entry.overtimeDate&&entry.overtimeDate!==split.overtimeDate)
@@ -1114,10 +1114,9 @@
    if(ownShift!==split.normalShift)return {code:'',requirePeriodSelection:true,
     workdayShiftMismatch:true,actualNormalShift:ownShift,expectedNormalShift:split.normalShift,expectedSplitRule,
     overtimeDate:split.overtimeDate,workDate:split.workDate,
-    periodHint:'預排候選：正常班 '+split.normalStart+'-'+split.normalEnd+'，加班 '+split.overtimeStart+'-'+split.overtimeEnd+'；出勤日 '+split.workDate+'，加班歸屬 '+split.overtimeDate+'；雲端尚未確認此人 '+date+' 的 '+split.normalShift+'班，請選擇實際要申報的時段；原代班預排僅供參考；手動選擇不會自動改為本人加班，正式儲存時核對原請假關聯。'};
+    periodHint:'正常班 '+split.normalStart+'-'+split.normalEnd+'｜加班 '+split.overtimeStart+'-'+split.overtimeEnd+'。原預排與正式班別不符，請核對。'};
    return {code:split.code,requirePeriodSelection:false,expectedSplitRule,overtimeDate:split.overtimeDate,workDate:split.workDate,
-    periodHint:'原請假日 '+leaveDate+'；實際出勤日 '+date+'；加班歸屬日 '+split.overtimeDate+'；正常班 '+split.normalStart+'-'+split.normalEnd+
-     '；平日延時加班 '+split.overtimeStart+'-'+split.overtimeEnd+'（不含正常班）'};
+    periodHint:'正常班 '+split.normalStart+'-'+split.normalEnd+'｜平日延時加班 '+split.overtimeStart+'-'+split.overtimeEnd+'｜加班歸屬日 '+split.overtimeDate};
   }
   const meta=own.__meta?.[date]||{};
 
@@ -1135,6 +1134,14 @@
  }
  // An employee's actual-shift extension is NOT proof of the original split
  // leave-cover overtime. Check it independently against the cloud roster.
+ function overtimeDialogErrorText(message,prefill={},rule=null){
+  const text=String(message||'');
+  if(text!=='代班工作日期或本人正常班已變更，請重新核對'&&text!=='代班加班時段與原請假班別不符，請重新核對')return text;
+  const expected=prefill.expectedSplitRule;
+  const original=expected?.overtimeStart!=null&&expected?.overtimeEnd!=null?String(expected.overtimeStart)+'-'+String(expected.overtimeEnd):'';
+  const selected=Array.isArray(rule)&&rule[6]!=null&&rule[7]!=null?String(rule[6])+'-'+String(rule[7]):'';
+  return '原代班與所選班別或時段不符。'+(original&&selected?'原代班 '+original+'｜所選 '+selected+'。':'')+'請核對正式班表。';
+ }
  function chosenMatchesLeaveSplit(rule,expected){
   if(!expected||!Array.isArray(rule))return false;
   const eq=(a,b)=>Number.isFinite(hour(a))&&Number.isFinite(hour(b))&&hour(a)%1440===hour(b)%1440;
@@ -2269,9 +2276,8 @@
      const approvedDate=String(prefill.coverDate||prefill.overtimeDate||date);
      const found=approvedLeaveDateChoices(leaveRecords,prefill.forEmpId||'').includes(approvedDate);
      if(source)source.textContent=(found?
-      '已核對 '+approvedDate+' 的已核准請假及原代班關聯。':
-      '原請假／代班安排已由正式流程帶入（目前名單未完整讀入）。')+
-      '正式儲存時會再次核對雲端，尚未建立加班申報。';
+      '原請假及代班已核對，尚未申報。':
+      '原代班已帶入，請假名單尚待核對。');
      leaveVerified=found;leaveVerifiedDate=found?date:'';
      return;
     }
@@ -2337,8 +2343,8 @@
     // Actual save still checks the newest cloud attendance and official roster.
     if(editingOriginal||prefill.leaveHandoffId){
      rosterHint.textContent=editingOriginal?
-      '原申報將在正式儲存時重新核對最新打卡與班表。':
-      '請假代班安排已核對；正式儲存時會重新核對雲端出勤及班表。';
+      '儲存時核對最新打卡與班表。':
+      '儲存時核對出勤及原代班。';
      return;
     }
     if(!typeOptions(dialogRuleConfig(),rows).length){
@@ -2512,8 +2518,7 @@
     const recommended=preferredOvertimeTypeForRole(
      global.p79OvertimeContext?.config?.()||{},title,rows);
     roleTypeHint.textContent=recommended?
-      '職稱「'+title+'」預設建議：'+recommended+'；仍須依當日班表及實際加班核對。':
-      title?'職稱「'+title+'」未設定預設加班類型，請依當日班表判斷。':'';
+      '建議類型：'+recommended:'';
     const explicit=!!(prefill.savedReport||prefill.leaveHandoffId||
       prefill.preferredType||prefill.lockOriginal||(prefill.attendance&&prefill.code));
     // For a new report, an inferred category (休/延) is not an explicit choice.
@@ -2590,24 +2595,24 @@
    if(prefill.leaveHandoffId&&prefill.periodHint){
     const p=el.querySelector('#p79OtPreview');
     p?.insertAdjacentHTML('afterend','<div id="p79OtCoverPlanPreview" style="margin:7px 0;padding:9px;border:1px solid #93c5fd;border-radius:8px;background:#eff6ff;color:#1e40af;font-size:13px;font-weight:700">'+
-     '原代班預排（僅供對照，不限制所選時段）｜'+esc(prefill.periodHint)+'</div>');
+     '原代班預排｜'+esc(prefill.periodHint)+'</div>');
    }
-   if(prefill.leaveHandoffId&&!editingOriginal){
+   if(prefill.leaveHandoffId&&!editingOriginal&&!canChooseManual){
     const previous=el.querySelector('#p79OtCoverPlanPreview')||el.querySelector('#p79OtPreview');
     previous?.insertAdjacentHTML('afterend',
      '<p id="p79OtChosenPeriodHelp" style="margin:5px 0;padding:6px;font-size:12px;color:#0f766e">'+
-     '加班類型及時段由你自行選擇，原代班預排僅供參考。保留原請假關聯，正式儲存時核對實際出勤；如確實要報本人加班，才選擇不沿用原代班。</p>');
+     '可選實際時段，保留原代班關聯。</p>');
    }
    if(canChooseManual){
-    el.querySelector('#p79OtPreview').insertAdjacentHTML('afterend','<p style="font-size:12px;color:#0f766e">需要自行選人員或日期時，請在「請假人員」選擇「不沿用原代班｜自行選擇加班條件」。原代班不會被修改。</p>');
+    el.querySelector('#p79OtPreview').insertAdjacentHTML('afterend','<p style="font-size:12px;color:#0f766e">可選實際時段；本人加班才選「不沿用原代班」。</p>');
    }
    if(manualSelection){
-    el.querySelector('#p79OtPreview').insertAdjacentHTML('afterend','<p style="font-size:12px;color:#0f766e">目前為手動新申報：日期、人員、類型與時段均可自行選擇；不自動沿用原代班歸屬或原申報編號，已存在的加班不得重複申報。</p>');
+    el.querySelector('#p79OtPreview').insertAdjacentHTML('afterend','<p style="font-size:12px;color:#0f766e">手動申報：自行選擇日期、人員及時段，不重複申報。</p>');
    }
    if(prefill.independentOvertime===true){
     el.querySelector('#p79OtPreview').insertAdjacentHTML('afterend',
      '<p id="p79OtIndependentNotice" style="padding:9px;border:1px solid #86efac;border-radius:8px;background:#f0fdf4;color:#166534;font-size:13px">'+
-     '本筆只核對本人正式班別與打卡，不關聯原請假代班；原代班安排仍須另外核對，正式班表不會自動改動。</p>');
+     '本人加班：不關聯原請假，原代班及班表保留。</p>');
    }
    suggestBySelectedRole();
    void refreshOfficialLeaveCandidates();
@@ -3070,7 +3075,7 @@
 
       }finally{button.disabled=completed}
      }else throw Error('申報儲存模組尚未載入；內容已保留，請重新整理後接續申報。');
-    }catch(e){el.querySelector('#p79OtStatus').textContent='❌ '+e.message}
+    }catch(e){el.querySelector('#p79OtStatus').textContent='❌ '+overtimeDialogErrorText(e.message,prefill,selectedRow())}
     finally{submissionBusy=false;if(!completed)stageButton.disabled=false;}
    };
   }catch(e){el.querySelector('#p79OtStatus').textContent='❌ '+e.message}
