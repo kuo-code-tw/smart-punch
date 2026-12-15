@@ -14261,7 +14261,10 @@ async function p79ExportOvertimeComparison(printMode){
             }
         }
         function p79ReportWorkOvertimeRow(index,editExisting=false){
-            const row=p79WorkOvertimeDisplayedRows[index];if(!row||!p79CanReportOvertime())return;
+            return p79ReportWorkOvertimeCandidate(p79WorkOvertimeDisplayedRows[index],editExisting);
+        }
+        function p79ReportWorkOvertimeCandidate(row,editExisting=false){
+            if(!row||!p79CanReportOvertime()||!canOpenAdminTab('overtime'))return;
             if(p79PlannedBulkBusy){showToast('正在核對申報，完成後再修改','warning');return;}
             const wrongWorkday=p79OvertimeCoverDateWarning(row);
             if(wrongWorkday){alert(wrongWorkday.message+' 此日的正常出勤不能核為加班。');return;}
@@ -14390,7 +14393,7 @@ async function p79ExportOvertimeComparison(printMode){
             }
             return {...meta,p79AttendanceRestRecovered:true,overtimeReport:{...report,attendanceState:'worked',attendanceReview:nextReview}};
         }
-        function buildOvertimeStatisticsRows(requestedMonth='') {
+        function buildOvertimeStatisticsRows(requestedMonth='', verifiedAttendanceRows=null) {
             const visibleEmployees = p79WorkhoursEligibleEmployees();
             const visibleEmployeeIds = new Set(visibleEmployees.map(emp => String(emp.empId || '').trim().toUpperCase()).filter(Boolean));
             // The overtime roster already has the validated workhours dataScope.
@@ -14401,7 +14404,8 @@ async function p79ExportOvertimeComparison(printMode){
             const selectedMonth=explicitMonth||(typeof document!=='undefined'?document.getElementById('overtimeMonthFilter')?.value:'');
             const visibleMonths=/^\d{4}-\d{2}$/.test(selectedMonth||'')?new Set(p79WorkRestMonths(selectedMonth)):null;
             const scopedSchedules=(schedules||[]).filter(r=>!visibleMonths||visibleMonths.has(String(r.month||'')));
-            const sourceRecords = p79WorkOvertimeScopedPunches(records.filter(record=>
+            const rawSource=Array.isArray(verifiedAttendanceRows)?verifiedAttendanceRows:records;
+            const sourceRecords = p79WorkOvertimeScopedPunches(rawSource.filter(record=>
                 !visibleMonths||visibleMonths.has(attendanceRecordMonthKey(record))),visibleEmployeeIds);
 
             p79LoadWorkOvertimeMonths(sourceRecords,explicitMonth);
@@ -19855,7 +19859,7 @@ window.addEventListener('focus',p79RefreshVisibleOvertimeEvidence);
 <script src="../assets/port79-management-workspace.js?v=20261115-shared-user-activity-v3&sidebar=20261130-settings-role-v1"></script>
 <!-- User-approved work-hours dashboard: private to this page; original controller stays intact. -->
 <link rel="stylesheet" href="../assets/port79-workhours-reference-dashboard.css?v=20261123-reference-home-tabs-v3&listFilters=20261126-inline-v4">
-<script defer src="../assets/port79-workhours-reference-dashboard.js?v=20261123-reference-home-tabs-v3&reuse=20261117-local-first-v3&refresh=20261118-stable-v1&columns=20261118-no-id-v1&kpis=20261118-ops-v1&query=20261125-official-retry-v1&overviewLocal=20261125-v1&listFilters=20261126-inline-v4&personfilter=20261127-v1&monthRollover=20261201-v1&menuOrder=20261208-v1&homeListOnly=20261209-v3&attendanceStatsRoute=20261214-v1"></script>
+<script defer src="../assets/port79-workhours-reference-dashboard.js?v=20261123-reference-home-tabs-v3&reuse=20261117-local-first-v3&refresh=20261118-stable-v1&columns=20261118-no-id-v1&kpis=20261118-ops-v1&query=20261125-official-retry-v1&overviewLocal=20261125-v1&listFilters=20261126-inline-v4&personfilter=20261127-v1&monthRollover=20261201-v1&menuOrder=20261208-v1&homeListOnly=20261209-v3&attendanceStatsRoute=20261214-v1&unfiledAttendance=20261215-v1"></script>
 <script>window.Port79OrgContext.configure({system:'workhours',container:()=>document.getElementById('viewAdmin'),people:()=>employees,catalogRequest:()=>({gasUrl:getActiveGasUrl(),token:currentPort79SsoToken()}),render:()=>{if(typeof p79RenderOnlyVisibleAttendanceView==='function')p79RenderOnlyVisibleAttendanceView();}});</script>
 <script>window.p79WorkhoursRosterForVisibility=()=>typeof employees==='undefined'||!Array.isArray(employees)?[]:employees;</script>
 <!-- PORT79 approved overtime workspace: visual-only tabs; original records and handlers retained. -->
