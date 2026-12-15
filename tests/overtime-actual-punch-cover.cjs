@@ -20,6 +20,10 @@ assert.equal(r.rows[1].schedule[day],'中');assert.equal(r.rows[1].schedule.__me
 assert.equal(JSON.stringify(x),before);
 x.rows=r.rows;x.attendance=null;assert.equal(run(x).duplicate,true);
 x=fixture();x.rows[1].schedule.__meta[day]={};x.request.id='NEW';delete x.request.replaceReportId;assert.equal(run(x).report.id,'NEW');
+x=fixture();delete x.request.leaveHandoffId;delete x.request.forEmpId;
+assert.equal(run(x).report.leaveId,'L1');
+x=fixture();x.request.leaveHandoffId='OTHER';
+assert.throws(()=>run(x),/修改不得變更/);
 x=fixture();x.rows[0].schedule.__meta[day].leaveOriginalShift='晚';assert.throws(()=>run(x),/不在原請假班段/);
 x=fixture();x.attendance.end=Date.parse(day+'T19:44:00+08:00');assert.throws(()=>run(x),/打卡與所選/);
 x=fixture();x.attendance.outId='OTHER';assert.throws(()=>run(x),/唯一完整/);

@@ -108,7 +108,7 @@ function p79PlanDirectReport_(rows,request,rule,attendance,leaveCovers,leaveReco
  const schedule=row.schedule||{},meta=schedule.__meta||{},old=meta[date]||{};
  p79AssertPlannedEditV1_(old,request);
  if(request.editPlannedOnly===true&&((request.leaveHandoffId&&!['延','代'].includes(rule[0]))||(!request.leaveHandoffId&&rule[0]==='代')))throw Error('請保留原代班關聯，另行核對申報類型');
- const coverDate=p79DirectCoverDateV107_(request,old);
+ let coverDate=p79DirectCoverDateV107_(request,old);
  if(next.some(r=>Object.entries(r.schedule?.__meta||{}).some(([d,m])=>m?.overtimeReport?.id===request.id&&(d!==date||String(r.empId).toUpperCase()!==String(request.empId).toUpperCase()))))throw Error('此申報識別碼已用於其他人員或日期');
  // Editing an existing linked declaration preserves its verified leave coverage.
  // Do not infer from employee names or unrelated leave on the same date.
@@ -117,6 +117,21 @@ function p79PlanDirectReport_(rows,request,rule,attendance,leaveCovers,leaveReco
  if(request.manualAdjustedPeriod===true&&(!rosterAdjustment||!p79DirectManualAdjustedPeriodV1_(date,rule,attendance)))
   throw Error('人工指定加班須確認正式調班及完整實際打卡，未寫入');
  const independentAdjusted=request.adjustedIndependentReview===true?p79DirectIndependentAdjustedV1_(next,request,rule,attendance,old):null;
+ // A linked report cannot become unrelated during a normal edit, even if
+ // older metadata stored the leave ID and worker target in different places.
+ const originalReport=old.overtimeReport;
+ const originalLeave=String(originalReport?.leaveId||originalReport?.leaveHandoffId||old.leaveId||'');
+ const originalTarget=String(originalReport?.forEmpId||old.forEmpId||'');
+ if(originalReport?.id&&originalLeave&&!independentAdjusted&&
+    (request.id===originalReport.id||request.replaceReportId===originalReport.id)){
+  const originalCover=String(originalReport.coverDate||date);
+  if(request.leaveHandoffId&&String(request.leaveHandoffId)!==originalLeave||
+     request.forEmpId&&normalizeEmpId_(request.forEmpId)!==normalizeEmpId_(originalTarget)||
+     !originalTarget||request.coverDate&&String(request.coverDate)!==originalCover)
+   throw Error('修改不得變更原請假代班關聯或代班日期');
+  request={...request,leaveHandoffId:originalLeave,forEmpId:originalTarget,coverDate:originalCover};
+  coverDate=originalCover;
+ }
  if(old.forEmpId&&rule[0]!=='代'&&!request.leaveHandoffId&&!independentAdjusted){
   if(!old.overtimeReport||!(request.replaceReportId===old.overtimeReport.id||request.id===old.overtimeReport.id))throw Error('當日已有請假代班連結，請先選取原申報修改');
   const links=(leaveCovers||[]).filter(c=>String(c.leaveEmpId)===String(old.forEmpId)&&(c.workerIds||[]).map(String).includes(String(request.empId))&&coverDate>=c.startDate&&coverDate<=c.endDate&&(!old.overtimeReport.leaveId||String(c.leaveId)===String(old.overtimeReport.leaveId)));

@@ -253,6 +253,10 @@
  function verifySavedReport(draft,result){
   const actual=result?.report,expected=draft.rule;
   if(!actual||actual.id!==draft.id||actual.category!==expected.category||actual.code!==expected.code||Number(actual.declaredHours)!==Number(expected.declaredHours))throw Error('雲端回覆的申報身分或時數與修改內容不一致，已保留編輯內容');
+  if(draft.leaveHandoffId&&(String(actual.leaveId||actual.leaveHandoffId||'')!==String(draft.leaveHandoffId)||
+     String(actual.coverDate||'')!==String(draft.coverDate||draft.date)||
+     (actual.forEmpId&&String(actual.forEmpId).trim().toUpperCase()!==String(draft.forEmpId||'').trim().toUpperCase())))
+   throw Error('雲端回覆未保留原請假代班關聯，請保留原報單核對');
   const absent=v=>v===null||v===undefined||String(v).trim()==='';
   if(absent(actual.convertedHours)!==absent(expected.convertedHours)||!absent(expected.convertedHours)&&Number(actual.convertedHours)!==Number(expected.convertedHours))throw Error('雲端沒有保留換算時數（預期 '+(absent(expected.convertedHours)?'空白':expected.convertedHours)+'，實際 '+(absent(actual.convertedHours)?'空白':actual.convertedHours)+'）；GAS 儲存規則尚未一致，已保留修改內容');
   const time=v=>String(v??'').trim().replace(/:00$/,'').padStart(2,'0');
@@ -1998,7 +2002,8 @@
  // A saved report is always edited under its original identity.
  // Manual period selection is not consent to unlink an approved leave.
  function overtimeFilingRelation(prefill,chosen,actualLinked,deletedLeaveIndependent=false){
-  const independent=deletedLeaveIndependent||prefill.independentOvertime===true;
+  const linkedOriginal=!!(prefill.leaveHandoffId&&(prefill.savedReport||prefill.reportId));
+  const independent=!linkedOriginal&&(deletedLeaveIndependent||prefill.independentOvertime===true);
   const linkedPeriodDiffers=!independent&&!actualLinked&&!!(prefill.leaveHandoffId&&
    (prefill.workdayShiftMismatch===true||prefill.expectedSplitRule&&!chosenMatchesLeaveSplit(chosen,prefill.expectedSplitRule)));
   return {independent,linkedPeriodDiffers};
