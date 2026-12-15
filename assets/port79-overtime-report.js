@@ -1116,7 +1116,7 @@
     overtimeDate:split.overtimeDate,workDate:split.workDate,
     periodHint:'正常班 '+split.normalStart+'-'+split.normalEnd+'｜加班 '+split.overtimeStart+'-'+split.overtimeEnd+'。原預排與正式班別不符，請核對。'};
    return {code:split.code,requirePeriodSelection:false,expectedSplitRule,overtimeDate:split.overtimeDate,workDate:split.workDate,
-    periodHint:'正常班 '+split.normalStart+'-'+split.normalEnd+'｜加班 '+split.overtimeStart+'-'+split.overtimeEnd};
+    periodHint:'正常班 '+split.normalStart+'-'+split.normalEnd+'｜平日延時加班 '+split.overtimeStart+'-'+split.overtimeEnd+'｜加班歸屬日 '+split.overtimeDate};
   }
   const meta=own.__meta?.[date]||{};
 
