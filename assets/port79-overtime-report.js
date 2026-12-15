@@ -1216,10 +1216,6 @@
    #p79OvertimeDialog #p79OtForEmp{background:#fff1f2!important;color:#9f1239!important}
    #p79OvertimeDialog #p79OtEmp{background:#ecfeff!important;color:#155e75!important}
    #p79OvertimeDialog #p79OtDate{background:#f0fdf4!important;color:#166534!important}
-   #p79OvertimeDialog #p79OtForEmp,#p79OvertimeDialog #p79OtEmp{
-    font-size:19px!important;font-weight:850!important;letter-spacing:.2px;
-    min-height:47px!important;padding:9px 10px!important
-   }
    #p79OvertimeDialog #p79OtDate:not([readonly]):not(:disabled){
     cursor:pointer!important;min-height:44px!important
    }
