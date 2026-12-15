@@ -13772,6 +13772,64 @@ async function loadAttendanceCoreSyncData(showMessage = false) {
             return !!state?.ready&&state.token===currentPort79SsoToken()&&!state.pending&&!state.error&&
                 state.cachePreview!==true&&state.source!=='2026-10-provisional'&&Array.isArray(state.rows);
         }
+        // Display only: read verified, permission-scoped existing cover links.
+        function p79OvertimeCoverNameHint(row,people,months,verified,coverApi){
+            const norm=v=>String(v||'').trim().toUpperCase();
+            const date=String(row?.rosterDate||row?.dateKey||''),id=norm(row?.empId);
+            if(!id||!/^\d{4}-\d{2}-\d{2}$/.test(date)||!verified(date.slice(0,7)))return '';
+            const names=new Map(people.map(p=>[norm(p.empId),String(p.name||'').trim()]));
+            if(!names.has(id))return '';
+            const dates=[date,coverApi?.addDays?.(date,-1),coverApi?.addDays?.(date,1)].filter(Boolean);
+            const states=[...new Set(dates.map(d=>d.slice(0,7)))].filter(verified).map(m=>months.get(m)).filter(Boolean);
+            const roster=(target,day)=>verified(day.slice(0,7))?months.get(day.slice(0,7))?.rows?.find(r=>norm(r.empId)===target)?.schedule:null;
+            const own=roster(id,date),meta=own?.__meta?.[date]||{},entries=new Map();
+            const shiftFor=(target,day)=>{
+                const s=roster(target,day),m=s?.__meta?.[day];
+                return [m?.leaveOriginalShift,m?.reportOriginalShift,s?.[day]].find(v=>['早','中','晚'].includes(v))||'';
+            };
+            const add=(target,day,leaveId,start,end,hours)=>{
+                target=norm(target);
+                if(!target||target===id||!names.get(target)||!/^\d{4}-\d{2}-\d{2}$/.test(day)||!verified(day.slice(0,7)))return;
+                const key=JSON.stringify([target,day,String(leaveId||''),String(start||''),String(end||'')]);
+                const leave=states.flatMap(s=>s.leaveRecords||[]).find(l=>leaveId&&String(l.id)===String(leaveId)&&norm(l.empId)===target&&
+                    day>=l.startDate&&day<=l.endDate&&!/取消|撤銷|退回|reject|cancel/i.test(String(l.status||'')));
+                const shift=shiftFor(target,day);
+                const time=v=>/^\d{1,2}$/.test(String(v))?String(v).padStart(2,'0')+':00':String(v);
+                const lines=['請假人員：'+names.get(target),'請假日期：'+day.replace(/-/g,'/')];
+                if(leave?.leaveType)lines.push('假別：'+leave.leaveType);
+                if(shift)lines.push('原班別：'+({早:'早班',中:'中班',晚:'晚班'}[shift]));
+                if(start!==''&&start!=null&&end!==''&&end!=null)lines.push('代班時段：'+time(start)+'–'+time(end));
+                if(hours!=null&&hours!==''&&Number.isFinite(Number(hours))&&Number(hours)>0)lines.push('代班時數：'+Number(hours)+' 小時');
+                entries.set(key,{target,day,leaveId:String(leaveId||''),lines});
+            };
+            // Current assignments stay visible even on a row with an old exclusion.
+            for(const state of states)for(const c of state.covers||[]){
+                const target=norm(c.leaveEmpId),workers=(c.workerIds||[]).map(norm),index=workers.indexOf(id);
+                if(index<0||!names.get(target)||!c.leaveId)continue;
+                for(const day of dates){
+                    if(!verified(day.slice(0,7))||day<c.startDate||day>c.endDate)continue;
+                    const same=c.coverPeriodMode==='same-day'||c.periodMode==='same-day';
+                    const plan=coverApi?.coverWorkday?.(day,shiftFor(target,day),c.mode,index,same?'same-day':'legacy');
+                    if(plan){
+                        if(plan.workDate!==date||!plan.sameDayCover&&own?.[date]!==plan.normalShift)continue;
+                        add(target,day,c.leaveId,plan.overtimeStart,plan.overtimeEnd,plan.declaredHours);
+                    }else if(day===date)add(target,day,c.leaveId,'','',null);
+                }
+            }
+            // Preserve explicit links on verified saved plans/reports, never revoked ones.
+            for(const r of [meta.overtimeReport,...(meta.overtimeReports||[])]){
+                if(!p79WorkOvertimeOfficialReport(r,meta)||!r.forEmpId)continue;
+                const day=String(r.coverDate||date),target=norm(r.forEmpId),leaveId=String(r.leaveId||'');
+                if([...entries.values()].some(e=>e.target===target&&e.day===day&&(!leaveId||e.leaveId===leaveId)))continue;
+                add(target,day,leaveId,r.overtimeStart,r.overtimeEnd,r.declaredHours);
+            }
+            return [...entries.values()].map(e=>e.lines.join('\n')).join('\n\n');
+        }
+        function p79OvertimeCoverNameCell(row,people){
+            const name=escapeHtml(row.name);
+            const hint=p79OvertimeCoverNameHint(row,people,p79WorkOvertimeMonths,p79WorkOvertimeMonthVerified,window.P79LeaveCoverSuggest);
+            return hint?'<span class="underline decoration-dotted underline-offset-4 cursor-help" tabindex="0" title="'+escapeHtml(hint)+'" aria-label="'+escapeHtml(String(row.name||'')+'；'+hint)+'">'+name+'</span>':name;
+        }
         function p79WorkOvertimeSavedHistory(meta){
             if(!meta||meta.overtimeExcluded===true)return null;
             const revoked=new Set((meta.overtimeRevocations||[]).filter(a=>a?.confirmed===true).map(a=>String(a.reportId||'')));
@@ -17014,6 +17072,7 @@ function p79OvertimePeriodLabel(report){
             const allowAttendanceEdit = canPerformAdminAction(currentEmp, 'attendanceEdit');
             p79WorkOvertimeDisplayedRows=pageRows;
             const mainReviewToday=new Intl.DateTimeFormat('sv-SE',{timeZone:'Asia/Taipei'}).format(new Date());
+            const coverHintPeople=p79WorkhoursEligibleEmployees();
             const overtimeRowsHtml = pageRows.length ? pageRows.map((row,rowIndex) => {
                 const savedPlan=p79WorkOvertimeIsUnconfirmedPlan(row);
                 const filingReviewReason=filingStatuses.get(row)==='check'?(filingSelection.reasons.get(row)||'申報時段待核對'):'';
@@ -17164,7 +17223,7 @@ function p79OvertimePeriodLabel(report){
                 const clockOutCell = noPunchRest?'—':savedPlan&&!row.clockOut?(row.clockIn?'尚未下班':'待出勤'):formatEditableAttendanceTimeCell(row.clockOut, 'OUT', allowAttendanceEdit);
                 return `<tr class="hover:bg-slate-50 dark:hover:bg-slate-700/50 transition ${row.overDailyLimit ? 'bg-rose-50/60 dark:bg-rose-950/10' : ''}">
                     <td data-label="上班日期" class="px-3 py-3 font-mono whitespace-nowrap"><span class="p79-attribution-date">${escapeHtml(String(row.dateKey || '').replace(/-/g, '/'))}${p79AttributionCell}</span></td>
-                    <td data-label="姓名" class="px-3 py-3 font-bold whitespace-nowrap">${escapeHtml(row.name)}</td>
+                    <td data-label="姓名" class="px-3 py-3 font-bold whitespace-nowrap">${p79OvertimeCoverNameCell(row,coverHintPeople)}</td>
                     <td data-label="單位" class="px-3 py-3">${escapeHtml(p79OvertimeUnitForRow(row)||"—")}</td>
                     <td data-label="職稱" class="px-3 py-3">${escapeHtml(row.jobTitle)}</td>
                     <td data-label="上班簽到" class="px-3 py-3 font-mono whitespace-nowrap">${clockInCell}</td>
