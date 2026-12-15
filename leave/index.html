@@ -1029,6 +1029,14 @@ async function p79FetchScopedLeaveOvertime(leaveId,entry,token){
   '&overtimeDate='+encodeURIComponent(entry.coverDate||entry.overtimeDate||entry.date)+
   '&leaveHandoffId='+encodeURIComponent(leaveId)+'&t='+Date.now(),{cache:'no-store',redirect:'follow'},45000));
 }
+// Shared detail/list readback: cached negative or unverified results require
+// the same authorized employee/date lookup before deciding completion.
+async function p79ResolveLeaveOvertimeForDisplay(leaveId,entry,cloudMonths,token,onReadback){
+ const resolved=p79ResolveLeaveOvertime(leaveId,entry,cloudMonths);
+ if(resolved.state==='reported'||resolved.state==='planned')return resolved;
+ if(onReadback)onReadback();
+ return p79FetchScopedLeaveOvertime(leaveId,entry,token);
+}
 function p79ApplyCompletion(leaveId,coverComplete,overtimeComplete){
  const root=$('adminLeaveBody');if(!root)return;
  for(const el of root.querySelectorAll('[data-p79-completion-button],[data-p79-completion-status]')){
@@ -1068,27 +1076,36 @@ function p79AuditVisibleLeaveOvertime(visible){
   if(p79LeaveListAudit!==request||leaveRequestToken()!==token)return;
   const cloud=new Map();
   for(const month of months){
-   const result=await jsonFetch(GAS_URL+'?action=getScheduleDataSecure&gcToken='+encodeURIComponent(token)+
-    '&month='+encodeURIComponent(month)+'&_='+Date.now(),{cache:'no-store',redirect:'follow'},22000);
-   if(!result?.ok||!Array.isArray(result.schedules)||result.month&&String(result.month)!==month)
-    throw Error('正式雲端加班資料尚未核對');
-   cloud.set(month,result);
+   try{
+    const result=await jsonFetch(GAS_URL+'?action=getScheduleDataSecure&gcToken='+encodeURIComponent(token)+
+     '&month='+encodeURIComponent(month)+'&_='+Date.now(),{cache:'no-store',redirect:'follow'},22000);
+    if(!result?.ok||!Array.isArray(result.schedules)||result.month&&String(result.month)!==month)
+     throw Error('正式雲端加班資料尚未核對');
+    cloud.set(month,result);
+   }catch(error){console.warn('[PORT79] 月份班表未確認，改用正式個人加班核對',error);}
+   if(p79LeaveListAudit!==request||leaveRequestToken()!==token)return;
   }
   if(p79LeaveListAudit!==request||leaveRequestToken()!==token)return;
+  // Publish directly confirmed rows first, independently of slower fallback reads.
   for(const {leave,coverage} of records){
+   if(p79OvertimeComplete(leave,coverage,cloud)){
+    p79LeaveOvertimeVerified.set(String(leave.id),{signature:coverage.signature,complete:true,at:Date.now()});
+    p79ApplyCompletion(leave.id,true,true);
+   }
+  }
+  for(const {leave,coverage} of records){
+   if(p79LeaveListAudit!==request||leaveRequestToken()!==token)return;
    let done=p79OvertimeComplete(leave,coverage,cloud);
+   if(done)continue;
    if(!done&&leave.status==='已核准'){
     const approvedLeave={start:normalizeLeaveFilterDate(leave.startTime||leave.startDate),
      end:normalizeLeaveFilterDate(leave.endTime||leave.endDate||leave.startTime||leave.startDate)};
     done=true;
     for(const entry of coverage.units){
      if(p79LeaveListAudit!==request||leaveRequestToken()!==token)return;
-     const current=p79ResolveLeaveOvertime(leave.id,entry,cloud);
-     if(current.state==='reported')continue;
-     if(current.other?.length!==1||current.other[0].report.note!=='請假代班加班'||
-        (await p79FetchScopedLeaveOvertime(leave.id,{...entry,approvedLeave},token)).state!=='reported'){
-      done=false;break;
-     }
+     const current=await p79ResolveLeaveOvertimeForDisplay(leave.id,{...entry,approvedLeave},cloud,token);
+     if(p79LeaveListAudit!==request||leaveRequestToken()!==token)return;
+     if(current.state!=='reported'){done=false;break;}
     }
    }
    if(p79LeaveListAudit!==request||leaveRequestToken()!==token)return;
@@ -1280,12 +1297,10 @@ async function p79ReportSavedLeaveCover(id){
       }catch(error){console.warn('月份班表讀取未完成，改核對本人正式加班',error);}
      }
      if(!dialog.isConnected)return;
-     let resolved=p79ResolveLeaveOvertime(id,entry,monthContexts);
-     if(resolved.state!=='reported'&&resolved.state!=='planned'){
+     const resolved=await p79ResolveLeaveOvertimeForDisplay(id,entry,monthContexts,token,()=>{
       cell.textContent='月份班表未確認，正在核對本人正式加班及相鄰出勤日…';
-      resolved=await p79FetchScopedLeaveOvertime(id,entry,token);
-      if(!dialog.isConnected)return;
-     }
+     });
+     if(!dialog.isConnected)return;
      const report=resolved.report;
      if(resolved.state==='unverified'){
       cell.textContent=resolved.reason||'原申報狀態尚未確認，不可重複新增。';
