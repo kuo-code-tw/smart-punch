@@ -39,6 +39,7 @@ const resolve=x=>context.p79ReadScopedLeaveOvertime('L',x.entry,d=>x.contexts.ge
  }
  for(const change of [
   x=>x.report.note='本人加班（非代班）',
+  x=>x.report.adjustedIndependentFrom={leaveId:'L',forEmpId:'P',coverDate:day},
   x=>x.report.leaveHandoffId='OTHER',
   x=>x.report.coverDate=previous,
   x=>x.reference.convertedHours=4,

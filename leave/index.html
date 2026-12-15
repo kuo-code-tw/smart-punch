@@ -919,6 +919,7 @@ function p79ResolveLeaveOvertime(leaveId,entry,cloudMonths){
    if(String(report.workDate||date)!==date){conflict=true;continue;}
    const link=String(report.leaveHandoffId||report.leaveId||(primary?meta.leaveId:'')||'');
    const person=norm(report.forEmpId||(primary?meta.forEmpId:''));
+   if(report.adjustedIndependentFrom||report.independentOvertime===true){other.push({report,date});continue;}
    const explicit=link===String(leaveId)&&person===norm(entry.forEmpId)&&!!person;
    const legacy=!link&&date===credit&&person===norm(entry.forEmpId)&&!!person&&!!entry.code&&String(entry.code)===String(report.code);
    if((explicit||legacy)&&String(report.coverDate||credit)===credit){
@@ -934,6 +935,7 @@ function p79ResolveLeaveOvertime(leaveId,entry,cloudMonths){
   return {...match,state:match.report.planned===false?'reported':match.report.planned===true?'planned':'unverified',other};
  }
  if(incomplete)return {state:'unverified',reason:'相鄰日期班表尚未完整核對',other};
+ if(other.some(x=>x.report.adjustedIndependentFrom||x.report.independentOvertime===true))return {state:'unverified',reason:'異動紀錄顯示此報單已轉為本人加班，原代班尚未由此報單完成。',other};
  if(other.length)return {state:'unverified',reason:other.some(x=>!x.report.leaveId&&!x.report.leaveHandoffId&&/本人加班/.test(String(x.report.note||'')))?'已有正式本人加班（非代班），未關聯本請假單；請核對原申報，不要重複新增。':'已有加班紀錄，但尚未證實屬於本筆請假代班；請核對原報單。',other};
  return {state:'pending',other};
 }
@@ -1006,7 +1008,7 @@ function p79ProveUnlinkedLeaveOvertime(leaveId,entry,resolved,contexts){
  const candidate=resolved.other?.length===1&&resolved.other[0];
  const report=candidate?.report,cloud=contexts.get(day),api=typeof window!=='undefined'&&window.P79Overtime;
  if(resolved.state!=='unverified'||!entry.approvedLeave||!api||!id||!target||target===id||!candidate||candidate.date!==day||
-    report.planned!==false||report.category!=='延'||Number(report.declaredHours)!==4||report.note!=='請假代班加班'||
+    report.planned!==false||report.adjustedIndependentFrom||report.independentOvertime===true||report.category!=='延'||Number(report.declaredHours)!==4||report.note!=='請假代班加班'||
     report.leaveId||report.leaveHandoffId||report.forEmpId||report.coverDate||
     report.workDate!==day||report.overtimeDate!==day||!report.attendanceInId||!report.attendanceOutId)return null;
  const getAssignment=(data,date)=>{
