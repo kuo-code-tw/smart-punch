@@ -14664,8 +14664,8 @@ async function p79ExportOvertimeComparison(printMode){
             const reviews=p79MainBulkReviewRows(rows,selection.statuses,scope),items=[];
             const total=reviews.length;
             if(!total){showToast('沒有待核對或待申報的紀錄','warning');return;}
-            if(!confirm((singleRow?'核對申報指定紀錄 ': '依月份、單位、職稱與人員篩選（含所有分頁）核對申報 ')+total+' 筆？\n'+reviews.map(x=>(x.row.name||x.empId)+' '+x.date).join('\n')+
-                '\n逐筆讀取最新雲端考勤、班表、換算與假別額度；符合規則才正式申報。已有匹配代班一律沿用原請假及代班人員，時段未能確認則保留待核對，不改成本人加班、不自動調班。若原請假已刪除、未出勤預排在實際上班前已撤銷，經正式核對後可依後續出勤建立新申報，舊撤銷紀錄保留。需人工選擇或異常的紀錄保留原因。已申報不重複；這不是主管核准或薪資結算。'))return;
+            if(!confirm((singleRow?'確認申報 ': '確認批次申報（含所有分頁） ')+total+' 筆？\n'+reviews.map(x=>(x.row.name||x.empId)+' '+x.date).join('\n')+
+                '\n\n符合條件才申報，原代班不變。\n異常保留待核，已申報不重複。\n本次不含主管核准或薪資結算。'))return;
             const token=currentPort79SsoToken(),url=getActiveGasUrl(),api=window.P79Overtime;
             if(!token)return;
             const status=document.getElementById('p79MainBulkReportStatus');
