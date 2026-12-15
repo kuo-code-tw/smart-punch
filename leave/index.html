@@ -1428,7 +1428,7 @@ async function p79ReportSavedLeaveCover(id){
        const original=candidate.report,period=p79LeaveSavedOvertimePeriod(original);
        const info=document.createElement('div');info.style.cssText='margin-top:4px;color:var(--muted,#52677e);font-size:12px';
        info.textContent=['原報單',candidate.date,original.typeName||original.category,period.label||original.code,
-        original.declaredHours!=null?original.declaredHours+' 小時':'',original.note||''].filter(Boolean).join('｜');
+        original.declaredHours!=null?original.declaredHours+' 小時':''].filter(Boolean).join('｜');
        const edit=document.createElement('button');edit.type='button';edit.textContent='修改加班';edit.style.cssText='margin-top:4px;padding:4px 9px;font-size:13px';
        edit.onclick=async()=>{
         if(edit.disabled||p79SavedCoverReportBusy||!p79CanReportOvertime()||leaveAccess!=='manage')return;
