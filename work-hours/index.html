@@ -14273,7 +14273,7 @@ async function p79ExportOvertimeComparison(printMode){
                     const item=p79PlannedBulkCandidate(row,todayKey,officialRules,officialRoster);
                     return item?{...item,kind:'planned',empId}:reject('原預排時段、打卡或換算待核對');
                 }
-                // Only NEW linked filings require a separate choice. Do not infer
+                // Only NEW linked filings require a verified existing link. Do not infer
                 // a leave association or create a second report for these rows.
                 const coverHint=!!(row.forEmpId||row.overtimeReport?.forEmpId||row.overtimeReport?.leaveId||row.p79ArrangedCovers?.length||
                     row.coverCandidate||row.coverAlreadyArranged);
@@ -14332,48 +14332,50 @@ async function p79ExportOvertimeComparison(printMode){
         // Duplicate workdays must not become eligible just by hiding another row.
         // Check the same relation that the final writer protects. Ordinary
         // independent extensions do not require a leave person or assignment.
+        // An existing assignment is authoritative. A batch must not turn
+        // a matched cover into personal overtime, even if periods differ.
         function p79MainBulkCloudRelationIssue(empId,date,meta,covers,candidate=null,cloud=null,api=null){
             if(meta?.overtimeReport?.id||meta?.overtimeReports?.some(r=>r?.id)||meta?.forEmpId||meta?.coverAssignmentId)
                 return '正式班表已有申報或請假代班連結，未新增';
             const norm=v=>String(v||'').trim().toUpperCase(),id=norm(empId);
             const related=(covers||[]).filter(c=>date>=c.startDate&&date<=c.endDate&&
                 (norm(c.leaveEmpId)===id||(c.workerIds||[]).some(x=>norm(x)===id)));
-            if(!related.length){
-                return candidate?.coverHint?'畫面有代班提示，但正式資料未能確認原關聯，請核對':'';
-            }
-            // A membership in a cover assignment is not itself a saved report.
-            // Only allow independent filing when the actual ordinary extension
-            // agrees with the employee's official own shift and is disjoint from
-            // every possible original cover interval. Never unlink the assignment.
-            const blocked='正式班表已有請假代班連結，請核對原代班或本人延時加班';
-            if(!candidate||!cloud||!api||candidate.kind!=='new'||candidate.rule?.[0]!=='延'||
-                candidate.overtimeDate!==date||candidate.recoveredExclusion&&meta?.overtimeRevocations?.length||
-                !Number.isFinite(candidate.start)||!Number.isFinite(candidate.end))return blocked;
-            const own=cloud.schedules?.find(r=>norm(r.empId)===id)?.schedule,rule=candidate.rule;
-            if(!own||typeof api.independentShiftOvertimeIssue!=='function'||api.independentShiftOvertimeIssue(own[date],rule)||
-                api.specialExtensionKind?.(rule)||api.isElectionRule?.(api.report(rule))||
-                !api.inferRule(candidate.start,candidate.end,date,[rule],'延')||
-                api.ruleAttendanceIssue(candidate.start,candidate.end,date,rule,own))return blocked;
-            const normal=api.interval(date,rule[4],rule[5]),raw=api.interval(date,rule[6],rule[7]);
-            const offset=rule[8]==='before'?normal[0]-raw[1]:normal[1]-raw[0];
-            const ot=raw.map(t=>t+offset),overlaps=(a,b)=>Math.max(a,ot[0])<Math.min(b,ot[1]);
-            if(!ot.every(Number.isFinite)||ot[1]<=ot[0])return blocked;
-            const ranges={早:['08','16'],中:['16','24'],晚:['24','08']};
-            for(const cover of related){
-                if(norm(cover.leaveEmpId)===id)return '本人當日已有請假關聯，不能直接當本人延時加班';
-                const target=cloud.schedules?.find(r=>norm(r.empId)===norm(cover.leaveEmpId))?.schedule;
-                const m=target?.__meta?.[date]||{},shift=[target?.[date],m.leaveOriginalShift,m.reportOriginalShift].find(v=>ranges[v]);
-                if(!shift)return blocked+'（原請假班別未確認）';
-                const leave=api.interval(date,...ranges[shift]);
-                if(overlaps(...leave))return blocked+'（加班與原請假班別重疊）';
-                if(cover.mode==='two'){
-                    const workers=cover.workerIds||[],index=workers.findIndex(x=>norm(x)===id);
-                    if(workers.length!==2||index<0)return blocked;
-                    const half=api.interval(date,...(index===0?['16','20']:['20','24']));
-                    if(overlaps(...half))return blocked+'（加班與原雙人代班時段重疊）';
-                }
-            }
-            return '';
+            if(!related.length)return candidate?.coverHint?'畫面有代班提示，但正式資料未能確認原關聯，請核對':'';
+            if(related.some(c=>norm(c.leaveEmpId)===id))return '本人當日已有請假關聯，保留原請假';
+            return '正式班表已有請假代班連結，須沿用原代班，不得改為本人加班';
+        }
+        // A new linked filing is allowed only for an unambiguous, already
+        // matched assignment on the actual work date. Do not infer another
+        // worker, date, leave ID or change the normal roster to force a match.
+        function p79MainBulkLinkedCover(candidate,cloud,api,coverSuggest=window.P79LeaveCoverSuggest){
+            const norm=v=>String(v||'').trim().toUpperCase(),id=norm(candidate?.empId),date=candidate?.date,rule=candidate?.rule;
+            if(!id||!date||candidate.kind!=='new'||candidate.recoveredExclusion||
+                rule?.[0]!=='延'||!Array.isArray(cloud?.leaveCoverAssignments)||!Array.isArray(cloud?.schedules)||
+                !coverSuggest?.coverWorkday||!api?.chosenMatchesLeaveSplit)return null;
+            const own=cloud.schedules.find(r=>norm(r.empId)===id)?.schedule,meta=own?.__meta?.[date]||{};
+            if(!own||meta.overtimeReport?.id||meta.overtimeReports?.some(r=>r?.id)||meta.overtimeExcluded||
+                meta.forEmpId||meta.coverAssignmentId||meta.restQuotaOvertime||
+                api.independentShiftOvertimeIssue(own[date],rule)||api.specialExtensionKind?.(rule)||
+                api.isElectionRule?.(api.report(rule))||!api.inferRule(candidate.start,candidate.end,date,[rule],'延')||
+                api.ruleAttendanceIssue(candidate.start,candidate.end,date,rule,own))return null;
+            const related=cloud.leaveCoverAssignments.filter(c=>date>=c.startDate&&date<=c.endDate&&
+                (norm(c.leaveEmpId)===id||(c.workerIds||[]).some(w=>norm(w)===id)));
+            if(related.length!==1)return null;
+            const cover=related[0],target=norm(cover.leaveEmpId),workers=(cover.workerIds||[]).map(norm);
+            if(!cover.leaveId||!target||target===id||cover.mode!=='two'||workers.length!==2||
+                new Set(workers).size!==2||!workers.includes(id))return null;
+            const schedule=cloud.schedules.find(r=>norm(r.empId)===target)?.schedule,m=schedule?.__meta?.[date]||{};
+            const shift=[schedule?.[date],m.leaveOriginalShift,m.reportOriginalShift].find(v=>['早','中','晚'].includes(v));
+            const mode=cover.coverPeriodMode==='same-day'||cover.periodMode==='same-day'?'same-day':'legacy';
+            if(!shift&&mode!=='same-day')return null;
+            const plan=coverSuggest.coverWorkday(date,shift,cover.mode,workers.indexOf(id),mode);
+            if(!plan||plan.workDate!==date||plan.overtimeDate!==date||
+                !api.chosenMatchesLeaveSplit(rule,plan))return null;
+            const hints=candidate.row?.p79ArrangedCovers||[];
+            if(hints.some(h=>String(h.leaveId||'')!==String(cover.leaveId)||norm(h.forEmpId)!==target||
+                String(h.leaveDate||date)!==date||String(h.overtimeDate||date)!==date))return null;
+            if(candidate.row?.forEmpId&&norm(candidate.row.forEmpId)!==target)return null;
+            return {leaveHandoffId:String(cover.leaveId),forEmpId:target,coverDate:date,overtimeDate:date};
         }
         const p79MainBulkQuotaPreviews=new Map();
         function p79MainBulkQuotaPreview(month,state){
@@ -14528,8 +14530,11 @@ async function p79ExportOvertimeComparison(printMode){
             if(!candidate)throw Error(diagnostic.reason||'實際出勤或申報規則待核對');
             if(!original){
                 const issue=p79MainBulkCloudRelationIssue(empId,date,meta,cloud.leaveCoverAssignments,candidate,cloud,api);
-                if(issue)throw Error(issue);
-                candidate.independentBulkReview=!!(candidate.coverHint||p79MainBulkCloudRelationIssue(empId,date,meta,cloud.leaveCoverAssignments));
+                if(issue){
+                    const linked=p79MainBulkLinkedCover(candidate,cloud,api);
+                    if(!linked)throw Error(issue+'；原時段或正式班別未唯一吻合，原安排保留');
+                    candidate.linkedCover=linked;
+                }
             }
             if(candidate.manualAdjustedCandidate)throw Error('原預排須人工選擇調班時段，不能未確認即申報');
             // The existing formal writer rechecks punches, quotas and revision.
@@ -14565,7 +14570,7 @@ async function p79ExportOvertimeComparison(printMode){
             const total=reviews.length;
             if(!total){showToast('沒有待核對或待申報的紀錄','warning');return;}
             if(!confirm('依目前篩選（含所有分頁）核對申報 '+total+' 筆？\n'+reviews.map(x=>(x.row.name||x.empId)+' '+x.date).join('\n')+
-                '\n逐筆讀取最新雲端考勤、班表、換算與假別額度；符合規則才正式申報。若本人正常班及延時均吻合且不與原代班重疊，可獨立申報，不變更原請假安排。若原請假已刪除、未出勤預排在實際上班前已撤銷，經正式核對後可依後續出勤建立新申報，舊撤銷紀錄保留。需人工選擇或異常的紀錄保留原因。已申報不重複；這不是主管核准或薪資結算。'))return;
+                '\n逐筆讀取最新雲端考勤、班表、換算與假別額度；符合規則才正式申報。已有匹配代班一律沿用原請假及代班人員，時段未能確認則保留待核對，不改成本人加班、不自動調班。若原請假已刪除、未出勤預排在實際上班前已撤銷，經正式核對後可依後續出勤建立新申報，舊撤銷紀錄保留。需人工選擇或異常的紀錄保留原因。已申報不重複；這不是主管核准或薪資結算。'))return;
             const token=currentPort79SsoToken(),url=getActiveGasUrl(),api=window.P79Overtime;
             if(!token)return;
             const status=document.getElementById('p79MainBulkReportStatus');
@@ -14610,20 +14615,23 @@ async function p79ExportOvertimeComparison(printMode){
                         if(item.kind==='planned')await p79ConfirmPlannedOvertimeCandidate(item,progress,undefined,markMonth,otChannel);
                         else{
                             const pending=await window.P79OtGroup.pendingId(item,url);
-                            const draft={id:pending.id,otChannel,empId:item.empId,date:item.date,coverDate:item.date,overtimeDate:item.overtimeDate||item.date,
-                                rule:api.report(item.rule),manualPlan:false,bulkNewReport:true,batchReview:true,independentBulkReview:item.independentBulkReview===true,
+                            const draft={id:pending.id,otChannel,empId:item.empId,date:item.date,coverDate:item.linkedCover?.coverDate||item.date,overtimeDate:item.linkedCover?.overtimeDate||item.overtimeDate||item.date,
+                                rule:api.report(item.rule),manualPlan:false,bulkNewReport:true,batchReview:true,linkedBulkCover:item.linkedCover||null,
                                 cancelledPlanProof:item.cancelledPlanProof||null,
                                 expectedPunchStart:item.start,expectedPunchEnd:item.end,
                                 expectedInId:String(item.row.clockIn.id||''),expectedOutId:String(item.row.clockOut.id||''),
-                                leaveHandoffId:'',forEmpId:'',note:'',autoSave:true,onProgress:progress,batchNotifyMonth:markMonth};
+                                leaveHandoffId:item.linkedCover?.leaveHandoffId||'',forEmpId:item.linkedCover?.forEmpId||'',note:'',autoSave:true,onProgress:progress,batchNotifyMonth:markMonth};
                             const validation=await api.prepareSaveValidation(draft,true,undefined,{maxAttempts:4,maxDelay:6500,rulesTimeout:15000,contextTimeout:25000,onStage:progress});
                             if(currentPort79SsoToken()!==token||getActiveGasUrl()!==url||!p79CanReportOvertime())throw Error('登入或權限已變更');
                             const roster=validation.cloud.schedules.find(r=>String(r.empId).trim().toUpperCase()===item.empId)?.schedule;
                             const rules=api.activeReportRows(validation.rules.rows,validation.rules.config);
-                            const fresh=roster&&p79MainBulkReportCandidate(item.row,today,rules,roster,null,item.independentBulkReview===true,item.cancelledPlanProof||null);
+                            const fresh=roster&&p79MainBulkReportCandidate(item.row,today,rules,roster,null,!!item.linkedCover,item.cancelledPlanProof||null);
                             if(!fresh||fresh.kind!=='new'||fresh.recoveredExclusion!==item.recoveredExclusion||fresh.overtimeDate!==draft.overtimeDate||JSON.stringify(api.report(fresh.rule))!==JSON.stringify(draft.rule))throw Error('正式班表或加班規則已變更，請重新核對');
-                            const relationIssue=p79MainBulkCloudRelationIssue(item.empId,item.date,roster?.__meta?.[item.date],validation.cloud.leaveCoverAssignments,item.independentBulkReview?fresh:null,validation.cloud,api);
-                            if(relationIssue)throw Error(relationIssue);
+                            const relationIssue=p79MainBulkCloudRelationIssue(item.empId,item.date,roster?.__meta?.[item.date],validation.cloud.leaveCoverAssignments,fresh,validation.cloud,api);
+                            if(item.linkedCover){
+                                const linked=p79MainBulkLinkedCover(fresh,validation.cloud,api);
+                                if(!linked||JSON.stringify(linked)!==JSON.stringify(item.linkedCover))throw Error('原代班關聯或時段已變更，未送出');
+                            }else if(relationIssue)throw Error(relationIssue);
                             const result=await p79SaveWorkOvertimeDraft(draft);
                             api.verifySavedReport(draft,result);
                             if(result?.ok!==true||result.directOvertimeSaved!==true||result.report?.planned!==false)throw Error('正式申報未確認');
@@ -16240,6 +16248,7 @@ function p79OvertimePeriodLabel(report){
                 const fits=r=>!!normal&&r?.[0]==='延'&&minute(r[4])===normal[0]&&minute(r[5])===normal[1]&&['before','after'].includes(r[8]);
                 if(!normal)throw Error('最新正式班表未確認早、中、晚班，保留原申報，未寫入。');
                 if(!fits(item.rule)){
+                    if(draft.batchReview)throw Error('實際加班與正式班別不同；批次保留原班表及代班關聯，不自動調班');
                     // A formally adjusted workday can differ from the stored roster.
                     // Use the same authenticated punch pairing as the actual writer.
                     // Explicit confirmation and the existing server capability are
@@ -16343,6 +16352,7 @@ function p79OvertimePeriodLabel(report){
                 // plan to personal overtime; never retry uncertain writes.
                 if(draft.batchReview&&String(error?.message||'')==='代班工作日期或本人正常班已變更，請重新核對'&&validation.cloud?.capabilities?.adjustedOvertimeReviewV1!==true)
                     throw Error('正式後端尚未支援調班核對，原預排已保留，不需修改班表。');
+                if(draft.batchReview)throw error;
                 if(String(error?.message||'')!=='調班後實際加班時段不屬於原請假班別，請改為本人加班核對'||
                     validation.cloud?.capabilities?.adjustedOvertimeReviewV1!==true||
                     draft.rule.category!=='延'||!draft.leaveHandoffId||!draft.forEmpId||
@@ -19482,6 +19492,8 @@ async function p79SaveWorkOvertimeDraft(draft,batch=null,lockRetry=0){
    draft.manualReviewCoverage!==true||!draft.plannedReview||!draft.preventReplace))
   throw Error('正式 GAS 尚未支援調班與加班同步，原申報保留');
  const existingReport=existingMeta.overtimeReport;
+ if(draft.batchReview===true&&(draft.adjustedRosterShift||draft.adjustedIndependentReview===true))
+  throw Error('批次申報不得變更正式班表或原代班關聯');
  // A revoked plan may never be replayed. A genuinely new actual-attendance
  // report must prove the original unworked leave plan was cancelled before work.
  if(draft.bulkNewReport===true&&existingMeta.overtimeExcluded===true&&existingMeta.overtimeRevocations?.length){
@@ -19495,15 +19507,18 @@ async function p79SaveWorkOvertimeDraft(draft,batch=null,lockRetry=0){
   String(existingReport.id)!==String(draft.id)&&!draft.preventReplace&&!draft.manualPlan&&!draft.editPlannedOnly&&
   !draft.plannedReview&&!draft.adjustedRosterShift&&!draft.mixedRestExtension&&!existingMeta.overtimeExcluded&&
   !existingReport.mixedOvertimeExtensionId);
- if(draft.bulkNewReport===true&&!appendSegment&&(existingReport?.id||existingMeta.overtimeReports?.some(r=>r?.id)||existingMeta.forEmpId||existingMeta.coverAssignmentId||
-   (cloud.leaveCoverAssignments||[]).some(c=>draft.date>=c.startDate&&draft.date<=c.endDate&&
-    (String(c.leaveEmpId||'').trim().toUpperCase()===employeeId||(c.workerIds||[]).some(id=>String(id).trim().toUpperCase()===employeeId))))){
-  if(draft.independentBulkReview!==true||draft.leaveHandoffId||draft.forEmpId||draft.coverDate!==draft.date||overtimeDate!==draft.date)
-   throw Error('正式班表已有申報或請假代班連結，未新增');
-  const r=draft.rule,check={kind:'new',overtimeDate,start:draft.expectedPunchStart,end:draft.expectedPunchEnd,
+ if(draft.bulkNewReport===true){
+  if(draft.independentBulkReview===true||draft.adjustedIndependentReview===true||draft.adjustedRosterShift)
+   throw Error('批次申報不得解除原代班或修改正式班別');
+  const r=draft.rule,check={kind:'new',empId:employeeId,date:draft.date,overtimeDate,start:draft.expectedPunchStart,end:draft.expectedPunchEnd,
    rule:[r.category,r.code,r.declaredHours,r.convertedHours??'',r.normalStart||'',r.normalEnd||'',r.overtimeStart,r.overtimeEnd,r.position,r.typeName]};
   const issue=p79MainBulkCloudRelationIssue(employeeId,draft.date,existingMeta,cloud.leaveCoverAssignments,check,cloud,window.P79Overtime);
-  if(issue)throw Error(issue);
+  if(draft.linkedBulkCover){
+   const linked=p79MainBulkLinkedCover(check,cloud,window.P79Overtime);
+   if(!linked||JSON.stringify(linked)!==JSON.stringify(draft.linkedBulkCover)||String(draft.leaveHandoffId)!==linked.leaveHandoffId||
+       String(draft.forEmpId).trim().toUpperCase()!==linked.forEmpId||String(draft.coverDate)!==linked.coverDate||overtimeDate!==linked.overtimeDate)
+    throw Error('原代班關聯或時段已變更，未送出');
+  }else if(issue||draft.leaveHandoffId||draft.forEmpId)throw Error(issue||'未核對正式代班關聯，未送出');
  }
  const monthlyApi=window.P79MonthlyRest;
  const monthlyIntent=draft.monthlyRestEightHour===true||!!draft.monthlyRestPlanMonth||/每月未休假加班|跨月補報（.*原加班歸屬/.test(String(draft.note||''));

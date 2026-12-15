@@ -15,10 +15,10 @@
   return Array.from(new Uint8Array(hash),x=>x.toString(16).padStart(2,'0')).join('');
  }
  const prefix=async(url,month)=>'p79.ot.pending.'+await digest([url,g.p79OvertimeContext?.uploadIdentity?.(),month])+'.';
- const signature=(employee,date,r)=>digest([emp(employee),date,r.overtimeDate||date,r.category,r.code,Number(r.declaredHours),String(r.convertedHours??''),r.normalStart,r.normalEnd,r.overtimeStart,r.overtimeEnd,r.position,r.attendanceInId,r.attendanceOutId]);
+ const signature=(employee,date,r)=>{const values=[emp(employee),date,r.overtimeDate||date,r.category,r.code,Number(r.declaredHours),String(r.convertedHours??''),r.normalStart,r.normalEnd,r.overtimeStart,r.overtimeEnd,r.position,r.attendanceInId,r.attendanceOutId];if(r.leaveId||r.forEmpId)values.push(String(r.leaveId||''),emp(r.forEmpId||''),r.coverDate||date);return digest(values);};
  async function pendingId(item,url){
   const rule=g.P79Overtime.report(item.rule);
-  const key=await prefix(url,item.date.slice(0,7))+await signature(item.empId,item.date,{...rule,overtimeDate:item.overtimeDate,attendanceInId:item.row.clockIn.id,attendanceOutId:item.row.clockOut.id});
+  const key=await prefix(url,item.date.slice(0,7))+await signature(item.empId,item.date,{...rule,overtimeDate:item.overtimeDate,attendanceInId:item.row.clockIn.id,attendanceOutId:item.row.clockOut.id,...(item.linkedCover?{leaveId:item.linkedCover.leaveHandoffId,forEmpId:item.linkedCover.forEmpId,coverDate:item.linkedCover.coverDate}:{})});
   const id=localStorage.getItem(key)||'OT-'+crypto.randomUUID();
   localStorage.setItem(key,id);
   return {id,clear(){try{if(localStorage.getItem(key)===id)localStorage.removeItem(key);}catch(_){}}};
@@ -59,7 +59,7 @@
    activity(group.length);
    if(legacy||first.mixed||group.length===1){await attempt(first);activity(0);continue;}
    const t=performance.now();
-   const scopes=group.map(x=>[emp(x.empId||x.row.empId),x.date,x.report?.coverDate||x.date,x.report?.overtimeDate||x.overtimeDate||x.date,x.report?.leaveId||'']);
+   const scopes=group.map(x=>[emp(x.empId||x.row.empId),x.date,x.report?.coverDate||x.linkedCover?.coverDate||x.date,x.report?.overtimeDate||x.linkedCover?.overtimeDate||x.overtimeDate||x.date,x.report?.leaveId||x.linkedCover?.leaveHandoffId||'']);
    const query=new URLSearchParams({action:'getOvertimeReportContext',token,gcToken:token,empId:scopes[0][0],date:first.date,otGroup:JSON.stringify(scopes),_:Date.now()});
    // Keep the request below commonly enforced request-line limits.
    if(url.length+query.toString().length>6000){
