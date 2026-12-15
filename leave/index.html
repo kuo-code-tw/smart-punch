@@ -939,6 +939,67 @@ function p79ResolveLeaveOvertime(leaveId,entry,cloudMonths){
 }
 // Some saved formal reports retain their punch pair and period but predate
 // the leave-ID receipt. Attribute these only with independent official evidence.
+// Read-only historical attribution: require official assignment, exact
+// leave shift coverage, saved rule and original punch IDs, not date alone.
+function p79ProveGeneralLeaveOvertime(leaveId,entry,resolved,contexts){
+ const norm=v=>String(v||'').trim().toUpperCase(),str=v=>String(v??'').trim();
+ const day=str(entry.coverDate||entry.overtimeDate||entry.date),id=norm(entry.empId),target=norm(entry.forEmpId);
+ const candidate=resolved.other?.length===1?resolved.other[0]:null,report=candidate?.report,work=candidate?.date;
+ const api=typeof window!=='undefined'&&window.P79Overtime,cloud=contexts.get(work),creditCloud=contexts.get(day);
+ if(resolved.state!=='unverified'||resolved.reason!=='已有加班紀錄，但尚未證實屬於本筆請假代班；請核對原報單。'||
+    !entry.approvedLeave||day<entry.approvedLeave.start||day>entry.approvedLeave.end||!api||!id||!target||id===target||
+    !report?.id||report.planned!==false||report.deleted||report.revoked||report.adjustedIndependentFrom||report.independentOvertime===true||
+    !report.attendanceInId||!report.attendanceOutId||report.workDate!==work||report.overtimeDate!==day)return null;
+ const roster=cloud?.schedules?.find(x=>norm(x.empId)===id)?.schedule,meta=roster?.__meta?.[work];
+ if(!meta||meta.overtimeExcluded||(meta.overtimeRevocations||[]).some(x=>x?.confirmed&&String(x.reportId)===String(report.id)))return null;
+ const primary=meta.overtimeReport?.id===report.id;
+ const links=[report.leaveId,report.leaveHandoffId,...(primary?[meta.leaveId,meta.leaveHandoffId]:[])].map(str).filter(Boolean);
+ const people=[report.forEmpId,...(primary?[meta.forEmpId]:[])].map(norm).filter(Boolean);
+ if(links.some(v=>v!==String(leaveId))||people.some(v=>v!==target)||
+    [report.coverDate,...(primary?[meta.coverDate]:[])].map(str).filter(Boolean).some(v=>v!==day))return null;
+ const note=[report.note,primary?meta.note:''].map(str).join(' ');
+ if(/本人加班|自行加班|非代班|不沿用原代班|不關聯原請假|不關聯請假/.test(note))return null;
+ if(!links.length&&!people.length&&report.category!=='代'&&!/請假.{0,12}(代班|支援)|代班.{0,12}請假/.test(note))return null;
+ const assignments=creditCloud?.leaveCoverAssignments;
+ if(!Array.isArray(assignments))return null;
+ const covers=assignments.flatMap(c=>Array.isArray(c.dailyAssignments)&&c.dailyAssignments.length?
+  c.dailyAssignments.filter(a=>a.date===day).map(a=>({...c,...a})):c.startDate<=day&&day<=c.endDate?[c]:[])
+  .filter(c=>(c.workerIds||[]).map(norm).includes(id));
+ if(covers.length!==1)return null;
+ const cover=covers[0],workers=(cover.workerIds||[]).map(norm),slot=workers.indexOf(id);
+ if(String(cover.leaveId)!==String(leaveId)||norm(cover.leaveEmpId)!==target||
+    !['one','two'].includes(cover.mode)||workers.length!==(cover.mode==='two'?2:1)||
+    new Set(workers).size!==workers.length||workers.includes(target))return null;
+ if(Array.isArray(creditCloud.leaveCoverCancellations)&&creditCloud.leaveCoverCancellations.some(c=>String(c.leaveId)===String(leaveId)&&
+    str(c.startDate)<=day&&day<=str(c.endDate||c.startDate)))return null;
+ const targetRoster=creditCloud.schedules?.find(x=>norm(x.empId)===target)?.schedule,targetMeta=targetRoster?.__meta?.[day]||{};
+ const shifts=[targetRoster?.[day],targetMeta.leaveOriginalShift,targetMeta.reportOriginalShift].filter(v=>['早','中','晚'].includes(v));
+ if(new Set(shifts).size!==1)return null;
+ const bounds={早:['08','16'],中:['16','24'],晚:['24','08']}[shifts[0]];
+ const rule=[report.category,report.code,report.declaredHours,report.convertedHours,report.normalStart,report.normalEnd,
+  report.overtimeStart,report.overtimeEnd,report.position,report.typeName];
+ try{
+  api.validate([rule]);
+  if(!Number.isFinite(Number(report.declaredHours))||Number(report.declaredHours)<=0)return null;
+  if(report.category==='延'&&api.independentShiftOvertimeIssue(roster[work],rule))return null;
+  let ot=api.interval(work,report.overtimeStart,report.overtimeEnd);
+  if(report.category==='延'){
+   const normal=api.interval(work,report.normalStart,report.normalEnd);
+   const offset=report.position==='after'?normal[1]-ot[0]:normal[0]-ot[1];
+   if(offset%86400000!==0)return null;
+   ot=ot.map(t=>t+offset);
+  }
+  const full=api.interval(day,bounds[0],bounds[1]),mid=(full[0]+full[1])/2;
+  const expected=cover.mode==='one'?full:slot===0?[full[0],mid]:[mid,full[1]];
+  if(ot[0]!==expected[0]||ot[1]!==expected[1]||Number(report.declaredHours)!==(ot[1]-ot[0])/3600000)return null;
+  const pairs=api.reportAttendancePairs(cloud.records,id,work,report);
+  if(pairs.length!==1)return null;
+  const pair=pairs[0];
+  if(String(pair.row?.clockIn?.id)!==String(report.attendanceInId)||String(pair.row?.clockOut?.id)!==String(report.attendanceOutId)||
+     api.ruleAttendanceIssue(pair.start,pair.end,work,rule,roster))return null;
+ }catch(_){return null;}
+ return {state:'reported',report,date:work,associationVerified:true};
+}
 function p79ProveUnlinkedLeaveOvertime(leaveId,entry,resolved,contexts){
  const norm=v=>String(v||'').trim().toUpperCase();
  const day=String(entry.coverDate||entry.overtimeDate||entry.date||''),id=norm(entry.empId),target=norm(entry.forEmpId);
@@ -1020,7 +1081,7 @@ async function p79ReadScopedLeaveOvertime(leaveId,entry,readContext){
   contexts.set(date,cloud);
  }
  const resolved=p79ResolveLeaveOvertime(leaveId,entry,months);
- return p79ProveUnlinkedLeaveOvertime(leaveId,entry,resolved,contexts)||resolved;
+ return p79ProveGeneralLeaveOvertime(leaveId,entry,resolved,contexts)||p79ProveUnlinkedLeaveOvertime(leaveId,entry,resolved,contexts)||resolved;
 }
 async function p79FetchScopedLeaveOvertime(leaveId,entry,token){
  return p79ReadScopedLeaveOvertime(leaveId,entry,date=>jsonFetch(GAS_URL+'?action=getOvertimeReportContext&gcToken='+encodeURIComponent(token)+
