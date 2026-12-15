@@ -1059,7 +1059,16 @@ function p79ProveUnlinkedLeaveOvertime(leaveId,entry,resolved,contexts){
 // The monthly roster endpoint is revision-cached and may lag direct
 // overtime receipts. A negative monthly result is not proof of no report.
 // Read the authorized overtime context for each candidate work date.
+// A concurrent cloud update invalidates the entire attempt, not the report.
+// Retry once with fresh date contexts; never combine different revisions.
 async function p79ReadScopedLeaveOvertime(leaveId,entry,readContext){
+ for(let attempt=0;attempt<2;attempt++){
+  const result=await p79ReadScopedLeaveOvertimeOnce(leaveId,entry,readContext);
+  if(result.revisionChanged!==true)return result;
+ }
+ return {state:'unverified',reason:'雲端資料正在更新，暫時無法確認加班，請稍後重新整理。'};
+}
+async function p79ReadScopedLeaveOvertimeOnce(leaveId,entry,readContext){
  const norm=v=>String(v||'').trim().toUpperCase();
  const days=p79LeaveReportDates(entry),months=new Map(),contexts=new Map();
  if(!days.length)return {state:'unverified',reason:'代班日期無效'};
@@ -1071,7 +1080,7 @@ async function p79ReadScopedLeaveOvertime(leaveId,entry,readContext){
   if(cloud?.ok!==true||norm(cloud.empId)!==norm(entry.empId)||String(cloud.date||'')!==date||!cloud.revision||
      !Array.isArray(cloud.schedules))return {state:'unverified',reason:'正式加班讀回身分或日期不符，不可判定未申報'};
   const version=String(cloud.revision).replace(/:\d{4}-\d{2}$/,'');
-  if(revision&&revision!==version)return {state:'unverified',reason:'核對期間正式資料版本已變更，請重新核對'};
+  if(revision&&revision!==version)return {state:'unverified',revisionChanged:true,reason:'核對期間正式資料版本已變更，請重新核對'};
   revision=version;
   const row=cloud.schedules.find(x=>norm(x.empId)===norm(entry.empId));
   if(!row?.schedule||typeof row.schedule!=='object')return {state:'unverified',reason:'正式加班未提供本人班表'};

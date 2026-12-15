@@ -11,6 +11,33 @@ const read=fn=>ctx.p79ReadScopedLeaveOvertime('L',entry,fn);
 assert.equal((await read(async d=>data(d))).state,'reported');
 assert.equal((await read(async d=>({...data(d),empId:'OTHER'}))).state,'unverified');
 assert.equal((await read(async d=>({...data(d),revision:d===next?'9:2:3:2026-12':'1:2:3:2026-12'}))).state,'unverified');
+// A transient revision mismatch restarts all three candidate dates.
+let calls=[];
+const recovered=await read(async d=>{
+ calls.push(d);
+ const revision=calls.length<3?'1:2:3:2026-12':'9:2:3:2026-12';
+ return {...data(d),revision};
+});
+assert.equal(recovered.state,'reported');assert.equal(recovered.report.id,'R');
+assert.equal(calls.length,6);assert.equal(calls[0],calls[3]);
+// A stale candidate must not survive into a stable second attempt.
+calls=[];
+const cleared=await read(async d=>{
+ calls.push(d);
+ const current=data(d);
+ if(calls.length<=3)return {...current,revision:calls.length===3?'9:2:3:2026-12':'1:2:3:2026-12'};
+ return {...current,revision:'9:2:3:2026-12',report:null,schedules:[{empId:'W',schedule:{__meta:{}}}]};
+});
+assert.equal(cleared.state,'pending');assert.equal(calls.length,6);
+// Continuous changes remain unverified and retries are bounded.
+calls=[];
+const busy=await read(async d=>{calls.push(d);return {...data(d),revision:d===next?'9:2:3:2026-12':'1:2:3:2026-12'};});
+assert.equal(busy.state,'unverified');assert.equal(calls.length,6);
+// Authorization errors and missing records never trigger a retry.
+calls=[];
+const invalid=await read(async d=>{calls.push(d);return {...data(d),empId:'OTHER'};});
+assert.equal(invalid.state,'unverified');assert.equal(calls.length,1);
+
 assert.equal((await read(async()=>{throw Error('timeout')})).state,'unverified');
 assert.equal((await read(async d=>({...data(d),report:null,schedules:[{empId:'W',schedule:{__meta:{}}}]}))).state,'pending');
 assert.equal((await read(async d=>({...data(d),schedules:[{empId:'W',schedule:{__meta:{}}}]}))).state,'unverified');
