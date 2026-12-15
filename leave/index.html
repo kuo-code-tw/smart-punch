@@ -1289,6 +1289,49 @@ function p79LeaveSavedOvertimePeriod(report){
  return result;
 }
 let p79SavedCoverReportBusy=false;
+// Explicit operator review of an existing primary report only. Opening the
+// editor never creates a report, changes the source relation or writes to GAS.
+function p79OriginalCoverEditPrefill(leaveId,entry,candidate,cloud,freshLeave,api){
+ const norm=v=>String(v||'').trim().toUpperCase(),str=v=>String(v||'').trim();
+ const date=str(candidate?.date),credit=str(entry.coverDate||entry.overtimeDate||entry.date),worker=norm(entry.empId),target=norm(entry.forEmpId);
+ if(!candidate?.report?.id||!p79LeaveReportDates(entry).includes(date)||!worker||!target||worker===target)
+  throw Error('原報單身分或日期未確認');
+ if(cloud?.ok!==true||norm(cloud.empId)!==worker||cloud.date!==date||!cloud.revision)
+  throw Error('正式原報單讀回未確認');
+ const roster=cloud.schedules?.find(row=>norm(row.empId)===worker)?.schedule,meta=roster?.__meta?.[date],report=meta?.overtimeReport;
+ if(!report||report.id!==candidate.report.id||report.planned!==false||report.deleted||report.revoked||meta.overtimeExcluded||
+    (meta.overtimeRevocations||[]).some(x=>x?.confirmed&&String(x.reportId)===String(report.id)))
+  throw Error('原報單已變更、撤銷或不是主要正式報單；不覆蓋其他紀錄');
+ if(JSON.stringify(report)!==JSON.stringify(candidate.report))
+  throw Error('原報單內容已變更，請重新核對');
+ if(str(report.workDate||date)!==date||str(report.overtimeDate||meta.overtimeDate||date)!==credit)
+  throw Error('原報單歸屬日不符，不可改寫日期');
+ if([report.leaveId,report.leaveHandoffId,meta.leaveId,meta.leaveHandoffId].filter(Boolean).some(v=>str(v)!==str(leaveId))||
+    [report.forEmpId,meta.forEmpId].filter(Boolean).some(v=>norm(v)!==target)||
+    [report.coverDate,meta.coverDate].filter(Boolean).some(v=>str(v)!==credit))
+  throw Error('原報單已關聯其他請假或日期，不可覆蓋');
+ const leave=freshLeave?.leaveRecords?.find(l=>str(l.id)===str(leaveId)&&norm(l.empId)===target&&l.status==='已核准');
+ if(freshLeave?.ok!==true||!leave)throw Error('原請假尚未確認有效');
+ const coverage=p79LeaveCoverage(leave,freshLeave.leaveCoverAssignments||[],freshLeave.leaveCoverCancellations||[]);
+ if(!coverage.units.some(u=>u.date===credit&&norm(u.empId)===worker))
+  throw Error('正式代班安排已取消或變更');
+ const assignments=cloud.leaveCoverAssignments;
+ if(!Array.isArray(assignments))throw Error('正式代班來源未讀齊');
+ const covers=assignments.flatMap(c=>Array.isArray(c.dailyAssignments)&&c.dailyAssignments.length?
+  c.dailyAssignments.filter(a=>a.date===credit).map(a=>({...c,...a})):c.startDate<=credit&&credit<=c.endDate?[c]:[])
+  .filter(c=>(c.workerIds||[]).map(norm).includes(worker));
+ if(covers.length!==1||str(covers[0].leaveId)!==str(leaveId)||norm(covers[0].leaveEmpId)!==target)
+  throw Error('此員工有多筆或其他正式代班安排，不可任意指定');
+ const pairs=api.reportAttendancePairs(cloud.records,worker,date,report);
+ if(pairs.length!==1||!report.attendanceInId||!report.attendanceOutId||
+    str(pairs[0].row?.clockIn?.id)!==str(report.attendanceInId)||str(pairs[0].row?.clockOut?.id)!==str(report.attendanceOutId))
+  throw Error('原報單上下班打卡未能唯一核對，不可直接修改');
+ return {empId:entry.empId,date,workDate:date,coverDate:credit,overtimeDate:credit,forEmpId:entry.forEmpId,
+  leaveHandoffId:String(leaveId),savedReport:true,reportId:String(report.id),lockOriginal:true,
+  originalReportCode:report.code||'',originalReportCategory:report.category||'',code:report.code||'',
+  category:report.category||'',preferredType:report.typeName||'',note:report.note||'',
+  roster,attendance:{start:pairs[0].start,end:pairs[0].end},allowedEmpIds:[entry.empId]};
+}
 async function p79ReportSavedLeaveCover(id){
  if(leaveAccess!=='manage')return;
  const existing=document.getElementById('p79SavedCoverDetailsDialog');
@@ -1373,6 +1416,39 @@ async function p79ReportSavedLeaveCover(id){
      const report=resolved.report;
      if(resolved.state==='unverified'){
       cell.textContent=resolved.reason||'原申報狀態尚未確認，不可重複新增。';
+      // Do not offer a new filing. A unique authoritative candidate can be
+      // reviewed and explicitly corrected under its original saved ID.
+      const candidate=resolved.other?.length===1?resolved.other[0]:null;
+      if(candidate?.report?.id&&candidate.report.planned===false&&p79CanReportOvertime()){
+       const original=candidate.report,period=p79LeaveSavedOvertimePeriod(original);
+       const info=document.createElement('div');info.style.cssText='margin-top:4px;color:var(--muted,#52677e);font-size:12px';
+       info.textContent=['原報單',candidate.date,original.typeName||original.category,period.label||original.code,
+        original.declaredHours!=null?original.declaredHours+' 小時':'',original.note||''].filter(Boolean).join('｜');
+       const edit=document.createElement('button');edit.type='button';edit.textContent='核對／修改原申報';edit.style.cssText='margin-top:4px;padding:4px 9px;font-size:13px';
+       edit.onclick=async()=>{
+        if(edit.disabled||p79SavedCoverReportBusy||!p79CanReportOvertime()||leaveAccess!=='manage')return;
+        if(leaveRequestToken()!==token){alert('登入已變更，請重新核對');return;}
+        edit.disabled=true;
+        try{
+         const cloud=await jsonFetch(GAS_URL+'?action=getOvertimeReportContext&gcToken='+encodeURIComponent(token)+
+          '&empId='+encodeURIComponent(entry.empId)+'&date='+encodeURIComponent(candidate.date)+
+          '&coverDate='+encodeURIComponent(entry.coverDate||entry.date)+'&leaveHandoffId='+encodeURIComponent(id)+'&t='+Date.now(),
+          {cache:'no-store',redirect:'follow'},45000);
+         const current=await jsonFetch(GAS_URL+'?action=getLeaveData&token='+encodeURIComponent(token)+'&t='+Date.now(),
+          {cache:'no-store',redirect:'follow'},22000);
+         if(!dialog.isConnected||leaveRequestToken()!==token||!p79CanReportOvertime())return;
+         const prefill=p79OriginalCoverEditPrefill(id,entry,candidate,cloud,current,P79Overtime);
+         const target=current.employees?.find(e=>norm(e.empId)===norm(entry.forEmpId));
+         if(!confirm('原報單：'+entry.name+'｜'+candidate.date+'｜'+(period.label||original.code||'')+
+          '\\n原備註：'+(original.note||'（無）')+'\\n本筆請假對象：'+(target?.name||entry.forEmpId)+
+          '\\n確定此原報單應屬於本筆請假代班？將開啟原申報修改，不會立即寫入或新增報單。'))return;
+         if(/本人加班|非代班|自行加班/.test(prefill.note))prefill.note='請假代班加班';
+         dialog.close();await P79Overtime.openReport(prefill);
+        }catch(error){if(dialog.isConnected)alert('無法開啟原申報：'+String(error.message||error));}
+        finally{edit.disabled=false;}
+       };
+       cell.append(info,edit);
+      }
       unverified++;continue;
      }
      if(report){
