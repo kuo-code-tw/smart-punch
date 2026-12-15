@@ -1059,14 +1059,13 @@ function p79OvertimeComplete(leave,coverage,cloudMonths){
 
 
 function p79AuditVisibleLeaveOvertime(visible){
- // Read-only, sequential, at most two filtered months. Never POST or guess green.
+ // Read-only, sequential across filtered months. Never POST or guess green.
  if(!p79LeaveCloudDataReady||!adminSession||!visible.length||document.visibilityState==='hidden')return;
  const records=visible.map(leave=>({leave,coverage:p79LeaveCoverage(leave)}))
   .filter(x=>x.coverage.complete&&x.coverage.units.length);
  if(!records.length)return;
- const selectedMonths=[...new Set(records.flatMap(x=>x.coverage.units.map(u=>u.date.slice(0,7))))].sort();
- if(selectedMonths.length<1||selectedMonths.length>2)return;
- const months=[...new Set(records.flatMap(x=>x.coverage.units.flatMap(u=>p79LeaveReportDates(u).map(d=>d.slice(0,7)))))].sort();
+ const months=[...new Set(records.flatMap(x=>x.coverage.units.flatMap(u=>p79LeaveReportDates(u).map(d=>d.slice(0,7)))))].sort().reverse();
+ if(!months.length)return;
  const token=leaveRequestToken();if(!token)return;
  const key=JSON.stringify([token,months,records.map(x=>[x.leave.id,x.coverage.signature])]);
  if(p79LeaveListAudit?.key===key&&Date.now()-p79LeaveListAudit.at<90000)return;
@@ -1074,7 +1073,18 @@ function p79AuditVisibleLeaveOvertime(visible){
  void (async()=>{
   await new Promise(resolve=>setTimeout(resolve,700));
   if(p79LeaveListAudit!==request||leaveRequestToken()!==token)return;
-  const cloud=new Map();
+  const cloud=new Map(),confirmed=new Set();
+  // As each month arrives, publish only rows whose full candidate-date
+  // coverage is present. Other months or slow reads cannot delay these rows.
+  const publishConfirmed=()=>{
+   for(const {leave,coverage} of records){
+    const id=String(leave.id);
+    if(confirmed.has(id)||!p79OvertimeComplete(leave,coverage,cloud))continue;
+    confirmed.add(id);
+    p79LeaveOvertimeVerified.set(id,{signature:coverage.signature,complete:true,at:Date.now()});
+    p79ApplyCompletion(leave.id,true,true);
+   }
+  };
   for(const month of months){
    try{
     const result=await jsonFetch(GAS_URL+'?action=getScheduleDataSecure&gcToken='+encodeURIComponent(token)+
@@ -1084,15 +1094,9 @@ function p79AuditVisibleLeaveOvertime(visible){
     cloud.set(month,result);
    }catch(error){console.warn('[PORT79] 月份班表未確認，改用正式個人加班核對',error);}
    if(p79LeaveListAudit!==request||leaveRequestToken()!==token)return;
+   publishConfirmed();
   }
   if(p79LeaveListAudit!==request||leaveRequestToken()!==token)return;
-  // Publish directly confirmed rows first, independently of slower fallback reads.
-  for(const {leave,coverage} of records){
-   if(p79OvertimeComplete(leave,coverage,cloud)){
-    p79LeaveOvertimeVerified.set(String(leave.id),{signature:coverage.signature,complete:true,at:Date.now()});
-    p79ApplyCompletion(leave.id,true,true);
-   }
-  }
   for(const {leave,coverage} of records){
    if(p79LeaveListAudit!==request||leaveRequestToken()!==token)return;
    let done=p79OvertimeComplete(leave,coverage,cloud);
@@ -1297,10 +1301,12 @@ async function p79ReportSavedLeaveCover(id){
       }catch(error){console.warn('月份班表讀取未完成，改核對本人正式加班',error);}
      }
      if(!dialog.isConnected)return;
-     const resolved=await p79ResolveLeaveOvertimeForDisplay(id,entry,monthContexts,token,()=>{
+     let resolved=p79ResolveLeaveOvertime(id,entry,monthContexts);
+     if(resolved.state!=='reported'&&resolved.state!=='planned'){
       cell.textContent='月份班表未確認，正在核對本人正式加班及相鄰出勤日…';
-     });
-     if(!dialog.isConnected)return;
+      resolved=await p79FetchScopedLeaveOvertime(id,entry,token);
+      if(!dialog.isConnected)return;
+     }
      const report=resolved.report;
      if(resolved.state==='unverified'){
       cell.textContent=resolved.reason||'原申報狀態尚未確認，不可重複新增。';
