@@ -43,7 +43,7 @@
  }
  // A month has one revision. Stage validation in display order (including
  // operator confirmations), then submit exactly one locked mutation.
- async function run(items,attempt,guard,url,token,activity=()=>{}){
+ async function run(items,attempt,guard,url,token,activity=()=>{},prewriteRefusal=()=>false){
   const start=performance.now(),api=g.P79Overtime;
   let legacy=false;
   const check=()=>{if(!guard())throw Error('登入、來源、視窗或權限已變更');};
@@ -70,19 +70,26 @@
     i+=group.length;activity(group.length);
     if(group.length===1){await attempt(first);activity(0);continue;}
    }
-   let data;
+   let data,readError=null;
    for(let n=0;n<3;n++){
     check();
     try{
      data=await request(url+'?'+query,{cache:'no-store'},25000);
-     if(!data.retryable||n===2)break;
-    }catch(e){if(n===2)throw e;}
-    await wait(350*(n+1));
+     readError=null;
+     if(!data?.retryable||n===2)break;
+    }catch(e){data=null;readError=e;}
+    if(n<2)await wait(350*(n+1));
    }
    check();
-   if(!data.ok)throw Error(data.error||'正式批次核對失敗');
-   if(!data.contexts&&data.schedules){legacy=true;i-=group.length;continue;}
-   if(data.contexts?.length!==group.length)throw Error('批次核對筆數不符');
+   // Only GET has run: no write has been staged or sent. If the batch
+   // read is unavailable, use the same guarded per-row official writer.
+   // Never apply this fallback after POST, even if its outcome is unknown.
+   if(readError||!data||data.retryable===true||
+      (data.ok===true&&(!Array.isArray(data.contexts)||data.contexts.length!==group.length))){
+    legacy=true;i-=group.length;activity(0);continue;
+   }
+   // Preserve an explicit server refusal (including permissions).
+   if(data.ok!==true)throw Error(data.error||'正式批次核對失敗');
    const read=performance.now(),rules=await api.loadRules(undefined,{maxAttempts:3,rulesTimeout:15000});
    const validated=performance.now(),jobs=[],writes=[],merged=new Set(),shared={};
    let closed=false;
@@ -107,7 +114,7 @@
      const reply=await request(url,{method:'POST',headers:{'Content-Type':'text/plain;charset=utf-8'},
       body:JSON.stringify({action:'saveOvertimeReportDirect',date:first.date,token,gcToken:token,otGroup})},45000);
      check();
-     if(reply.ok===false&&!reply.queued&&!reply.localOnly&&!reply.directOvertimeSaved&&!reply.day&&!reply.report&&reply.retryable===true&&/雲端目前正在處理其他資料/.test(reply.error)&&!reply.results){
+     if(!reply.results&&prewriteRefusal({ok:true},reply)){
       writes.forEach(w=>w.resolve(reply));
      }else{
       if(reply.ok!==true||!Array.isArray(reply.results)||reply.results.length!==writes.length||reply.results.some((r,k)=>!r||r.uncertain||r.ok&&r.id!==writes[k].body.id))throw new TypeError(reply.error||'批次回應不完整');
