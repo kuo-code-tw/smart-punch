@@ -70,19 +70,26 @@
     i+=group.length;activity(group.length);
     if(group.length===1){await attempt(first);activity(0);continue;}
    }
-   let data;
+   let data,readError=null;
    for(let n=0;n<3;n++){
     check();
     try{
      data=await request(url+'?'+query,{cache:'no-store'},25000);
-     if(!data.retryable||n===2)break;
-    }catch(e){if(n===2)throw e;}
-    await wait(350*(n+1));
+     readError=null;
+     if(!data?.retryable||n===2)break;
+    }catch(e){data=null;readError=e;}
+    if(n<2)await wait(350*(n+1));
    }
    check();
-   if(!data.ok)throw Error(data.error||'正式批次核對失敗');
-   if(!data.contexts&&data.schedules){legacy=true;i-=group.length;continue;}
-   if(data.contexts?.length!==group.length)throw Error('批次核對筆數不符');
+   // Only GET has run: no write has been staged or sent. If the batch
+   // read is unavailable, use the same guarded per-row official writer.
+   // Never apply this fallback after POST, even if its outcome is unknown.
+   if(readError||!data||data.retryable===true||
+      (data.ok===true&&(!Array.isArray(data.contexts)||data.contexts.length!==group.length))){
+    legacy=true;i-=group.length;activity(0);continue;
+   }
+   // Preserve an explicit server refusal (including permissions).
+   if(data.ok!==true)throw Error(data.error||'正式批次核對失敗');
    const read=performance.now(),rules=await api.loadRules(undefined,{maxAttempts:3,rulesTimeout:15000});
    const validated=performance.now(),jobs=[],writes=[],merged=new Set(),shared={};
    let closed=false;
