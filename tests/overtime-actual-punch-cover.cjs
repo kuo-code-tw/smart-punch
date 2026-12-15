@@ -1,0 +1,34 @@
+'use strict';
+const fs=require('node:fs'),assert=require('node:assert/strict'),vm=require('node:vm');
+const core=fs.readFileSync('backend/night-cover-dual-date-v108-core.gs','utf8');
+const front=fs.readFileSync('assets/port79-overtime-report.js','utf8');
+const ctx={normalizeEmpId_:v=>String(v||'').trim().toUpperCase(),p79AssertOvertimeReportNotRevoked_:()=>{}};
+vm.createContext(ctx);vm.runInContext(core,ctx);
+const window={};vm.runInNewContext(front,{window,Date,Intl,Map,Set});
+const day='2026-12-11',next='2026-12-12',rule=['延','延16-20',4,6.02,'08','16','16','20','after','平日延時加班'];
+const fixture=()=>{const old={id:'R',planned:true,leaveId:'L1',forEmpId:'L',coverDate:day,workDate:day,overtimeDate:day,code:'old',category:'延'};return {
+rows:[{empId:'L',schedule:{[day]:'年',__meta:{[day]:{leaveOriginalShift:'中'}}}},{empId:'W',schedule:{[day]:'中',__meta:{[day]:{forEmpId:'L',overtimeReport:old}}}}],
+request:{actualPunchCoverV1:true,id:'R',replaceReportId:'R',empId:'W',date:day,month:day.slice(0,7),workDate:day,coverDate:day,overtimeDate:day,forEmpId:'L',leaveHandoffId:'L1',planned:false,attendanceInId:'I',attendanceOutId:'O'},
+attendance:{start:Date.parse(day+'T07:35:00+08:00'),end:Date.parse(day+'T19:47:00+08:00'),inId:'I',outId:'O'},
+covers:[{leaveId:'L1',leaveEmpId:'L',startDate:day,endDate:day,mode:'two',workerIds:['W','X']}],
+leaves:[{id:'L1',empId:'L',startDate:day,endDate:day,status:'已核准'}]};};
+const run=x=>ctx.p79PlanDirectReport_(x.rows,x.request,rule,x.attendance,x.covers,x.leaves,[]);
+let x=fixture(),before=JSON.stringify(x),r=run(x);
+assert.equal(r.report.id,'R');assert.equal(r.report.leaveId,'L1');assert.equal(r.report.planned,false);
+assert.equal(r.report.adjustedCoverReview,true);
+assert.equal(r.rows[1].schedule[day],'中');assert.equal(r.rows[1].schedule.__meta[day].reportOriginalShift,'早');
+assert.equal(JSON.stringify(x),before);
+x.rows=r.rows;x.attendance=null;assert.equal(run(x).duplicate,true);
+x=fixture();x.rows[1].schedule.__meta[day]={};x.request.id='NEW';delete x.request.replaceReportId;assert.equal(run(x).report.id,'NEW');
+x=fixture();x.rows[0].schedule.__meta[day].leaveOriginalShift='晚';assert.throws(()=>run(x),/不在原請假班段/);
+x=fixture();x.attendance.end=Date.parse(day+'T19:44:00+08:00');assert.throws(()=>run(x),/打卡與所選/);
+x=fixture();x.attendance.outId='OTHER';assert.throws(()=>run(x),/唯一完整/);
+x=fixture();x.leaves[0].status='已取消';assert.throws(()=>run(x),/對應請假/);
+x=fixture();x.rows[1].schedule.__meta[day].overtimeReport.approvedBy='manager';assert.throws(()=>run(x),/原申報已變更/);
+x=fixture();x.request.overtimeDate=next;assert.throws(()=>run(x),/歸屬日/);
+x=fixture();x.rows.push({empId:'X',schedule:{[day]:'早',__meta:{[day]:{overtimeReport:{id:'OTHER',planned:false,leaveId:'L1',coverDate:day,workDate:day,category:'延',code:rule[1],declaredHours:4,normalStart:'08',normalEnd:'16',overtimeStart:'16',overtimeEnd:'20',position:'after'}}}}});assert.throws(()=>run(x),/重疊/);
+const api=window.P79Overtime,start=Date.parse(day+'T07:35:00+08:00'),end=Date.parse(day+'T19:47:00+08:00');
+assert(api.actualPunchExtensionRule(start,end,day,[rule]));
+assert(!api.actualPunchExtensionRule(start,end,day,[rule,[...rule.slice(0,3),7,...rule.slice(4)]]));
+assert(!api.actualPunchExtensionRule(start,NaN,day,[rule]));
+console.log('PASS actual-punch cover: exact rule, immutable source, idempotence, overlap, leave scope, and incomplete/ambiguous punches');

@@ -7,6 +7,9 @@ on:
       - 'scripts/apply-gas-adjusted-overtime-review.cjs'
       - 'work-hours/index.html'
       - 'tests/overtime-adjusted-shift-review.cjs'
+      - 'tests/overtime-actual-punch-cover.cjs'
+      - 'assets/port79-overtime-report.js'
+      - 'scripts/apply-gas-actual-punch-cover.cjs'
       - '.github/workflows/overtime-adjusted-shift-review.yml'
   workflow_dispatch:
 permissions:
@@ -21,3 +24,4 @@ jobs:
           node-version: '22'
       - run: node tests/overtime-adjusted-shift-review.cjs
       - run: node tests/overtime-dual-date-gas-v108.cjs
+      - run: node tests/overtime-actual-punch-cover.cjs
