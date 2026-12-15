@@ -16,6 +16,10 @@ for(const name of ['formal-actual-punch-edit','actual-punch-cover']){
  }
 }
 assert.equal(patch(baseline),expected);
+const repositoryComments=' // New two-person leave cover is two explicit same-day four-hour periods.\n'+
+ ' // Keep the old adjacent-day rule for previously created historical reports.\n';
+assert.ok(baseline.includes(repositoryComments));
+assert.equal(patch(baseline.replace(repositoryComments,'')),expected.replace(repositoryComments,''));
 assert.throws(()=>patch(expected),/unpatched/);
 assert.throws(()=>patch(baseline.replace('leaveCoverIntegrityV1:true','unknown:true')),/version 170/);
 assert.throws(()=>patch(baseline.replace('function p79DirectRosterAdjustmentV1_(', 'function unexpected(')),/source differs/);
