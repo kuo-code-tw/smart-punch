@@ -374,7 +374,7 @@
    const reason=String(row.attendanceIssue||row.overtimeReport?.attendanceReview||
     (claimedAlready?'同班次已有申報，請核對剩餘時段':linked?'原代班關聯及時段待核對':issue?'原申報／出勤時段待核對':'依完整上下班打卡估算，尚未正式申報'));
    result.push({id:'attendance:'+unique,empId:who,name:String(person.name||row.name||''),unit:unit(person),job:job(person),
-    submitDate:'',workDate,creditDate:workDate,category:'',reason,rawHours:null,estimateMinutes:estimate,
+    submitDate:'',workDate,creditDate:workDate,category:'',reason,estimateMinutes:estimate,
     status:'unfiled',needsReview,nativeRow:row});
   }
   return result.sort((a,b)=>b.workDate.localeCompare(a.workDate)||a.empId.localeCompare(b.empId));
