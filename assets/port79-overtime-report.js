@@ -1144,7 +1144,7 @@
   const expected=prefill.expectedSplitRule;
   const original=expected?.overtimeStart!=null&&expected?.overtimeEnd!=null?String(expected.overtimeStart)+'-'+String(expected.overtimeEnd):'';
   const selected=Array.isArray(rule)&&rule[6]!=null&&rule[7]!=null?String(rule[6])+'-'+String(rule[7]):'';
-  return '原代班與所選班別或時段不符。'+(original&&selected?'原代班 '+original+'｜所選 '+selected+'。':'')+'請核對正式班表。';
+  return '加班時段與代班安排不符。'+(original&&selected?'原代班 '+original+'｜所選 '+selected+'。':'')+'請確認班別及打卡。';
  }
  function chosenMatchesLeaveSplit(rule,expected){
   if(!expected||!Array.isArray(rule))return false;
