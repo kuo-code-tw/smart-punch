@@ -14200,12 +14200,64 @@ async function p79ExportOvertimeComparison(printMode){
             return {applicable:true,rule:null};
         }
 
-        function p79MainBulkReportCandidate(row,todayKey,officialRules=null,officialRoster=null,diagnostic=null,independentReview=false){
+        // A leave deletion can revoke an unworked plan BEFORE the employee
+        // actually works. It is not a revocation of that later actual attendance.
+        // Never reuse the old ID, restore the old leave, or erase the audit.
+        function p79CancelledLeavePlanProof(meta,empId,date,start,monthData){
+            const norm=v=>String(v||'').trim().toUpperCase(),id=norm(empId);
+            if(!id||!Number.isFinite(start)||meta?.overtimeExcluded!==true||
+                meta.overtimeReport?.id||meta.overtimeReports?.some(r=>r?.id)||
+                meta.forEmpId||meta.coverAssignmentId||meta.restQuotaOvertime)return null;
+            const audits=meta.overtimeRevocations;
+            if(!Array.isArray(audits)||!audits.length||
+                monthData?.ok!==true||String(monthData.month||'')!==date.slice(0,7)||
+                !Array.isArray(monthData.schedules)||!Array.isArray(monthData.leaveRecords)||!Array.isArray(monthData.leaveCoverAssignments))return null;
+            const fresh=monthData.schedules.find(r=>norm(r.empId)===id)?.schedule?.__meta?.[date];
+            if(!fresh||fresh.overtimeExcluded!==true||fresh.overtimeReport?.id||fresh.overtimeReports?.some(r=>r?.id)||fresh.forEmpId||fresh.coverAssignmentId||
+                JSON.stringify(fresh.overtimeRevocations)!==JSON.stringify(audits))return null;
+            const applies=r=>String(r.startDate||'')<=date&&String(r.endDate||'')>=date&&!!r.startDate&&!!r.endDate;
+            if(monthData.leaveCoverAssignments.some(c=>applies(c)&&(norm(c.leaveEmpId)===id||(c.workerIds||[]).some(x=>norm(x)===id)))||
+                monthData.leaveRecords.some(l=>applies(l)&&norm(l.empId)===id&&!/取消|撤銷|退回|reject|cancel/i.test(String(l.status||''))))return null;
+            const oldIds=[];
+            for(const a of audits){
+                const r=a?.before?.report||a?.report,leaveId=String(r?.leaveId||''),target=norm(a?.before?.forEmpId||a?.before?.metadata?.forEmpId);
+                if(a?.confirmed!==true||a.action!=='deleted'||a.source!=='deleteLeaveRecord'||a.reason!=='刪除加班申報'||
+                    norm(a.empId)!==id||a.date!==date||!r?.id||String(a.reportId)!==String(r.id)||
+                    r.planned!==true||r.category!=='延'||r.attendanceInId||r.attendanceOutId||
+                    r.actualMinutes!=null||!leaveId||!target||target===id||
+                    String(r.workDate||'')!==date||String(r.coverDate||date)!==date||String(r.overtimeDate||date)!==date||
+                    !Number.isFinite(Date.parse(a.at))||Date.parse(a.at)>=start||
+                    !monthData.schedules.some(x=>norm(x.empId)===target)||
+                    monthData.leaveRecords.some(l=>String(l.id)===leaveId)||
+                    monthData.leaveCoverAssignments.some(c=>String(c.leaveId)===leaveId))return null;
+                oldIds.push(String(r.id));
+            }
+            return {empId:id,date,oldIds:oldIds.sort()};
+        }
+        async function p79ReadCancelledLeavePlanProof(meta,empId,date,start,revision){
+            const token=currentPort79SsoToken(),url=getActiveGasUrl(),month=date.slice(0,7);
+            const controller=new AbortController(),timer=setTimeout(()=>controller.abort(),25000);
+            try{
+                const response=await fetch(url+'?action=getScheduleDataSecure&gcToken='+encodeURIComponent(token)+'&month='+month+'&_='+Date.now(),{cache:'no-store',signal:controller.signal});
+                const data=await response.json();
+                if(!response.ok||currentPort79SsoToken()!==token||getActiveGasUrl()!==url||!p79CanReportOvertime()||
+                    revision==null||String(data?.revision)!==String(revision))throw Error('正式班表／請假版本尚未一致，請重新核對');
+                const proof=p79CancelledLeavePlanProof(meta,empId,date,start,data);
+                if(!proof)throw Error('舊撤銷並非可重新申報的未出勤代班預排，或仍有請假／代班安排；保留原紀錄');
+                return proof;
+            }finally{clearTimeout(timer)}
+        }
+        function p79MainBulkReportCandidate(row,todayKey,officialRules=null,officialRoster=null,diagnostic=null,independentReview=false,cancelledPlanProof=null){
             const reject=reason=>{if(diagnostic)diagnostic.reason=reason;return null;};
             try{
                 if(!row||!p79CanReportOvertime())return reject('無申報權限');
-                if(row.p79ExcludedAttendanceReview)return reject('原排除／撤銷原因待核對');
-                if(row.timeCheckRequired)return reject(row.attendanceIssue||'原始打卡時間待核對');
+                // Only the derived exclusion warning may be cleared by the
+                // separately verified cancelled-plan path; real punch warnings stay.
+                const recoverWarning=!!(cancelledPlanProof&&row.p79ExcludedAttendanceReview&&
+                    !row.overlapIssue&&!row.pairingIssue&&!row.timePrecisionIssue&&
+                    String(row.attendanceIssue||'').startsWith('班表已有加班排除／撤銷註記；'));
+                if(row.p79ExcludedAttendanceReview&&!recoverWarning)return reject('原排除／撤銷原因待核對');
+                if(row.timeCheckRequired&&!recoverWarning)return reject(row.attendanceIssue||'原始打卡時間待核對');
                 if(!row.clockIn||!row.clockOut)return reject('缺少完整上下班打卡');
                 if(row.p79RestDraft)return reject('尚未正式預排');
                 const wrongDate=p79OvertimeCoverDateWarning(row);
@@ -14248,7 +14300,10 @@ async function p79ExportOvertimeComparison(printMode){
                 // Recompute estimate-only exclusion against the current active
                 // rules. Do not require a stale display flag or reinstate a
                 // revoked/saved declaration. The writer rechecks before POST.
-                if(meta.overtimeExcluded&&(meta.overtimeRevocations?.length||row.savedOvertimeHistory||
+                const recoveredCancelled=!!(cancelledPlanProof&&cancelledPlanProof.empId===empId&&cancelledPlanProof.date===date&&
+                    meta.overtimeExcluded===true&&meta.overtimeRevocations?.length&&
+                    JSON.stringify(meta.overtimeRevocations.map(a=>String(a.reportId)).sort())===JSON.stringify(cancelledPlanProof.oldIds));
+                if(meta.overtimeExcluded&&((meta.overtimeRevocations?.length&&!recoveredCancelled)||row.savedOvertimeHistory||
                     meta.overtimeReport?.id||meta.overtimeReports?.some(r=>r?.id)||!actual.rule||Number(actual.rule[2])!==4))
                     return reject('原排除紀錄有撤銷／歷史資料，或完整出勤未唯一匹配四小時延時規則');
                 if(coverHint&&(!actual.rule||actual.rule[0]!=='延'||row.overtimeReport?.leaveId))
@@ -14269,7 +14324,8 @@ async function p79ExportOvertimeComparison(printMode){
                 const overtimeDate=api.isElectionRule(picked)?window.P79SpecialOvertime?.electionDateForRule?.(date,picked):date;
                 if(!/^\d{4}-\d{2}-\d{2}$/.test(String(overtimeDate||''))||overtimeDate>todayKey)return reject('加班歸屬日期待核對');
                 if(api.isElectionRule(picked)&&(row.electionDates||[]).length&&!(row.electionDates||[]).includes(overtimeDate))return reject('選舉日歸屬日期待核對');
-                return {row,empId,date,overtimeDate,start,end,rule,kind:'new',coverHint,recoveredExclusion:meta.overtimeExcluded===true,key:empId+'|'+date};
+                return {row,empId,date,overtimeDate,start,end,rule,kind:'new',coverHint,recoveredExclusion:meta.overtimeExcluded===true,
+                    ...(recoveredCancelled?{cancelledPlanProof}:{}),key:empId+'|'+date};
             }catch(_){return reject('加班規則或資料讀取異常，請重新整理核對')}
         }
         // One eligibility snapshot for filtering, row labels, counts and the batch.
@@ -14462,7 +14518,13 @@ async function p79ExportOvertimeComparison(printMode){
             }
             const config=sharedRules||validation.rules;
             const rules=api.activeReportRows(config.rows,config.config),diagnostic={};
-            const candidate=p79MainBulkReportCandidate(row,today,rules,roster,diagnostic,!original);
+            let cancelledPlanProof=null;
+            if(!original&&meta.overtimeExcluded===true&&meta.overtimeRevocations?.length){
+                progress('核對已取消的未出勤代班預排及正式請假');
+                cancelledPlanProof=await p79ReadCancelledLeavePlanProof(meta,empId,date,p79DirectAttendanceTimestamp(row.clockIn),cloud.revision);
+                if(!guard())throw Error('登入或申報權限已變更');
+            }
+            const candidate=p79MainBulkReportCandidate(row,today,rules,roster,diagnostic,!original,cancelledPlanProof);
             if(!candidate)throw Error(diagnostic.reason||'實際出勤或申報規則待核對');
             if(!original){
                 const issue=p79MainBulkCloudRelationIssue(empId,date,meta,cloud.leaveCoverAssignments,candidate,cloud,api);
@@ -14503,7 +14565,7 @@ async function p79ExportOvertimeComparison(printMode){
             const total=reviews.length;
             if(!total){showToast('沒有待核對或待申報的紀錄','warning');return;}
             if(!confirm('依目前篩選（含所有分頁）核對申報 '+total+' 筆？\n'+reviews.map(x=>(x.row.name||x.empId)+' '+x.date).join('\n')+
-                '\n逐筆讀取最新雲端考勤、班表、換算與假別額度；符合規則才正式申報。若本人正常班及延時均吻合且不與原代班重疊，可獨立申報，不變更原請假安排。需人工選擇或異常的紀錄保留原因。已申報不重複；這不是主管核准或薪資結算。'))return;
+                '\n逐筆讀取最新雲端考勤、班表、換算與假別額度；符合規則才正式申報。若本人正常班及延時均吻合且不與原代班重疊，可獨立申報，不變更原請假安排。若原請假已刪除、未出勤預排在實際上班前已撤銷，經正式核對後可依後續出勤建立新申報，舊撤銷紀錄保留。需人工選擇或異常的紀錄保留原因。已申報不重複；這不是主管核准或薪資結算。'))return;
             const token=currentPort79SsoToken(),url=getActiveGasUrl(),api=window.P79Overtime;
             if(!token)return;
             const status=document.getElementById('p79MainBulkReportStatus');
@@ -14550,6 +14612,7 @@ async function p79ExportOvertimeComparison(printMode){
                             const pending=await window.P79OtGroup.pendingId(item,url);
                             const draft={id:pending.id,otChannel,empId:item.empId,date:item.date,coverDate:item.date,overtimeDate:item.overtimeDate||item.date,
                                 rule:api.report(item.rule),manualPlan:false,bulkNewReport:true,batchReview:true,independentBulkReview:item.independentBulkReview===true,
+                                cancelledPlanProof:item.cancelledPlanProof||null,
                                 expectedPunchStart:item.start,expectedPunchEnd:item.end,
                                 expectedInId:String(item.row.clockIn.id||''),expectedOutId:String(item.row.clockOut.id||''),
                                 leaveHandoffId:'',forEmpId:'',note:'',autoSave:true,onProgress:progress,batchNotifyMonth:markMonth};
@@ -14557,7 +14620,7 @@ async function p79ExportOvertimeComparison(printMode){
                             if(currentPort79SsoToken()!==token||getActiveGasUrl()!==url||!p79CanReportOvertime())throw Error('登入或權限已變更');
                             const roster=validation.cloud.schedules.find(r=>String(r.empId).trim().toUpperCase()===item.empId)?.schedule;
                             const rules=api.activeReportRows(validation.rules.rows,validation.rules.config);
-                            const fresh=roster&&p79MainBulkReportCandidate(item.row,today,rules,roster,null,item.independentBulkReview===true);
+                            const fresh=roster&&p79MainBulkReportCandidate(item.row,today,rules,roster,null,item.independentBulkReview===true,item.cancelledPlanProof||null);
                             if(!fresh||fresh.kind!=='new'||fresh.recoveredExclusion!==item.recoveredExclusion||fresh.overtimeDate!==draft.overtimeDate||JSON.stringify(api.report(fresh.rule))!==JSON.stringify(draft.rule))throw Error('正式班表或加班規則已變更，請重新核對');
                             const relationIssue=p79MainBulkCloudRelationIssue(item.empId,item.date,roster?.__meta?.[item.date],validation.cloud.leaveCoverAssignments,item.independentBulkReview?fresh:null,validation.cloud,api);
                             if(relationIssue)throw Error(relationIssue);
@@ -19419,6 +19482,15 @@ async function p79SaveWorkOvertimeDraft(draft,batch=null,lockRetry=0){
    draft.manualReviewCoverage!==true||!draft.plannedReview||!draft.preventReplace))
   throw Error('正式 GAS 尚未支援調班與加班同步，原申報保留');
  const existingReport=existingMeta.overtimeReport;
+ // A revoked plan may never be replayed. A genuinely new actual-attendance
+ // report must prove the original unworked leave plan was cancelled before work.
+ if(draft.bulkNewReport===true&&existingMeta.overtimeExcluded===true&&existingMeta.overtimeRevocations?.length){
+  if(!draft.cancelledPlanProof||draft.leaveHandoffId||draft.forEmpId||
+      draft.cancelledPlanProof.oldIds?.includes(String(draft.id))||draft.rule.category!=='延'||Number(draft.rule.declaredHours)!==4)
+   throw Error('原申報已撤銷，未重送舊申報');
+  const proof=await p79ReadCancelledLeavePlanProof(existingMeta,employeeId,draft.date,draft.expectedPunchStart,cloud.revision);
+  if(JSON.stringify(proof)!==JSON.stringify(draft.cancelledPlanProof))throw Error('原取消預排稽核已變更，未送出');
+ }
  const appendSegment=!!(cloud.capabilities?.sameDaySegmentsV1===true&&existingReport?.id&&draft.id&&
   String(existingReport.id)!==String(draft.id)&&!draft.preventReplace&&!draft.manualPlan&&!draft.editPlannedOnly&&
   !draft.plannedReview&&!draft.adjustedRosterShift&&!draft.mixedRestExtension&&!existingMeta.overtimeExcluded&&
