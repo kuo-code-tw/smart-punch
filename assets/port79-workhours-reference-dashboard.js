@@ -272,7 +272,9 @@
   const reportsAvailable=isVerified||Array.isArray(rosterRows);
   // Keep using the native verified ledger for a confirmed month. While waiting
   // or after a transient read failure, build a separate DISPLAY-ONLY snapshot.
-  const verifiedRows=isVerified&&typeof buildOvertimeStatisticsRows==='function'?buildOvertimeStatisticsRows(month):[];
+  const freshRaw=isVerified?verifiedAttendance(month):null;
+  const verifiedRows=isVerified&&typeof buildOvertimeStatisticsRows==='function'?
+   buildOvertimeStatisticsRows(month,Array.isArray(freshRaw)?freshRaw:null):[];
   const source=isVerified?[...(Array.isArray(verifiedRows)?verifiedRows:[]),...(p79OvertimeCalculationCache?.plannedRows||[])]:
     cachedReportRows(rosterRows,month,allow);
   const reports=[],seen=new Set();
@@ -297,7 +299,9 @@
   const active=reports.filter(r=>r.rawHours!=null);
   const invalid=reports.filter(r=>r.unverified).length;
   const overtime=active.reduce((sum,r)=>sum+r.rawHours,0);
-  const freshRaw=isVerified?verifiedAttendance(month):null;
+  // Estimates never enter formal report counts, approved hours or payroll.
+  const pendingReady=isVerified&&Array.isArray(freshRaw)&&!rawCloud.error;
+  const unfiled=pendingReady?unfiledAttendanceRows(source,byId,f.start,f.end,dateTaipei()):[];
   // Use the already loaded local raw data first, but do not turn a missing
   // month into a false zero. A locally available subset is labeled a preview.
   const localLoaded=!invalidated&&rosterAvailable&&window.P79WorkhoursCache?.enabled?.()&&typeof records!=='undefined'&&Array.isArray(records)
@@ -325,7 +329,52 @@
    attendanceAvailable:Array.isArray(sourceRecords),attendanceError:rawCloud.error,
    sessions,rawHours,overtime,invalid,reports:reports.sort((a,b)=>b.creditDate.localeCompare(a.creditDate)||b.id.localeCompare(a.id)),
    trend:dates,attenders:new Set(sessions.map(s=>s.empId)).size,
-   pending:reports.filter(r=>r.status==='review').length};
+   unfiled,pendingReady,pending:reports.filter(r=>r.status==='review').length};
+ }
+ // Use the existing ledger, including its exclusion, leave and period rules.
+ function unfiledAttendanceRows(rows,byId,from,to,today){
+  const result=[],seen=new Set(),claimed=new Set(),claimedDays=new Set();
+  const punchKey=r=>{
+   const a=r.clockIn,b=r.clockOut;if(!a||!b)return '';
+   const ai=String(a.id||a.timeStr||''),bi=String(b.id||b.timeStr||'');
+   return ai&&bi?empId(r)+'|'+ai+'|'+bi:'';
+  };
+  for(const r of rows||[]){
+   if(!r.reportVerified&&!String(r.overtimeReport?.id||'').trim())continue;
+   const key=punchKey(r);if(key)claimed.add(key);
+   const report=r.overtimeReport||{};
+   if(report.attendanceInId&&report.attendanceOutId)
+    claimed.add(empId(r)+'|'+String(report.attendanceInId)+'|'+String(report.attendanceOutId));
+   const day=String(r.dateKey||r.rosterDate||'').replaceAll('/','-').slice(0,10);
+   if(day)claimedDays.add(empId(r)+'|'+day);
+  }
+  for(const row of rows||[]){
+   const who=empId(row),person=byId.get(who);
+   if(!person||row.reportVerified||row.planned||row.overtimeReport?.planned||row.overtimeReport?.id||row.p79RestDraft||
+      !row.clockIn||!row.clockOut)continue;
+   const workDate=String(row.dateKey||row.rosterDate||'').replaceAll('/','-').slice(0,10);
+   if(!/^\d{4}-\d{2}-\d{2}$/.test(workDate)||workDate<from||workDate>to||workDate>today)continue;
+   const key=punchKey(row);if(!key)continue;
+   const regular=Math.max(0,Number(row.overtimeMinutes)||0),special=Math.max(0,Number(row.specialOvertimeMinutes)||0);
+   const duration=Number(row.rawAttendanceMinutes??row.totalMinutes)||0;
+   const issue=!!(row.timeCheckRequired||row.attendanceIssue||row.electionConflict||row.specialPriorityReviewPart||
+    row.savedOvertimeHistory||row.splitHasMultipleReports||row.overtimeReport);
+   const estimate=regular+special||(issue&&duration>510?duration-480:0);
+   if(!(estimate>0))continue;
+   const linked=!!(row.forEmpId||row.coverCandidate||row.coverAlreadyArranged||row.p79ArrangedCovers?.length);
+   const claimedAlready=claimed.has(key)||claimedDays.has(who+'|'+workDate);
+   if(claimedAlready&&!row.specialSplitPart&&!row.specialPriorityReviewPart&&!row.electionConflict)continue;
+   const part=row.specialSplitPart?.row;
+   const unique=key+(part?'|'+String(part[0])+'|'+String(part[1]):'');
+   if(seen.has(unique))continue;seen.add(unique);
+   const needsReview=issue||linked||claimedAlready;
+   const reason=String(row.attendanceIssue||row.overtimeReport?.attendanceReview||
+    (claimedAlready?'同班次已有申報，請核對剩餘時段':linked?'原代班關聯及時段待核對':issue?'原申報／出勤時段待核對':'依完整上下班打卡估算，尚未正式申報'));
+   result.push({id:'attendance:'+unique,empId:who,name:String(person.name||row.name||''),unit:unit(person),job:job(person),
+    submitDate:'',workDate,creditDate:workDate,category:'',reason,rawHours:null,estimateMinutes:estimate,
+    status:'unfiled',needsReview,nativeRow:row});
+  }
+  return result.sort((a,b)=>b.workDate.localeCompare(a.workDate)||a.empId.localeCompare(b.empId));
  }
  function trendSvg(points,includeAttendance=true,includeOvertime=true){
   if(!points.length)return'<div class="pr-message">這個期間沒有可核對的日期</div>';
@@ -402,9 +451,17 @@
   say('prPersonalActual',personalSessions.length?format(round(personalSessions.reduce((s,r)=>s+r.minutes,0)/60))+' 小時':em);
   say('prPersonalOT',personalOt.length?format(round(personalOt.reduce((s,r)=>s+r.rawHours,0)))+' 小時':em);
   say('prPersonalMissing',em); // never invent absences from raw punch intervals.
-  drawTable(hasReports?data.reports:[]);
+  const unfiled=ok&&Array.isArray(data.unfiled)?data.unfiled:[];
+  const combined=[...(hasReports?data.reports:[]),...unfiled].sort((a,b)=>
+   String(b.creditDate||b.workDate||'').localeCompare(String(a.creditDate||a.workDate||''))||
+   Number(b.status==='unfiled')-Number(a.status==='unfiled')||String(a.empId).localeCompare(String(b.empId)));
+  say('prUnfiledStatus',ok&&data.pendingReady?
+   '依所選日期核對全部授權人員：出勤待申報／待核對 '+unfiled.length+' 筆；估算時數不計入正式申報、核准或薪資。':
+   '出勤待申報清單尚未完成正式班表及原始打卡核對，不代表沒有待申報。');
+  drawTable(combined);
  }
  function listCategory(r){
+  if(r.status==='unfiled')return '待確認加班類型';
   return r.category==='延'?'平日加班':r.category==='休'?'休息日加班':r.category==='例'?'例假日加班':r.category==='國'?'國定假日加班':'其他加班';
  }
  function listPeople(rows,unit,job){
@@ -438,33 +495,64 @@
   state.all=rows;
   const filters=listFilters(rows);
   const filtered=filterApplications(rows,filters);
-  for(const [key,label]of [['all','全部'],['review','待審核'],['approved','已核准'],['rejected','已駁回']]){
-   const button=id('prTab'+key);
-   button.textContent=label+' ('+(state.current?.ok&&state.current.reportsAvailable!==false?filtered.filter(r=>key==='all'||r.status===key).length:em)+')';
+  for(const [key,label]of [['all','全部'],['unfiled','出勤待申報'],['review','待審核'],['approved','已核准'],['rejected','已駁回']]){
+   const button=id('prTab'+key);if(!button)continue;
+   const ready=state.current?.ok&&(key==='unfiled'?state.current.pendingReady:state.current.reportsAvailable!==false);
+   const count=filtered.filter(r=>key==='all'||r.status===key).length;
+   button.textContent=label+' ('+(ready?count:em)+')';
    button.classList.toggle('is-current',state.tab===key);
   }
   const selected=filtered.filter(r=>state.tab==='all'||r.status===state.tab);
   const pages=Math.max(1,Math.ceil(selected.length/5));state.page=Math.min(pages,Math.max(1,state.page));
   const shown=selected.slice((state.page-1)*5,state.page*5);
   const body=id('prTableBody');body.replaceChildren();
-  if(!shown.length){const r=body.insertRow(),c=r.insertCell();c.colSpan=11;c.textContent=state.current?.ok&&state.current.reportsAvailable!==false?(state.current.reportPreview?'本機快取沒有符合條件的申報，雲端尚未核對':'沒有符合條件的正式申報'):'本機尚無此月份加班資料';}
+  if(!shown.length){const r=body.insertRow(),c=r.insertCell();c.colSpan=11;
+   c.textContent=state.tab==='unfiled'?(state.current?.pendingReady?'沒有符合條件的出勤待申報':'正在核對原始打卡及正式申報，尚不能判定沒有待申報'):
+    state.current?.ok&&state.current.reportsAvailable!==false?(state.current.reportPreview?'本機快取沒有符合條件的申報，雲端尚未核對':'沒有符合條件的加班紀錄'):'本機尚無此月份加班資料';}
   for(const r of shown){
    const tr=body.insertRow();
    const cells=['□',r.submitDate||em,r.name,r.unit||em,r.job,r.creditDate||r.workDate,
-    r.rawHours==null?em:format(r.rawHours)+' 小時',
+    r.status==='unfiled'?'估算 '+Math.floor(r.estimateMinutes/60)+' 小時 '+(r.estimateMinutes%60)+' 分':r.rawHours==null?em:format(r.rawHours)+' 小時',
     listCategory(r),
     r.reason||em];
    for(const label of cells){tr.insertCell().textContent=label}
    const badge=document.createElement('span');badge.className='pr-chip';badge.dataset.status=r.status;
-   badge.textContent=({applied:'已申報',approved:'已核准',review:'待核對',rejected:'已駁回'})[r.status];
+   badge.textContent=r.status==='unfiled'?(r.needsReview?'出勤待核對':'出勤待申報'):({applied:'已申報',approved:'已核准',review:'待核對',rejected:'已駁回'})[r.status];
    tr.insertCell().append(badge);
-   const action=document.createElement('button');action.type='button';action.className='pr-action';action.textContent='詳情';action.addEventListener('click',()=>legacy('overtime'));
+   const action=document.createElement('button');action.type='button';action.className='pr-action';
+    const canFile=typeof p79CanReportOvertime==='function'&&p79CanReportOvertime();
+    action.textContent=r.status==='unfiled'?(r.needsReview||!canFile?'核對':'申報'):'詳情';
+    action.addEventListener('click',()=>r.status==='unfiled'?openUnfiledAttendance(r):legacy('overtime'));
    tr.insertCell().append(action);
   }
   say('prShown','顯示 '+(selected.length?(state.page-1)*5+1:0)+' - '+Math.min(state.page*5,selected.length)+' 筆，共 '+selected.length+' 筆');
   const nav=id('prPages');nav.replaceChildren();
   const pageButton=(label,p)=>{const b=document.createElement('button');b.type='button';b.textContent=label;b.classList.toggle('is-current',p===state.page&&label===String(p));b.disabled=p<1||p>pages;b.addEventListener('click',()=>{state.page=p;drawTable(state.all)});nav.append(b)};
   pageButton('‹',state.page-1);for(let p=Math.max(1,state.page-2);p<=Math.min(pages,state.page+2);p++)pageButton(String(p),p);pageButton('›',state.page+1);
+ }
+ function openUnfiledAttendance(selected){
+  // Recompute before opening the existing form. Never auto-submit estimates.
+  let latest;try{latest=compute()}catch(_){}
+  const row=latest?.pendingReady?latest.unfiled.find(r=>r.id===selected.id):null;
+  if(!row){refresh();if(typeof showToast==='function')showToast('此筆出勤已變更、已申報或雲端尚未核對，請依最新清單處理','warning');return;}
+  if(!row.needsReview&&typeof p79CanReportOvertime==='function'&&p79CanReportOvertime()&&
+      typeof p79ReportWorkOvertimeCandidate==='function'){
+   return p79ReportWorkOvertimeCandidate(row.nativeRow);
+  }
+  if(typeof canOpenAdminTab==='function'&&!canOpenAdminTab('overtime'))return;
+  legacy('overtime');
+  const month=id('overtimeMonthFilter'),source=id('overtimeSourceFilter');
+  if(month){const value=row.workDate.slice(0,7);if(!Array.from(month.options||[]).some(o=>o.value===value)){
+    const op=document.createElement('option');op.value=value;op.textContent=value;month.appendChild(op);
+   }month.value=value;month.dataset.p79MonthInitialized='1';}
+  if(source)source.value='pending';
+  for(const key of ['overtimeDeptFilter','overtimeJobTitleFilter','overtimeEmployeeFilter'])if(id(key))id(key).value='ALL';
+  if(typeof renderOvertimeStats==='function')renderOvertimeStats();
+  const person=id('overtimeEmployeeFilter');
+  if(person&&Array.from(person.options||[]).some(o=>String(o.value).toUpperCase()===row.empId)){
+   person.value=Array.from(person.options).find(o=>String(o.value).toUpperCase()===row.empId).value;
+   if(typeof renderOvertimeStats==='function')renderOvertimeStats();
+  }
  }
  function legacy(target){
   const view=id('viewAdmin');if(!view)return;
@@ -516,7 +604,7 @@
   const host=id('viewAdmin')?.querySelector('.admin-desktop-content');
   if(!host||id('p79WorkhoursReference'))return;
   let markup;
-  try{const resp=await fetch('../assets/port79-workhours-reference-dashboard.html?v=20261117-approved-v1&columns=20261118-no-id-v1&kpis=20261118-ops-v1&listFilters=20261126-inline-v4&personfilter=20261127-v1',{cache:'default'});
+  try{const resp=await fetch('../assets/port79-workhours-reference-dashboard.html?v=20261117-approved-v1&columns=20261118-no-id-v1&kpis=20261118-ops-v1&listFilters=20261126-inline-v4&personfilter=20261127-v1&unfiledAttendance=20261215-v1',{cache:'default'});
    if(!resp.ok)throw Error('HTTP '+resp.status);markup=await resp.text();
    if(!markup.includes('id="p79WorkhoursReference"')||!markup.includes('id="prTableBody"'))throw Error('版型檔格式錯誤');
   }catch(e){console.warn('工時版型尚未讀取完成，保留原本功能',e);return}
