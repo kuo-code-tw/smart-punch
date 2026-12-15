@@ -1916,6 +1916,41 @@
   }
   return unique.size===1?[...unique.values()][0]:null;
  }
+ // Shared save-time proof for both existing formal report editors.
+ function formalActualCoverEditRequest(draft,cloud,pairs,previous,roster){
+  if(!draft.preventReplace||previous?.planned!==false||String(previous.id)!==String(draft.id)||
+     !draft.leaveHandoffId||!draft.forEmpId||draft.rule?.category!=='延'||Number(draft.rule.declaredHours)!==4||
+     draft.editPlannedOnly||draft.plannedReview||draft.adjustedIndependentReview)return null;
+  const norm=v=>String(v||'').trim().toUpperCase(),date=String(draft.date),credit=String(draft.coverDate||date);
+  const worker=norm(draft.empId),target=norm(draft.forEmpId);
+  const assignments=cloud?.leaveCoverAssignments;
+  if(!Array.isArray(assignments))throw Error('正式代班安排未讀齊，未修改原申報');
+  const covers=assignments.flatMap(c=>Array.isArray(c.dailyAssignments)&&c.dailyAssignments.length?
+   c.dailyAssignments.filter(a=>String(a.date)===credit).map(a=>({...c,...a})):
+   String(c.startDate)<=credit&&credit<=String(c.endDate)?[c]:[])
+   .filter(c=>(c.workerIds||[]).map(norm).includes(worker));
+  if(covers.length!==1||String(covers[0].leaveId)!==String(draft.leaveHandoffId)||norm(covers[0].leaveEmpId)!==target)
+   throw Error('原代班安排已變更或不唯一，未修改原申報');
+  if(covers[0].mode!=='two')return null;
+  if(cloud.capabilities?.actualPunchFormalEditV1!==true)
+   throw Error('正式 GAS 尚未支援已正式申報依出勤修正班別（actualPunchFormalEditV1），須先更新 GAS；原報單保留');
+  if(!Array.isArray(pairs)||pairs.length!==1||!previous.attendanceInId||!previous.attendanceOutId||
+     String(pairs[0].row?.clockIn?.id)!==String(previous.attendanceInId)||
+     String(pairs[0].row?.clockOut?.id)!==String(previous.attendanceOutId))
+   throw Error('原申報上下班打卡未能唯一核對，未修改原申報');
+  if(Number.isFinite(draft.expectedPunchStart)&&draft.expectedPunchStart!==pairs[0].start||
+     Number.isFinite(draft.expectedPunchEnd)&&draft.expectedPunchEnd!==pairs[0].end)
+   throw Error('實際打卡在修改期間已變更，請重新核對');
+  if(!Array.isArray(cloud.config?.[CONFIG]))throw Error('正式雲端加班規則未讀齊，未修改原申報');
+  const actual=actualPunchExtensionRule(pairs[0].start,pairs[0].end,date,activeReportRows(cloud.config[CONFIG],cloud.config));
+  if(!actual||JSON.stringify(report(actual))!==JSON.stringify(draft.rule))
+   throw Error('完整打卡未能唯一證實所選正常班及加班時段，請依實際上下班核對');
+  const anchors={早:[480,960],中:[960,0],晚:[0,480]};
+  const shift=Object.keys(anchors).find(k=>hour(actual[4])%1440===anchors[k][0]&&hour(actual[5])%1440===anchors[k][1]);
+  const original=String(roster?.[date]||'').trim();
+  if(!shift||!anchors[original])throw Error('原正式班別非可直接調整的早中晚班，保留原排班待核對');
+  return {actualPunchCoverV1:true,actualPunchFormalEditV1:true,...(original!==shift?{adjustedRosterShift:{from:original,to:shift}}:{})};
+ }
  function matchingReportPeriod(date,roster,attendance,rows,type){
   const start=Number(attendance?.start),end=Number(attendance?.end);
   if(!/^\d{4}-\d{2}-\d{2}$/.test(String(date||''))||
@@ -2317,7 +2352,7 @@
      const approvedDate=String(prefill.coverDate||prefill.overtimeDate||date);
      const found=approvedLeaveDateChoices(leaveRecords,prefill.forEmpId||'').includes(approvedDate);
      if(source)source.textContent=(found?
-      '原請假及代班已核對，尚未申報。':
+      (editingOriginal?'原請假及代班已帶入；修改原申報須重新核對實際出勤。':'原請假及代班已核對，尚未申報。'):
       '原代班已帶入，請假名單尚待核對。');
      leaveVerified=found;leaveVerifiedDate=found?date:'';
      return;
@@ -3130,7 +3165,7 @@
    };
   }catch(e){el.querySelector('#p79OtStatus').textContent='❌ '+e.message}
  }
- global.P79Overtime={actualPunchExtensionRule,overtimeFilingRelation,manualOvertimeRuleIndex,canChooseManualOvertime,manualOvertimePrefill,findConfirmedCrossDateReport,matchesActualLeaveCover,selectedLeaveWorkDate,directManualFiling,runQueuedReview,checkQueuedReview,chosenMatchesLeaveSplit,independentShiftOvertimeIssue,RECOVERY_STORAGE,overtimeRecoverySnapshot,rememberOvertimeOptions,recoverableOvertimeOptions,ruleGuide,prepareSaveValidation,takeSaveContext,ROLE_DEFAULTS_CONFIG,ARCHIVED_CONFIG,HIDDEN_MANAGER_RULES,reportPeriodDiagnostic,managerVisibleRules,normalizeRoleTypeDefaults,preferredOvertimeTypeForRole,DELETED_CONFIG,canonicalType,deletedBuiltins,activeReportRows,activeReportRules,activeSupportPeriods,officialOvertimeTypeHint,matchingReportPeriod,resolvedRule,verifySavedReport,specialRows,ensureSpecialRule,suggestRule,activeSavedOvertimeReport,formalSavedOvertimeReport,specialPartReportState,specialPriorityPart,specialRegularExtensions,specialSplit,specialExtensionKind,isElectionRule,electionWorkParts,electionRuleIssue,matchElectionRule,plannedElectionReview,mixedRestExtensionPreview,declarationEnd,declarationWindow,canonicalReportPunchEpoch,reportAttendancePairs,reportAttendanceIssueDetail,ruleAttendanceIssue,manualPlannedReviewCovers,manualAdjustedPeriodOverlaps,advanceLeaveHandoff,KEY,CONFIG,defaults,validate,excelRows,parseExcelRows,report,interval,overtimeMinutes,inferRule,matchReport,reportRules,showReportLoading,loadRules,resolveLeaveCoverReport,normalizeLeaveCoverHandoffEntry,matchesReportType,displayPeriodCode,filterReportEmployees,reportEmployeeRole,prefillReportRole,reportPair,approvedLeaveDateChoices,deletedLeaveExtensionEligible,validateLeaveLinkedOvertimeDate,typeOptions,ruleType,openRules,openReport,time};
+ global.P79Overtime={actualPunchExtensionRule,formalActualCoverEditRequest,overtimeFilingRelation,manualOvertimeRuleIndex,canChooseManualOvertime,manualOvertimePrefill,findConfirmedCrossDateReport,matchesActualLeaveCover,selectedLeaveWorkDate,directManualFiling,runQueuedReview,checkQueuedReview,chosenMatchesLeaveSplit,independentShiftOvertimeIssue,RECOVERY_STORAGE,overtimeRecoverySnapshot,rememberOvertimeOptions,recoverableOvertimeOptions,ruleGuide,prepareSaveValidation,takeSaveContext,ROLE_DEFAULTS_CONFIG,ARCHIVED_CONFIG,HIDDEN_MANAGER_RULES,reportPeriodDiagnostic,managerVisibleRules,normalizeRoleTypeDefaults,preferredOvertimeTypeForRole,DELETED_CONFIG,canonicalType,deletedBuiltins,activeReportRows,activeReportRules,activeSupportPeriods,officialOvertimeTypeHint,matchingReportPeriod,resolvedRule,verifySavedReport,specialRows,ensureSpecialRule,suggestRule,activeSavedOvertimeReport,formalSavedOvertimeReport,specialPartReportState,specialPriorityPart,specialRegularExtensions,specialSplit,specialExtensionKind,isElectionRule,electionWorkParts,electionRuleIssue,matchElectionRule,plannedElectionReview,mixedRestExtensionPreview,declarationEnd,declarationWindow,canonicalReportPunchEpoch,reportAttendancePairs,reportAttendanceIssueDetail,ruleAttendanceIssue,manualPlannedReviewCovers,manualAdjustedPeriodOverlaps,advanceLeaveHandoff,KEY,CONFIG,defaults,validate,excelRows,parseExcelRows,report,interval,overtimeMinutes,inferRule,matchReport,reportRules,showReportLoading,loadRules,resolveLeaveCoverReport,normalizeLeaveCoverHandoffEntry,matchesReportType,displayPeriodCode,filterReportEmployees,reportEmployeeRole,prefillReportRole,reportPair,approvedLeaveDateChoices,deletedLeaveExtensionEligible,validateLeaveLinkedOvertimeDate,typeOptions,ruleType,openRules,openReport,time};
 })(typeof window==='undefined'?globalThis:window);
 
 

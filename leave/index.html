@@ -2494,7 +2494,7 @@ async function saveAdminCreateLeave(){
 </script>
 
 <script src="../attendance/v6-engine.js?v=20261014.109&punchTime=20261126-v1"></script>
-<script src="../assets/port79-overtime-report.js?v=20261119-overtime-safe-queue-date-names-v2&punchTime=20261126-v1&deletedLeave=20261126-v1&ruleAudit=v164&manualDateRange=20261130-v2&manualPreplanShift=20261130-v1&manualFormalDate=20261130-v1&roundedCoverage=20261207-v1&shortExtension=20261214-v1&coverOverride=20261214-v1&coverWorkDate=20261214-v1&coverCredit=20261214-v1&crossDateReceipt=20261214-v1&legacyReceipt=20261214-v2&manualSelection=20261214-v1&manualRelation=20261214-v2&compactDialog=20261215-v1&actualPunchCover=20261215-v1&coverIntegrity=20261215-v1"></script>
+<script src="../assets/port79-overtime-report.js?v=20261119-overtime-safe-queue-date-names-v2&punchTime=20261126-v1&deletedLeave=20261126-v1&ruleAudit=v164&manualDateRange=20261130-v2&manualPreplanShift=20261130-v1&manualFormalDate=20261130-v1&roundedCoverage=20261207-v1&shortExtension=20261214-v1&coverOverride=20261214-v1&coverWorkDate=20261214-v1&coverCredit=20261214-v1&crossDateReceipt=20261214-v1&legacyReceipt=20261214-v2&manualSelection=20261214-v1&manualRelation=20261214-v2&compactDialog=20261215-v1&actualPunchCover=20261215-v1&coverIntegrity=20261215-v1&formalActualEdit=20261215-v1"></script>
 <script>
 function p79DirectAttendanceTimestamp(record){
  const raw=String(record?.timeStr||'').trim();
@@ -2572,14 +2572,18 @@ async function p79SaveWorkOvertimeDraft(draft){
   throw Error('此人當日已有申報或預排，請開啟原紀錄處理，避免覆蓋。');
  }
  if(draft.preventReplace&&String(previous?.id||'')!==String(draft.id))throw Error('原申報已變更或不存在，請重新讀取核對。');
+ const formalActual=P79Overtime.formalActualCoverEditRequest(draft,cloud,pairs,previous,roster);
+ const actualCoverRule=!formalActual&&cloud.capabilities?.actualPunchCoverV1===true&&!planned&&draft.leaveHandoffId&&draft.forEmpId&&pairs.length===1?
+  P79Overtime.actualPunchExtensionRule(pairs[0].start,pairs[0].end,draft.date,P79Overtime.activeReportRules()):null;
+ const actualCoverProof=actualCoverRule&&JSON.stringify(P79Overtime.report(actualCoverRule))===JSON.stringify(draft.rule);
  if(!planned){
   const rule=[draft.rule.category,draft.rule.code,draft.rule.declaredHours,draft.rule.convertedHours??'',draft.rule.normalStart||'',draft.rule.normalEnd||'',draft.rule.overtimeStart,draft.rule.overtimeEnd,draft.rule.position||'full',draft.rule.typeName||''];
-  const issue=P79Overtime.ruleAttendanceIssue(pairs[0].start,pairs[0].end,draft.date,rule,roster);
+  const issue=P79Overtime.ruleAttendanceIssue(pairs[0].start,pairs[0].end,draft.date,rule,formalActual||actualCoverProof?null:roster);
   if(issue)throw Error(P79Overtime.reportAttendanceIssueDetail?.(issue,pairs[0].start,pairs[0].end,draft.date,draft.rule)||issue);
  }
 
  const body={action:'saveOvertimeReportDirect',token,gcToken:token,id:draft.id,empId:draft.empId,
-  date:draft.date,workDate:draft.date,overtimeDate,category:draft.rule.category,code:draft.rule.code,typeName:draft.rule.typeName,
+  date:draft.date,workDate:draft.date,overtimeDate,...(formalActual||(actualCoverProof?{actualPunchCoverV1:true}:{})),category:draft.rule.category,code:draft.rule.code,typeName:draft.rule.typeName,
   forEmpId:draft.forEmpId||'',leaveHandoffId:draft.leaveHandoffId||'',note:draft.note||'',coverDate:draft.coverDate||draft.date,
    coverPeriodMode:draft.coverPeriodMode||'',
   expectedRevision:cloud.revision,replaceReportId:appendSegment||orphanId?'':previous?.id||'',orphanPlannedReportId:orphanId,planned,
@@ -2598,6 +2602,12 @@ async function p79SaveWorkOvertimeDraft(draft){
     issue.retryAfterMs=Number(result.retryAfterMs)||1200;
    }
    throw issue;
+  }
+  if(formalActual){
+   P79Overtime.verifySavedReport(draft,result);
+   if(result.report?.actualPunchFormalEditV1!==true||formalActual.adjustedRosterShift&&
+      (result.rosterShift!==formalActual.adjustedRosterShift.to||result.report?.adjustedRosterShift?.to!==formalActual.adjustedRosterShift.to))
+    throw Error('正式 GAS 尚未確認依實際打卡修正班別，保留原申報 ID');
   }
   if(appendSegment){P79Overtime.verifySavedReport(draft,result);if(result.report?.planned!==false||String(result.report?.workDate||'')!==draft.date||String(result.report?.overtimeDate||'')!==overtimeDate)throw Error('新增時段的正式日期或狀態讀回不符，保留原申報 ID 待核對。');}
   if(overtimeDate!==String(draft.date)&&String(result.report?.overtimeDate||'')!==overtimeDate)
