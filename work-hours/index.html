@@ -14166,6 +14166,28 @@ async function p79ExportOvertimeComparison(printMode){
         }
         // Main-list bulk filing uses the same rules and authenticated direct writer
         // as individual filing. It never edits an existing report or guesses a split.
+        function p79BulkActualExtensionRule(row,date,roster,rules,api=window.P79Overtime){
+            // New ordinary extensions: match the actual full normal+overtime
+            // envelope, not the start of an old roster. Only a unique enabled
+            // rule is eligible; actual absence, leave, rest and saved reports
+            // are still handled by the existing formal validation.
+            const meta=roster?.__meta?.[date]||{};
+            const shift=String(roster?.[date]||roster?.[date.slice(-2)]||roster?.[String(Number(date.slice(-2)))]||'').trim();
+            if(!['早','中','晚'].includes(shift)||meta.restQuotaOvertime||
+                ['休','例','國'].includes(String(meta.overtimeOriginalShift||''))||
+                meta.overtimeReport?.id||meta.overtimeReports?.some(r=>r?.id)||
+                meta.forEmpId||meta.coverAssignmentId||meta.coverCandidate||meta.coverAlreadyArranged||meta.p79ArrangedCovers?.length||
+                !row?.clockIn||!row?.clockOut)return {applicable:false,rule:null};
+            const start=p79DirectAttendanceTimestamp(row.clockIn),end=p79DirectAttendanceTimestamp(row.clockOut);
+            if(p79OvertimeAttendanceIssue(row,start,end))return {applicable:true,rule:null};
+            if((window.P79SpecialOvertime?.overlap(start,end)||[]).some(p=>p.kinds?.length&&p.minutes>0))return {applicable:false,rule:null};
+            const candidates=(rules||[]).filter(r=>r[0]==='延'&&!api.specialExtensionKind?.(r)&&
+                !api.isElectionRule?.(r)&&api.inferRule(start,end,date,[r],'延')&&
+                !api.ruleAttendanceIssue(start,end,date,r,roster));
+            const unique=new Map(candidates.map(r=>[JSON.stringify(api.report(r)),r]));
+            return {applicable:true,rule:unique.size===1?[...unique.values()][0]:null};
+        }
+
         function p79MainBulkReportCandidate(row,todayKey,officialRules=null,officialRoster=null){
             try{
                 if(!row||!p79CanReportOvertime()||row.timeCheckRequired||!row.clockIn||!row.clockOut||
@@ -14197,10 +14219,14 @@ async function p79ExportOvertimeComparison(printMode){
                 if(split.length>1)return null;
                 const part=row.specialSplitPart;
                 if(part&&part.minutes!==Number(part.row[2])*60)return null;
-                // A recovered estimate may be individually submitted. Deliberate old
-                // exclusions are never silently re-filed via the bulk action.
-                if(row.p79RecoveredExtensionRule||meta.overtimeExcluded)return null;
-                const inferred=priority?.row||api.suggestRule(start,end,date,roster,rules,kinds);
+                const actual=p79BulkActualExtensionRule(row,date,roster,rules,api);
+                // Keep confirmed revocations and deliberate exclusions with an
+                // unresolved report history out of bulk. Old estimate-only
+                // exclusion can be re-filed only after explicit batch consent
+                // and a new unique complete-punch match at cloud preflight.
+                if(meta.overtimeExcluded&&(meta.overtimeRevocations?.length||row.savedOvertimeHistory||
+                    !actual.rule||!row.p79RecoveredExtensionRule))return null;
+                const inferred=priority?.row||(actual.applicable?actual.rule:api.suggestRule(start,end,date,roster,rules,kinds));
                 const rule=part?rules.find(r=>JSON.stringify(api.report(r))===JSON.stringify(api.report(part.row))):inferred;
                 if(!rule||api.ruleAttendanceIssue(start,end,date,rule,roster))return null;
                 const picked=api.report(rule);
@@ -14214,7 +14240,7 @@ async function p79ExportOvertimeComparison(printMode){
                 const overtimeDate=api.isElectionRule(picked)?window.P79SpecialOvertime?.electionDateForRule?.(date,picked):date;
                 if(!/^\d{4}-\d{2}-\d{2}$/.test(String(overtimeDate||''))||overtimeDate>todayKey)return null;
                 if(api.isElectionRule(picked)&&(row.electionDates||[]).length&&!(row.electionDates||[]).includes(overtimeDate))return null;
-                return {row,empId,date,overtimeDate,start,end,rule,kind:'new',key:empId+'|'+date};
+                return {row,empId,date,overtimeDate,start,end,rule,kind:'new',recoveredExclusion:meta.overtimeExcluded===true,key:empId+'|'+date};
             }catch(_){return null}
         }
         function p79MainBulkReportItems(rows,todayKey){
@@ -14261,7 +14287,7 @@ async function p79ExportOvertimeComparison(printMode){
             const rows=p79WorkOvertimeFilteredRows.slice(),items=p79MainBulkReportItems(rows,today);
             if(!items.length){showToast('沒有可直接申報的紀錄','warning');return;}
             const skipped=rows.filter(r=>p79OvertimeSourceMatches(r,'pending')).length-items.length;
-            if(!confirm('依目前篩選（含所有分頁）申報 '+items.length+' 筆？\n'+items.map(x=>(x.row.name||x.empId)+' '+x.date+' '+x.rule[1]+' '+x.rule[2]+'h').join('\n')+
+            if(!confirm('依目前篩選（含所有分頁）申報 '+items.length+' 筆？\n'+items.map(x=>(x.row.name||x.empId)+' '+x.date+' '+x.rule[1]+' '+x.rule[2]+'h'+(x.recoveredExclusion?'（原估算排除，依實際出勤重新申報）':'')).join('\n')+
                 '\n已申報不重複；另有 '+Math.max(0,skipped)+' 筆待核對或不符合資格，不會送出。這不是主管核准或薪資結算。'))return;
             const token=currentPort79SsoToken(),url=getActiveGasUrl(),api=window.P79Overtime;
             if(!token)return;
@@ -14300,7 +14326,7 @@ async function p79ExportOvertimeComparison(printMode){
                             const roster=validation.cloud.schedules.find(r=>String(r.empId).trim().toUpperCase()===item.empId)?.schedule;
                             const rules=api.activeReportRows(validation.rules.rows,validation.rules.config);
                             const fresh=roster&&p79MainBulkReportCandidate(item.row,today,rules,roster);
-                            if(!fresh||fresh.kind!=='new'||fresh.overtimeDate!==draft.overtimeDate||JSON.stringify(api.report(fresh.rule))!==JSON.stringify(draft.rule))throw Error('正式班表或加班規則已變更，請單筆核對');
+                            if(!fresh||fresh.kind!=='new'||fresh.recoveredExclusion!==item.recoveredExclusion||fresh.overtimeDate!==draft.overtimeDate||JSON.stringify(api.report(fresh.rule))!==JSON.stringify(draft.rule))throw Error('正式班表或加班規則已變更，請單筆核對');
                             const result=await p79SaveWorkOvertimeDraft(draft);
                             api.verifySavedReport(draft,result);
                             if(result?.ok!==true||result.directOvertimeSaved!==true||result.report?.planned!==false)throw Error('正式申報未確認');
@@ -14355,7 +14381,9 @@ async function p79ExportOvertimeComparison(printMode){
                     category:part.row[0],preferredType:P79Overtime.ruleType(part.row),specialSplitSelection:true});
                 return;
             }
-            const inferredRaw=row.overtimeReport&&!row.electionConflict?null:(row.p79RecoveredExtensionRule?p79ActualExcludedExtensionRule(row,date,roster,roster?.__meta?.[date],P79Overtime.activeReportRules()):P79Overtime.suggestRule(start,end,date,roster,P79Overtime.activeReportRules(),kinds));
+            const activeRules=P79Overtime.activeReportRules();
+            const actual=p79BulkActualExtensionRule(row,date,roster,activeRules);
+            const inferredRaw=row.overtimeReport&&!row.electionConflict?null:(row.p79RecoveredExtensionRule?p79ActualExcludedExtensionRule(row,date,roster,roster?.__meta?.[date],activeRules):actual.applicable?actual.rule:P79Overtime.suggestRule(start,end,date,roster,activeRules,kinds));
             if(row.p79RecoveredExtensionRule&&!inferredRaw){alert('正式班表或加班規則已變更，請重新讀取後申報。');return;}
             const inferred=electionPending&&inferredRaw&&!/^選/.test(String(inferredRaw[1]))&&!/選舉|投票/.test(String(P79Overtime.ruleType(inferredRaw)))?null:inferredRaw;
             // Editing starts from the saved code, rather than applying a new inferred code silently.
