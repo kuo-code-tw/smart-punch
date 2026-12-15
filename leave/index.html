@@ -1215,11 +1215,11 @@ async function p79ReportSavedLeaveCover(id){
  // already-reported entries and made the old window flash and disappear.
  const dialog=document.createElement('dialog');
  dialog.id='p79SavedCoverDetailsDialog';
- dialog.style.cssText='width:min(820px,95vw);max-height:86vh;overflow:auto;border:1px solid #cbd5e1;border-radius:16px;padding:18px;background:var(--card,#fff);color:var(--text,#172a44)';
+ dialog.style.cssText='width:min(880px,95vw);max-height:86vh;overflow:auto;border:1px solid #cbd5e1;border-radius:12px;padding:12px;background:var(--card,#fff);color:var(--text,#172a44)';
  dialog.innerHTML='<div style="display:flex;justify-content:space-between;align-items:center;gap:12px"><h2 style="margin:0;font-size:19px">申報加班｜代班人員明細</h2><button type="button" data-close style="padding:7px 12px">✕ 關閉</button></div>'+
-  '<p data-status role="status" aria-live="polite" style="margin:12px 0">正在核對已儲存的請假與代班資料…</p>'+
-  '<div data-rows style="display:grid;gap:8px;max-height:54vh;overflow:auto"></div>'+
-  '<div style="display:flex;justify-content:flex-end;flex-wrap:wrap;gap:8px;margin-top:14px"><button type="button" data-reload>重新核對雲端</button><button type="button" data-continue class="btn btn-pri" hidden>接續尚未申報的加班</button></div>';
+  '<p data-status role="status" aria-live="polite" style="margin:6px 0;font-size:13px;line-height:1.4">正在核對已儲存的請假與代班資料…</p>'+
+  '<div data-rows style="display:grid;gap:4px;max-height:54vh;overflow:auto"></div>'+
+  '<div style="display:flex;justify-content:flex-end;flex-wrap:wrap;gap:6px;margin-top:8px"><button type="button" data-reload>重新核對雲端</button><button type="button" data-continue class="btn btn-pri" hidden>接續尚未申報的加班</button></div>';
  dialog.querySelector('[data-close]').onclick=()=>dialog.close();
  dialog.addEventListener('close',()=>dialog.remove(),{once:true});
  document.body.appendChild(dialog);dialog.showModal();
@@ -1262,9 +1262,9 @@ async function p79ReportSavedLeaveCover(id){
     }
    }
    if(!entries.length)throw Error('找不到已儲存的代班人員');
-   body.innerHTML=entries.map(e=>'<div style="border:1px solid #dbe4ee;border-radius:9px;padding:10px;background:rgba(148,163,184,.06)">'+
+   body.innerHTML=entries.map(e=>'<div style="border:1px solid #dbe4ee;border-radius:6px;padding:5px 8px;line-height:1.4;background:rgba(148,163,184,.06)">'+
     '<b>'+esc(e.name)+'</b> <small>'+esc(e.empId)+'</small>｜'+esc(e.date)+
-    '<div data-entry-status style="margin-top:5px;font-size:13px">正在核對加班申報…</div></div>').join('');
+    '<div data-entry-status style="margin-top:2px;font-size:13px;overflow-wrap:anywhere">正在核對加班申報…</div></div>').join('');
    const cells=Array.from(body.querySelectorAll('[data-entry-status]')),monthContexts=new Map(),pending=[];
    let reported=0,planned=0,unverified=0,restCovers=0;
    for(let i=0;i<entries.length;i++){
@@ -1293,12 +1293,14 @@ async function p79ReportSavedLeaveCover(id){
      }
      if(report){
       const period=p79LeaveSavedOvertimePeriod(report);
-      const fields=[report.typeName||report.category||'',period.label||report.code||'',
+      const note=String(report.note||'');
+      const displayNote=/^請假代班(?:加班)?$/.test(note.trim())?'':note;
+      const fields=['請假代班',report.typeName||report.category||'',period.label||report.code||'',
        report.declaredHours!=null?'申報 '+report.declaredHours+' 小時':'',
        report.convertedHours!=null&&String(report.convertedHours)!==''?'換算 '+report.convertedHours+' 小時':'',
        period.originalCode?'原申報代碼 '+period.originalCode+'（包含正常班；未修改雲端報單）':'',
        resolved.date!==String(entry.coverDate||entry.date)?'實際出勤日 '+resolved.date+'｜加班歸屬日 '+String(entry.coverDate||entry.date):'',
-       period.warning||'',report.note||''].filter(Boolean);
+       period.warning||'',displayNote].filter(Boolean);
       if(report.planned===true){
        cell.textContent='已預排（尚未正式申報）｜'+fields.join('｜');
        planned++;
