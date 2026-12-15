@@ -2107,7 +2107,7 @@
      (independent?'（本人加班；原代班待核）':credit!==day?'（跨日出勤）':'');
    }
    let leaveRecords=global.p79OvertimeContext?.approvedLeaves?.()||[];
-   let leaveCandidateEpoch=0,leaveVerifiedDate='',leaveVerified=false;
+   let leaveCandidateEpoch=0,leaveVerifiedDate='',leaveVerified=false,leaveSelectionExplicit=false;
    let approvedDates=[];
    const stroke=new Intl.Collator('zh-TW-u-co-stroke',{numeric:true});
    const sortedPeople=[...people].sort((a,b)=>stroke.compare(String(a.name||''),String(b.name||''))||String(a.empId).localeCompare(String(b.empId)));
@@ -2116,7 +2116,7 @@
    const roleOf=reportEmployeeRole;
    const roles=[...new Set(sortedPeople.map(roleOf))].sort((a,b)=>stroke.compare(a,b));
    roleSelect.innerHTML='<option value="">全部職稱</option>'+roles.map(role=>'<option value="'+esc(role)+'">'+esc(role)+'</option>').join('');
-   forSelect.innerHTML='<option value="">正式請假名單核對中…</option>'+(canChooseManual?'<option value="'+manualOption+'">不沿用原代班｜自行選擇加班條件</option>':'');
+   forSelect.innerHTML='<option value="">無請假人員（自行延時加班）</option>'+(canChooseManual?'<option value="'+manualOption+'">不沿用原代班｜自行選擇加班條件</option>':'');
    if(prefill.forEmpId){
     const linked=sorted().find(person=>String(person.empId).trim().toUpperCase()===String(prefill.forEmpId).trim().toUpperCase());
     if(linked){forSelect.innerHTML+='<option value="'+esc(linked.empId)+'">'+esc(linked.name+'（'+linked.empId+'）｜原申報關聯待核對')+'</option>';forSelect.value=linked.empId;}
@@ -2275,12 +2275,14 @@
      leaveVerified=found;leaveVerifiedDate=found?date:'';
      return;
     }
-    const before=String(forSelect.value||prefill.forEmpId||'');
     if(source)source.textContent='正在核對 '+date+' 的正式已核准請假名單…';
     try{
      const data=await officialOvertimeMonthData(date);
      if(!el.isConnected||epoch!==leaveCandidateEpoch||date!==dateInput.value)return;
      if(!Array.isArray(data.leaveRecords))throw Error('正式班表服務未回傳請假紀錄');
+     // Re-read the selection after the asynchronous request; do not restore
+     // a leave link after the user explicitly chooses independent overtime.
+     const before=String(forSelect.value||(leaveSelectionExplicit?'':prefill.forEmpId)||'');
      leaveRecords=data.leaveRecords;
      const matches=sorted().filter(person=>approvedLeaveDateChoices(leaveRecords,person.empId).includes(date));
      const ids=new Set(matches.map(person=>String(person.empId).trim().toUpperCase()));
@@ -2288,13 +2290,13 @@
      const original=linked&&before&&!ids.has(before.trim().toUpperCase())?
       sorted().find(person=>String(person.empId).trim().toUpperCase()===before.trim().toUpperCase()):null;
      const options=original?[...matches,original]:matches;
-     forSelect.innerHTML='<option value="">'+(matches.length?'本日已核准 '+matches.length+' 人｜請選擇':'本日沒有已核准請假人員')+'</option>'+
+     forSelect.innerHTML='<option value="">'+(selectedRow()?.[0]==='代'?'請選擇已核准請假人員':'無請假人員（自行延時加班）')+'</option>'+(canChooseManual?'<option value="'+manualOption+'">不沿用原代班｜自行選擇加班條件</option>':'')+
       options.map(person=>'<option value="'+esc(person.empId)+'">'+
       esc(person.name+'（'+person.empId+'）｜'+reportEmployeeRole(person)+(person===original?'｜原申報待核對':''))+'</option>').join('');
      // Never infer a substitute merely from a matching occupation.
      // Only a verified, unique server-side cover assignment may link automatically.
      let proposed='';
-     if(!before&&!prefill.leaveHandoffId&&!editingOriginal&&!manualSelection){
+     if(!before&&!leaveSelectionExplicit&&!prefill.leaveHandoffId&&!editingOriginal&&!manualSelection&&selectedRow()?.[0]==='代'){
       const worker=String(empSelect.value||'').trim().toUpperCase();
       const covers=Array.isArray(data.leaveCoverAssignments)?data.leaveCoverAssignments:[];
       const unique=new Set(covers.filter(cover=>
@@ -2309,16 +2311,16 @@
      else if(proposed)forSelect.value=matches.find(p=>String(p.empId).trim().toUpperCase()===proposed).empId;
      if(source)source.textContent=matches.length
       ?date+' 已核准請假 '+matches.length+' 人：'+matches.map(p=>p.name+'（'+reportEmployeeRole(p)+'）').join('、')+
-       (proposed?'；已依正式代班安排帶入對應請假人員。':'；請選擇需要關聯的請假人員，一般延時加班可留空。')
+       (proposed?'；已依正式代班安排帶入對應請假人員。':'；自行延時加班請選「無請假人員」，需要代班才選擇對應人員。')
       :date+' 未查到已核准請假人員；一般延時加班可直接申報，代班請先至請假管理核對。';
      leaveVerified=true;leaveVerifiedDate=date;
-     if(forSelect.value)syncApprovedLeaveDate();
+     if(forSelect.value||!editingOriginal)syncApprovedLeaveDate();
      refreshPairPeople();
     }catch(error){
      if(!el.isConnected||epoch!==leaveCandidateEpoch)return;
      leaveVerified=false;leaveVerifiedDate='';
      if(!prefill.leaveHandoffId&&!editingOriginal)
-      forSelect.innerHTML='<option value="">請假資料尚未核對，請稍後重試</option>';
+      forSelect.innerHTML='<option value="">'+(selectedRow()?.[0]==='代'?'請假資料尚未核對，請重新讀取':'無請假人員（自行延時加班）')+'</option>';
      const interrupted=error?.name==='AbortError'||/signal is aborted|aborted without reason|timed? out|逾時/i.test(String(error?.message||''));
      if(source)source.textContent=interrupted?
       '請假名單雲端讀取逾時；尚未送出加班，原選擇已保留。請重新核對正式請假名單。':
@@ -2451,7 +2453,7 @@
     select.value=previous!==''&&choices.some(item=>String(item.index)===previous)?previous:'';
     preview();
    };
-   function preview(){const r=selectedRow();syncSelectedLeaveWorkDate(r);const originalLocked=!!(prefill.lockOriginal&&prefill.savedReport&&prefill.reportId);for(const field of [kind,select,el.querySelector('#p79OtPreview')]){field.setAttribute?.('data-ot-category',r?.[0]||'');field.setAttribute?.('data-ot-special',r?specialColorKind(r[1],ruleType(r)):specialColorKind('',kind.value));}refreshPairPeople();forSelect.disabled=originalLocked||!!prefill.independentOvertime||(!canChooseManual&&(!!prefill.leaveHandoffId||!['代','延'].includes(r?.[0])));empSelect.disabled=originalLocked||!!prefill.leaveHandoffId&&r?.[0]==='代'&&!(prefill.allowedEmpIds?.length>1);if(empSelect.disabled)empSelect.value=String(prefill.empId||'');el.querySelector('#p79OtForWrap').style.display=prefill.independentOvertime?'none':canChooseManual||['代','延'].includes(r?.[0])?'flex':'none';if(prefill.independentOvertime)forSelect.value='';else if(prefill.leaveHandoffId||originalLocked)forSelect.value=String(prefill.forEmpId||'');else if(!['代','延'].includes(r?.[0]))forSelect.value='';el.querySelector('#p79OtPreview').textContent=r&&matches(r)?'出勤時段 '+displayPeriodCode(r)+(r[0]==='延'?'｜正常班 '+r[4]+'-'+r[5]:'')+'｜申報 '+r[2]+' 小時｜換算 '+(r[3]===''?'未設定':r[3]+' 小時'):(!typeOptions(dialogRuleConfig(),rows).length?'雲端尚未新增加班類型，請先按「＋新增／管理加班類型與時段」新增類型及時段':!kind.value?'請先選擇加班類型':rows.some(matches)?'尚未選定出勤時段，請核對班表或實際打卡':'此加班類型尚未建立出勤時段，請先到加班選項管理新增');if(r?.[0]==='代'){const worker=people.find(e=>String(e.empId)===String(empSelect.value)),target=people.find(e=>String(e.empId)===String(forSelect.value));el.querySelector('#p79OtPreview').textContent+='｜代班：'+(worker?.name||'未選擇')+'｜請假：'+(target?.name||'未選擇');}}
+   function preview(){const r=selectedRow();const emptyLeave=forSelect.options?.[0];if(emptyLeave?.value===''&&!prefill.independentOvertime&&!prefill.leaveHandoffId&&!editingOriginal)emptyLeave.textContent=r?.[0]==='代'?'請選擇已核准請假人員':'無請假人員（自行延時加班）';syncSelectedLeaveWorkDate(r);const originalLocked=!!(prefill.lockOriginal&&prefill.savedReport&&prefill.reportId);for(const field of [kind,select,el.querySelector('#p79OtPreview')]){field.setAttribute?.('data-ot-category',r?.[0]||'');field.setAttribute?.('data-ot-special',r?specialColorKind(r[1],ruleType(r)):specialColorKind('',kind.value));}refreshPairPeople();forSelect.disabled=originalLocked||!!prefill.independentOvertime||(!canChooseManual&&(!!prefill.leaveHandoffId||!['代','延'].includes(r?.[0])));empSelect.disabled=originalLocked||!!prefill.leaveHandoffId&&r?.[0]==='代'&&!(prefill.allowedEmpIds?.length>1);if(empSelect.disabled)empSelect.value=String(prefill.empId||'');el.querySelector('#p79OtForWrap').style.display=prefill.independentOvertime?'none':canChooseManual||['代','延'].includes(r?.[0])?'flex':'none';if(prefill.independentOvertime)forSelect.value='';else if(prefill.leaveHandoffId||originalLocked)forSelect.value=String(prefill.forEmpId||'');else if(!['代','延'].includes(r?.[0]))forSelect.value='';el.querySelector('#p79OtPreview').textContent=r&&matches(r)?'出勤時段 '+displayPeriodCode(r)+(r[0]==='延'?'｜正常班 '+r[4]+'-'+r[5]:'')+'｜申報 '+r[2]+' 小時｜換算 '+(r[3]===''?'未設定':r[3]+' 小時'):(!typeOptions(dialogRuleConfig(),rows).length?'雲端尚未新增加班類型，請先按「＋新增／管理加班類型與時段」新增類型及時段':!kind.value?'請先選擇加班類型':rows.some(matches)?'尚未選定出勤時段，請核對班表或實際打卡':'此加班類型尚未建立出勤時段，請先到加班選項管理新增');if(r?.[0]==='代'){const worker=people.find(e=>String(e.empId)===String(empSelect.value)),target=people.find(e=>String(e.empId)===String(forSelect.value));el.querySelector('#p79OtPreview').textContent+='｜代班：'+(worker?.name||'未選擇')+'｜請假：'+(target?.name||'未選擇');}}
    const refreshTypes=()=>{const previous=kind.value,options=typeOptions(dialogRuleConfig(),rows);kind.innerHTML=(options.length?'':'<option value="">尚未新增任何加班類型</option>')+options.map(x=>'<option data-ot-category="'+x.category+'" data-ot-special="'+specialColorKind('',x.name)+'" value="'+esc(x.name)+'">'+esc(x.name)+'</option>').join('');if(options.some(x=>x.name===previous))kind.value=previous;refresh();};
    function syncApprovedLeaveDate(){
     const forId=String(forSelect.value||'');
@@ -2537,6 +2539,7 @@
      // the original pending handoff; no original report ID/date is reused.
      void openReport(next);return;
     }
+    leaveSelectionExplicit=true;
     syncApprovedLeaveDate();preview();void refreshOfficialRosterHint();
    };
    leaveDateSelect.onchange=()=>{if(prefill.leaveHandoffId)return;dateInput.value=leaveDateSelect.value;refresh();void refreshOfficialRosterHint();};
