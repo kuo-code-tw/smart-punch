@@ -43,7 +43,7 @@
  }
  // A month has one revision. Stage validation in display order (including
  // operator confirmations), then submit exactly one locked mutation.
- async function run(items,attempt,guard,url,token,activity=()=>{}){
+ async function run(items,attempt,guard,url,token,activity=()=>{},prewriteRefusal=()=>false){
   const start=performance.now(),api=g.P79Overtime;
   let legacy=false;
   const check=()=>{if(!guard())throw Error('登入、來源、視窗或權限已變更');};
@@ -114,7 +114,7 @@
      const reply=await request(url,{method:'POST',headers:{'Content-Type':'text/plain;charset=utf-8'},
       body:JSON.stringify({action:'saveOvertimeReportDirect',date:first.date,token,gcToken:token,otGroup})},45000);
      check();
-     if(reply.ok===false&&!reply.queued&&!reply.localOnly&&!reply.directOvertimeSaved&&!reply.day&&!reply.report&&reply.retryable===true&&/雲端目前正在處理其他資料/.test(reply.error)&&!reply.results){
+     if(!reply.results&&prewriteRefusal({ok:true},reply)){
       writes.forEach(w=>w.resolve(reply));
      }else{
       if(reply.ok!==true||!Array.isArray(reply.results)||reply.results.length!==writes.length||reply.results.some((r,k)=>!r||r.uncertain||r.ok&&r.id!==writes[k].body.id))throw new TypeError(reply.error||'批次回應不完整');
