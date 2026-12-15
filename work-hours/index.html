@@ -13467,6 +13467,17 @@ async function loadAttendanceCoreSyncData(showMessage = false) {
                         try{const res=await fetch(u,{cache:'no-store',signal:c.signal}),d=await res.json();if(currentPort79SsoToken()!==token||res.ok===false||d?.ok!==true||!Array.isArray(d.records)||(d.month!=null&&String(d.month)!==month))throw Error('考勤補讀未完成：'+month);return d.records;}finally{clearTimeout(t);}
                     };
                     const direct=await readSupplement('getAttendanceMainDirect').catch(()=>readSupplement('getAttendanceMonthData'));
+                    // Same month completeness check as the primary workhours cache.
+                    // Supplement missing raw/direct punches before pairing any shift.
+                    const physical=list=>list.filter(r=>attendanceRecordMonthKey(normalizeAttendanceRecordIdentifiers(r))===month);
+                    const rawMonth=physical(data.records),directMonth=physical(direct);
+                    let supplemental=[];
+                    if(!rawMonth.length||rawMonth.length<directMonth.length||
+                       [...rawMonth,...directMonth].some(r=>!normalizeImportedAttendanceTime(r.timeStr||r.time||r.dateTime))){
+                        const compatible=await readSupplement('getAttendanceMonthData');
+                        const core=await readSupplement('getAttendanceCoreData',{includeEmployees:'0'});
+                        supplemental=[...physical(compatible),...physical(core)];
+                    }
                     let extra=[];
                     {
                         const last=new Date(Number(month.slice(0,4)),Number(month.slice(5,7)),0).getDate();
@@ -13474,7 +13485,7 @@ async function loadAttendanceCoreSyncData(showMessage = false) {
                         const history=await readSupplement('historyGetMonthData',{type:'attendance'}).catch(()=>readSupplement('getAttendanceMonthData'));
                         extra=history.filter(r=>days.has(String(getAttendanceDateKey(r.timeStr||r.time||r.dateTime||'')).replaceAll('/','-')));
                     }
-                    return {...data,records:p79WorkhoursLosslessMerge([data.records,direct,extra])};
+                    return {...data,records:p79WorkhoursLosslessMerge([data.records,direct,supplemental,extra])};
                 }finally{clearTimeout(timer);}
             })();
             p79WorkRestMonthReads.set(key,promise);promise.then(()=>{if(p79WorkRestMonthReads.get(key)===promise)p79WorkRestMonthReads.delete(key);},()=>{if(p79WorkRestMonthReads.get(key)===promise)p79WorkRestMonthReads.delete(key);});return promise;
@@ -14180,7 +14191,12 @@ async function p79ExportOvertimeComparison(printMode){
             const count=p79CanReportOvertime()?p79MainBulkReportItems(rows,today).length:0;
             const pending=(rows||[]).filter(row=>p79OvertimeSourceMatches(row,'pending')).length;
             const hint=document.getElementById('p79MainBulkPendingCount');
-            if(hint)hint.textContent='待申報／待核對 '+pending+' 筆｜可直接批次 '+count+' 筆｜其餘 '+Math.max(0,pending-count)+' 筆請個別核對';
+            const month=document.getElementById('overtimeMonthFilter')?.value;
+            const state=/^\d{4}-\d{2}$/.test(month||'')?p79WorkOvertimeMonths.get(month):null;
+            const reading=state&&(state.pending||state.restEvidencePending||state.cachePreview);
+            const incomplete=state&&(state.error||state.restEvidenceError);
+            if(hint)hint.textContent='待申報／待核對 '+pending+' 筆｜可直接批次 '+count+' 筆｜其餘 '+Math.max(0,pending-count)+' 筆請個別核對'+
+                (reading?'｜整月考勤核對中，筆數可能增加':incomplete?'｜考勤核對未完成，請勿視為完整筆數':month==='ALL'?'｜全部月份僅含目前已載入資料，選定月份可完整核對':'');
             button.textContent=p79PlannedBulkBusy?'申報處理中…':'全部申報（'+count+' 筆）';
             button.disabled=p79PlannedBulkBusy||!count||!p79CanReportOvertime();
         }
@@ -14805,7 +14821,9 @@ async function p79ExportOvertimeComparison(printMode){
         }
 
         function resetOvertimeFilters() {
-            ['overtimeMonthFilter','overtimeDeptFilter','overtimeJobTitleFilter','overtimeEmployeeFilter'].forEach(id => { const el = document.getElementById(id); if (el) el.value = 'ALL'; });
+            ['overtimeDeptFilter','overtimeJobTitleFilter','overtimeEmployeeFilter','overtimeSourceFilter'].forEach(id => { const el = document.getElementById(id); if (el) el.value = 'ALL'; });
+            // Keep the selected month. Clearing filters should not replace a
+            // complete monthly audit with the partial loaded-month history.
             overtimeCurrentPage = 1;
             renderOvertimeStats();
         }
@@ -19226,7 +19244,7 @@ document.addEventListener('DOMContentLoaded',()=>{
 <script src="../assets/port79-schedule-punch-restore.js?v=20261129-shared-rest-audit"></script>
 <script src="../assets/port79-schedule-rest-evidence.js?v=20261129-shared-rest-audit"></script>
 
-<script src="../assets/port79-workhours-cache.js?v=20261116-attendance-preview-v1&reuse=20261117-local-first-v2&prewarm=20261125-v1&componentSync=20261127-v1&rowDelta=20261127-v1&attendanceUnified=20261201-v3"></script>
+<script src="../assets/port79-workhours-cache.js?v=20261116-attendance-preview-v1&reuse=20261117-local-first-v2&prewarm=20261125-v1&componentSync=20261127-v1&rowDelta=20261127-v1&attendanceUnified=20261201-v3&fullMonthEvidence=20261215-v1"></script>
 <script>
 // One read service for main table, monthly report and amendment/accounting views.
 window.P79WorkhoursCacheContext={
