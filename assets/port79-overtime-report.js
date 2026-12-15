@@ -2932,7 +2932,7 @@
       if(shiftIssue){
        const freshPairs=reportAttendancePairs(validation.cloud.records,empId,date,report(chosen));
        const actual=validation.cloud?.capabilities?.actualPunchCoverV1===true&&prefill.leaveHandoffId&&!independentFiling&&freshPairs.length===1?
-        actualPunchExtensionRule(freshPairs[0].start,freshPairs[0].end,date,active):null;
+        actualPunchExtensionRule(freshPairs[0].start,freshPairs[0].end,date,activeReportRows(validation.rules.rows,validation.rules.config)):null;
        if(!actual||JSON.stringify(report(actual))!==JSON.stringify(report(chosen)))throw Error(shiftIssue);
       }
      }
