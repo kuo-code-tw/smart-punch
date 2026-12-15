@@ -1361,9 +1361,12 @@ async function p79ReportSavedLeaveCover(id){
  document.body.appendChild(dialog);dialog.showModal();
  const status=dialog.querySelector('[data-status]'),body=dialog.querySelector('[data-rows]'),continueButton=dialog.querySelector('[data-continue]');
  const norm=value=>String(value||'').trim().toUpperCase();
+ const reloadButton=dialog.querySelector('[data-reload]');
+ let editBusy=false;
  const refresh=async()=>{
-  if(p79SavedCoverReportBusy||!dialog.isConnected)return;
-  p79SavedCoverReportBusy=true;continueButton.hidden=true;
+  if(!dialog.isConnected)return;
+  if(p79SavedCoverReportBusy||editBusy){status.textContent=editBusy?'正在開啟修改加班，請勿重複操作。':'正在讀取加班明細…';return;}
+  p79SavedCoverReportBusy=true;reloadButton.disabled=true;continueButton.hidden=true;
   status.textContent='正在讀取雲端已儲存資料…';body.replaceChildren();
   try{
    const token=leaveRequestToken();
@@ -1439,20 +1442,34 @@ async function p79ReportSavedLeaveCover(id){
        info.textContent=['原報單',candidate.date,original.typeName||original.category,period.label||original.code,
         original.declaredHours!=null?original.declaredHours+' 小時':''].filter(Boolean).join('｜');
        const edit=document.createElement('button');edit.type='button';edit.textContent='修改加班';edit.style.cssText='margin-top:4px;padding:4px 9px;font-size:13px';
+       edit.dataset.coverEdit='1';edit.disabled=true;
+       edit.textContent='核對中…';
+       const feedback=document.createElement('div');feedback.setAttribute('role','status');feedback.setAttribute('aria-live','polite');
+       feedback.style.cssText='margin-top:3px;font-size:13px;overflow-wrap:anywhere';
        edit.onclick=async()=>{
-        if(edit.disabled||p79SavedCoverReportBusy||!p79CanReportOvertime()||leaveAccess!=='manage')return;
-        if(leaveRequestToken()!==token){alert('登入已變更，請重新核對');return;}
-        edit.disabled=true;
+        if(!dialog.isConnected)return;
+        if(p79SavedCoverReportBusy){feedback.textContent='明細正在核對，完成後即可修改。';return;}
+        if(editBusy||edit.disabled)return;
+        if(!p79CanReportOvertime()||leaveAccess!=='manage'){feedback.textContent='沒有修改加班的權限。';return;}
+        if(leaveRequestToken()!==token){feedback.textContent='登入已變更，請重新登入後修改。';return;}
+        editBusy=true;edit.disabled=true;reloadButton.disabled=true;continueButton.disabled=true;
+        for(const button of body.querySelectorAll('[data-cover-edit]'))button.disabled=true;
+        edit.textContent='讀取原報單…';feedback.textContent='正在讀取原報單及代班資料…';
         try{
-         const cloud=await jsonFetch(GAS_URL+'?action=getOvertimeReportContext&gcToken='+encodeURIComponent(token)+
-          '&empId='+encodeURIComponent(entry.empId)+'&date='+encodeURIComponent(candidate.date)+
-          '&coverDate='+encodeURIComponent(entry.coverDate||entry.date)+'&leaveHandoffId='+encodeURIComponent(id)+'&t='+Date.now(),
-          {cache:'no-store',redirect:'follow'},45000);
-         const current=await jsonFetch(GAS_URL+'?action=getLeaveData&token='+encodeURIComponent(token)+'&t='+Date.now(),
-          {cache:'no-store',redirect:'follow'},22000);
-         if(!dialog.isConnected||leaveRequestToken()!==token||!p79CanReportOvertime())return;
+         const [cloud,current]=await Promise.all([
+          jsonFetch(GAS_URL+'?action=getOvertimeReportContext&gcToken='+encodeURIComponent(token)+
+           '&empId='+encodeURIComponent(entry.empId)+'&date='+encodeURIComponent(candidate.date)+
+           '&coverDate='+encodeURIComponent(entry.coverDate||entry.date)+'&leaveHandoffId='+encodeURIComponent(id)+'&t='+Date.now(),
+           {cache:'no-store',redirect:'follow'},45000),
+          jsonFetch(GAS_URL+'?action=getLeaveData&token='+encodeURIComponent(token)+'&t='+Date.now(),
+           {cache:'no-store',redirect:'follow'},22000)
+         ]);
+         if(!dialog.isConnected)return;
+         if(leaveRequestToken()!==token)throw Error('登入已變更，請重新登入');
+         if(!p79CanReportOvertime()||leaveAccess!=='manage')throw Error('目前沒有修改加班的權限');
          const prefill=p79OriginalCoverEditPrefill(id,entry,candidate,cloud,current,P79Overtime);
          const target=current.employees?.find(e=>norm(e.empId)===norm(entry.forEmpId));
+         feedback.textContent='請確認是否修改原加班。';
          if(!confirm([
           entry.name+'｜'+candidate.date.replace(/-/g,'/')+'｜'+(period.label||original.code||''),
           '代班對象：'+(target?.name||entry.forEmpId),
@@ -1460,13 +1477,26 @@ async function p79ReportSavedLeaveCover(id){
           '',
           '要將這筆加班改為請假代班嗎？',
           '下一步確認儲存，不會新增報單。'
-         ].join('\n')))return;
+         ].join('\n'))){feedback.textContent='已取消修改，原報單保留。';return;}
          if(/本人加班|非代班|自行加班/.test(prefill.note))prefill.note='請假代班加班';
-         dialog.close();await P79Overtime.openReport(prefill);
-        }catch(error){if(dialog.isConnected)alert('無法開啟原申報：'+String(error.message||error));}
-        finally{edit.disabled=false;}
+         edit.textContent='開啟中…';feedback.textContent='正在開啟修改加班視窗…';
+         await P79Overtime.openReport(prefill);
+         const editor=document.getElementById('p79OvertimeDialog');
+         if(editor?.open&&editor.querySelector('#p79OtStage')&&!/^❌/.test(String(editor.querySelector('#p79OtStatus')?.textContent||'').trim())){
+          if(dialog.isConnected)dialog.close();
+         }else if(dialog.isConnected){
+          feedback.textContent='未能開啟修改視窗：'+(String(editor?.querySelector('#p79OtStatus')?.textContent||'').trim()||'請重新點選修改加班。');
+         }
+        }catch(error){if(dialog.isConnected)feedback.textContent='無法修改：'+String(error.message||error);}
+        finally{
+         editBusy=false;
+         if(dialog.isConnected){
+          edit.textContent='修改加班';reloadButton.disabled=false;continueButton.disabled=false;
+          for(const button of body.querySelectorAll('[data-cover-edit]'))button.disabled=false;
+         }
+        }
        };
-       cell.append(info,edit);
+       cell.append(info,edit,feedback);
       }
       unverified++;continue;
      }
@@ -1520,7 +1550,7 @@ async function p79ReportSavedLeaveCover(id){
    // pending entries are enqueued; the original completion guard stays intact.
    continueButton.hidden=!pending.length||!p79CanReportOvertime();
    continueButton.onclick=async()=>{
-    if(!pending.length||!p79CanReportOvertime()||!leaveRequestToken())return;
+    if(editBusy||!pending.length||!p79CanReportOvertime()||!leaveRequestToken())return;
     sessionStorage.setItem('port79_leave_overtime_handoff_v1',JSON.stringify({
      id:String(id),createdAt:Date.now(),entries:pending
     }));
@@ -1534,7 +1564,10 @@ async function p79ReportSavedLeaveCover(id){
     const displayed=leaveRecords.find(l=>String(l.id)===String(id));
     p79ApplyCompletion(id,displayed?p79LeaveCoverage(displayed).complete:false,false);
    }
-  }finally{p79SavedCoverReportBusy=false;}
+  }finally{
+   p79SavedCoverReportBusy=false;
+   if(dialog.isConnected){reloadButton.disabled=false;for(const button of body.querySelectorAll('[data-cover-edit]')){button.disabled=false;button.textContent='修改加班';}}
+  }
  };
  dialog.querySelector('[data-reload]').onclick=refresh;
  void refresh();
