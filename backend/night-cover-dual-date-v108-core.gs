@@ -167,6 +167,10 @@ function p79PlanDirectReport_(rows,request,rule,attendance,leaveCovers,leaveReco
  const report={version:1,id:request.id,category:rule[0],typeName:rule[9]||'',code:rule[1],declaredHours:Number(rule[2]),convertedHours:rule[3]===''?null:Number(rule[3]),normalStart:rule[4],normalEnd:rule[5],overtimeStart:rule[6],overtimeEnd:rule[7],position:rule[8],note:String(request.note||''),leaveId:request.leaveHandoffId||'',coverDate:request.leaveHandoffId?coverDate:'',workDate:date,overtimeDate:accounting.overtimeDate,actualMinutes,planned,status:planned?'預排待出勤':'已核對出勤',attendanceInId:attendance?.inId||'',attendanceOutId:attendance?.outId||''};
  if(accounting.adjustedShift||accounting.adjustedReview)report.adjustedCoverReview=true;
  if(independentAdjusted)report.adjustedIndependentFrom=independentAdjusted.source;
+ else if(old.overtimeReport?.id===request.id&&old.overtimeReport.adjustedIndependentFrom){
+  if(request.leaveHandoffId||request.forEmpId)throw Error('此報單已轉本人加班，不能在一般修改中恢復代班關聯');
+  report.adjustedIndependentFrom=old.overtimeReport.adjustedIndependentFrom;
+ }
  if(rosterAdjustment)report.adjustedRosterShift={...rosterAdjustment};
  if(request.manualAdjustedPeriod===true)report.manualAdjustedPeriod=true;
  const canonical=t=>p79DirectMinute_(t)===1440?'00:00':String(t).includes(':')?t:t+':00';
