@@ -11,10 +11,11 @@ set('ready',{eligibleCount:0,sourceWarning:'live unavailable'});assert.equal(cou
 set('loading');assert.equal(count(),'讀取中');set('error');assert.equal(count(),'讀取失敗');
 ctx.homeOvertimeAllowed=()=>false;set('ready',{eligibleCount:7});assert.equal(count(),'無申報權限');
 const posted=[],parent={postMessage:d=>posted.push(d)},state={token:'T',ready:true,pending:false,cachePreview:false,restEvidenceLoaded:true,attendanceEvidence:{complete:true}};
-const child={window:{parent},document:{documentElement:{classList:{contains:()=>true}}},location:{search:'?p79HomeOvertimeMonth=2026-12',origin:'https://example.com'},URLSearchParams,Intl,Date,hasValidHomepageAdminSession:()=>true,p79CanReportOvertime:()=>true,currentPort79SsoToken:()=> 'T',p79WorkOvertimeMonths:new Map([['2026-12',state]]),p79MainBulkReportItems:rows=>rows.filter(r=>r.eligible)};
+const child={window:{parent},document:{documentElement:{classList:{contains:()=>true}}},location:{search:'?p79HomeOvertimeMonth=2026-12',origin:'https://example.com'},URLSearchParams,Intl,Date,hasValidHomepageAdminSession:()=>true,p79CanReportOvertime:()=>true,currentPort79SsoToken:()=> 'T',p79WorkOvertimeMonths:new Map([['2026-12',state]]),p79MainBulkReportSelection:rows=>({items:rows.filter(r=>r.eligible),reasons:new Map(rows.filter(r=>r.quotaPending).map(r=>[r,'正在核對整月例／休／國額度']))})};
 vm.runInNewContext(work.slice(work.indexOf('function p79PublishHomeEligibleCount('),work.indexOf('function p79RefreshMainBulkReport(')),child);
 const publish=child.p79PublishHomeEligibleCount;
 publish('2026-12',[{eligible:true},{eligible:false},{eligible:true}]);assert.equal(posted.at(-1).eligibleCount,2);assert.equal(posted.at(-1).state,'ready');
+publish('2026-12',[{eligible:true},{quotaPending:true}]);assert.equal(posted.at(-1).state,'loading');assert.equal(posted.at(-1).eligibleCount,undefined);
 state.cachePreview=true;publish('2026-12',[]);assert.equal(posted.at(-1).state,'loading');assert.equal(posted.at(-1).eligibleCount,undefined);
 state.cachePreview=false;state.restEvidenceError='failed';publish('2026-12',[]);assert.equal(posted.at(-1).state,'error');
 child.p79CanReportOvertime=()=>false;publish('2026-12',[]);assert.equal(posted.at(-1).state,'denied');
