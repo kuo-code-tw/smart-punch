@@ -13470,20 +13470,14 @@ async function loadAttendanceCoreSyncData(showMessage = false) {
                     // Same month completeness check as the primary workhours cache.
                     // Supplement missing raw/direct punches before pairing any shift.
                     const physical=list=>list.filter(r=>attendanceRecordMonthKey(normalizeAttendanceRecordIdentifiers(r))===month);
-                    const rawMonth=physical(data.records),directMonth=physical(direct);
-                    let supplemental=[];
-                    if(!rawMonth.length||rawMonth.length<directMonth.length||
-                       [...rawMonth,...directMonth].some(r=>!normalizeImportedAttendanceTime(r.timeStr||r.time||r.dateTime))){
-                        const compatible=await readSupplement('getAttendanceMonthData');
-                        const core=await readSupplement('getAttendanceCoreData',{includeEmployees:'0'});
-                        supplemental=[...physical(compatible),...physical(core)];
-                    }
+                    // Even equally sized primary sources can omit a whole day.
+                    const compatible=await readSupplement('getAttendanceMonthData');
+                    const core=await readSupplement('getAttendanceCoreData',{includeEmployees:'0'});
+                    const supplemental=[...physical(compatible),...physical(core)];
                     let extra=[];
                     {
-                        const last=new Date(Number(month.slice(0,4)),Number(month.slice(5,7)),0).getDate();
-                        const days=new Set([1,2,last-1,last].map(d=>month+'-'+String(d).padStart(2,'0')));
                         const history=await readSupplement('historyGetMonthData',{type:'attendance'}).catch(()=>readSupplement('getAttendanceMonthData'));
-                        extra=history.filter(r=>days.has(String(getAttendanceDateKey(r.timeStr||r.time||r.dateTime||'')).replaceAll('/','-')));
+                        extra=physical(history);
                     }
                     return {...data,records:p79WorkhoursLosslessMerge([data.records,direct,supplemental,extra])};
                 }finally{clearTimeout(timer);}
@@ -19244,7 +19238,7 @@ document.addEventListener('DOMContentLoaded',()=>{
 <script src="../assets/port79-schedule-punch-restore.js?v=20261129-shared-rest-audit"></script>
 <script src="../assets/port79-schedule-rest-evidence.js?v=20261129-shared-rest-audit"></script>
 
-<script src="../assets/port79-workhours-cache.js?v=20261116-attendance-preview-v1&reuse=20261117-local-first-v2&prewarm=20261125-v1&componentSync=20261127-v1&rowDelta=20261127-v1&attendanceUnified=20261201-v3&fullMonthEvidence=20261215-v1"></script>
+<script src="../assets/port79-workhours-cache.js?v=20261116-attendance-preview-v1&reuse=20261117-local-first-v2&prewarm=20261125-v1&componentSync=20261127-v1&rowDelta=20261127-v1&attendanceUnified=20261201-v3&fullMonthEvidence=20261215-v2"></script>
 <script>
 // One read service for main table, monthly report and amendment/accounting views.
 window.P79WorkhoursCacheContext={
@@ -19877,7 +19871,7 @@ window.addEventListener('focus',p79RefreshVisibleOvertimeEvidence);
 <script src="../assets/port79-management-workspace.js?v=20261115-shared-user-activity-v3&sidebar=20261130-settings-role-v1"></script>
 <!-- User-approved work-hours dashboard: private to this page; original controller stays intact. -->
 <link rel="stylesheet" href="../assets/port79-workhours-reference-dashboard.css?v=20261123-reference-home-tabs-v3&listFilters=20261126-inline-v4">
-<script defer src="../assets/port79-workhours-reference-dashboard.js?v=20261123-reference-home-tabs-v3&reuse=20261117-local-first-v3&refresh=20261118-stable-v1&columns=20261118-no-id-v1&kpis=20261118-ops-v1&query=20261125-official-retry-v1&overviewLocal=20261125-v1&listFilters=20261126-inline-v4&personfilter=20261127-v1&monthRollover=20261201-v1&menuOrder=20261208-v1&homeListOnly=20261209-v3&attendanceStatsRoute=20261214-v1&unfiledAttendance=20261215-v2"></script>
+<script defer src="../assets/port79-workhours-reference-dashboard.js?v=20261123-reference-home-tabs-v3&reuse=20261117-local-first-v3&refresh=20261118-stable-v1&columns=20261118-no-id-v1&kpis=20261118-ops-v1&query=20261125-official-retry-v1&overviewLocal=20261125-v1&listFilters=20261126-inline-v4&personfilter=20261127-v1&monthRollover=20261201-v1&menuOrder=20261208-v1&homeListOnly=20261209-v3&attendanceStatsRoute=20261214-v1&unfiledAttendance=20261215-v3"></script>
 <script>window.Port79OrgContext.configure({system:'workhours',container:()=>document.getElementById('viewAdmin'),people:()=>employees,catalogRequest:()=>({gasUrl:getActiveGasUrl(),token:currentPort79SsoToken()}),render:()=>{if(typeof p79RenderOnlyVisibleAttendanceView==='function')p79RenderOnlyVisibleAttendanceView();}});</script>
 <script>window.p79WorkhoursRosterForVisibility=()=>typeof employees==='undefined'||!Array.isArray(employees)?[]:employees;</script>
 <!-- PORT79 approved overtime workspace: visual-only tabs; original records and handlers retained. -->
