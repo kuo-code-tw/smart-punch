@@ -14243,7 +14243,15 @@ async function p79ExportOvertimeComparison(printMode){
                 if(!response.ok||currentPort79SsoToken()!==token||getActiveGasUrl()!==url||!p79CanReportOvertime()||
                     revision==null||String(data?.revision)!==String(revision))throw Error('正式班表／請假版本尚未一致，請重新核對');
                 const proof=p79CancelledLeavePlanProof(meta,empId,date,start,data);
-                if(!proof)throw Error('舊撤銷並非可重新申報的未出勤代班預排，或仍有請假／代班安排；保留原紀錄');
+                if(!proof){
+                    const norm=v=>String(v||'').trim().toUpperCase(),id=norm(empId);
+                    const related=Array.isArray(data?.leaveCoverAssignments)&&data.leaveCoverAssignments.some(c=>
+                        date>=c.startDate&&date<=c.endDate&&(norm(c.leaveEmpId)===id||(c.workerIds||[]).some(w=>norm(w)===id)));
+                    if(related)throw Error('舊預排已撤銷，但當日仍有正式代班關聯；須沿用原關聯核對時段，未改為本人加班，未送出');
+                    if(!Array.isArray(data?.leaveRecords)||!Array.isArray(data?.leaveCoverAssignments))
+                        throw Error('正式請假及代班清單未讀齊，未送出，保留原紀錄');
+                    throw Error('未能證明舊撤銷為實際出勤前已取消的未出勤代班預排；保留原撤銷紀錄，未送出');
+                }
                 return proof;
             }finally{clearTimeout(timer)}
         }
@@ -14560,16 +14568,20 @@ async function p79ExportOvertimeComparison(printMode){
             button.textContent=p79PlannedBulkBusy?'申報處理中…':reviewCount>count?'全部核對申報（'+reviewCount+' 筆）':'全部申報（'+reviewCount+' 筆）';
             button.disabled=p79PlannedBulkBusy||!reviewCount||!p79CanReportOvertime();
         }
-        async function p79ReportAllFilteredOvertime(){
+        // A single-row review uses the identical authenticated batch pipeline.
+        // Restrict the write set, not the duplicate-check scope.
+        async function p79ReportAllFilteredOvertime(singleRow=null){
             if(p79PlannedBulkBusy||!p79CanReportOvertime())return;
             const today=new Intl.DateTimeFormat('sv-SE',{timeZone:'Asia/Taipei'}).format(new Date());
-            const rows=p79WorkOvertimeFilteredRows.slice();
-            const scope=p79WorkOvertimeFilingScopeRows.length?p79WorkOvertimeFilingScopeRows:rows;
+            const visibleRows=p79WorkOvertimeFilteredRows.slice();
+            if(singleRow&&!visibleRows.includes(singleRow)){showToast('原紀錄已變更，請重新讀取核對','warning');return;}
+            const rows=singleRow?[singleRow]:visibleRows;
+            const scope=p79WorkOvertimeFilingScopeRows.length?p79WorkOvertimeFilingScopeRows:visibleRows;
             const selection=p79MainBulkReportSelection(scope,today);
             const reviews=p79MainBulkReviewRows(rows,selection.statuses,scope),items=[];
             const total=reviews.length;
             if(!total){showToast('沒有待核對或待申報的紀錄','warning');return;}
-            if(!confirm('依目前篩選（含所有分頁）核對申報 '+total+' 筆？\n'+reviews.map(x=>(x.row.name||x.empId)+' '+x.date).join('\n')+
+            if(!confirm((singleRow?'核對申報指定紀錄 ': '依目前篩選（含所有分頁）核對申報 ')+total+' 筆？\n'+reviews.map(x=>(x.row.name||x.empId)+' '+x.date).join('\n')+
                 '\n逐筆讀取最新雲端考勤、班表、換算與假別額度；符合規則才正式申報。已有匹配代班一律沿用原請假及代班人員，時段未能確認則保留待核對，不改成本人加班、不自動調班。若原請假已刪除、未出勤預排在實際上班前已撤銷，經正式核對後可依後續出勤建立新申報，舊撤銷紀錄保留。需人工選擇或異常的紀錄保留原因。已申報不重複；這不是主管核准或薪資結算。'))return;
             const token=currentPort79SsoToken(),url=getActiveGasUrl(),api=window.P79Overtime;
             if(!token)return;
@@ -14582,8 +14594,8 @@ async function p79ExportOvertimeComparison(printMode){
             const markMonth=month=>changedMonths.add(month);
             p79PlannedBulkBusy=true;p79OvertimeWritePriority++;
             try{
-                p79RefreshMainBulkReport(rows);
-                modal.update('正在核對所有分頁共 '+total+' 筆',0,0,'');
+                p79RefreshMainBulkReport(visibleRows);
+                modal.update((singleRow?'正在核對指定紀錄共 ':'正在核對所有分頁共 ')+total+' 筆',0,0,'');
                 await new Promise(resolve=>setTimeout(resolve,0));
                 const guard=()=>currentPort79SsoToken()===token&&getActiveGasUrl()===url&&p79CanReportOvertime();
                 let active=0,halt=false;
@@ -14668,6 +14680,14 @@ async function p79ExportOvertimeComparison(printMode){
                 say(message);modal.finish(done,failures.join('\n'),total>done?'尚有 '+(total-done)+' 筆未確認；請依上述原因核對，不會自動重送。':'');
             }
         }
+        // A generated exclusion warning is not an actual punch anomaly.
+        // Permit review only, never restore the old report from this flag.
+        function p79CanReviewExcludedAttendance(row){
+            return !!(row?.p79ExcludedAttendanceReview&&row.clockIn&&row.clockOut&&!row.reportVerified&&
+                !row.overlapIssue&&!row.pairingIssue&&!row.timePrecisionIssue&&
+                String(row.attendanceIssue||'').startsWith('班表已有加班排除／撤銷註記；')&&
+                !p79OvertimeAttendanceIssue(row,p79DirectAttendanceTimestamp(row.clockIn),p79DirectAttendanceTimestamp(row.clockOut)));
+        }
         function p79ReportWorkOvertimeRow(index,editExisting=false){
             return p79ReportWorkOvertimeCandidate(p79WorkOvertimeDisplayedRows[index],editExisting);
         }
@@ -14678,7 +14698,10 @@ async function p79ExportOvertimeComparison(printMode){
             if(wrongWorkday){alert(wrongWorkday.message+' 此日的正常出勤不能核為加班。');return;}
             if(editExisting&&(!row.reportVerified||!String(row.overtimeReport?.id||'').trim())){alert('此筆沒有可修改的正式申報，請重新讀取後核對。');return;}
             if(!editExisting&&row.reportVerified){alert('此筆已有正式加班申報，請點選「修改申報」，避免重複新增。');return;}
-            if(row.p79ExcludedAttendanceReview){alert('此班次已有加班排除／撤銷註記，請先核對原排除原因；不可直接重複申報。');return;}
+            if(row.p79ExcludedAttendanceReview){
+                if(!editExisting&&p79CanReviewExcludedAttendance(row))return p79ReportAllFilteredOvertime(row);
+                alert('此班次原始打卡仍待核對，或已有正式申報；保留原排除及撤銷紀錄，未送出。');return;
+            }
             if(row.timeCheckRequired){alert('此班次出勤時間待核對，請先點選上下班時間更正，再申報加班。');return;}
             const date=row.rosterDate||normalizeScheduleDateKey(row.dateKey),category=row.overtimeReport?.category||(row.specialOvertimeMinutes?'國':'延');
             const coverTarget=!editExisting&&!row.overtimeReport&&row.p79ArrangedCovers?.length===1&&row.p79ArrangedCovers[0].leaveDate===date?row.p79ArrangedCovers[0].forEmpId:'';
@@ -17072,7 +17095,7 @@ function p79OvertimePeriodLabel(report){
                 const electionPlanText=electionPlan?'選舉日｜'+(electionPlan.rule?'建議 '+electionPlan.rule[1]+' '+electionPlan.rule[2]+'h':'規則待核')+
                     '｜原預排 '+row.overtimeReport.code+' '+row.overtimeReport.declaredHours+'h'+
                     (electionPlan.crossDay?'｜跨日待分段':inlineCandidate?'｜可核對申報':'｜待核對'):'';
-                const overtimeShortText=row.p79RecoveredExtensionRule?['平日延時加班',row.p79RecoveredExtensionRule[1]+' '+row.p79RecoveredExtensionRule[2]+'h',filingStatuses.get(row)==='ready'?'待申報':'待核對申報'].join('｜'):row.p79ExcludedAttendanceReview?'班表已排除｜出勤待核對':electionPlanText||mixedText||extensionDisplay||priorityReviewText||splitPreview||[
+                const overtimeShortText=row.p79RecoveredExtensionRule?['平日延時加班',row.p79RecoveredExtensionRule[1]+' '+row.p79RecoveredExtensionRule[2]+'h',filingStatuses.get(row)==='ready'?'待申報':'待核對申報'].join('｜'):row.p79ExcludedAttendanceReview?(p79CanReviewExcludedAttendance(row)?'舊申報排除｜可核對出勤':'班表已排除｜原始出勤待核對'):electionPlanText||mixedText||extensionDisplay||priorityReviewText||splitPreview||[
                     row.timeCheckRequired?(noPunchRest?'疑似多報・無卡':'出勤待核'):'',
                     !row.timeCheckRequired&&row.overtimeReport?.attendanceReview?'已出勤・申報時段待核':'',
                     p79ExtendedBreakdown||p79OvertimePeriodShort,
@@ -17121,8 +17144,8 @@ function p79OvertimePeriodLabel(report){
                     <td data-label="職稱" class="px-3 py-3">${escapeHtml(row.jobTitle)}</td>
                     <td data-label="上班簽到" class="px-3 py-3 font-mono whitespace-nowrap">${clockInCell}</td>
                     <td data-label="下班簽退" class="px-3 py-3 font-mono whitespace-nowrap">${clockOutCell}</td>
-                    <td data-label="出勤時數" class="px-3 py-3 font-bold whitespace-nowrap ${shortReportedAttendance?'text-red-600 dark:text-red-400':''}">${!(row.clockIn&&row.clockOut)?(row.clockIn?'待簽退':'—'):formatDurationMinutes(row.rawAttendanceMinutes??row.totalMinutes)}${row.timeCheckRequired?'<span class="block text-xs text-rose-700">原始區間／待核對</span>':''}</td>
-                    <td data-label="申報加班" class="px-3 py-3"><div class="p79-overtime-inline"><div class="p79-overtime-detail"><span class="p79-overtime-single-text ${(mixedPreview||row.mixedOfficial)&&!electionPlan?'p79-mixed-compact':''} ${overtimeColorClass}" tabindex="0" title="${escapeHtml(overtimeFullTitle)}" aria-label="${escapeHtml(overtimeFullTitle)}">${escapeHtml(overtimeShortText)}</span></div><div class="p79-overtime-row-actions">${p79CanReportOvertime()?(savedPlan&&row.reportVerified?`<button type="button" data-plan-key="${escapeHtml(inlineCandidate?.key||'')}" onclick="${inlineCandidate?`p79OpenMainPlannedOvertimeRow(${rowIndex},this)`:`p79OpenMainPlannedOvertimeReview(${rowIndex})`}" ${(!inlineCandidate&&!inlineManualReview)||p79PlannedBulkBusy?'disabled':''} title="${escapeHtml(inlineCandidate?'依完整打卡直接申報 '+(inlineCandidate.mixed?inlineCandidate.mixed.attendanceCode+' '+inlineCandidate.mixed.total:inlineCandidate.rule[1]+' '+inlineCandidate.rule[2])+' 小時，沿用原預排編號':filingReviewReason||inlineReason?.detail||'原預排時段尚未符合直接申報條件，請核對考勤或使用預排／待核對管理')}" class="px-2 py-1 rounded bg-indigo-100 text-indigo-900 font-bold disabled:opacity-50">${inlineBusy?escapeHtml(p79MainPlannedStage||'申報中…'):inlineCandidate?'直接申報':inlineManualReview?'核對申報':escapeHtml(inlineBlockedLabel)}</button><button type="button" onclick="p79OpenMainPlannedEdit(${rowIndex})" ${p79PlannedBulkBusy?'disabled':''} class="px-2 py-1 rounded bg-violet-100 text-violet-900 font-bold disabled:opacity-40">修改</button>`:row.reportVerified?`<button type="button" onclick="p79ReportWorkOvertimeRow(${rowIndex},true)" ${row.timeCheckRequired||row.splitHasMultipleReports?'disabled title="請先核對原始打卡時間"':''} class="px-2 py-1 rounded bg-violet-100 text-violet-900 font-bold disabled:opacity-40">修改</button>`:`<button type="button" onclick="p79ReportWorkOvertimeRow(${rowIndex})" ${row.p79ExcludedAttendanceReview?'disabled title="請先核對原排除原因"':row.timeCheckRequired?'disabled title="請先核對原始打卡時間"':filingReviewReason?'title="'+escapeHtml(filingReviewReason)+'"':''} class="px-2 py-1 rounded bg-cyan-100 text-cyan-900 font-bold disabled:opacity-40">${filingStatuses.get(row)==='ready'?'申報':'核對申報'}</button>`):'<span class="p79-overtime-action-placeholder" aria-hidden="true"></span>'}${p79CanDeleteOvertime()&&!row.specialSplitPart?(p79CanExcludeOvertimeEstimate(row)
+                    <td data-label="出勤時數" class="px-3 py-3 font-bold whitespace-nowrap ${shortReportedAttendance?'text-red-600 dark:text-red-400':''}">${!(row.clockIn&&row.clockOut)?(row.clockIn?'待簽退':'—'):formatDurationMinutes(row.rawAttendanceMinutes??row.totalMinutes)}${row.timeCheckRequired?'<span class="block text-xs text-rose-700">'+(p79CanReviewExcludedAttendance(row)?'撤銷紀錄／待核對':'原始區間／待核對')+'</span>':''}</td>
+                    <td data-label="申報加班" class="px-3 py-3"><div class="p79-overtime-inline"><div class="p79-overtime-detail"><span class="p79-overtime-single-text ${(mixedPreview||row.mixedOfficial)&&!electionPlan?'p79-mixed-compact':''} ${overtimeColorClass}" tabindex="0" title="${escapeHtml(overtimeFullTitle)}" aria-label="${escapeHtml(overtimeFullTitle)}">${escapeHtml(overtimeShortText)}</span></div><div class="p79-overtime-row-actions">${p79CanReportOvertime()?(savedPlan&&row.reportVerified?`<button type="button" data-plan-key="${escapeHtml(inlineCandidate?.key||'')}" onclick="${inlineCandidate?`p79OpenMainPlannedOvertimeRow(${rowIndex},this)`:`p79OpenMainPlannedOvertimeReview(${rowIndex})`}" ${(!inlineCandidate&&!inlineManualReview)||p79PlannedBulkBusy?'disabled':''} title="${escapeHtml(inlineCandidate?'依完整打卡直接申報 '+(inlineCandidate.mixed?inlineCandidate.mixed.attendanceCode+' '+inlineCandidate.mixed.total:inlineCandidate.rule[1]+' '+inlineCandidate.rule[2])+' 小時，沿用原預排編號':filingReviewReason||inlineReason?.detail||'原預排時段尚未符合直接申報條件，請核對考勤或使用預排／待核對管理')}" class="px-2 py-1 rounded bg-indigo-100 text-indigo-900 font-bold disabled:opacity-50">${inlineBusy?escapeHtml(p79MainPlannedStage||'申報中…'):inlineCandidate?'直接申報':inlineManualReview?'核對申報':escapeHtml(inlineBlockedLabel)}</button><button type="button" onclick="p79OpenMainPlannedEdit(${rowIndex})" ${p79PlannedBulkBusy?'disabled':''} class="px-2 py-1 rounded bg-violet-100 text-violet-900 font-bold disabled:opacity-40">修改</button>`:row.reportVerified?`<button type="button" onclick="p79ReportWorkOvertimeRow(${rowIndex},true)" ${row.timeCheckRequired||row.splitHasMultipleReports?'disabled title="請先核對原始打卡時間"':''} class="px-2 py-1 rounded bg-violet-100 text-violet-900 font-bold disabled:opacity-40">修改</button>`:`<button type="button" onclick="p79ReportWorkOvertimeRow(${rowIndex})" ${row.p79ExcludedAttendanceReview?(p79CanReviewExcludedAttendance(row)&&!p79PlannedBulkBusy?'title="重新讀取正式考勤、撤銷與代班關聯；符合規則才建立新申報"':'disabled title="原始打卡待核或正在申報，未送出"'):row.timeCheckRequired?'disabled title="請先核對原始打卡時間"':filingReviewReason?'title="'+escapeHtml(filingReviewReason)+'"':''} class="px-2 py-1 rounded bg-cyan-100 text-cyan-900 font-bold disabled:opacity-40">${filingStatuses.get(row)==='ready'?'申報':'核對申報'}</button>`):'<span class="p79-overtime-action-placeholder" aria-hidden="true"></span>'}${p79CanDeleteOvertime()&&!row.specialSplitPart?(p79CanExcludeOvertimeEstimate(row)
                     ?`<button type="button" onclick="p79DeleteWorkOvertimeRow(${rowIndex},this)" class="px-2 py-1 rounded bg-amber-100 text-amber-900 font-bold" title="刪除這筆未正式申報的加班顯示；原始打卡保留">刪除</button>`
                     :`<button type="button" onclick="p79DeleteWorkOvertimeRow(${rowIndex},this)" ${row.reportVerified||row.coverCandidate||row.coverAlreadyArranged?'':'disabled title="沒有正式加班申報；須先核對代班或舊班表註記"'} class="px-2 py-1 rounded bg-rose-100 text-rose-800 font-bold disabled:opacity-40">刪除</button>`)
                     :'<span class="p79-overtime-action-placeholder" aria-hidden="true"></span>' }${amendmentBadge||'<span class="p79-overtime-action-placeholder" aria-hidden="true"></span>'}</div></div></td>
