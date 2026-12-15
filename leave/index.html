@@ -983,7 +983,6 @@ function p79ProveGeneralLeaveOvertime(leaveId,entry,resolved,contexts){
  try{
   api.validate([rule]);
   if(!Number.isFinite(Number(report.declaredHours))||Number(report.declaredHours)<=0)return null;
-  if(report.category==='延'&&api.independentShiftOvertimeIssue(roster[work],rule))return null;
   let ot=api.interval(work,report.overtimeStart,report.overtimeEnd);
   if(report.category==='延'){
    const normal=api.interval(work,report.normalStart,report.normalEnd);
@@ -998,6 +997,7 @@ function p79ProveGeneralLeaveOvertime(leaveId,entry,resolved,contexts){
   if(pairs.length!==1)return null;
   const pair=pairs[0];
   if(String(pair.row?.clockIn?.id)!==String(report.attendanceInId)||String(pair.row?.clockOut?.id)!==String(report.attendanceOutId)||
+     (report.category==='延'&&!api.inferRule(pair.start,pair.end,work,[rule],'延'))||
      api.ruleAttendanceIssue(pair.start,pair.end,work,rule,roster))return null;
  }catch(_){return null;}
  return {state:'reported',report,date:work,associationVerified:true};
@@ -1047,11 +1047,11 @@ function p79ProveUnlinkedLeaveOvertime(leaveId,entry,resolved,contexts){
  const rule=[report.category,report.code,report.declaredHours,report.convertedHours,report.normalStart,report.normalEnd,
   report.overtimeStart,report.overtimeEnd,report.position,report.typeName];
  try{
-  if(api.independentShiftOvertimeIssue(roster[day],rule))return null;
   const pairs=api.reportAttendancePairs(cloud.records,id,day,report);
   if(pairs.length!==1)return null;
   const pair=pairs[0];
   if(String(pair.row?.clockIn?.id)!==String(report.attendanceInId)||String(pair.row?.clockOut?.id)!==String(report.attendanceOutId)||
+     !api.inferRule(pair.start,pair.end,day,[rule],'延')||
      api.ruleAttendanceIssue(pair.start,pair.end,day,rule,roster))return null;
  }catch(_){return null;}
  return {state:'reported',report,date:day,associationVerified:true};

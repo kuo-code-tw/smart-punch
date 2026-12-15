@@ -19,7 +19,9 @@ const resolve=x=>ctx.p79ReadScopedLeaveOvertime('L',x.entry,d=>x.contexts.get(d)
   const x=fixture(mode),before=JSON.stringify([...x.contexts]);const result=await resolve(x);
   assert.equal(result.state,'reported',mode+' '+JSON.stringify(result));assert.equal(result.report.id,'R');assert.equal(JSON.stringify([...x.contexts]),before);
  }
- for(const change of [x=>x.report.note='本人加班（非代班）',x=>x.report.note='',x=>x.report.leaveId='OTHER',x=>x.report.coverDate=prev,x=>x.report.attendanceOutId='WRONG',x=>x.report.planned=true,x=>x.cover.workerIds.reverse(),x=>x.contexts.get(day).leaveCoverAssignments.push({...x.cover,leaveId:'OTHER'}),x=>x.contexts.get(day).schedules[1].schedule[day]='晚',x=>x.report.adjustedIndependentFrom={leaveId:'L'}]){
+ const stale=fixture();stale.contexts.get(day).schedules[0].schedule[day]='中';
+ assert.equal((await resolve(stale)).state,'reported');
+ for(const change of [x=>x.contexts.get(day).records[0].timeStr=day+' 11:30:00',x=>x.report.note='本人加班（非代班）',x=>x.report.note='',x=>x.report.leaveId='OTHER',x=>x.report.coverDate=prev,x=>x.report.attendanceOutId='WRONG',x=>x.report.planned=true,x=>x.cover.workerIds.reverse(),x=>x.contexts.get(day).leaveCoverAssignments.push({...x.cover,leaveId:'OTHER'}),x=>x.contexts.get(day).schedules[1].schedule[day]='晚',x=>x.report.adjustedIndependentFrom={leaveId:'L'}]){
   const x=fixture();change(x);assert.notEqual((await resolve(x)).state,'reported');
  }
  console.log('PASS general historical cover attribution, no adjacent receipt required, immutable reports and negative guards');

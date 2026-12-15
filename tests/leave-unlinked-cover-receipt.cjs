@@ -37,6 +37,8 @@ const resolve=x=>context.p79ReadScopedLeaveOvertime('L',x.entry,d=>x.contexts.ge
   assert.equal(result.report.id,'CURRENT');
   assert.equal(JSON.stringify([...x.contexts]),before);
  }
+ const staleRoster=fixture(0);staleRoster.contexts.get(day).schedules[0].schedule[day]='中';
+ assert.equal((await resolve(staleRoster)).state,'reported');
  for(const change of [
   x=>x.report.note='本人加班（非代班）',
   x=>x.report.adjustedIndependentFrom={leaveId:'L',forEmpId:'P',coverDate:day},
@@ -49,7 +51,7 @@ const resolve=x=>context.p79ReadScopedLeaveOvertime('L',x.entry,d=>x.contexts.ge
   x=>x.contexts.get(day).records[1].id='OTHER',
   x=>x.contexts.get(day).leaveCoverAssignments[0].workerIds.reverse(),
   x=>x.contexts.get(day).leaveCoverAssignments.push({...x.contexts.get(day).leaveCoverAssignments[0],leaveId:'OTHER'}),
-  x=>x.contexts.get(day).schedules[0].schedule[day]='中'
+  x=>x.contexts.get(day).records[0].timeStr=day+' 11:30:00'
  ]){
   const x=fixture(0);change(x);assert.equal((await resolve(x)).state,'unverified');
  }
