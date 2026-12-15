@@ -1755,10 +1755,29 @@ if(window.parent!==window&&new URLSearchParams(location.search).get('p79HomeOver
             <!-- 分頁 3：加班人員統計 -->
             <div id="adminContentOvertime" class="hidden space-y-3">
                 <div class="p79-overtime-unified rounded-2xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 p-3 sm:p-4 shadow-sm">
+<style id="p79-overtime-source-buttons-20261215">
+#adminContentOvertime .p79-overtime-compact-filters>div{
+ grid-template-columns:repeat(4,minmax(0,155px))!important;
+ max-width:100%!important;overflow:visible!important;
+}
+#adminContentOvertime .p79-ot-source-group{grid-column:1/-1;min-width:0!important;}
+#adminContentOvertime #overtimeSourceFilter{display:none!important;}
+#adminContentOvertime #p79OtSourceButtons{display:flex;flex-wrap:wrap;gap:6px;align-items:center}
+#adminContentOvertime .p79-ot-source-btn{display:inline-flex;align-items:center;justify-content:center;gap:6px;min-height:34px;padding:6px 11px;border:1px solid #cbd5e1;border-radius:8px;background:#f8fafc;color:#334155;font-size:12px;font-weight:700;white-space:nowrap;cursor:pointer;line-height:1.25}
+#adminContentOvertime .p79-ot-source-btn[data-ot-source="ready"]{background:#ecfdf5;color:#065f46;border-color:#a7f3d0}
+#adminContentOvertime .p79-ot-source-btn[data-ot-source="check"]{background:#fffbeb;color:#92400e;border-color:#fcd34d}
+#adminContentOvertime .p79-ot-source-btn[data-ot-source="review"]{background:#fef2f2;color:#991b1b;border-color:#fecaca}
+#adminContentOvertime .p79-ot-source-btn[data-ot-source="arranged"]{background:#eff6ff;color:#1e40af;border-color:#bfdbfe}
+#adminContentOvertime .p79-ot-source-count{font-size:11px;font-weight:800;min-width:1.5em;text-align:center}
+#adminContentOvertime .p79-ot-source-btn[aria-pressed="true"]{background:#4338ca!important;color:white!important;border-color:#4338ca!important;box-shadow:0 0 0 2px #a5b4fc}
+#adminContentOvertime .p79-ot-source-btn:hover{filter:brightness(.95)}
+#adminContentOvertime .p79-ot-source-btn:focus-visible{outline:2px solid #2563eb;outline-offset:2px}
+@media(max-width:640px){#adminContentOvertime .p79-overtime-compact-filters>div{grid-template-columns:repeat(2,minmax(0,1fr))!important}}
+</style>
                 <div class="p79-overtime-compact-first">
                   <div class="p79-overtime-compact-filters">
                     <div class="flex flex-nowrap gap-2 overflow-x-auto">
-                        <div style="flex:1;min-width:120px"><label class="block text-[10px] font-semibold text-slate-500 dark:text-slate-400 mb-1">紀錄來源</label><select id="overtimeSourceFilter" onchange="overtimeCurrentPage=1;renderOvertimeStats()" class="w-full px-3 py-2 bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl text-xs"><option value="ALL">全部加班出勤／申報</option><option value="ready">待申報（申報／直接申報）</option><option value="check">待核對申報</option><option value="arranged">已申報</option><option value="pending">全部待申報／待核對</option><option value="review">疑似多報（整班無卡）</option></select></div>
+                        <div class="p79-ot-source-group"><label id="p79OtSourceLabel" class="block text-[10px] font-semibold text-slate-500 dark:text-slate-400 mb-1">紀錄來源</label><select hidden aria-hidden="true" tabindex="-1" id="overtimeSourceFilter" onchange="overtimeCurrentPage=1;renderOvertimeStats()" class="w-full px-3 py-2 bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl text-xs"><option value="ALL">全部加班出勤／申報</option><option value="ready">待申報（申報／直接申報）</option><option value="check">待核對申報</option><option value="arranged">已申報</option><option value="pending">全部待申報／待核對</option><option value="review">疑似多報（整班無卡）</option></select><div id="p79OtSourceButtons" role="group" aria-labelledby="p79OtSourceLabel"><button type="button" data-ot-source="ALL" aria-pressed="true" onclick="p79SelectOvertimeSource('ALL')" class="p79-ot-source-btn">全部<span class="p79-ot-source-count" data-ot-source-count>—</span></button><button type="button" data-ot-source="ready" aria-pressed="false" onclick="p79SelectOvertimeSource('ready')" class="p79-ot-source-btn">待申報<span class="p79-ot-source-count" data-ot-source-count>—</span></button><button type="button" data-ot-source="check" aria-pressed="false" onclick="p79SelectOvertimeSource('check')" class="p79-ot-source-btn">待核對申報<span class="p79-ot-source-count" data-ot-source-count>—</span></button><button type="button" data-ot-source="arranged" aria-pressed="false" onclick="p79SelectOvertimeSource('arranged')" class="p79-ot-source-btn">已申報<span class="p79-ot-source-count" data-ot-source-count>—</span></button><button type="button" data-ot-source="pending" aria-pressed="false" onclick="p79SelectOvertimeSource('pending')" class="p79-ot-source-btn">全部待處理<span class="p79-ot-source-count" data-ot-source-count>—</span></button><button type="button" data-ot-source="review" aria-pressed="false" onclick="p79SelectOvertimeSource('review')" class="p79-ot-source-btn">疑似多報<span class="p79-ot-source-count" data-ot-source-count>—</span></button></div></div>
                         <div style="flex:1;min-width:120px"><label class="block text-[10px] font-semibold text-slate-500 dark:text-slate-400 mb-1">📅 年月</label><select id="overtimeMonthFilter" onchange="onOvertimeMonthChange()" class="w-full px-3 py-2 bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl text-xs"><option value="ALL">全部月份</option></select></div>
                         <div style="flex:1;min-width:120px"><label class="block text-[10px] font-semibold text-slate-500 dark:text-slate-400 mb-1">🏢 單位</label><select id="overtimeDeptFilter" onchange="onOvertimeDeptChange()" class="w-full px-3 py-2 bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl text-xs"><option value="ALL">全部單位</option></select></div>
                         <div style="flex:1;min-width:120px"><label class="block text-[10px] font-semibold text-slate-500 dark:text-slate-400 mb-1">💼 職稱</label><select id="overtimeJobTitleFilter" onchange="onOvertimeJobTitleChange()" class="w-full px-3 py-2 bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl text-xs"><option value="ALL">全部職稱</option></select></div>
@@ -14415,10 +14434,28 @@ async function p79ExportOvertimeComparison(printMode){
             }
             return counts;
         }
+        function p79SelectOvertimeSource(value){
+            const el=document.getElementById('overtimeSourceFilter');
+            if(!el||!Array.from(el.options).some(option=>option.value===value))return;
+            el.value=value;
+            overtimeCurrentPage=1;
+            renderOvertimeStats();
+        }
+        function p79SyncOvertimeSourceButtons(value,counts){
+            const group=document.getElementById('p79OtSourceButtons');
+            if(!group)return;
+            for(const button of group.querySelectorAll('button[data-ot-source]')){
+                const key=button.dataset.otSource;
+                button.setAttribute('aria-pressed',String(key===value));
+                const count=button.querySelector('[data-ot-source-count]');
+                if(count)count.textContent='('+String(counts[key]??0)+')';
+            }
+        }
         function p79UpdateOvertimeSourceOptions(rows,statuses){
             const el=document.getElementById('overtimeSourceFilter');
             if(!el)return;
             const counts=p79OvertimeSourceOptionCounts(rows,statuses);
+            p79SyncOvertimeSourceButtons(el.value,counts);
             const labels={ALL:'全部加班出勤／申報',ready:'待申報（申報／直接申報）',check:'待核對申報',arranged:'已申報',pending:'全部待申報／待核對',review:'疑似多報（整班無卡）'};
             for(const option of el.options){
                 if(Object.prototype.hasOwnProperty.call(labels,option.value)){
