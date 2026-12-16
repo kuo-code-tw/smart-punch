@@ -7951,16 +7951,8 @@ async function p79SaveScheduleOvertimeDraft(draft){
           const pendingSpecialText=pendingSpecial?.map?.(part=>p79OvertimePeriodLabel(P79Overtime.report(part.row))+' '+Math.floor(part.minutes/60)+'h'+
             (part.minutes%60?' '+part.minutes%60+'分':'')).join('／')||'';
           const physical=p79SchedulePhysicalDayDetails(emp.id,dayStr,rosterShift,attendanceEvidence,physicalSource);
-          // Hide only the redundant inline code, not the physical attendance evidence.
-          const visiblePhysicalOvertime=physical.overtime.filter(o=>!o.creditOnly||o.credit===dayStr);
-          const physicalVisible=!selected.creditOnlyDisplay&&(visiblePhysicalOvertime.length>0||physical.punches.length>0||physical.leaves.length>0);
-          const physicalHtml=physicalVisible?`<div class="mt-0.5 space-y-0.5 leading-tight text-[10px] text-left" data-p79-calendar-attendance>
-            ${physical.leaves.map(l=>`<div class="text-purple-800 font-bold" title="${scheduleEscapeHtml(l.type+'｜請假歸屬 '+l.credit+(l.conflict?'｜出勤重疊待核':''))}">${scheduleEscapeHtml(l.label)}<div class="text-[9px] font-normal">${scheduleEscapeHtml(l.type+(l.credit!==dayStr?'｜歸屬 '+l.credit.slice(5):'')+(l.conflict?'｜出勤重疊待核':''))}</div></div>`).join('')}
-            ${physical.punches.map(p=>`<div class="text-slate-700" title="正式配對打卡，實際時間非計薪時數">打卡 ${scheduleEscapeHtml(p)}</div>`).join('')}
-            ${visiblePhysicalOvertime.map(o=>`<div class="text-orange-800 font-bold" title="${scheduleEscapeHtml(o.status+'｜加班歸屬 '+o.credit+(o.verified?'｜有配對打卡重疊':o.ready?'｜打卡時段待核':'｜考勤同步中'))}">${scheduleEscapeHtml(o.label)}<div class="text-[9px] font-normal">${scheduleEscapeHtml(o.status+(o.credit!==dayStr?'｜歸屬 '+o.credit.slice(5):'')+(o.verified?'':o.ready?'｜打卡待核':'｜考勤同步中'))}</div></div>`).join('')}
-          </div>`:'';
           const cellTitle=[p79ShortScheduleDayTitle(selected,{pairedDetails,pendingDetails,subRec,coverHours}),
-            ...(selected.creditOnlyDisplay?[...physical.punches.map(p=>'實際打卡 '+p)]:[]),
+            ...physical.punches.map(p=>'實際打卡 '+p),
             ...physical.overtime.filter(o=>o.creditOnly&&o.credit!==dayStr).map(o=>o.label+'｜加班歸屬 '+o.credit+'｜'+o.status),
             ...physical.leaves.map(l=>l.label+'｜'+l.type+'｜歸屬 '+l.credit+(l.conflict?'｜出勤重疊待核':'')),
             specialLate?'特殊日遲到｜預定 '+specialStart:'',pendingSpecialText?'待申報 '+pendingSpecialText:''].filter(Boolean).join('\n');
@@ -7990,7 +7982,6 @@ async function p79SaveScheduleOvertimeDraft(draft){
               ${selected.specialAttendanceLabel&&!selected.specialAttendancePreview&&!/^[選颱]/.test(visibleSubstituteLabel)?`<span class="block text-[9px] font-bold text-indigo-700" title="特殊日實際出勤">${scheduleEscapeHtml(selected.specialAttendanceLabel)}</span>`:''}
                ${pendingSpecialText?`<span class="block text-[9px] font-bold text-indigo-700" title="${scheduleEscapeHtml(pendingSpecialText)}">待申報 ${scheduleEscapeHtml(pendingSpecialText)}</span>`:''}
               ${specialLate?'<span class="block text-[9px] font-bold text-rose-700">遲到</span>':''}
-              ${physicalHtml}
               ${combinedMarker}
               ${showRosterDifference&&!combinedMarker?`<span class="p79-combined-dot no-print" tabindex="0" role="img" aria-label="${scheduleEscapeHtml(cellTitle)}" title="${scheduleEscapeHtml(cellTitle)}">●</span>`:''}
               ${'' /* 班別差異僅保留在日期格 title 與全員考勤對帳明細，避免誤把「原排中」當成目前班別。 */}
