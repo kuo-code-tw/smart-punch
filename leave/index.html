@@ -1344,6 +1344,7 @@ function p79OriginalCoverEditPrefill(leaveId,entry,candidate,cloud,freshLeave,ap
   leaveHandoffId:String(leaveId),savedReport:true,reportId:String(report.id),lockOriginal:true,
   originalReportCode:report.code||'',originalReportCategory:report.category||'',code:report.code||'',
   category:report.category||'',preferredType:report.typeName||'',note:report.note||'',
+  originalReportEvidence:{code:report.code||'',declaredHours:report.declaredHours,convertedHours:report.convertedHours},
   roster,attendance:{start:pairs[0].start,end:pairs[0].end},allowedEmpIds:[entry.empId]};
 }
 async function p79ReportSavedLeaveCover(id){
@@ -1502,28 +1503,24 @@ async function p79ReportSavedLeaveCover(id){
           jsonFetch(GAS_URL+'?action=getLeaveData&token='+encodeURIComponent(token)+'&t='+Date.now(),
            {cache:'no-store',redirect:'follow'},22000)
          ]);
-         if(!dialog.isConnected)return;
+         if(!active())return;
          if(leaveRequestToken()!==token)throw Error('登入已變更，請重新登入');
          if(!p79CanReportOvertime()||leaveAccess!=='manage')throw Error('目前沒有修改加班的權限');
          const prefill=p79OriginalCoverEditPrefill(id,entry,candidate,cloud,current,P79Overtime);
-         const target=current.employees?.find(e=>norm(e.empId)===norm(entry.forEmpId));
-         feedback.textContent='請確認是否修改原加班。';
-         if(!confirm([
-          entry.name+'｜'+candidate.date.replace(/-/g,'/')+'｜'+(period.label||original.code||''),
-          '代班對象：'+(target?.name||entry.forEmpId),
-          '原備註：'+(original.note||'（無）'),
-          '',
-          '要將這筆加班改為請假代班嗎？',
-          '下一步確認儲存，不會新增報單。'
-         ].join('\n'))){feedback.textContent='已取消修改，原報單保留。';return;}
-         if(/本人加班|非代班|自行加班/.test(prefill.note))prefill.note='請假代班加班';
+         // The existing Save button is the explicit approval. Native confirm()
+         // after an awaited cloud read can be suppressed in embedded browsers
+         // and return false without ever displaying a question.
+         if(!active())return;
          edit.textContent='開啟中…';feedback.textContent='正在開啟修改加班視窗…';
-         await P79Overtime.openReport(prefill);
-         const editor=document.getElementById('p79OvertimeDialog');
+         const editor=await P79Overtime.openReport(prefill);
+         if(!active())return;
          if(editor?.open&&editor.querySelector('#p79OtStage')&&!/^❌/.test(String(editor.querySelector('#p79OtStatus')?.textContent||'').trim())){
-          if(dialog.isConnected)dialog.close();
-         }else if(dialog.isConnected){
-          feedback.textContent='未能開啟修改視窗：'+(String(editor?.querySelector('#p79OtStatus')?.textContent||'').trim()||'請重新點選修改加班。');
+          dialog.close();
+          editor.focus?.();
+         }else if(editor?.open){
+          feedback.textContent='未能開啟修改視窗：'+(String(editor.querySelector('#p79OtStatus')?.textContent||'').trim()||'請重新點選修改加班。');
+         }else{
+          feedback.textContent='修改視窗未開啟或已關閉；原報單保留，請重新點選修改加班。';
          }
         }catch(error){if(dialog.isConnected)feedback.textContent='無法修改：'+String(error.message||error);}
         finally{
@@ -2587,7 +2584,7 @@ async function saveAdminCreateLeave(){
 </script>
 
 <script src="../attendance/v6-engine.js?v=20261014.109&punchTime=20261126-v1"></script>
-<script src="../assets/port79-overtime-report.js?v=20261119-overtime-safe-queue-date-names-v2&punchTime=20261126-v1&deletedLeave=20261126-v1&ruleAudit=v164&manualDateRange=20261130-v2&manualPreplanShift=20261130-v1&manualFormalDate=20261130-v1&roundedCoverage=20261207-v1&shortExtension=20261214-v1&coverOverride=20261214-v1&coverWorkDate=20261214-v1&coverCredit=20261214-v1&crossDateReceipt=20261214-v1&legacyReceipt=20261214-v2&manualSelection=20261214-v1&manualRelation=20261214-v2&compactDialog=20261215-v1&actualPunchCover=20261215-v1&coverIntegrity=20261215-v1&formalActualEdit=20261215-v1&plainMessages=20261215-v1&dialogFont=20261215-v1"></script>
+<script src="../assets/port79-overtime-report.js?v=20261119-overtime-safe-queue-date-names-v2&punchTime=20261126-v1&deletedLeave=20261126-v1&ruleAudit=v164&manualDateRange=20261130-v2&manualPreplanShift=20261130-v1&manualFormalDate=20261130-v1&roundedCoverage=20261207-v1&shortExtension=20261214-v1&coverOverride=20261214-v1&coverWorkDate=20261214-v1&coverCredit=20261214-v1&crossDateReceipt=20261214-v1&legacyReceipt=20261214-v2&manualSelection=20261214-v1&manualRelation=20261214-v2&compactDialog=20261215-v1&actualPunchCover=20261215-v1&coverIntegrity=20261215-v1&formalActualEdit=20261215-v1&plainMessages=20261215-v1&dialogFont=20261215-v1&directEdit=20261216-v1"></script>
 <script>
 function p79DirectAttendanceTimestamp(record){
  const raw=String(record?.timeStr||'').trim();

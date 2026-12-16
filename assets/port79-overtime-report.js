@@ -2054,15 +2054,18 @@
    category:rule?.[0]||'',code:rule?.[1]||'',preferredType:String(type||''),note:String(note||'')};
  }
  async function openReport(prefill={}){
-  const loading=showReportLoading();
+  const editingOriginal=Boolean(prefill.lockOriginal&&prefill.savedReport&&prefill.reportId);
+  const title=prefill.editPlannedOnly===true?'修改加班預排':editingOriginal?'修改加班申報':prefill.manualPlan===true?'新增預排（未正式申報）':'申報加班';
+  const loading=dialog(title,'<p id="p79OtStatus">正在核對權限及加班選項…</p>');
+  loading.onclose=()=>loading.remove();
   try{
    if((!global.p79OvertimeContext?.canReport?.()||!global.p79OvertimeContext?.employees?.().length)&&global.p79OvertimeContext?.refreshAccess)await global.p79OvertimeContext.refreshAccess();
-   if(loading.isConnected===false)return;
-   if(!global.p79OvertimeContext?.canReport?.()){loading.remove?.();return alert('沒有申報加班權限');}
-  }catch(error){loading.querySelector('#p79OtStatus').textContent='人員載入失敗：'+error.message;return;}
-  const editingOriginal=Boolean(prefill.lockOriginal&&prefill.savedReport&&prefill.reportId);
+   if(loading.isConnected===false||!loading.open)return;
+   if(!global.p79OvertimeContext?.canReport?.()){loading.querySelector('#p79OtStatus').textContent='❌ 沒有申報加班權限';return loading;}
+  }catch(error){if(loading.isConnected&&loading.open)loading.querySelector('#p79OtStatus').textContent='❌ 人員載入失敗：'+error.message;return loading;}
   const manualOption='__p79_manual_filing__',canChooseManual=canChooseManualOvertime(prefill,editingOriginal),manualSelection=prefill.manualSelection===true&&!editingOriginal;
-  const el=dialog(prefill.editPlannedOnly===true?'修改加班預排':editingOriginal?'修改加班申報':prefill.manualPlan===true?'新增預排（未正式申報）':'申報加班','<p id="p79OtStatus">正在讀取加班換算表…</p>');
+  const el=loading;
+  el.querySelector('#p79OtStatus').textContent='正在讀取加班換算表…';
   try{
    // Leave-handoff snapshots can lack authoritative archive flags. Reuse
    // only a recent getOvertimeConfig read; the final save rereads current data.
@@ -2073,7 +2076,11 @@
     preverified.token===credentials.token&&preverified.url===credentials.url&&
     preverified.config&&typeof preverified.config==='object'&&Array.isArray(preverified.rows));
    const latestRules=verifiedFresh?
-    {config:preverified.config,rows:validate(preverified.rows)}:await loadRules();
+    {config:preverified.config,rows:validate(preverified.rows)}:await loadRules((attempt,total,seconds)=>{
+     if(el.isConnected&&el.open)el.querySelector('#p79OtStatus').textContent='雲端忙碌，正在重試加班選項 '+attempt+'/'+total+'（'+seconds+' 秒）…';
+    },editingOriginal?{maxAttempts:2}:{});
+   if(!el.isConnected||!el.open)return;
+   if(auth().token!==credentials.token||auth().url!==credentials.url)throw Error('登入或雲端來源已變更，請重新開啟。');
    syncCloudOvertimeConfig(latestRules.config);
    const extra=[],window=prefill.attendance&&declarationWindow(prefill.attendance.start,prefill.attendance.end,prefill.date,prefill.roster);
    if(window&&window.minutes>0){const hour=new Date(window.start+8*3600000).getUTCHours();extra.push([hour||24,window.minutes/60]);}
@@ -2705,6 +2712,12 @@
      '</div>');
    }
    if(editingOriginal){
+    const evidence=prefill.originalReportEvidence;
+    if(evidence){
+     const time=ms=>Number.isFinite(ms)?new Intl.DateTimeFormat('zh-TW',{timeZone:'Asia/Taipei',month:'2-digit',day:'2-digit',hour:'2-digit',minute:'2-digit',hour12:false}).format(new Date(ms)):'未確認';
+     const originalText=['原申報 '+String(evidence.code||prefill.originalReportCode||''),evidence.declaredHours!=null?'申報 '+evidence.declaredHours+' 小時':'',evidence.convertedHours!=null&&evidence.convertedHours!==''?'換算 '+evidence.convertedHours+' 小時':'','實際打卡 '+time(prefill.attendance?.start)+' ～ '+time(prefill.attendance?.end)].filter(Boolean).join('｜');
+     el.querySelector('#p79OtPreview').insertAdjacentHTML('afterend','<p style="font-size:13px;color:#334155">'+esc(originalText)+'</p>');
+    }
     // A saved report can change its hours/note, but not its original employee or date.
     dateInput.readOnly=true;
     empSelect.disabled=true;
@@ -2849,7 +2862,7 @@
    // A temporarily blocked worker should not prevent filing for everyone else.
    // This only rearranges the pending handoff queue; NO overtime is saved,
    // approved, or marked completed by the skip action.
-   if(prefill.editPlannedOnly!==true&&prefill.leaveHandoffId&&typeof global.p79OvertimeContext?.deferReport==='function'&&
+   if(!editingOriginal&&prefill.editPlannedOnly!==true&&prefill.leaveHandoffId&&typeof global.p79OvertimeContext?.deferReport==='function'&&
       typeof global.p79OpenLeaveOvertimeHandoff==='function'){
     const saveButton=el.querySelector('#p79OtStage');
     saveButton.insertAdjacentHTML('afterend',
@@ -3139,7 +3152,7 @@
        // asynchronous cloud reconciliation. Otherwise it can race the queue
        // mutation and re-open the first worker instead of the second.
        let progress=null;
-       if(!deletedLeaveIndependent&&prefill.leaveHandoffId&&prefill.editPlannedOnly!==true&&draft.adjustedIndependentReview!==true){
+       if(!deletedLeaveIndependent&&prefill.leaveHandoffId&&prefill.editPlannedOnly!==true&&(!editingOriginal||prefill.plannedReview===true)&&draft.adjustedIndependentReview!==true){
         try{progress=advanceLeaveHandoff(draft,prefill);}
         catch(error){console.warn('加班已儲存，但代班佇列更新失敗；保留待核對清單',error);}
        }
@@ -3159,7 +3172,13 @@
     }catch(e){el.querySelector('#p79OtStatus').textContent='❌ '+overtimeDialogErrorText(e.message,prefill,selectedRow())}
     finally{submissionBusy=false;if(!completed)stageButton.disabled=false;}
    };
-  }catch(e){el.querySelector('#p79OtStatus').textContent='❌ '+e.message}
+  }catch(e){
+   if(el.isConnected&&el.open){
+    const stage=el.querySelector('#p79OtStage');if(stage)stage.disabled=true;
+    el.querySelector('#p79OtStatus').textContent='❌ '+String(e.message||e);
+   }
+  }
+  return el.isConnected&&el.open?el:null;
  }
  global.P79Overtime={actualPunchExtensionRule,formalActualCoverEditRequest,overtimeFilingRelation,manualOvertimeRuleIndex,canChooseManualOvertime,manualOvertimePrefill,findConfirmedCrossDateReport,matchesActualLeaveCover,selectedLeaveWorkDate,directManualFiling,runQueuedReview,checkQueuedReview,chosenMatchesLeaveSplit,independentShiftOvertimeIssue,RECOVERY_STORAGE,overtimeRecoverySnapshot,rememberOvertimeOptions,recoverableOvertimeOptions,ruleGuide,prepareSaveValidation,takeSaveContext,ROLE_DEFAULTS_CONFIG,ARCHIVED_CONFIG,HIDDEN_MANAGER_RULES,reportPeriodDiagnostic,managerVisibleRules,normalizeRoleTypeDefaults,preferredOvertimeTypeForRole,DELETED_CONFIG,canonicalType,deletedBuiltins,activeReportRows,activeReportRules,activeSupportPeriods,officialOvertimeTypeHint,matchingReportPeriod,resolvedRule,verifySavedReport,specialRows,ensureSpecialRule,suggestRule,activeSavedOvertimeReport,formalSavedOvertimeReport,specialPartReportState,specialPriorityPart,specialRegularExtensions,specialSplit,specialExtensionKind,isElectionRule,electionWorkParts,electionRuleIssue,matchElectionRule,plannedElectionReview,mixedRestExtensionPreview,declarationEnd,declarationWindow,canonicalReportPunchEpoch,reportAttendancePairs,reportAttendanceIssueDetail,ruleAttendanceIssue,manualPlannedReviewCovers,manualAdjustedPeriodOverlaps,advanceLeaveHandoff,KEY,CONFIG,defaults,validate,excelRows,parseExcelRows,report,interval,overtimeMinutes,inferRule,matchReport,reportRules,showReportLoading,loadRules,resolveLeaveCoverReport,normalizeLeaveCoverHandoffEntry,matchesReportType,displayPeriodCode,filterReportEmployees,reportEmployeeRole,prefillReportRole,reportPair,approvedLeaveDateChoices,deletedLeaveExtensionEligible,validateLeaveLinkedOvertimeDate,typeOptions,ruleType,openRules,openReport,time};
 })(typeof window==='undefined'?globalThis:window);

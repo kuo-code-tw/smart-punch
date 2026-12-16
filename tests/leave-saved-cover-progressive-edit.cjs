@@ -21,7 +21,7 @@ async function parallelResolver(){
  const error=await ctx.p79ReadScopedLeaveOvertime('L',entry,async d=>{if(d===date)throw Error('timeout');return makeContext('A',d);},true);
  assert.equal(error.state,'unverified');assert.equal(error.other,undefined);
 }
-function fixture(){
+function fixture(mode="success"){
  let dialog,editor,activeReads=0,maxReads=0,monthCalls=0,leaveCalls=0,posted=0;
  const waits=[],editCalls=[],completions=[],nodes={};
  const fresh={ok:true,leaveRecords:[{id:'L',empId:'P',status:'已核准',startDate:date,endDate:date}],leaveCoverAssignments:[{leaveId:'L',startDate:date,endDate:date,workerIds:['A','B','C'],mode:'two'}]};
@@ -38,8 +38,8 @@ function fixture(){
  const ctx=vm.createContext({Date,Map,Set,console,document,leaveAccess:'manage',p79LeaveListAudit:null,GAS_URL:'https://example.test/gas',leaveRequestToken:()=> 'TOKEN',p79CanReportOvertime:()=>true,esc:v=>v,normalizeLeaveFilterDate:v=>v,
   p79BuildLeaveCoverWorkdayEntries:async()=>['A','B','C'].map(empId=>({empId,name:empId,date,coverDate:date,forEmpId:'P'})),p79LeaveSavedOvertimePeriod:r=>({label:r.code}),
   p79LeaveCoverage:()=>({complete:true,units:[{}, {}, {}],signature:'s'}),p79LeaveOvertimeVerified:new Map(),p79ApplyCompletion:(...a)=>completions.push(a),leaveRecords:fresh.leaveRecords,
-  p79ActivateLeaveHandoff:()=>{posted++;},p79OpenLeaveOvertimeHandoff:async()=>{},confirm:()=>true,
-  P79Overtime:{openReport:async p=>{editCalls.push(p);editor={open:true,querySelector:()=>({textContent:''})};}},
+  p79ActivateLeaveHandoff:()=>{posted++;},p79OpenLeaveOvertimeHandoff:async()=>{},confirm:()=>{throw Error("native confirm must never be called during opening");},
+  P79Overtime:{openReport:async p=>{editCalls.push(p);if(mode==='reject')throw Error('network test');if(mode==='closed')return null;editor={open:true,querySelector:()=>({textContent:mode==='error'?'❌ 雲端讀取失敗':''}),focus(){}};return editor;}},
   jsonFetch:async(url,options)=>{
    assert(!options.method||options.method==='GET','opening and checking remain read-only');
    const q=new URL(url).searchParams,action=q.get('action');
@@ -72,9 +72,17 @@ function fixture(){
  assert(f.waits.length>0,'other employee is still loading');assert.equal(f.counts().monthCalls,1,'one monthly request');
  assert(f.counts().maxReads<=3,'cloud lane bounded');
  await edit.onclick();await ticks();
- assert.equal(f.editCalls.length,1);assert.equal(f.editCalls[0].reportId,'R1');assert.equal(f.dialog.open,false);assert.equal(f.counts().posted,0);
+ assert.equal(f.editCalls.length,1);assert.equal(f.editCalls[0].reportId,'R1');assert.equal(f.editCalls[0].note,report.note,'opening must not change original note');assert.equal(f.dialog.open,false);assert.equal(f.counts().posted,0);
  // Closing an incomplete viewer does not block another open.
  await f.ctx.p79ReportSavedLeaveCover('L');await ticks();assert.equal(f.dialog.open,true);f.dialog.close();
  while(f.waits.length){f.waits.shift()();await ticks();}
+ for(const [mode,pattern] of [['reject',/network test/],['closed',/原報單保留/],['error',/雲端讀取失敗/]]){
+  const x=fixture(mode);await x.ctx.p79ReportSavedLeaveCover('L');await ticks();
+  const cell=x.nodes['[data-rows]'].cells[0],button=cell.children.find(n=>n.dataset.coverEdit);
+  await button.onclick();await ticks();
+  assert.match(cell.children.at(-1).textContent,pattern);
+  assert.equal(x.dialog.open,true);assert.equal(button.disabled,false);assert.equal(x.counts().posted,0);
+  x.dialog.close();while(x.waits.length){x.waits.shift()();await ticks();}
+ }
  console.log('PASS bounded parallel dates, per-row edit while another row is pending, shared months, original ID, close/reopen and no writes');
 })().catch(error=>{console.error(error);process.exitCode=1;});
