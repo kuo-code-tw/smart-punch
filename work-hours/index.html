@@ -17747,9 +17747,7 @@ window.p79AttendanceRoleOrderDefault=['領班','AQC','ARMG','F/L','指揮手'];
         }
 
         async function exportAttendanceStatsExcel() {
-          await window.p79EnsureXlsx();
             if (!canOpenAdminTab('stats') || !requireAdminAction('attendanceExport', '匯出出勤天數統計')) return;
-            if (!ensureExcelLibrary()) return;
             initAttendanceStatsFilters();
 
             const monthValue = document.getElementById('attendanceStatsMonth')?.value || getCurrentYearMonthValue();
@@ -17772,6 +17770,16 @@ window.p79AttendanceRoleOrderDefault=['領班','AQC','ARMG','F/L','指揮手'];
                 document.getElementById('attendanceStatsJobTitle')?.value || 'ALL'
             );
             if (selectedJob === null) return;
+
+            // 先完成職稱選擇，再載入 Excel，避免載入延遲阻止選擇視窗出現。
+            try {
+                if (typeof window.p79EnsureXlsx === 'function') await window.p79EnsureXlsx();
+                if (!ensureExcelLibrary()) return;
+            } catch (error) {
+                console.error('[出勤統計匯出] Excel 載入失敗：', error);
+                showToast('Excel 元件載入失敗，請重新整理頁面後再試', 'error');
+                return;
+            }
 
             let visibleEmployees = sortEmployeesById(eligibleEmployees.filter(emp =>
                 (selectedJob === 'ALL' || String(emp.jobTitle || emp.deptDetail || '未設定') === selectedJob) &&
