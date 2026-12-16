@@ -10440,8 +10440,7 @@ async function loadAttendanceCoreSyncData(showMessage = false) {
             const currentJobTitle = jobTitleSelect.value || 'ALL';
             const currentEmp = empSelect.value || 'ALL';
             const departmentRows = getVisibleLeaveFilterRows().filter(row => dept === 'ALL' || row.dept === dept);
-            const rosterJobs=typeof getAdminVisibleEmployees==='function'?getAdminVisibleEmployees().filter(e=>dept==='ALL'||String(e.dept||'一般')===dept).map(e=>String(e.jobTitle||e.deptDetail||'').trim()):[];
-            const rawJobs=[...new Set([...departmentRows.map(row=>row.jobTitle),...rosterJobs].filter(Boolean))].sort((a,b)=>a.localeCompare(b,'zh-Hant'));
+            const rawJobs=[...new Set(departmentRows.map(row=>row.jobTitle).filter(Boolean))].sort((a,b)=>a.localeCompare(b,'zh-Hant'));
             const jobTitles=typeof window!=='undefined'&&window.p79OrgScope?.jobTitleChoices?window.p79OrgScope.jobTitleChoices(rawJobs,dept==='ALL'):rawJobs;
             jobTitleSelect.innerHTML = '<option value="ALL">全部職稱</option>' + jobTitles.map(value => `<option value="${escapeHtml(value)}">${escapeHtml(value)}</option>`).join('');
             jobTitleSelect.value = jobTitles.includes(currentJobTitle) ? currentJobTitle : 'ALL';
@@ -10937,8 +10936,7 @@ async function loadAttendanceCoreSyncData(showMessage = false) {
             const currentJobTitle = jobTitleSelect.value || 'ALL';
             const currentName = nameSelect.value || 'ALL';
             let filteredRows = getAttendanceRecordFilterRows().filter(row => deptFilter === 'ALL' || String(row.dept || '一般') === deptFilter);
-            const rosterJobs=typeof getAdminVisibleEmployees==='function'?getAdminVisibleEmployees().filter(e=>deptFilter==='ALL'||String(e.dept||'一般')===deptFilter).map(e=>String(e.jobTitle||e.deptDetail||'').trim()):[];
-            const rawJobs=[...new Set([...filteredRows.map(row=>String(row.jobTitle||'')),...rosterJobs].filter(Boolean))].sort((a,b)=>a.localeCompare(b,'zh-Hant',{numeric:true}));
+            const rawJobs=[...new Set(filteredRows.map(row=>String(row.jobTitle||'')).filter(Boolean))].sort((a,b)=>a.localeCompare(b,'zh-Hant',{numeric:true}));
             const jobTitles=typeof window!=='undefined'&&window.p79OrgScope?.jobTitleChoices?window.p79OrgScope.jobTitleChoices(rawJobs,deptFilter==='ALL'):rawJobs;
             jobTitleSelect.innerHTML = '<option value="ALL">全部職稱</option>' + jobTitles.map(v => `<option value="${escapeHtml(v)}">${escapeHtml(v)}</option>`).join('');
             jobTitleSelect.value = jobTitles.includes(currentJobTitle) ? currentJobTitle : 'ALL';
@@ -15435,7 +15433,6 @@ async function p79ExportOvertimeComparison(printMode){
             let scopedRows = monthEl.value === 'ALL' ? rows : rows.filter(row => p79WorkOvertimeLedgerMonth(row) === monthEl.value);
             replaceOvertimeOptions(deptEl, '全部單位', scopedRows.map(row => p79OvertimeUnitForRow(row)).filter(Boolean).sort((a, b) => a.localeCompare(b, 'zh-Hant')));
             if (deptEl.value !== 'ALL') scopedRows = scopedRows.filter(row => p79OvertimeUnitForRow(row) === deptEl.value);
-            const rosterJobs=(typeof p79WorkhoursEligibleEmployees==='function'?p79WorkhoursEligibleEmployees():[]).filter(e=>deptEl.value==='ALL'||p79OvertimeUnitOfPerson(e)===deptEl.value).map(e=>String(e.jobTitle||e.deptDetail||'').trim()).filter(Boolean);
             replaceOvertimeOptions(jobEl, '全部職稱', [...new Set(scopedRows.map(row=>row.jobTitle).filter(Boolean))].sort((a,b)=>a.localeCompare(b,'zh-Hant')));
             if (jobEl.value !== 'ALL') scopedRows = scopedRows.filter(row => row.jobTitle === jobEl.value);
             const nameMap = new Map();
