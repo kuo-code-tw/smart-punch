@@ -7955,13 +7955,12 @@ async function p79SaveScheduleOvertimeDraft(draft){
           const visiblePhysicalOvertime=physical.overtime.filter(o=>!o.creditOnly||o.credit===dayStr);
           const physicalVisible=!selected.creditOnlyDisplay&&(visiblePhysicalOvertime.length>0||physical.punches.length>0||physical.leaves.length>0);
           const physicalHtml=physicalVisible?`<div class="mt-0.5 space-y-0.5 leading-tight text-[10px] text-left" data-p79-calendar-attendance>
-            ${physical.normal?`<div class="text-emerald-800" title="原排正常班；實際出勤以打卡配對為準">${scheduleEscapeHtml(physical.normal)}</div>`:''}
             ${physical.leaves.map(l=>`<div class="text-purple-800 font-bold" title="${scheduleEscapeHtml(l.type+'｜請假歸屬 '+l.credit+(l.conflict?'｜出勤重疊待核':''))}">${scheduleEscapeHtml(l.label)}<div class="text-[9px] font-normal">${scheduleEscapeHtml(l.type+(l.credit!==dayStr?'｜歸屬 '+l.credit.slice(5):'')+(l.conflict?'｜出勤重疊待核':''))}</div></div>`).join('')}
             ${physical.punches.map(p=>`<div class="text-slate-700" title="正式配對打卡，實際時間非計薪時數">打卡 ${scheduleEscapeHtml(p)}</div>`).join('')}
             ${visiblePhysicalOvertime.map(o=>`<div class="text-orange-800 font-bold" title="${scheduleEscapeHtml(o.status+'｜加班歸屬 '+o.credit+(o.verified?'｜有配對打卡重疊':o.ready?'｜打卡時段待核':'｜考勤同步中'))}">${scheduleEscapeHtml(o.label)}<div class="text-[9px] font-normal">${scheduleEscapeHtml(o.status+(o.credit!==dayStr?'｜歸屬 '+o.credit.slice(5):'')+(o.verified?'':o.ready?'｜打卡待核':'｜考勤同步中'))}</div></div>`).join('')}
           </div>`:'';
           const cellTitle=[p79ShortScheduleDayTitle(selected,{pairedDetails,pendingDetails,subRec,coverHours}),
-            ...(selected.creditOnlyDisplay?[physical.normal,...physical.punches.map(p=>'實際打卡 '+p)]:[]),
+            ...(selected.creditOnlyDisplay?[...physical.punches.map(p=>'實際打卡 '+p)]:[]),
             ...physical.overtime.filter(o=>o.creditOnly&&o.credit!==dayStr).map(o=>o.label+'｜加班歸屬 '+o.credit+'｜'+o.status),
             ...physical.leaves.map(l=>l.label+'｜'+l.type+'｜歸屬 '+l.credit+(l.conflict?'｜出勤重疊待核':'')),
             specialLate?'特殊日遲到｜預定 '+specialStart:'',pendingSpecialText?'待申報 '+pendingSpecialText:''].filter(Boolean).join('\n');
@@ -10291,7 +10290,6 @@ async function p79SaveScheduleOvertimeDraft(draft){
           if(selected.mixedRestPreview){const m=selected.mixedRestPreview;notes.push('混合加班出勤：'+m.attendanceCode+'｜'+m.restCode+' 8h＋'+m.code+' 4h｜建議12h，分段待核，非正式申報');}
           if(selected.eligible){
             const physical=p79SchedulePhysicalDayDetails(displayEmp.id,dayStr,selected.rosterShift,displayContext.attendanceEvidence,physicalSource);
-            if(physical.normal&&(physical.punches.length||physical.overtime.length||physical.leaves.length))notes.push(physical.normal);
             for(const l of physical.leaves)notes.push(l.label+'｜'+l.type+'｜歸屬 '+l.credit+(l.conflict?'｜出勤重疊待核':''));
             for(const p of physical.punches)notes.push('實際打卡 '+p);
             if(showOvertime)for(const o of physical.overtime)notes.push(o.label+'｜'+o.status+'｜加班歸屬 '+o.credit+(o.verified?'｜有配對打卡重疊':o.ready?'｜打卡待核':'｜考勤同步中'));
