@@ -903,11 +903,11 @@ function populateFilters(){
     el.innerHTML=`<option value="">全部${label}</option>`+uniqSorted(vals).map(v=>`<option value="${esc(v)}">${esc(v)}</option>`).join('');
     if([...el.options].some(o=>o.value===cur))el.value=cur;
   };
-  fill('fHQ','總公司',[...mergedOrgValues('headquarters'),...employees.map(e=>p79HrOrgValue(e,'headquarters'))]);
-  fill('fDivision','事業部',[...mergedOrgValues('divisions'),...employees.map(e=>p79HrOrgValue(e,'divisions'))]);
-  fill('fOffice','事業處',[...mergedOrgValues('offices'),...employees.map(e=>p79HrOrgValue(e,'offices'))]);
-  fill('fUnit','單位',[...mergedOrgValues('sections'),...mergedOrgValues('sections'),...employees.map(e=>p79HrOrgValue(e,'sections'))]);
-  fill('fJob','職稱',[...mergedOrgValues('jobTitles'),...employees.map(e=>p79HrOrgValue(e,'jobTitles')).filter(v=>!p79IsJobTitleHidden(v))]);
+  fill('fHQ','總公司',employees.map(e=>p79HrOrgValue(e,'headquarters')));
+  fill('fDivision','事業部',employees.map(e=>p79HrOrgValue(e,'divisions')));
+  fill('fOffice','事業處',employees.map(e=>p79HrOrgValue(e,'offices')));
+  fill('fUnit','單位',employees.map(e=>p79HrOrgValue(e,'sections')));
+  fill('fJob','職稱',employees.map(e=>p79HrOrgValue(e,'jobTitles')).filter(v=>!p79IsJobTitleHidden(v)));
   const dl=(id,vals)=>{const el=$(id);if(el)el.innerHTML=uniqSorted(vals).map(v=>`<option value="${esc(v)}"></option>`).join('')};
   dl('unitOptions',mergedOrgValues('sections'));
   dl('jobTitleOptions',mergedOrgValues('jobTitles'));
