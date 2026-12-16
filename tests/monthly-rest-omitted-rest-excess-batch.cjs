@@ -62,6 +62,29 @@ assert.equal(api.monthlyQuotaRequiresCheck({...draft,id:'p',rule:{category:'例'
 assert.equal(api.monthlyQuotaRequiresCheck({...draft,id:'p'},roster.__meta[future]),true);
 assert.equal(api.monthlyQuotaRequiresCheck({...draft,rule:{category:'國',code:'選08-16'}},{}),false);
 assert.equal(api.monthlyQuotaRequiresCheck({...draft,leaveHandoffId:'L1'},{}),false);
+// Actual work on an officially designated rest day is not a new quota reservation.
+const actual=dates[10],start=Date.parse(actual+'T08:00:00+08:00'),end=start+8*3600000;
+const ruleForActual=cat=>[cat,cat+'08-16',8,'','','','08:00','16:00','',''];
+const proof={empId:'E',date:actual,start,end,workedMinutes:480};
+snapshot.pairs=[proof];snapshot.leaveDates=[];
+g.P79RestAttendance.state=(snap,employee,date)=>date===actual?'worked':date===future?'open':'rest';
+g.P79Overtime={ruleAttendanceIssue:(a,b,d,r)=>a===start&&b===end&&d===actual&&r[6]==='08:00'?'':'不符時段'};
+roster[dates[5]]='例';p.category='休';p.code='休08-16';
+for(const cat of ['例','休','國']){
+ roster[actual]=cat;
+ if(cat==='國')g.p79RestQuota=()=>({days:30,slots:[...Array(5).fill({category:'例',sourceDate:dates[0]}),...Array(4).fill({category:'休',sourceDate:dates[1]}),{category:'國',sourceDate:actual}]});
+ const rule=ruleForActual(cat);
+ assert.equal(balance().quotaAudit.quotaBlocked,true);
+ assert.equal(api.monthlyQuotaWriteIssue(snapshot,emp,month,cat,actual,'new',rule),'',cat+' completed attendance stays reportable');
+ assert.match(api.monthlyQuotaWriteIssue(snapshot,emp,month,cat,actual,'new'),/超額/,'preplan remains capped');
+ snapshot.pairs=[proof,proof];assert.match(api.monthlyQuotaWriteIssue(snapshot,emp,month,cat,actual,'new',rule),/超額/);snapshot.pairs=[proof];
+ proof.workedMinutes=420;assert.match(api.monthlyQuotaWriteIssue(snapshot,emp,month,cat,actual,'new',rule),/超額/);proof.workedMinutes=480;
+ roster.__meta[actual]={overtimeReport:{id:'old',category:cat}};assert.match(api.monthlyQuotaWriteIssue(snapshot,emp,month,cat,actual,'new',rule),/已有申報/);
+ roster.__meta[actual].overtimeReport.planned=true;assert.equal(api.monthlyQuotaWriteIssue(snapshot,emp,month,cat,actual,'old',rule),'','same original reservation can finalize');
+ delete roster.__meta[actual];snapshot.leaveDates=['E|'+actual];assert.match(api.monthlyQuotaWriteIssue(snapshot,emp,month,cat,actual,'new',rule),/超額/);snapshot.leaveDates=[];
+ roster[actual]='早';assert.match(api.monthlyQuotaWriteIssue(snapshot,emp,month,cat,actual,'new',rule),/超額/,'working-day designation is not manufactured');
+}
+snapshot.attendanceEvidence.complete=false;assert.match(api.monthlyQuotaWriteIssue(snapshot,emp,month,'休',actual,'new',ruleForActual('休')),/未確認/);
 snapshot.attendanceEvidence.complete=false;
 assert.equal(balance().quotaAudit.missingRest.length,0);
 console.log('PASS genuine off-day recovery, quota cap, safe future-only review, approved/formal protection, incomplete evidence');

@@ -470,7 +470,7 @@ function balance(emp,roster,month,snapshot=null,employmentStart=null){
     !verifiedOrdinaryOff.has(d)&&!exemptReportDates.has(d)));
  if(absenceReviewPending)conflicts.push({date:'',reason:'有原排工作日的無卡狀態尚未完成正式核對，暫停新增未休假加班'});
  const quotaAudit={evidenceReady,totalQuota,totalOccupied,totalExcess,categoryExcess,quotaBlocked,absenceReviewPending,missingRest,excessPlanIds:[],manualCorrectionPlanIds:[],excessPlanBlockReasons:{}};
- if(quotaBlocked&&!totalExcess)conflicts.push({date:'',reason:'單一假別已超額，暫停全部新增未休假加班，先核對既有假別及預排'});
+ if(quotaBlocked&&!totalExcess)conflicts.push({date:'',reason:'單一假別已超額，暫停新增未休假預排；正式出勤申報須核對原假別及完整出勤'});
  if(quotaBlocked){
   if(totalExcess)conflicts.push({date:'',reason:'整月已休、預排休與既有申報合計超出額度 '+totalExcess+' 天；不得再補位，既有申報集中待核'});
   // Only unstarted monthly plans, with no approval or links and
@@ -1149,15 +1149,37 @@ function monthlyQuotaRequiresCheck(draft,meta={},snapshot=null){
  if(existing?.planned===true&&draft.plannedReview===true)return true;
  return !(existing?.id&&String(existing.id)===String(draft.id)&&existing.category===rule.category&&monthlyRestReportApplies(existing,meta));
 }
-function monthlyQuotaWriteIssue(snapshot,emp,month,category,date,reportId){
+// A monthly accounting discrepancy is not evidence that a completed shift did
+// not happen. Allow ONLY actual, verified ordinary rest-day filings; future
+// reservations and inferred rest allocations remain governed by the quota.
+function verifiedActualRestFiling(snapshot,emp,roster,b,month,category,date,reportId,formalRule){
+ if(!formalRule||!cats.includes(category)||!date.startsWith(month+'-')||date>today()||!b.dates.includes(date)||!fullDayRule(formalRule))return false;
+ const rule=Array.isArray(formalRule)?formalRule:[formalRule.category,formalRule.code,formalRule.declaredHours,formalRule.convertedHours??'',formalRule.normalStart||'',formalRule.normalEnd||'',formalRule.overtimeStart,formalRule.overtimeEnd,formalRule.position,formalRule.typeName];
+ if(rule[0]!==category||/^[選颱]/.test(String(rule[1]||''))||monthlyRestElectionPeriod(date,rule,roster)||(b.typhoonDates||[]).includes(date))return false;
+ const m=roster.__meta?.[date]||{},existing=m.overtimeReport;
+ if(m.overtimeExcluded||m.forEmpId||m.coverAssignmentId||hasActiveExtraReport(m)||(m.overtime&&!existing)||
+    (snapshot.leaveDates||[]).includes(id(emp.empId)+'|'+date)||g.P79RestAttendance?.isLeaveDay(snapshot,emp.empId,date,roster))return false;
+ const reserved=existing?.planned===true&&String(existing.id)===String(reportId)&&existing.category===category&&
+    confirmedReport(m,existing)&&!existing.leaveId&&!existing.forEmpId&&!/取消|撤銷|作廢/.test(String(existing.status||''));
+ if(existing&&!reserved)return false;
+ if(!reserved&&automaticRestCategory(roster,date,month)!==category)return false;
+ if(!reserved&&originalRestDesignation(roster,date)!==category&&!documentedFutureRestCategory(roster,date,month,category)&&
+    !(category==='例'&&m.restCategory==='例'&&(m.restCategoryLocked===true||m.restAllocationLocked===true||m.restQuotaOvertime===true)))return false;
+ const pairs=(snapshot.pairs||[]).filter(p=>id(p.empId)===id(emp.empId)&&p.date===date);
+ if(pairs.length!==1||!fullDayEvidence(snapshot,emp.empId,date,pairs[0])||typeof g.P79Overtime?.ruleAttendanceIssue!=='function')return false;
+ const pair=pairs[0];
+ return !g.P79Overtime.ruleAttendanceIssue(pair.start,pair.end,date,rule,roster);
+}
+function monthlyQuotaWriteIssue(snapshot,emp,month,category,date,reportId,formalRule=null){
  if(snapshot?.provisional===true||snapshot?.readOnlyDueAttendance===true||snapshot?.attendanceEvidence?.complete!==true||snapshot.attendanceEvidence.month!==month||!snapshot?.saveContext?.ready||snapshot.saveContext.cloud?.revision==null)return '最新正式班表、完整考勤或雲端版本未確認';
  const roster=snapshot.schedules?.find(x=>id(x.empId)===id(emp?.empId))?.schedule;
  if(!emp||!roster)return '缺少人員正式班表';
  const existing=roster.__meta?.[date]?.overtimeReport;
  if(existing?.id&&String(existing.id)!==String(reportId))return '當日已有申報或預排';
  let b;try{b=balance(emp,roster,month,snapshot);}catch(e){return String(e.message||e);}
- if(b.quotaAudit?.absenceReviewPending)return '原排工作日無卡狀態尚未完成正式核對，不再新增';
- if(b.quotaAudit?.quotaBlocked)return '已有例／休／國超額，停止新增，請先核對既有申報及預排';
+ if(verifiedActualRestFiling(snapshot,emp,roster,b,month,category,date,reportId,formalRule))return '';
+ if(b.quotaAudit?.absenceReviewPending)return '原排工作日無卡狀態尚未完成正式核對，不再新增預排；正式申報須核對原假別及完整實際出勤';
+ if(b.quotaAudit?.quotaBlocked)return '已有例／休／國超額，停止新增預排；正式申報須核對原假別及完整實際出勤';
  // A valid reservation consumes its own slot; do not require a second slot.
  if(existing?.planned===true&&String(existing.id)===String(reportId)&&existing.category===category){
   if(b.ledger.some(x=>x.date===date&&x.reportId===existing.id&&x.kind==='reportedPendingAttendance'))return '';
@@ -1185,7 +1207,7 @@ function manualRestFormalIssue(snapshot,emp,month,date,rule,asOf=today()){
  if(issue)return String(issue);
  const b=balance(emp,roster,month,snapshot);
  if((b.typhoonDates||[]).includes(date))return '颱風日須依特殊加班流程核對';
- return monthlyQuotaWriteIssue(snapshot,emp,month,rule[0],date,'');
+ return monthlyQuotaWriteIssue(snapshot,emp,month,rule[0],date,'',rule);
 }
 function manualRestPlanIssue(snapshot,emp,month,date,rule,asOf=today(),cutoff=''){
  if(monthlyRestElectionPeriod(date,rule))return '實際時段涉及選舉日，請使用特殊加班申報，不得建立每月未休假加班預排';
@@ -2529,7 +2551,7 @@ async function open(settings={}){
     const latestRule=ruleFor(r.date,roster,attendance[0],r.category,rules);
     if(!latestRule||JSON.stringify(latestRule)!==JSON.stringify(r.rule))throw Error(r.name+' '+r.date+' 的出勤與選擇的加班時段規則不一致，請重新讀取');
     if(!balance(loadedPeople.find(e=>id(e.empId)===id(r.empId)),roster,loadedMonth,fresh).dates.includes(r.date))throw Error(r.name+' 日期早於報到日，請重新選擇');
-    const key=id(r.empId)+'|'+r.category,n=(usage.get(key)||0)+1;usage.set(key,n);if(n>(available.get(id(r.empId))?.[r.category]||0))throw Error(r.name+'「'+r.category+'」勾選超過目前未休額度，請減少勾選或重新讀取');
+    const key=id(r.empId)+'|'+r.category,n=(usage.get(key)||0)+1;usage.set(key,n);if(n>(available.get(id(r.empId))?.[r.category]||0)&&!verifiedActualRestFiling(fresh,loadedPeople.find(e=>id(e.empId)===id(r.empId)),roster,balance(loadedPeople.find(e=>id(e.empId)===id(r.empId)),roster,loadedMonth,fresh),loadedMonth,r.category,r.date,r.id,r.rule))throw Error(r.name+'「'+r.category+'」勾選超過目前未休額度，且尚未核對原假別及完整出勤');
    }
    paint();controls(true);
    const ctx=g.p79OvertimeContext,token=fresh.saveContext?.token,url=ctx?.gasUrl?.();
@@ -2543,7 +2565,7 @@ async function open(settings={}){
      channel.shared.quota=current;
     }
     const emp=loadedPeople.find(e=>id(e.empId)===id(r.empId));
-    const quotaIssue=monthlyQuotaWriteIssue(current,emp,loadedMonth,r.category,r.date,r.id);if(quotaIssue)throw Error(quotaIssue);
+    const quotaIssue=monthlyQuotaWriteIssue(current,emp,loadedMonth,r.category,r.date,r.id,r.rule);if(quotaIssue)throw Error(quotaIssue);
     const scopedBatch={...current.saveContext,monthlyQuotaSnapshot:current};
     const draft={id:r.id,empId:r.empId,date:r.date,rule:g.P79Overtime.report(r.rule),monthlyRestEightHour:true,forEmpId:'',note:backfillContext(loadedMonth).note,preventReplace:false,createdAt:Date.now()};
     const hadUnconfirmedAttempt=!!r.attempted;
