@@ -19237,7 +19237,14 @@ function p79EmployeeDateEligible(emp,date) {
             function renderJobs(){
                 jobsHost.innerHTML=jobs.map(job=>makeCheck('job',job,job,checkedJobs.has(job))).join('');
                 jobsHost.querySelectorAll('input').forEach(input=>input.addEventListener('change',()=>{
-                    input.checked?checkedJobs.add(input.dataset.job):checkedJobs.delete(input.dataset.job);
+                    const job=input.dataset.job;
+                    if(input.checked){
+                        checkedJobs.add(job);
+                        people.filter(emp=>String(emp.jobTitle||emp.deptDetail||'未設定')===job).forEach(emp=>checkedPeople.add(String(emp.empId||'')));
+                    }else{
+                        checkedJobs.delete(job);
+                        people.filter(emp=>String(emp.jobTitle||emp.deptDetail||'未設定')===job).forEach(emp=>checkedPeople.delete(String(emp.empId||'')));
+                    }
                     renderPeople();
                 }));
             }
