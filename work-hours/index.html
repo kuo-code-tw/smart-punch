@@ -17797,8 +17797,15 @@ window.p79AttendanceRoleOrderDefault=['領班','AQC','ARMG','F/L','指揮手'];
             }
             const attendanceDays = buildAttendanceDayMapByShift(visibleEmployees, year, month);
 
-            const dayHeaders = Array.from({ length: 31 }, (_, index) => index + 1);
-            const sheetRows = [['公司', '完整工號', '姓名', '部門', '職稱', ...dayHeaders, '結算天數']];
+            // Excel 第一列明確標示統計年月；每日欄位使用完整日期，避免只看到 1～31 而不知道月份。
+            const monthLabel = `${year}年${String(month).padStart(2, '0')}月`;
+            const dayHeaders = Array.from({ length: daysInMonth }, (_, index) =>
+                `${year}/${String(month).padStart(2, '0')}/${String(index + 1).padStart(2, '0')}`
+            );
+            const sheetRows = [
+                [`出勤天數統計｜${monthLabel}`],
+                ['公司', '完整工號', '姓名', '部門', '職稱', ...dayHeaders, '結算天數']
+            ];
             visibleEmployees.forEach(emp => {
                 const empId = String(emp.empId || '');
                 const company = empId.match(/^([A-Za-z]+)/)?.[1]?.toUpperCase() || '';
@@ -17816,7 +17823,10 @@ window.p79AttendanceRoleOrderDefault=['領班','AQC','ARMG','F/L','指揮手'];
 
             const worksheet = XLSX.utils.aoa_to_sheet(sheetRows);
             worksheet['!cols'] = [8, 16, 14, 16, 14, ...Array.from({ length: 31 }, () => 5), 10].map(wch => ({ wch }));
-            worksheet['!autofilter'] = { ref: `A1:AK${sheetRows.length}` };
+            worksheet['!merges'] = [{ s: { r: 0, c: 0 }, e: { r: 0, c: 36 } }];
+            worksheet['!rows'] = [{ hpt: 26 }, { hpt: 30 }];
+            worksheet['!autofilter'] = { ref: `A2:AK${sheetRows.length}` };
+            worksheet['!freeze'] = { xSplit: 5, ySplit: 2, topLeftCell: 'F3', activePane: 'bottomRight', state: 'frozen' };
             const workbook = XLSX.utils.book_new();
             XLSX.utils.book_append_sheet(workbook, worksheet, `${year}-${String(month).padStart(2, '0')}出勤統計`);
             XLSX.writeFile(workbook, `出勤天數統計_${monthValue}.xlsx`);
