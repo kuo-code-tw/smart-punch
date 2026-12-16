@@ -17801,9 +17801,7 @@ window.p79AttendanceRoleOrderDefault=['領班','AQC','ARMG','F/L','指揮手'];
             const monthLabel = `${year}年${String(month).padStart(2, '0')}月`;
             const dayHeaders = Array.from({ length: 31 }, (_, index) => {
                 const day = index + 1;
-                return day <= daysInMonth
-                    ? `${year}/${String(month).padStart(2, '0')}/${String(day).padStart(2, '0')}`
-                    : '';
+                return day <= daysInMonth ? day : '';
             });
             const sheetRows = [
                 [`出勤天數統計｜${monthLabel}`],
