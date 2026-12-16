@@ -1757,7 +1757,7 @@ html.dark body[data-p79-system="attendance"] #adminRecordsTableBody tr td[data-p
                     <div class="flex flex-wrap items-center justify-end gap-2 text-[11px]">
                         <span class="inline-flex items-center gap-1"><span class="w-5 h-5 rounded bg-emerald-100 dark:bg-emerald-950 text-emerald-700 dark:text-emerald-300 flex items-center justify-center font-black">V</span>有出勤</span>
                         <span class="inline-flex items-center gap-1"><span class="w-5 h-5 rounded bg-slate-100 dark:bg-slate-800 text-slate-400 flex items-center justify-center">—</span>無紀錄</span>
-                        <button id="btnAttendanceStatsExport" type="button" onclick="exportAttendanceStatsExcel()" class="px-3 py-1.5 bg-emerald-600 text-white rounded-xl text-xs font-semibold shadow hover:bg-emerald-700">📥 匯出考勤統計</button>
+                        <button id="btnAttendanceStatsExport" type="button" onclick="openAttendanceStatsExportPicker()" class="px-3 py-1.5 bg-emerald-600 text-white rounded-xl text-xs font-semibold shadow hover:bg-emerald-700">📥 匯出考勤統計</button>
                     </div>
                 </div>
 
@@ -19280,7 +19280,9 @@ function p79EmployeeDateEligible(emp,date) {
                 exportAttendanceStatsExcel({employeeIds:selected});
             });
             dialog.addEventListener('close',()=>dialog.remove(),{once:true});
-            renderJobs();renderPeople();dialog.showModal();
+            renderJobs();renderPeople();
+            if (typeof dialog.showModal === 'function') dialog.showModal();
+            else dialog.setAttribute('open', 'open');
         }
 
         function exportAttendanceStatsExcel(selection = null) {
@@ -19334,7 +19336,7 @@ function p79EmployeeDateEligible(emp,date) {
             });
 
             const worksheet = XLSX.utils.aoa_to_sheet(sheetRows);
-            worksheet['!cols'] = [8, 16, 14, 16, 14, ...Array.from({ length: 31 }, () => 5), 10].map(wch => ({ wch }));
+            worksheet['!cols'] = [8, 16, 14, 16, 14, ...Array.from({ length: 31 }, (_, index) => index + 1 <= daysInMonth ? 8 : 5), 10].map(wch => ({ wch }));
             worksheet['!autofilter'] = { ref: `A1:AK${sheetRows.length}` };
             const workbook = XLSX.utils.book_new();
             XLSX.utils.book_append_sheet(workbook, worksheet, `${year}-${String(month).padStart(2, '0')}出勤統計`);
