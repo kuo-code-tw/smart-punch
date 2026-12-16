@@ -605,7 +605,7 @@ function latestReportedDate(roster,month){
 // Only an explicit operator cutoff establishes batch progress.
 function validReportCutoff(month,cutoff,asOf=today()){
  const value=String(cutoff||'');
- if(!/^\d{4}-\d{2}-\d{2}$/.test(value)||!value.startsWith(month+'-')||value>asOf)return '';
+ if(!/^\d{4}-\d{2}-\d{2}$/.test(value)||!value.startsWith(month+'-'))return '';
  const ms=Date.parse(value+'T00:00:00Z');
  return Number.isFinite(ms)&&new Date(ms).toISOString().slice(0,10)===value?value:'';
 }
@@ -1867,7 +1867,7 @@ async function open(settings={}){
  function invalidate(){lastFailure='';model=null;snapshot=null;q('#mrRows').innerHTML='';q('#mrExistingRows').innerHTML='';q('#mrExistingStatus').textContent='讀取班表後顯示既有申報。';q('#mrAutoSupplementRows').innerHTML='';q('#mrAutoSupplementSummary').textContent='正在核對全員來源…';q('#mrBackfill').textContent='';q('#mrAuditSummary').textContent='';q('#mrAuditDetails').textContent='';q('#mrResult').textContent='尚未送出申報';q('#mrSave').disabled=true;q('#mrAll').checked=false;}
  q('#mrDept').onchange=jobs;q('#mrJob').onchange=names;q('#mrEmp').onchange=()=>{if(model&&!busy)paint();};
  q('#mrMonth').onchange=()=>{if(!busy){q('#mrCutoff').value=restoreCutoff(q('#mrMonth').value);manualPeople.clear();q('#mrLoad').click();}};
- q('#mrCutoff').onchange=async()=>{if(busy)return;const input=q('#mrCutoff'),month=q('#mrMonth').value,raw=input.value,valid=validReportCutoff(month,raw);if(raw&&!valid){input.value=restoreCutoff(month);setStatus('截止日必須為選定月份內且不晚於今天的日期，已保留原設定。');return;}
+ q('#mrCutoff').onchange=async()=>{if(busy)return;const input=q('#mrCutoff'),month=q('#mrMonth').value,raw=input.value,valid=validReportCutoff(month,raw);if(raw&&!valid){input.value=restoreCutoff(month);setStatus('截止日必須為選定月份內的有效日期，已保留原設定。');return;}
   busy=true;controls(true);setStatus('正在儲存雲端截止日…');
   try{await saveCutoffCloud(month,valid);manualPeople.clear();}
   catch(error){input.value=restoreCutoff(month);alert('截止日尚未確認儲存：'+String(error?.message||error)+'。系統將重新核對雲端。');}
@@ -2086,7 +2086,7 @@ async function open(settings={}){
   try{const requestedMonth=q('#mrMonth').value;
    if(loadedMonth&&loadedMonth!==requestedMonth)manualPeople.clear();
    loadedMonth=requestedMonth;
-    const cutoff=q('#mrCutoff');cutoff.min=loadedMonth+'-01';cutoff.max=loadedMonth===today().slice(0,7)?today():loadedMonth+'-'+String(g.p79RestQuota(loadedMonth).days).padStart(2,'0');
+    const cutoff=q('#mrCutoff');cutoff.min=loadedMonth+'-01';cutoff.max=loadedMonth+'-'+String(g.p79RestQuota(loadedMonth).days).padStart(2,'0');
     cutoff.dataset.cloudSync='loading';
     cutoff.value=await syncCutoffCloud(loadedMonth);
     if(loadedMonth>today().slice(0,7))throw Error('不能對未來月份先建立跨月補報');
