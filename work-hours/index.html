@@ -2011,7 +2011,7 @@ if(window.parent!==window&&new URLSearchParams(location.search).get('p79HomeOver
                         <div><label class="block text-[10px] font-semibold text-slate-500 mb-1">📅 統計年月</label><input id="attendanceStatsMonth" type="month" onchange="onAttendanceStatsMonthChange()" class="w-full px-3 py-2 bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl text-xs"></div>
                         <div><label class="block text-[10px] font-semibold text-slate-500 mb-1">🏢 部門</label><select id="attendanceStatsDept" onchange="onAttendanceStatsDeptChange(); window.p79AttendanceStatsState && (window.p79AttendanceStatsState.page = 1)" class="w-full px-3 py-2 bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl text-xs"><option value="ALL">全部原部門</option></select></div>
                         <select id="attendanceStatsJobTitle" class="hidden"><option value="ALL">全部職稱</option></select>
-                        <div id="attendanceStatsJobTitlePopup" class="hidden fixed inset-0 z-[99999] items-center justify-center bg-black/50 p-4" onclick="if(event.target===this)p79CloseAttendanceJobTitlePopup()"><div class="w-full max-w-md max-h-[80vh] overflow-y-auto p-4 bg-white dark:bg-slate-800 border border-slate-300 dark:border-slate-600 rounded-2xl shadow-2xl"><div class="flex items-center justify-between gap-3 mb-3"><strong class="text-sm">請勾選要匯出的職稱</strong><button type="button" onclick="p79CloseAttendanceJobTitlePopup()" class="text-slate-500 text-lg">✕</button></div><div id="attendanceStatsJobTitleChecks" class="flex flex-col gap-3 text-xs"><span class="text-slate-400">載入職稱中…</span></div><div class="flex justify-end gap-2 border-t border-slate-200 dark:border-slate-700 mt-4 pt-3"><button type="button" onclick="p79ConfirmAttendanceExportJobTitles()" class="px-5 py-2 rounded-lg bg-indigo-600 text-white text-xs font-semibold">確認匯出</button></div></div></div>
+                        <div id="attendanceStatsJobTitlePopup" class="hidden fixed inset-0 z-[99999] items-center justify-center bg-black/50 p-4" onclick="if(event.target===this)p79CloseAttendanceJobTitlePopup()"><div class="bg-white dark:bg-slate-800 border border-slate-300 dark:border-slate-600 rounded-2xl shadow-2xl" style="width:min(760px,94vw);max-height:85vh;display:flex;flex-direction:column;padding:20px;overflow:hidden"><div class="flex items-center justify-between gap-3 mb-3"><strong class="text-sm">請勾選要匯出的職稱</strong><button type="button" onclick="p79CloseAttendanceJobTitlePopup()" class="text-slate-500 text-lg">✕</button></div><div id="attendanceStatsJobTitleChecks" style="display:grid;grid-template-columns:repeat(auto-fit,minmax(135px,1fr));gap:8px;overflow:auto;min-height:0;font-size:14px;padding:4px"><span class="text-slate-400">載入職稱中…</span></div><div class="flex justify-end gap-2 border-t border-slate-200 dark:border-slate-700 mt-4 pt-3"><button type="button" onclick="p79ConfirmAttendanceExportJobTitles()" class="px-5 py-2 rounded-lg bg-indigo-600 text-white text-xs font-semibold">確認匯出</button></div></div></div>
                         <div><label class="block text-[10px] font-semibold text-slate-500 mb-1">👤 姓名</label><select id="attendanceStatsEmployee" onchange="window.p79AttendanceStatsState && (window.p79AttendanceStatsState.page = 1); renderAttendanceStatsTable(true)" class="w-full px-3 py-2 bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl text-xs"><option value="ALL">全部姓名</option></select></div>
                         <button type="button" onclick="resetAttendanceStatsFilters()" class="px-3 py-2 bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-200 rounded-xl text-xs font-semibold">↺ 清除篩選</button>
                     </div>
@@ -17397,8 +17397,8 @@ function p79OvertimePeriodLabel(report){
             const validExportSelected = window.p79AttendanceExportSelectedJobTitles.filter(value => jobs.some(job => job.value === value));
             window.p79AttendanceExportSelectedJobTitles = validExportSelected;
             if (checksEl) {
-                checksEl.innerHTML = '<label class="inline-flex items-center gap-2 font-semibold"><input type="checkbox" data-job-all="1" ' + (validExportSelected.length === 0 ? 'checked' : '') + '> 全部職稱</label>' +
-                    jobs.map(job => '<label class="inline-flex items-center gap-2"><input type="checkbox" data-job-title="' + escapeHtml(job.value) + '" ' + (validExportSelected.includes(job.value) ? 'checked' : '') + '> ' + escapeHtml(job.label) + '</label>').join('');
+                checksEl.innerHTML = '<label style="grid-column:1/-1;display:flex;align-items:center;gap:8px;padding:10px;min-height:0;font-weight:600;border-bottom:1px solid #cbd5e1"><input type="checkbox" data-job-all="1" ' + (validExportSelected.length === 0 ? 'checked' : '') + '> 全部職稱</label>' +
+                    jobs.map(job => '<label style="display:flex;align-items:center;gap:8px;padding:9px;min-height:0;margin:0;border:1px solid #cbd5e1;border-radius:8px;cursor:pointer"><input type="checkbox" data-job-title="' + escapeHtml(job.value) + '" ' + (validExportSelected.includes(job.value) ? 'checked' : '') + '> ' + escapeHtml(job.label) + '</label>').join('');
                 checksEl.querySelector('[data-job-all]')?.addEventListener('change', event => {
                     window.p79AttendanceExportSelectedJobTitles = [];
                     checksEl.querySelectorAll('[data-job-title]').forEach(input => input.checked = false);
@@ -17799,10 +17799,7 @@ window.p79AttendanceRoleOrderDefault=['領班','AQC','ARMG','F/L','指揮手'];
 
             // Excel 第一列明確標示統計年月；每日欄位使用完整日期，避免只看到 1～31 而不知道月份。
             const monthLabel = `${year}年${String(month).padStart(2, '0')}月`;
-            const dayHeaders = Array.from({ length: 31 }, (_, index) => {
-                const day = index + 1;
-                return day <= daysInMonth ? day : '';
-            });
+            const dayHeaders = Array.from({ length: daysInMonth }, (_, index) => String(index + 1));
             const sheetRows = [
                 [`出勤天數統計｜${monthLabel}`],
                 ['公司', '完整工號', '姓名', '部門', '職稱', ...dayHeaders, '結算天數']
@@ -17811,11 +17808,7 @@ window.p79AttendanceRoleOrderDefault=['領班','AQC','ARMG','F/L','指揮手'];
                 const empId = String(emp.empId || '');
                 const company = empId.match(/^([A-Za-z]+)/)?.[1]?.toUpperCase() || '';
                 const days = attendanceDays.get(empId) || new Set();
-                const dailyValues = Array.from({ length: 31 }, (_, index) => {
-                    const day = index + 1;
-                    if (day > daysInMonth) return '';
-                    return days.has(day) ? 'V' : '';
-                });
+                const dailyValues = Array.from({ length: daysInMonth }, (_, index) => days.has(index + 1) ? 'V' : '');
                 sheetRows.push([
                     company, empId, emp.name || '', emp.dept || '一般', emp.jobTitle || emp.deptDetail || '未設定',
                     ...dailyValues, days.size
@@ -17823,10 +17816,10 @@ window.p79AttendanceRoleOrderDefault=['領班','AQC','ARMG','F/L','指揮手'];
             });
 
             const worksheet = XLSX.utils.aoa_to_sheet(sheetRows);
-            worksheet['!cols'] = [8, 16, 14, 16, 14, ...Array.from({ length: 31 }, () => 5), 10].map(wch => ({ wch }));
-            worksheet['!merges'] = [{ s: { r: 0, c: 0 }, e: { r: 0, c: 36 } }];
+            worksheet['!cols'] = [8, 16, 14, 16, 14, ...Array.from({ length: daysInMonth }, () => 4), 12].map(wch => ({ wch }));
+            worksheet['!merges'] = [{ s: { r: 0, c: 0 }, e: { r: 0, c: daysInMonth + 5 } }];
             worksheet['!rows'] = [{ hpt: 26 }, { hpt: 30 }];
-            worksheet['!autofilter'] = { ref: `A2:AK${sheetRows.length}` };
+            worksheet['!autofilter'] = { ref: `A2:${XLSX.utils.encode_col(daysInMonth + 5)}${sheetRows.length}` };
             worksheet['!freeze'] = { xSplit: 5, ySplit: 2, topLeftCell: 'F3', activePane: 'bottomRight', state: 'frozen' };
             const workbook = XLSX.utils.book_new();
             XLSX.utils.book_append_sheet(workbook, worksheet, `${year}-${String(month).padStart(2, '0')}出勤統計`);
