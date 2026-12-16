@@ -41,6 +41,10 @@ assert(attended.rows.every(r=>r.date==='2026-10-28'&&r.category==='休'&&!r.plan
 assert.equal(attended.plannedRows.length,13,'remaining staff can reserve their rest quota');
 assert(attended.plannedRows.every(r=>r.date>=now&&r.category==='休'&&r.planned&&r.needsWeeklyReview),
  'unverified work remains a preplan with a weekly review warning');
+const futureCutoff=g.P79MonthlyRest.plan(snap,employees,'2026-10',rules,{cutoff:'2026-10-31'});
+const keys=rows=>rows.map(r=>[r.empId,r.date,r.category].join('|')).sort();
+assert.deepEqual(keys(futureCutoff.plannedRows),keys(attended.plannedRows),'future month-end cutoff cannot wipe out valid auto preplans');
+assert.deepEqual(keys(futureCutoff.rows),keys(attended.rows),'future cutoff does not hide verified actual work');
 assert(attended.plannedRows.every(r=>!attended.rows.some(filed=>filed.empId===r.empId)),
  'a verified workday consumes the quota before future plans are proposed');
 assert.equal(attended.balances.length,16);
