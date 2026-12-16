@@ -156,11 +156,8 @@ function configure(config){
   if(viewer!==who){viewer=who;clear();catalog=[];catalogAttempted=false;catalogAt=0;catalogEpoch++;catalogTask=null;catalogDirty=false}
   if(!s){if(bar){bar.hidden=true;for(const el of bar.querySelectorAll('[data-org-level]'))el.replaceChildren();bar.querySelector('[data-org-summary]').textContent=''}return}
   mount();if(!bar)return;bar.hidden=false;
-  const supplied=config.choices?.()||{};
-  const choices={...supplied,jobTitles:jobTitleOptions(supplied.jobTitles,fullCatalogAllowed()?catalog:[])};
-
-  const next=JSON.stringify([selection,choices,people.map(e=>[norm(e.name||e.employeeName||e.empName),...filterLevels.map(([k])=>filterValue(e,k))])]);
-  if(next===signature)return;signature=next;
+  const next=JSON.stringify([selection,people.map(e=>[norm(e.name||e.employeeName||e.empName),...filterLevels.map(([k])=>filterValue(e,k))])]);
+  if(next===signature)return;const previousSelection=JSON.stringify(selection);signature=next;
   for(const [kind,label]of filterLevels){
    const select=bar.querySelector('[data-org-level="'+kind+'"]');
    const options=filterOptions(people,kind,selection);
@@ -172,6 +169,7 @@ function configure(config){
    if(selection[kind]&&!options.some(o=>o.value===selection[kind]))selection[kind]='';
    select.replaceChildren(...nodes);select.value=selection[kind]||'';
   }
+  if(previousSelection!==JSON.stringify(selection)){signature='';render();}
   const authorized=people.filter(e=>filterValue(e,'person')&&filterValue(e,'person')!=='ADMIN');
   bar.querySelector('[data-org-summary]').textContent=(config.historical?'依歷史快照':'依已載入人員主檔')+'｜符合篩選 '+authorized.filter(e=>matches(e,selection,lookup)).length+' / '+authorized.length+' 位';
  }
