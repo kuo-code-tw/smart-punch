@@ -2114,7 +2114,18 @@
    const forSelect=el.querySelector('#p79OtForEmp'),empSelect=el.querySelector('#p79OtEmp');
    const dateInput=el.querySelector('#p79OtDate'),leaveDateSelect=el.querySelector('#p79OtLeaveDates'),leaveDateWrap=el.querySelector('#p79OtLeaveDatesWrap');
    const planToday=()=>new Intl.DateTimeFormat('sv-SE',{timeZone:'Asia/Taipei'}).format(new Date());
-   const calendarRange=manualPlanCalendar(prefill,planToday(),editingOriginal);
+   const calendarRange=manualPlanCalendar(prefill,planToday(),editingOriginal)||(()=>{
+    // Monthly rest preplans must browse the entire selected month, including
+    // dates before today. Keep fixed-date leave handoffs and independent
+    // overtime declarations locked to their original work date.
+    if(prefill.manualPlan!==true||editingOriginal||prefill.editPlannedOnly===true||
+       prefill.leaveHandoffId||prefill.independentOvertime===true)return null;
+    const month=String(prefill.manualDateMonth||prefill.monthlyRestPlanMonth||
+      (prefill.monthlyRestEightHour===true?String(prefill.date||planToday()).slice(0,7):''));
+    if(!/^\\d{4}-(0[1-9]|1[0-2])$/.test(month))return null;
+    const [y,m]=month.split('-').map(Number);
+    return {min:month+'-01',max:month+'-'+String(new Date(y,m,0).getDate()).padStart(2,'0'),asOf:planToday()};
+   })();
    let calendarHint=null;
    if(calendarRange){
     dateInput.min=calendarRange.min;dateInput.max=calendarRange.max;
@@ -2838,8 +2849,9 @@
     el.querySelector('#p79OtStage').textContent='儲存預排';
     if(calendarRange){dateInput.min=calendarRange.min;dateInput.max=calendarRange.max;updateManualCalendarHint();}
     else{
-     if(prefill.editPlannedOnly!==true)dateInput.min=planToday();
-     if(prefill.monthlyRestPlanMonth){const [y,m]=prefill.monthlyRestPlanMonth.split('-').map(Number);dateInput.max=prefill.monthlyRestPlanMonth+'-'+String(new Date(y,m,0).getDate()).padStart(2,'0');}
+     if(prefill.editPlannedOnly!==true&&!prefill.manualDateMonth&&!prefill.monthlyRestPlanMonth)dateInput.min=planToday();
+     const month=String(prefill.manualDateMonth||prefill.monthlyRestPlanMonth||'');
+     if(/^\\d{4}-(0[1-9]|1[0-2])$/.test(month)){const [y,m]=month.split('-').map(Number);dateInput.min=month+'-01';dateInput.max=month+'-'+String(new Date(y,m,0).getDate()).padStart(2,'0');}
     }
    }
    if(prefill.readonlyWrongDate===true){
