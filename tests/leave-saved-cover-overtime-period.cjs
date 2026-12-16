@@ -45,7 +45,7 @@ assert.equal(show({...before,position:'full'}).label,'延20-08','unknown extensi
 assert(html.includes('const period=p79LeaveSavedOvertimePeriod(report);'),'actual saved cover dialog must use formatter');
 assert(html.includes("period.originalCode?'原申報代碼 '"),'traceable cloud code displayed separately');
 assert(html.includes('period.warning||'), 'mismatched reports require explicit warning');
-assert(html.includes('resolved=await p79FetchScopedLeaveOvertime(id,entry,token);')&&html.includes('const report=resolved.report;'),
+assert(html.includes('resolved=await p79FetchScopedLeaveOvertime(id,entry,token,run=>readLane(')&&html.includes('const report=resolved.report;'),
  'dialog must use the scoped authenticated receipt when monthly data cannot confirm the report');
 assert(html.includes("if(report.planned===true){")&&html.includes("cell.textContent='已預排（尚未正式申報）｜'")&&html.includes("report.planned===false&&String(report.id||'').trim()")&&html.includes("cell.textContent='已正式申報｜'"),
  'planned and formal identity must be preserved');
