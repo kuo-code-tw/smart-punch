@@ -798,7 +798,7 @@ function populateLeaveAdminJobs(){
  const select=$('filterJob');if(!select)return;const dept=$('filterDept').value,current=select.value;
  const visibility=window.Port79JobTitleVisibility;
  const verified=visibility?.ready?.()===true;
- const rawJobs=[...new Set([...employees.filter(e=>!dept||p79LeaveUnitOfPerson(e)===dept).map(e=>String(e.jobTitle||e.deptDetail||'').trim()),...leaveRecords.filter(l=>!dept||p79LeaveRecordUnit(l)===dept).map(p79LeaveJobForRecord)].filter(Boolean))];
+ const rawJobs=[...new Set(leaveRecords.filter(l=>!dept||p79LeaveRecordUnit(l)===dept).map(p79LeaveJobForRecord).filter(Boolean))];
  const jobs=(window.p79OrgScope?.jobTitleChoices?.(rawJobs,!dept)||rawJobs)
   .filter(job=>verified&&visibility.isVisible(job))
   .sort(new Intl.Collator('zh-TW-u-co-stroke',{numeric:true}).compare);
