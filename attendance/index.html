@@ -19316,7 +19316,7 @@ function p79EmployeeDateEligible(emp,date) {
 
             const attendanceDays = buildAttendanceDayMapByShift(visibleEmployees, year, month);
 
-            const dayHeaders = Array.from({ length: 31 }, (_, index) => `${index + 1}日`);
+            const dayHeaders = Array.from({ length: 31 }, (_, index) => index + 1 <= daysInMonth ? `${year}/${String(month).padStart(2, '0')}/${String(index + 1).padStart(2, '0')}` : '');
             const sheetRows = [['公司', '完整工號', '姓名', '部門', '職稱', ...dayHeaders, '結算天數']];
             visibleEmployees.forEach(emp => {
                 const empId = String(emp.empId || '');
