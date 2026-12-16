@@ -2010,7 +2010,7 @@ if(window.parent!==window&&new URLSearchParams(location.search).get('p79HomeOver
                     <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-3 items-end">
                         <div><label class="block text-[10px] font-semibold text-slate-500 mb-1">📅 統計年月</label><input id="attendanceStatsMonth" type="month" onchange="onAttendanceStatsMonthChange()" class="w-full px-3 py-2 bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl text-xs"></div>
                         <div><label class="block text-[10px] font-semibold text-slate-500 mb-1">🏢 部門</label><select id="attendanceStatsDept" onchange="onAttendanceStatsDeptChange(); window.p79AttendanceStatsState && (window.p79AttendanceStatsState.page = 1)" class="w-full px-3 py-2 bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl text-xs"><option value="ALL">全部原部門</option></select></div>
-                        <div><label class="block text-[10px] font-semibold text-slate-500 mb-1">💼 職稱</label><select id="attendanceStatsJobTitle" onchange="onAttendanceStatsJobTitleChange(); window.p79AttendanceStatsState && (window.p79AttendanceStatsState.page = 1)" class="w-full px-3 py-2 bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl text-xs"><option value="ALL">全部職稱</option></select></div>
+                        <div class="sm:col-span-2 lg:col-span-2"><label class="block text-[10px] font-semibold text-slate-500 mb-2">💼 職稱（可複選）</label><select id="attendanceStatsJobTitle" class="hidden"><option value="ALL">全部職稱</option></select><div id="attendanceStatsJobTitleChecks" class="flex flex-wrap gap-x-4 gap-y-2 p-3 bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl text-xs"><span class="text-slate-400">載入職稱中…</span></div></div>
                         <div><label class="block text-[10px] font-semibold text-slate-500 mb-1">👤 姓名</label><select id="attendanceStatsEmployee" onchange="window.p79AttendanceStatsState && (window.p79AttendanceStatsState.page = 1); renderAttendanceStatsTable(true)" class="w-full px-3 py-2 bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl text-xs"><option value="ALL">全部姓名</option></select></div>
                         <button type="button" onclick="resetAttendanceStatsFilters()" class="px-3 py-2 bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-200 rounded-xl text-xs font-semibold">↺ 清除篩選</button>
                     </div>
@@ -17338,6 +17338,7 @@ function p79OvertimePeriodLabel(report){
             const monthEl = document.getElementById('attendanceStatsMonth');
             const deptEl = document.getElementById('attendanceStatsDept');
             const jobEl = document.getElementById('attendanceStatsJobTitle');
+            const checksEl = document.getElementById('attendanceStatsJobTitleChecks');
             const employeeEl = document.getElementById('attendanceStatsEmployee');
             if (!monthEl || !deptEl || !jobEl || !employeeEl) return;
             if (!monthEl.value) monthEl.value = getCurrentYearMonthValue();
@@ -17357,35 +17358,47 @@ function p79OvertimePeriodLabel(report){
                 });
                 element.innerHTML = `<option value="ALL">${allLabel}</option>` + unique.map(item => `<option value="${escapeHtml(item.value)}">${escapeHtml(item.label)}</option>`).join('');
                 element.value = unique.some(item => item.value === current) ? current : 'ALL';
+                return unique;
             };
 
-            fillOptions(
-                deptEl,
-                '全部部門',
+            fillOptions(deptEl, '全部部門',
                 [...visibleEmployees].sort((a, b) => String(a.dept || '一般').localeCompare(String(b.dept || '一般'), 'zh-Hant')),
-                emp => emp.dept || '一般',
-                emp => emp.dept || '一般'
-            );
+                emp => emp.dept || '一般', emp => emp.dept || '一般');
 
             const dept = deptEl.value || 'ALL';
             const departmentEmployees = visibleEmployees.filter(emp => dept === 'ALL' || String(emp.dept || '一般') === dept);
-            fillOptions(
-                jobEl,
-                '全部職稱',
+            const jobs = fillOptions(jobEl, '全部職稱',
                 [...departmentEmployees].sort((a, b) => String(a.jobTitle || a.deptDetail || '').localeCompare(String(b.jobTitle || b.deptDetail || ''), 'zh-Hant')),
                 emp => emp.jobTitle || emp.deptDetail || '未設定',
-                emp => emp.jobTitle || emp.deptDetail || '未設定'
-            );
+                emp => emp.jobTitle || emp.deptDetail || '未設定');
 
-            const jobTitle = jobEl.value || 'ALL';
-            const jobEmployees = departmentEmployees.filter(emp => jobTitle === 'ALL' || String(emp.jobTitle || emp.deptDetail || '未設定') === jobTitle);
-            fillOptions(
-                employeeEl,
-                '全部姓名',
-                jobEmployees,
-                emp => emp.empId,
-                emp => `${emp.name || '未命名'}（${emp.empId || '--'}）`
-            );
+            if (!window.p79AttendanceSelectedJobTitles) window.p79AttendanceSelectedJobTitles = [];
+            const selected = window.p79AttendanceSelectedJobTitles;
+            const validSelected = selected.filter(value => jobs.some(job => job.value === value));
+            window.p79AttendanceSelectedJobTitles = validSelected;
+            if (checksEl) {
+                checksEl.innerHTML = '<label class="inline-flex items-center gap-2 font-semibold"><input type="checkbox" data-job-all="1" ' + (validSelected.length === 0 ? 'checked' : '') + '> 全部職稱</label>' +
+                    jobs.map(job => '<label class="inline-flex items-center gap-2"><input type="checkbox" data-job-title="' + escapeHtml(job.value) + '" ' + (validSelected.includes(job.value) ? 'checked' : '') + '> ' + escapeHtml(job.label) + '</label>').join('');
+                checksEl.querySelector('[data-job-all]')?.addEventListener('change', event => {
+                    window.p79AttendanceSelectedJobTitles = [];
+                    checksEl.querySelectorAll('[data-job-title]').forEach(input => input.checked = false);
+                    if (event.target.checked) {
+                        if (employeeEl) employeeEl.value = 'ALL';
+                        renderAttendanceStatsTable(true);
+                    }
+                });
+                checksEl.querySelectorAll('[data-job-title]').forEach(input => input.addEventListener('change', () => {
+                    window.p79AttendanceSelectedJobTitles = [...checksEl.querySelectorAll('[data-job-title]:checked')].map(item => item.dataset.jobTitle);
+                    const all = checksEl.querySelector('[data-job-all]');
+                    if (all) all.checked = window.p79AttendanceSelectedJobTitles.length === 0;
+                    if (employeeEl) employeeEl.value = 'ALL';
+                    renderAttendanceStatsTable(true);
+                }));
+            }
+            const chosenJobs = new Set(window.p79AttendanceSelectedJobTitles);
+            const jobEmployees = departmentEmployees.filter(emp => !chosenJobs.size || chosenJobs.has(String(emp.jobTitle || emp.deptDetail || '未設定')));
+            fillOptions(employeeEl, '全部姓名', jobEmployees,
+                emp => emp.empId, emp => `${emp.name || '未命名'}（${emp.empId || '--'}）`);
         }
 
         function p79AttendanceStatsVisible() {
@@ -17450,6 +17463,7 @@ function p79OvertimePeriodLabel(report){
         function onAttendanceStatsDeptChange() {
             const jobEl = document.getElementById('attendanceStatsJobTitle');
             const employeeEl = document.getElementById('attendanceStatsEmployee');
+            window.p79AttendanceSelectedJobTitles = [];
             if (jobEl) jobEl.value = 'ALL';
             if (employeeEl) employeeEl.value = 'ALL';
             initAttendanceStatsFilters();
@@ -17467,6 +17481,7 @@ function p79OvertimePeriodLabel(report){
             if (window.p79AttendanceStatsState) window.p79AttendanceStatsState.page = 1;
             const monthEl = document.getElementById('attendanceStatsMonth');
             if (monthEl) monthEl.value = getCurrentYearMonthValue();
+            window.p79AttendanceSelectedJobTitles = [];
             ['attendanceStatsDept', 'attendanceStatsJobTitle', 'attendanceStatsEmployee'].forEach(id => {
                 const element = document.getElementById(id);
                 if (element) element.value = 'ALL';
@@ -17587,7 +17602,7 @@ window.p79AttendanceRoleOrderDefault=['領班','AQC','ARMG','F/L','指揮手'];
             const month = Number(match[2]);
             const daysInMonth = new Date(year, month, 0).getDate();
             const selectedDept = document.getElementById('attendanceStatsDept')?.value || 'ALL';
-            const selectedJob = document.getElementById('attendanceStatsJobTitle')?.value || 'ALL';
+            const selectedJobs = new Set(window.p79AttendanceSelectedJobTitles || []);
             const selectedEmployee = document.getElementById('attendanceStatsEmployee')?.value || 'ALL';
             const groupByDept = document.getElementById('p79AttendanceGroupByDept')?.value !== 'flat';
 
@@ -17612,12 +17627,12 @@ window.p79AttendanceRoleOrderDefault=['領班','AQC','ARMG','F/L','指揮手'];
             });
             const filteredRows = allRows.filter(row =>
                 (selectedDept === 'ALL' || String(row.emp.dept || '一般') === selectedDept) &&
-                (selectedJob === 'ALL' || String(row.emp.jobTitle || row.emp.deptDetail || '未設定') === selectedJob) &&
+                (!selectedJobs.size || selectedJobs.has(String(row.emp.jobTitle || row.emp.deptDetail || '未設定'))) &&
                 (selectedEmployee === 'ALL' || String(row.emp.empId || '') === selectedEmployee)
             );
 
             filteredRows.sort((a,b) => (groupByDept ? String(a.emp.dept||'一般').localeCompare(String(b.emp.dept||'一般'),'zh-Hant') : 0) || String(a.emp.empId||'').localeCompare(String(b.emp.empId||''),'en',{numeric:true}));
-            const filterKey = [monthValue, selectedDept, selectedJob, selectedEmployee, groupByDept, filteredRows.length].join('|');
+            const filterKey = [monthValue, selectedDept, [...selectedJobs].sort().join(','), selectedEmployee, groupByDept, filteredRows.length].join('|');
             if (forcePageReset || window.p79AttendanceStatsState.filterKey !== filterKey) {
                 window.p79AttendanceStatsState.page = 1;
                 window.p79AttendanceStatsState.filterKey = filterKey;
@@ -17643,7 +17658,7 @@ window.p79AttendanceRoleOrderDefault=['領班','AQC','ARMG','F/L','指揮手'];
 
             const filterDesc = [
                 selectedDept === 'ALL' ? '全部部門' : selectedDept,
-                selectedJob === 'ALL' ? '全部職稱' : selectedJob,
+                selectedJobs.size ? [...selectedJobs].join('、') : '全部職稱',
                 selectedEmployee === 'ALL' ? '全部姓名' : (filteredRows[0]?.emp?.name || selectedEmployee)
             ].join('｜');
 
@@ -17716,36 +17731,6 @@ window.p79AttendanceRoleOrderDefault=['領班','AQC','ARMG','F/L','指揮手'];
             renderAttendanceStatsTable(false);
         }
 
-        function p79ChooseAttendanceExportJobTitle(employees, defaultValue = 'ALL') {
-            const select = document.createElement('select');
-            select.className = 'w-full px-3 py-2 border border-slate-300 dark:border-slate-600 rounded-xl bg-white dark:bg-slate-800 text-sm';
-            const jobs = [...new Set(employees.map(emp => String(emp.jobTitle || emp.deptDetail || '未設定').trim()).filter(Boolean))]
-                .sort((a, b) => a.localeCompare(b, 'zh-Hant'));
-            select.innerHTML = '<option value="ALL">全部職稱</option>' +
-                jobs.map(job => '<option value="' + escapeHtml(job) + '">' + escapeHtml(job) + '</option>').join('');
-            select.value = jobs.includes(defaultValue) ? defaultValue : 'ALL';
-
-            return new Promise(resolve => {
-                const dialog = document.createElement('dialog');
-                dialog.className = 'p-0 rounded-2xl shadow-2xl backdrop:bg-slate-900/50 w-[min(92vw,420px)]';
-                dialog.innerHTML = '<form method="dialog" class="p-5 space-y-4">' +
-                    '<div><h3 class="text-base font-bold text-slate-800 dark:text-slate-100">匯出出勤天數統計</h3>' +
-                    '<p class="text-xs text-slate-500 mt-1">請先選擇要匯出的職稱；選擇「全部職稱」會匯出所有符合其他條件的人員。</p></div>' +
-                    '<label class="block text-xs font-semibold text-slate-600 dark:text-slate-300">匯出職稱</label>' +
-                    '<div id="p79AttendanceExportJobSelect"></div>' +
-                    '<div class="flex justify-end gap-2"><button value="cancel" class="px-4 py-2 rounded-xl border border-slate-300 text-slate-600 text-sm">取消</button>' +
-                    '<button value="export" class="px-4 py-2 rounded-xl bg-emerald-600 text-white font-semibold text-sm">確認匯出</button></div></form>';
-                dialog.querySelector('#p79AttendanceExportJobSelect').appendChild(select);
-                document.body.appendChild(dialog);
-                dialog.addEventListener('close', () => {
-                    const selected = dialog.returnValue === 'export' ? select.value : null;
-                    dialog.remove();
-                    resolve(selected);
-                }, { once: true });
-                dialog.showModal();
-            });
-        }
-
         async function exportAttendanceStatsExcel() {
             if (!canOpenAdminTab('stats') || !requireAdminAction('attendanceExport', '匯出出勤天數統計')) return;
             initAttendanceStatsFilters();
@@ -17762,14 +17747,10 @@ window.p79AttendanceRoleOrderDefault=['領班','AQC','ARMG','F/L','指揮手'];
             const selectedDept = document.getElementById('attendanceStatsDept')?.value || 'ALL';
             const selectedEmployee = document.getElementById('attendanceStatsEmployee')?.value || 'ALL';
 
+            const selectedJobs = new Set(window.p79AttendanceSelectedJobTitles || []);
             const eligibleEmployees = p79WorkhoursEligibleEmployees('attendance.view')
                 .filter(emp=>!window.p79OrgScope||window.p79OrgScope.matches(emp))
                 .filter(emp => selectedDept === 'ALL' || String(emp.dept || '一般') === selectedDept);
-            const selectedJob = await p79ChooseAttendanceExportJobTitle(
-                eligibleEmployees,
-                document.getElementById('attendanceStatsJobTitle')?.value || 'ALL'
-            );
-            if (selectedJob === null) return;
 
             // 先完成職稱選擇，再載入 Excel，避免載入延遲阻止選擇視窗出現。
             try {
@@ -17782,7 +17763,7 @@ window.p79AttendanceRoleOrderDefault=['領班','AQC','ARMG','F/L','指揮手'];
             }
 
             let visibleEmployees = sortEmployeesById(eligibleEmployees.filter(emp =>
-                (selectedJob === 'ALL' || String(emp.jobTitle || emp.deptDetail || '未設定') === selectedJob) &&
+                (!selectedJobs.size || selectedJobs.has(String(emp.jobTitle || emp.deptDetail || '未設定'))) &&
                 (selectedEmployee === 'ALL' || String(emp.empId || '') === selectedEmployee)
             ));
             if (!visibleEmployees.length) {
