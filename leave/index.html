@@ -798,7 +798,7 @@ function populateLeaveAdminJobs(){
  const select=$('filterJob');if(!select)return;const dept=$('filterDept').value,current=select.value;
  const visibility=window.Port79JobTitleVisibility;
  const verified=visibility?.ready?.()===true;
- const rawJobs=[...new Set(leaveRecords.filter(l=>!dept||p79LeaveRecordUnit(l)===dept).map(p79LeaveJobForRecord).filter(Boolean))];
+ const rawJobs=[...new Set(leaveRecords.filter(l=>p79LeaveMatchesMonth(l,$('filterMonth').value)&&(!dept||p79LeaveRecordUnit(l)===dept)&&(!$('filterStatus').value||String(l.status||'待審核').trim()===$('filterStatus').value)&&(!window.p79OrgScope||window.p79OrgScope.matches(l))).map(p79LeaveJobForRecord).filter(Boolean))];
  const jobs=(window.p79OrgScope?.jobTitleChoices?.(rawJobs,!dept)||rawJobs)
   .filter(job=>verified&&visibility.isVisible(job))
   .sort(new Intl.Collator('zh-TW-u-co-stroke',{numeric:true}).compare);
@@ -1204,6 +1204,7 @@ function renderAdmin(){
  if(!adminSession)return;
  $('adminCreateLeaveBtn')?.classList.toggle('hidden',leaveAccess!=='manage');
  populateLeaveAdminMonths();
+ populateLeaveAdminJobs();
  const month=$('filterMonth').value,dept=$('filterDept').value,job=$('filterJob').value,status=$('filterStatus').value;
  let rows=leaveRecords.filter(l=>p79LeaveMatchesMonth(l,month)&&(!dept||p79LeaveRecordUnit(l)===dept)&&(!job||p79LeaveJobForRecord(l)===job)&&(!status||String(l.status||'待審核').trim()===status)).filter(l=>typeof window==='undefined'||!window.p79OrgScope||window.p79OrgScope.matches(l));
  p79LeaveComparisonRows=rows;
