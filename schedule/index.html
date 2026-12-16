@@ -3009,11 +3009,10 @@ document.documentElement.dataset.p79SchedulePage=new URLSearchParams(location.se
       return next;
     }
     function p79ScheduleViewRoles(){
-      const configured=p79ScheduleCanonicalOrg?.jobTitles;
       const actual=typeof employees==='undefined'?[]:employees.map(e=>e.role);
       // Preserve actual/historical roles even when a master option was removed;
       // hide titles only by the explicit canonical visibility policy.
-      const pool=[...(configured||MAIN_ROLES),...p79ScheduleCurrentCustomRoles(),...actual];
+      const pool=actual;
       return [...new Set(pool.map(v=>String(v||'').trim()).filter(v=>v&&v!=='ALL'&&v!=='EMP_MGMT'&&!p79ScheduleTitleHidden(v)))].sort((a,b)=>{
         const rank=v=>{const i=ALL_ROLE_ORDER.indexOf(v);return i<0?999:i};
         return rank(a)-rank(b)||a.localeCompare(b,'zh-Hant',{numeric:true});
