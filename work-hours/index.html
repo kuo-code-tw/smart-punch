@@ -17716,6 +17716,36 @@ window.p79AttendanceRoleOrderDefault=['領班','AQC','ARMG','F/L','指揮手'];
             renderAttendanceStatsTable(false);
         }
 
+        function p79ChooseAttendanceExportJobTitle(employees, defaultValue = 'ALL') {
+            const select = document.createElement('select');
+            select.className = 'w-full px-3 py-2 border border-slate-300 dark:border-slate-600 rounded-xl bg-white dark:bg-slate-800 text-sm';
+            const jobs = [...new Set(employees.map(emp => String(emp.jobTitle || emp.deptDetail || '未設定').trim()).filter(Boolean))]
+                .sort((a, b) => a.localeCompare(b, 'zh-Hant'));
+            select.innerHTML = '<option value="ALL">全部職稱</option>' +
+                jobs.map(job => '<option value="' + escapeHtml(job) + '">' + escapeHtml(job) + '</option>').join('');
+            select.value = jobs.includes(defaultValue) ? defaultValue : 'ALL';
+
+            return new Promise(resolve => {
+                const dialog = document.createElement('dialog');
+                dialog.className = 'p-0 rounded-2xl shadow-2xl backdrop:bg-slate-900/50 w-[min(92vw,420px)]';
+                dialog.innerHTML = '<form method="dialog" class="p-5 space-y-4">' +
+                    '<div><h3 class="text-base font-bold text-slate-800 dark:text-slate-100">匯出出勤天數統計</h3>' +
+                    '<p class="text-xs text-slate-500 mt-1">請先選擇要匯出的職稱；選擇「全部職稱」會匯出所有符合其他條件的人員。</p></div>' +
+                    '<label class="block text-xs font-semibold text-slate-600 dark:text-slate-300">匯出職稱</label>' +
+                    '<div id="p79AttendanceExportJobSelect"></div>' +
+                    '<div class="flex justify-end gap-2"><button value="cancel" class="px-4 py-2 rounded-xl border border-slate-300 text-slate-600 text-sm">取消</button>' +
+                    '<button value="export" class="px-4 py-2 rounded-xl bg-emerald-600 text-white font-semibold text-sm">確認匯出</button></div></form>';
+                dialog.querySelector('#p79AttendanceExportJobSelect').appendChild(select);
+                document.body.appendChild(dialog);
+                dialog.addEventListener('close', () => {
+                    const selected = dialog.returnValue === 'export' ? select.value : null;
+                    dialog.remove();
+                    resolve(selected);
+                }, { once: true });
+                dialog.showModal();
+            });
+        }
+
         async function exportAttendanceStatsExcel() {
           await window.p79EnsureXlsx();
             if (!canOpenAdminTab('stats') || !requireAdminAction('attendanceExport', '匯出出勤天數統計')) return;
@@ -17732,12 +17762,18 @@ window.p79AttendanceRoleOrderDefault=['領班','AQC','ARMG','F/L','指揮手'];
             const month = Number(monthMatch[2]);
             const daysInMonth = new Date(year, month, 0).getDate();
             const selectedDept = document.getElementById('attendanceStatsDept')?.value || 'ALL';
-            const selectedJob = document.getElementById('attendanceStatsJobTitle')?.value || 'ALL';
             const selectedEmployee = document.getElementById('attendanceStatsEmployee')?.value || 'ALL';
 
-            let visibleEmployees = p79WorkhoursEligibleEmployees('attendance.view').filter(emp=>!window.p79OrgScope||window.p79OrgScope.matches(emp));
-            visibleEmployees = sortEmployeesById(visibleEmployees.filter(emp =>
-                (selectedDept === 'ALL' || String(emp.dept || '一般') === selectedDept) &&
+            const eligibleEmployees = p79WorkhoursEligibleEmployees('attendance.view')
+                .filter(emp=>!window.p79OrgScope||window.p79OrgScope.matches(emp))
+                .filter(emp => selectedDept === 'ALL' || String(emp.dept || '一般') === selectedDept);
+            const selectedJob = await p79ChooseAttendanceExportJobTitle(
+                eligibleEmployees,
+                document.getElementById('attendanceStatsJobTitle')?.value || 'ALL'
+            );
+            if (selectedJob === null) return;
+
+            let visibleEmployees = sortEmployeesById(eligibleEmployees.filter(emp =>
                 (selectedJob === 'ALL' || String(emp.jobTitle || emp.deptDetail || '未設定') === selectedJob) &&
                 (selectedEmployee === 'ALL' || String(emp.empId || '') === selectedEmployee)
             ));
