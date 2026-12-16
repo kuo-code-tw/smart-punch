@@ -2120,6 +2120,20 @@
     dateInput.min=calendarRange.min;dateInput.max=calendarRange.max;
     dateInput.readOnly=false;dateInput.disabled=false;
     dateInput.title='可選擇本月份所有日期；過去日期僅供查詢及正式補報核對';
+    // Explicit calendar button opens the native date picker from a direct user gesture.
+    const calendarButton=document.createElement('button');
+    calendarButton.type='button';
+    calendarButton.textContent='📅 選擇日期';
+    calendarButton.style.cssText='display:block;margin-top:5px;padding:6px 10px;border:1px solid #94a3b8;border-radius:6px;background:#f8fafc;color:#0f172a;font-weight:700;cursor:pointer';
+    calendarButton.addEventListener('click',()=>{
+     if(dateInput.disabled||dateInput.readOnly)return;
+     dateInput.focus();
+     if(typeof dateInput.showPicker==='function'){
+      try{dateInput.showPicker();return;}catch(error){}
+     }
+     dateInput.click();
+    });
+    dateInput.insertAdjacentElement('afterend',calendarButton);
     calendarHint=document.createElement('small');
     calendarHint.style.cssText='display:block;margin-top:5px;line-height:1.4;font-size:12px';
     calendarHint.setAttribute('aria-live','polite');
