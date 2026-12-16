@@ -2010,7 +2010,7 @@ if(window.parent!==window&&new URLSearchParams(location.search).get('p79HomeOver
                     <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-3 items-end">
                         <div><label class="block text-[10px] font-semibold text-slate-500 mb-1">📅 統計年月</label><input id="attendanceStatsMonth" type="month" onchange="onAttendanceStatsMonthChange()" class="w-full px-3 py-2 bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl text-xs"></div>
                         <div><label class="block text-[10px] font-semibold text-slate-500 mb-1">🏢 部門</label><select id="attendanceStatsDept" onchange="onAttendanceStatsDeptChange(); window.p79AttendanceStatsState && (window.p79AttendanceStatsState.page = 1)" class="w-full px-3 py-2 bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl text-xs"><option value="ALL">全部原部門</option></select></div>
-                        <div class="sm:col-span-2 lg:col-span-2"><label class="block text-[10px] font-semibold text-slate-500 mb-2">💼 職稱（可複選）</label><select id="attendanceStatsJobTitle" class="hidden"><option value="ALL">全部職稱</option></select><div id="attendanceStatsJobTitleChecks" class="flex flex-wrap gap-x-4 gap-y-2 p-3 bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl text-xs"><span class="text-slate-400">載入職稱中…</span></div></div>
+                        <div class="sm:col-span-2 lg:col-span-2 relative"><label class="block text-[10px] font-semibold text-slate-500 mb-2">💼 職稱篩選</label><select id="attendanceStatsJobTitle" class="hidden"><option value="ALL">全部職稱</option></select><button id="attendanceStatsJobTitleOpen" type="button" onclick="p79ToggleAttendanceJobTitlePopup()" class="w-full flex items-center justify-between gap-2 px-3 py-2 bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl text-xs text-left"><span id="attendanceStatsJobTitleSummary">全部職稱</span><span>☑️ 選擇職稱 ▾</span></button><div id="attendanceStatsJobTitlePopup" class="hidden absolute left-0 top-full mt-1 z-50 w-full min-w-[260px] max-h-80 overflow-y-auto p-3 bg-white dark:bg-slate-800 border border-slate-300 dark:border-slate-600 rounded-xl shadow-xl"><div id="attendanceStatsJobTitleChecks" class="flex flex-col gap-3 text-xs"><span class="text-slate-400">載入職稱中…</span></div><div class="flex justify-end gap-2 border-t border-slate-200 dark:border-slate-700 mt-3 pt-3"><button type="button" onclick="p79CloseAttendanceJobTitlePopup()" class="px-4 py-2 rounded-lg bg-indigo-600 text-white text-xs font-semibold">完成</button></div></div></div>
                         <div><label class="block text-[10px] font-semibold text-slate-500 mb-1">👤 姓名</label><select id="attendanceStatsEmployee" onchange="window.p79AttendanceStatsState && (window.p79AttendanceStatsState.page = 1); renderAttendanceStatsTable(true)" class="w-full px-3 py-2 bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl text-xs"><option value="ALL">全部姓名</option></select></div>
                         <button type="button" onclick="resetAttendanceStatsFilters()" class="px-3 py-2 bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-200 rounded-xl text-xs font-semibold">↺ 清除篩選</button>
                     </div>
@@ -17334,6 +17334,23 @@ function p79OvertimePeriodLabel(report){
             );
         }
 
+        function p79ToggleAttendanceJobTitlePopup() {
+            const popup = document.getElementById('attendanceStatsJobTitlePopup');
+            if (popup) popup.classList.toggle('hidden');
+        }
+
+        function p79CloseAttendanceJobTitlePopup() {
+            const popup = document.getElementById('attendanceStatsJobTitlePopup');
+            if (popup) popup.classList.add('hidden');
+        }
+
+        function p79UpdateAttendanceJobTitleSummary() {
+            const summary = document.getElementById('attendanceStatsJobTitleSummary');
+            if (!summary) return;
+            const selected = window.p79AttendanceSelectedJobTitles || [];
+            summary.textContent = selected.length ? '已選 ' + selected.length + ' 個職稱：' + selected.join('、') : '全部職稱';
+        }
+
         function initAttendanceStatsFilters() {
             const monthEl = document.getElementById('attendanceStatsMonth');
             const deptEl = document.getElementById('attendanceStatsDept');
@@ -17384,6 +17401,7 @@ function p79OvertimePeriodLabel(report){
                     checksEl.querySelectorAll('[data-job-title]').forEach(input => input.checked = false);
                     if (event.target.checked) {
                         if (employeeEl) employeeEl.value = 'ALL';
+                        p79UpdateAttendanceJobTitleSummary();
                         renderAttendanceStatsTable(true);
                     }
                 });
@@ -17392,9 +17410,11 @@ function p79OvertimePeriodLabel(report){
                     const all = checksEl.querySelector('[data-job-all]');
                     if (all) all.checked = window.p79AttendanceSelectedJobTitles.length === 0;
                     if (employeeEl) employeeEl.value = 'ALL';
+                    p79UpdateAttendanceJobTitleSummary();
                     renderAttendanceStatsTable(true);
                 }));
             }
+            p79UpdateAttendanceJobTitleSummary();
             const chosenJobs = new Set(window.p79AttendanceSelectedJobTitles);
             const jobEmployees = departmentEmployees.filter(emp => !chosenJobs.size || chosenJobs.has(String(emp.jobTitle || emp.deptDetail || '未設定')));
             fillOptions(employeeEl, '全部姓名', jobEmployees,
