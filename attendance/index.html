@@ -19196,7 +19196,88 @@ function p79EmployeeDateEligible(emp,date) {
             summary.textContent = `${year} 年 ${month} 月｜顯示 ${visibleEmployees.length} 人｜合計 ${totalAttendanceDays} 人次出勤日`;
         }
 
-        function exportAttendanceStatsExcel() {
+
+        function openAttendanceStatsExportPicker() {
+            const old = document.getElementById('attendanceStatsExportPicker');
+            old?.remove();
+            const dept = document.getElementById('attendanceStatsDept')?.value || 'ALL';
+            const currentJob = document.getElementById('attendanceStatsJobTitle')?.value || 'ALL';
+            const currentEmployee = document.getElementById('attendanceStatsEmployee')?.value || 'ALL';
+            const people = sortEmployeesById(getAdminVisibleEmployees().filter(emp =>
+                String(emp.empId || '').toUpperCase() !== 'ADMIN' &&
+                (dept === 'ALL' || String(emp.dept || '一般') === dept)
+            ));
+            const jobs = [...new Set(people.map(emp => String(emp.jobTitle || emp.deptDetail || '未設定')))]
+                .sort((a,b) => a.localeCompare(b,'zh-Hant'));
+            const initialJobs = currentJob === 'ALL' ? jobs : jobs.filter(job => job === currentJob);
+            const initialPeople = currentEmployee === 'ALL' ? people : people.filter(emp => String(emp.empId || '') === currentEmployee);
+            const safe = value => escapeHtml(value);
+            const dialog = document.createElement('dialog');
+            dialog.id = 'attendanceStatsExportPicker';
+            dialog.style.cssText = 'width:min(760px,calc(100vw - 24px));max-height:86vh;padding:0;border:1px solid #cbd5e1;border-radius:16px;background:var(--p79-panel,#fff);color:inherit;box-shadow:0 18px 55px #0003';
+            dialog.innerHTML = `
+              <div style="padding:16px 18px;border-bottom:1px solid #e2e8f0;display:flex;justify-content:space-between;align-items:center;gap:12px">
+                <div><h3 style="font-size:17px;font-weight:800">選擇匯出職稱及人員</h3><p style="font-size:12px;color:#64748b;margin-top:4px">可複選職稱及員工；部門沿用目前篩選。預設勾選目前符合條件的人員。</p></div>
+                <button type="button" data-close aria-label="關閉" style="font-size:20px;padding:4px 8px">✕</button>
+              </div>
+              <div style="padding:14px 18px;display:grid;grid-template-columns:1fr 1.35fr;gap:14px;max-height:58vh;overflow:auto">
+                <section><div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px"><b>職稱</b><button type="button" data-all-jobs style="font-size:12px;color:#2563eb">全選／全取消</button></div><div data-jobs style="display:grid;gap:7px"></div></section>
+                <section><div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px"><b>人員</b><button type="button" data-all-people style="font-size:12px;color:#2563eb">全選／全取消</button></div><div data-people style="display:grid;gap:7px"></div></section>
+              </div>
+              <div style="padding:12px 18px;border-top:1px solid #e2e8f0;display:flex;justify-content:space-between;align-items:center;gap:10px">
+                <span data-count style="font-size:12px;color:#64748b"></span>
+                <div style="display:flex;gap:8px"><button type="button" data-close style="padding:8px 14px;border:1px solid #cbd5e1;border-radius:9px">取消</button><button type="button" data-export style="padding:8px 16px;background:#059669;color:white;border-radius:9px;font-weight:700">匯出選取人員</button></div>
+              </div>`;
+            document.body.appendChild(dialog);
+            const jobsHost=dialog.querySelector('[data-jobs]');
+            const peopleHost=dialog.querySelector('[data-people]');
+            const checkedJobs=new Set(initialJobs);
+            const checkedPeople=new Set(initialPeople.map(emp=>String(emp.empId||'')));
+            const makeCheck=(type,value,label,checked)=>`<label style="display:flex;align-items:center;gap:7px;font-size:13px;padding:5px 7px;border:1px solid #e2e8f0;border-radius:8px"><input type="checkbox" data-${type}="${safe(value)}" ${checked?'checked':''} style="accent-color:#059669;width:15px;height:15px"><span>${safe(label)}</span></label>`;
+            function renderJobs(){
+                jobsHost.innerHTML=jobs.map(job=>makeCheck('job',job,job,checkedJobs.has(job))).join('');
+                jobsHost.querySelectorAll('input').forEach(input=>input.addEventListener('change',()=>{
+                    input.checked?checkedJobs.add(input.dataset.job):checkedJobs.delete(input.dataset.job);
+                    renderPeople();
+                }));
+            }
+            function renderPeople(){
+                const eligible=people.filter(emp=>checkedJobs.has(String(emp.jobTitle||emp.deptDetail||'未設定')));
+                peopleHost.innerHTML=eligible.map(emp=>makeCheck('emp',String(emp.empId||''),`${emp.name||'未命名'}（${emp.empId||'--'}） · ${emp.jobTitle||emp.deptDetail||'未設定'}`,checkedPeople.has(String(emp.empId||'')))).join('') || '<span style="font-size:12px;color:#94a3b8">請先選擇職稱</span>';
+                peopleHost.querySelectorAll('input').forEach(input=>input.addEventListener('change',()=>{
+                    input.checked?checkedPeople.add(input.dataset.emp):checkedPeople.delete(input.dataset.emp);
+                    updateCount();
+                }));
+                updateCount();
+            }
+            function updateCount(){
+                const eligible=people.filter(emp=>checkedJobs.has(String(emp.jobTitle||emp.deptDetail||'未設定')));
+                const count=eligible.filter(emp=>checkedPeople.has(String(emp.empId||''))).length;
+                dialog.querySelector('[data-count]').textContent=`已選 ${checkedJobs.size} 個職稱、${count} 位人員`;
+            }
+            dialog.querySelector('[data-all-jobs]').addEventListener('click',()=>{
+                if(checkedJobs.size===jobs.length)checkedJobs.clear();else jobs.forEach(job=>checkedJobs.add(job));
+                renderJobs();renderPeople();
+            });
+            dialog.querySelector('[data-all-people]').addEventListener('click',()=>{
+                const eligible=people.filter(emp=>checkedJobs.has(String(emp.jobTitle||emp.deptDetail||'未設定')));
+                const all=eligible.every(emp=>checkedPeople.has(String(emp.empId||'')));
+                eligible.forEach(emp=>all?checkedPeople.delete(String(emp.empId||'')):checkedPeople.add(String(emp.empId||'')));
+                renderPeople();
+            });
+            dialog.querySelectorAll('[data-close]').forEach(btn=>btn.addEventListener('click',()=>dialog.close()));
+            dialog.querySelector('[data-export]').addEventListener('click',()=>{
+                const selected=people.filter(emp=>checkedJobs.has(String(emp.jobTitle||emp.deptDetail||'未設定'))&&checkedPeople.has(String(emp.empId||''))).map(emp=>String(emp.empId||''));
+                if(!selected.length){showToast('請至少選擇一位人員', 'warning');return;}
+                dialog.close();
+                exportAttendanceStatsExcel({employeeIds:selected});
+            });
+            dialog.addEventListener('close',()=>dialog.remove(),{once:true});
+            renderJobs();renderPeople();dialog.showModal();
+        }
+
+        function exportAttendanceStatsExcel(selection = null) {
+            if (!selection) { openAttendanceStatsExportPicker(); return; }
             if (!requireAdminAction('attendanceExport', '匯出出勤天數統計')) return;
             if (!ensureExcelLibrary()) return;
             initAttendanceStatsFilters();
@@ -19218,7 +19299,8 @@ function p79EmployeeDateEligible(emp,date) {
             visibleEmployees = sortEmployeesById(visibleEmployees.filter(emp =>
                 (selectedDept === 'ALL' || String(emp.dept || '一般') === selectedDept) &&
                 (selectedJob === 'ALL' || String(emp.jobTitle || emp.deptDetail || '未設定') === selectedJob) &&
-                (selectedEmployee === 'ALL' || String(emp.empId || '') === selectedEmployee)
+                (selectedEmployee === 'ALL' || String(emp.empId || '') === selectedEmployee) &&
+                (!Array.isArray(selection.employeeIds) || selection.employeeIds.includes(String(emp.empId || '')))
             ));
             if (!visibleEmployees.length) {
                 showToast('沒有符合目前篩選條件的員工資料', 'warning');
