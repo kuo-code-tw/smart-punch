@@ -17406,11 +17406,15 @@ function p79OvertimePeriodLabel(report){
                 emp => emp.jobTitle || emp.deptDetail || '未設定');
 
             if (!window.p79AttendanceExportSelectedJobTitles) window.p79AttendanceExportSelectedJobTitles = [];
-            const validExportSelected = window.p79AttendanceExportSelectedJobTitles.filter(value => jobs.some(job => job.value === value));
+            const displayJobs = new Set(window.p79AttendanceSelectedJobTitles || []);
+            const displayEmployee = employeeEl.value || 'ALL';
+            const exportTitles = new Set(departmentEmployees.filter(emp=>(!displayJobs.size||displayJobs.has(String(emp.jobTitle||emp.deptDetail||'未設定')))&&(displayEmployee==='ALL'||String(emp.empId||'')===displayEmployee)).map(emp=>String(emp.jobTitle||emp.deptDetail||'未設定')));
+            const exportJobs = jobs.filter(job=>exportTitles.has(job.value));
+            const validExportSelected = window.p79AttendanceExportSelectedJobTitles.filter(value => exportJobs.some(job => job.value === value));
             window.p79AttendanceExportSelectedJobTitles = validExportSelected;
             if (checksEl) {
                 checksEl.innerHTML = '<label style="grid-column:1/-1;display:flex;align-items:center;gap:8px;padding:10px;min-height:0;font-weight:600;border-bottom:1px solid #cbd5e1"><input type="checkbox" data-job-all="1" ' + (validExportSelected.length === 0 ? 'checked' : '') + '> 全部職稱</label>' +
-                    jobs.map(job => '<label style="display:flex;align-items:center;gap:8px;padding:9px;min-height:0;margin:0;border:1px solid #cbd5e1;border-radius:8px;cursor:pointer"><input type="checkbox" data-job-title="' + escapeHtml(job.value) + '" ' + (validExportSelected.includes(job.value) ? 'checked' : '') + '> ' + escapeHtml(job.label) + '</label>').join('');
+                    exportJobs.map(job => '<label style="display:flex;align-items:center;gap:8px;padding:9px;min-height:0;margin:0;border:1px solid #cbd5e1;border-radius:8px;cursor:pointer"><input type="checkbox" data-job-title="' + escapeHtml(job.value) + '" ' + (validExportSelected.includes(job.value) ? 'checked' : '') + '> ' + escapeHtml(job.label) + '</label>').join('');
                 checksEl.querySelector('[data-job-all]')?.addEventListener('change', event => {
                     window.p79AttendanceExportSelectedJobTitles = [];
                     checksEl.querySelectorAll('[data-job-title]').forEach(input => input.checked = false);
@@ -17780,6 +17784,7 @@ window.p79AttendanceRoleOrderDefault=['領班','AQC','ARMG','F/L','指揮手'];
             const selectedEmployee = document.getElementById('attendanceStatsEmployee')?.value || 'ALL';
 
             const selectedJobs = new Set(window.p79AttendanceExportSelectedJobTitles || []);
+            const displayedJobs = new Set(window.p79AttendanceSelectedJobTitles || []);
             const eligibleEmployees = p79WorkhoursEligibleEmployees('attendance.view')
                 .filter(emp=>!window.p79OrgScope||window.p79OrgScope.matches(emp))
                 .filter(emp => selectedDept === 'ALL' || String(emp.dept || '一般') === selectedDept);
@@ -17796,6 +17801,7 @@ window.p79AttendanceRoleOrderDefault=['領班','AQC','ARMG','F/L','指揮手'];
 
             let visibleEmployees = sortEmployeesById(eligibleEmployees.filter(emp =>
                 (!selectedJobs.size || selectedJobs.has(String(emp.jobTitle || emp.deptDetail || '未設定'))) &&
+                (!displayedJobs.size || displayedJobs.has(String(emp.jobTitle || emp.deptDetail || '未設定'))) &&
                 (selectedEmployee === 'ALL' || String(emp.empId || '') === selectedEmployee)
             ));
             if (!visibleEmployees.length) {
