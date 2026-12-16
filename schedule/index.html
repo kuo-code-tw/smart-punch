@@ -6082,42 +6082,58 @@ document.documentElement.dataset.p79SchedulePage=new URLSearchParams(location.se
     }
 
     function scheduleDragHandlePointerDown(ev, empId) {
-      if(!scheduleCanEditNow() || !requireScheduleEditLock()) return;
       if(ev.button!==undefined && ev.button!==0) return;
+      if(!requireScheduleEditLock()) return;
       const source=employees.find(e=>e.id===empId); if(!source)return;
-      scheduleDragState={sourceId:empId,targetId:empId,insertAfter:false,pointerId:ev.pointerId};
-      ev.currentTarget?.closest?.('[data-p79-drag-emp]')?.classList.add('p79-drag-source');
-      try{ev.currentTarget.setPointerCapture?.(ev.pointerId)}catch(e){}
+      const handle=ev.currentTarget;
+      scheduleDragState={sourceId:empId,targetId:null,insertAfter:false,pointerId:ev.pointerId,handle,scroll:handle.closest('.p79-roster-scroll'),x:ev.clientX,y:ev.clientY,frame:0};
+      handle.closest('[data-p79-drag-emp]')?.classList.add('p79-drag-source');
+      try{handle.setPointerCapture?.(ev.pointerId)}catch(e){}
       ev.preventDefault();
+      scheduleDragTick();
+    }
+
+    function scheduleDragTick(){
+      const state=scheduleDragState;if(!state)return;
+      const sc=state.scroll;
+      if(sc){const rect=sc.getBoundingClientRect();const edge=48;
+        if(state.y<rect.top+edge)sc.scrollTop-=Math.min(22,Math.max(0,rect.top+edge-state.y));
+        else if(state.y>rect.bottom-edge)sc.scrollTop+=Math.min(22,Math.max(0,state.y-rect.bottom+edge));
+      }
+      const row=document.elementFromPoint(state.x,state.y)?.closest?.('[data-p79-drag-emp]');
+      const targetId=row?.dataset.p79DragEmp;
+      const source=employees.find(e=>e.id===state.sourceId);
+      const target=employees.find(e=>e.id===targetId);
+      const valid=source&&target&&source.group===target.group&&source.role===target.role;
+      const rect=valid?row.getBoundingClientRect():null;
+      const after=!!rect&&state.y>rect.top+rect.height/2;
+      if(state.targetId!==(valid?targetId:null)||state.insertAfter!==after){
+        document.querySelectorAll('.p79-drag-target-before,.p79-drag-target-after').forEach(x=>x.classList.remove('p79-drag-target-before','p79-drag-target-after'));
+        state.targetId=valid?targetId:null;state.insertAfter=after;
+        if(valid)row.classList.add(after?'p79-drag-target-after':'p79-drag-target-before');
+      }
+      state.frame=requestAnimationFrame(scheduleDragTick);
     }
 
     function scheduleDragPointerMove(ev) {
-      if(!scheduleDragState)return;
-      const row=document.elementFromPoint(ev.clientX,ev.clientY)?.closest?.('[data-p79-drag-emp]');
-      document.querySelectorAll('[data-p79-drag-emp].p79-drag-target-before,[data-p79-drag-emp].p79-drag-target-after').forEach(x=>x.classList.remove('p79-drag-target-before','p79-drag-target-after'));
-      if(!row)return;
-      const targetId=row.dataset.p79DragEmp||'';
-      const source=employees.find(e=>e.id===scheduleDragState.sourceId);
-      const target=employees.find(e=>e.id===targetId);
-      if(!source||!target||source.role!==target.role||source.group!==target.group)return;
-      const rect=row.getBoundingClientRect();
-      const after=ev.clientY > rect.top + rect.height/2;
-      scheduleDragState.targetId=targetId; scheduleDragState.insertAfter=after;
-      row.classList.add(after?'p79-drag-target-after':'p79-drag-target-before');
-      ev.preventDefault();
+      const state=scheduleDragState;if(!state||ev.pointerId!==state.pointerId)return;
+      state.x=ev.clientX;state.y=ev.clientY;ev.preventDefault();
     }
 
     function scheduleDragPointerUp(ev) {
-      if(!scheduleDragState)return;
-      const state=scheduleDragState; scheduleDragState=null;
-      document.querySelectorAll('[data-p79-drag-emp]').forEach(x=>x.classList.remove('p79-drag-source','p79-drag-target-before','p79-drag-target-after'));
-      if(state.targetId && state.targetId!==state.sourceId) scheduleCommitDragOrder(state.sourceId,state.targetId,state.insertAfter);
+      const state=scheduleDragState;if(!state||(ev?.pointerId!==undefined&&ev.pointerId!==state.pointerId))return;
+      scheduleDragState=null;cancelAnimationFrame(state.frame);
+      try{state.handle.releasePointerCapture?.(state.pointerId)}catch(e){}
+      document.querySelectorAll('.p79-drag-source,.p79-drag-target-before,.p79-drag-target-after').forEach(x=>x.classList.remove('p79-drag-source','p79-drag-target-before','p79-drag-target-after'));
+      if(ev?.type==='pointerup'&&state.targetId&&state.targetId!==state.sourceId) scheduleCommitDragOrder(state.sourceId,state.targetId,state.insertAfter);
       ev?.preventDefault?.();
     }
 
     document.addEventListener('pointermove',scheduleDragPointerMove,{passive:false});
     document.addEventListener('pointerup',scheduleDragPointerUp,{passive:false});
     document.addEventListener('pointercancel',scheduleDragPointerUp,{passive:false});
+    document.addEventListener('lostpointercapture',scheduleDragPointerUp);
+    window.addEventListener('blur',scheduleDragPointerUp);
 
     function toggleRuleInputsVisibility() {
       const algo = document.getElementById('schedule-algorithm').value;
