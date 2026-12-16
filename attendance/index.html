@@ -13150,7 +13150,7 @@ async function loadAttendanceCoreSyncData(showMessage = false) {
             // V5.10.8：考勤篩選人員 = 人資員工主檔 + 所有已存在考勤身份聯集。
             // 主檔暫時漏掉的人（例如考勤已有姓名/考勤號）仍必須出現在姓名選單。
             repairAttendanceNamesInMemory();
-            const visibleEmployees = getAdminAttendanceEmployees();
+            const visibleEmployees = getAttendanceRecordFilterRows();
 
             const deptSelect = document.getElementById('recordDeptFilter');
             const jobTitleSelect = document.getElementById('recordJobTitleFilter');
