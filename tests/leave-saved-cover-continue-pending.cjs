@@ -23,7 +23,7 @@ async function run(pending,unverified,permission=true,token='token'){
  for(const c of [await run([],1),await run([worker],0,false),await run([worker],1,true,'')])assert.equal(c.writes.length,0);
  assert.equal((await run([],0)).hidden,true);
  assert.equal((await run([worker],0,false)).hidden,true);
- assert(html.includes('reported===entries.length&&planned===0&&pending.length===0&&restCovers===0&&unverified===0'),'completion must still require every worker to be verified');
+ assert(html.includes('coverage.complete&&coverage.units.length>0&&reported===coverage.units.length'),'completion must still require every worker to be verified');
  assert(html.includes('unverified++;continue;'),'unverified reports are not enqueued');
  console.log('PASS pending worker remains actionable when another report is unverified; completion and permissions protected');
 })().catch(e=>{console.error(e);process.exitCode=1;});
