@@ -1453,6 +1453,7 @@ async function p79ReportSavedLeaveCover(id,selectedEmpId=''){
  dialog.id='p79SavedCoverDetailsDialog';
  dialog.style.cssText='width:min(880px,95vw);max-height:86vh;overflow:auto;border:1px solid #cbd5e1;border-radius:12px;padding:12px;background:var(--card,#fff);color:var(--text,#172a44)';
  dialog.innerHTML='<div style="display:flex;justify-content:space-between;align-items:center;gap:12px"><h2 style="margin:0;font-size:19px">申報加班｜代班人員明細</h2><button type="button" data-close style="padding:7px 12px">✕ 關閉</button></div>'+
+  '<div data-leave-person style="margin:8px 0;padding:8px 10px;border:1px solid #cbd5e1;border-radius:6px;font-size:14px;line-height:1.5" hidden></div>'+
   '<p data-status role="status" aria-live="polite" style="margin:6px 0;font-size:13px;line-height:1.4">正在核對已儲存的請假與代班資料…</p>'+
   '<div data-rows style="display:grid;gap:4px;max-height:54vh;overflow:auto"></div>'+
   '<div style="display:flex;justify-content:flex-end;flex-wrap:wrap;gap:6px;margin-top:8px"><button type="button" data-reload>重新整理</button><button type="button" data-continue class="btn btn-pri" hidden>接續尚未申報的加班</button></div>';
@@ -1470,6 +1471,7 @@ async function p79ReportSavedLeaveCover(id,selectedEmpId=''){
  const status=dialog.querySelector('[data-status]'),body=dialog.querySelector('[data-rows]'),continueButton=dialog.querySelector('[data-continue]');
  const norm=value=>String(value||'').trim().toUpperCase();
  const reloadButton=dialog.querySelector('[data-reload]');
+ const leavePerson=dialog.querySelector('[data-leave-person]');
  let editBusy=false,listBusy=false,activeReads=0,refreshAfterSave=!!selectedEmpId;
  const confirmedEdits=new Set(),confirmedEntries=new Set();
  const entryKey=entry=>[norm(entry.empId),String(entry.coverDate||entry.date),norm(entry.forEmpId)].join('|');
@@ -1494,7 +1496,7 @@ async function p79ReportSavedLeaveCover(id,selectedEmpId=''){
   const autoNext=refreshAfterSave;refreshAfterSave=false;
   let nextAction=null;
   listBusy=true;reloadButton.disabled=true;continueButton.hidden=true;continueButton.disabled=true;
-  status.textContent='正在讀取雲端已儲存資料…';body.replaceChildren();
+  status.textContent='正在讀取雲端已儲存資料…';body.replaceChildren();leavePerson.hidden=true;leavePerson.replaceChildren();
   try{
    const token=leaveRequestToken();
    if(!token)throw Error('找不到有效登入憑證，請返回首頁重新登入');
@@ -1504,6 +1506,15 @@ async function p79ReportSavedLeaveCover(id,selectedEmpId=''){
    const leave=(fresh.leaveRecords||[]).find(l=>String(l.id)===String(id));
    const covers=(fresh.leaveCoverAssignments||[]).filter(c=>String(c.leaveId)===String(id));
    if(!leave||leave.status!=='已核准'||!covers.length)throw Error('這筆請假目前沒有有效的已儲存代班安排');
+   const person=(fresh.employees||[]).find(e=>norm(e.empId)===norm(leave.empId));
+   const personName=String(leave.name||person?.name||leave.empId||'未提供');
+   const leaveStart=normalizeLeaveFilterDate(leave.startTime||leave.startDate);
+   const leaveEnd=normalizeLeaveFilterDate(leave.endTime||leave.endDate||leave.startTime||leave.startDate);
+   const heading=document.createElement('div');heading.style.cssText='font-weight:700;font-size:15px';
+   heading.textContent='請假人員：'+personName+'｜工號：'+String(leave.empId||'未提供');
+   const details=document.createElement('div');
+   details.textContent='假別：'+String(leave.leaveType||'未提供')+'｜請假日期：'+(leaveStart||'未提供')+(leaveEnd&&leaveEnd!==leaveStart?' ～ '+leaveEnd:'');
+   leavePerson.replaceChildren(heading,details);leavePerson.hidden=false;
    const entries=[],seen=new Set();
    for(const cover of covers){
     const start=normalizeLeaveFilterDate(cover.startDate),end=normalizeLeaveFilterDate(cover.endDate);
@@ -1530,7 +1541,7 @@ async function p79ReportSavedLeaveCover(id,selectedEmpId=''){
    }
    if(!entries.length)throw Error('找不到已儲存的代班人員');
    body.innerHTML=entries.map(e=>'<div style="border:1px solid #dbe4ee;border-radius:6px;padding:5px 8px;line-height:1.4;background:rgba(148,163,184,.06)">'+
-    '<b>'+esc(e.name)+'</b> <small>'+esc(e.empId)+'</small>｜'+esc(e.date)+
+    '<b>代班人員：'+esc(e.name)+'</b> <small>'+esc(e.empId)+'</small>｜代班日期：'+esc(e.coverDate||e.overtimeDate||e.date)+
     '<div data-entry-status style="margin-top:2px;font-size:13px;overflow-wrap:anywhere">正在核對加班申報…</div></div>').join('');
    const cells=Array.from(body.querySelectorAll('[data-entry-status]')),monthContexts=new Map(),monthReads=new Map(),pending=[];
    const coverage=p79LeaveCoverage(leave,fresh.leaveCoverAssignments||[],fresh.leaveCoverCancellations||[]);
