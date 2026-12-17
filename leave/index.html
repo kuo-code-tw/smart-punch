@@ -958,7 +958,9 @@ function p79ResolveLeaveOvertime(leaveId,entry,cloudMonths){
  }
  if(incomplete)return {state:'unverified',reason:'相鄰日期班表尚未完整核對',other};
  const independent=other.filter(x=>p79VerifiedIndependentLeaveReceipt(leaveId,entry,x.report,x.date));
- if(independent.length===1&&other.length===1)return {...independent[0],state:'independent',other};
+ // The primary report can also appear in the historical array. Count identical verified receipts once, but retain conflicting or unrelated records.
+ const uniqueIndependent=new Map(independent.map(x=>[JSON.stringify([x.date,String(x.report.id)]),x]));
+ if(uniqueIndependent.size===1&&independent.length===other.length)return {...uniqueIndependent.values().next().value,state:'independent',other};
  if(other.some(x=>x.report.adjustedIndependentFrom||x.report.independentOvertime===true))return {state:'unverified',reason:'異動紀錄顯示此報單已轉為本人加班，原代班尚未由此報單完成。',other};
  if(other.length)return {state:'unverified',reason:other.some(x=>!x.report.leaveId&&!x.report.leaveHandoffId&&/本人加班/.test(String(x.report.note||'')))?'已有正式本人加班（非代班），未關聯本請假單；請核對原申報，不要重複新增。':'已有加班紀錄，但尚未證實屬於本筆請假代班；請核對原報單。',other};
  return {state:'pending',other};
