@@ -1356,28 +1356,31 @@
     #p79OvertimeOptionsDialog .p79-ot-table-wrap{min-height:140px!important}
    }
    @media(max-width:600px){.p79-overtime-dialog{padding:12px!important;width:calc(100vw - 20px)!important;max-width:calc(100vw - 20px)!important;max-height:calc(100dvh - 20px)!important}.p79-ot-dialog-header{padding:0 65px}.p79-ot-dialog-header h2{font-size:17px}.p79-ot-new-type-controls input,.p79-ot-new-type-controls select{width:100%!important}.p79-ot-actions button{padding:8px!important}}
-  /* Compact report form only: keep every field, warning and existing action. */
-  #p79OvertimeDialog[open]{display:grid!important;grid-template-columns:repeat(2,minmax(0,1fr));align-content:start;align-items:start;gap:4px 8px!important;width:min(800px,calc(100vw - 24px))!important;max-width:calc(100vw - 24px)!important;padding:10px 12px!important}
+  /* Report form: aligned fields and neutral, readable evidence. */
+  #p79OvertimeDialog[open]{display:grid!important;grid-template-columns:repeat(2,minmax(0,1fr));align-content:start;align-items:start;gap:8px 12px!important;width:min(800px,calc(100vw - 24px))!important;max-width:calc(100vw - 24px)!important;padding:20px!important}
   #p79OvertimeDialog>div,#p79OvertimeDialog>p{grid-column:1/-1}
-  #p79OvertimeDialog .p79-ot-dialog-header{min-height:30px;padding:0 70px}
-  #p79OvertimeDialog .p79-ot-dialog-header h2{font-size:17px;line-height:1.3}
-  #p79OvertimeDialog .p79-report-grid{gap:4px 10px!important;margin:2px 0!important;align-items:start}
-  #p79OvertimeDialog .p79-report-grid label{display:grid;grid-template-columns:minmax(88px,auto) minmax(0,1fr);align-items:center;gap:2px 6px!important;font-size:12px!important;line-height:1.3;text-align:left!important}
-  #p79OvertimeDialog .p79-report-grid label>input,#p79OvertimeDialog .p79-report-grid label>select{grid-column:2;min-height:32px!important;height:32px!important;padding:4px 6px!important;font-size:13px!important;font-weight:700!important;line-height:1.3!important;letter-spacing:0!important}
-  #p79OvertimeDialog .p79-report-grid label>span,#p79OvertimeDialog .p79-report-grid label>small{grid-column:1/-1;margin:0!important;font-size:11px!important;line-height:1.3!important;overflow-wrap:anywhere}
+  #p79OvertimeDialog .p79-ot-dialog-header{min-height:36px;padding:0 85px 8px 0;border-bottom:1px solid #e2e8f0;justify-content:flex-start}
+  #p79OvertimeDialog .p79-ot-dialog-header h2{font-size:20px;line-height:1.4}
+  #p79OvertimeDialog .p79-report-grid{gap:12px 16px!important;margin:4px 0!important;align-items:start}
+  #p79OvertimeDialog .p79-report-grid label{display:flex;flex-direction:column;align-items:stretch;gap:5px!important;font-size:13px!important;line-height:1.4;text-align:left!important;color:#475569}
+  #p79OvertimeDialog .p79-report-grid label>input,#p79OvertimeDialog .p79-report-grid label>select{width:100%!important;min-height:38px!important;height:38px!important;padding:7px 10px!important;font-size:14px!important;font-weight:500!important;text-align:left!important;line-height:1.4!important;border:1px solid #cbd5e1!important;border-radius:7px!important;background:#fff!important;color:#0f172a!important}
+  #p79OvertimeDialog .p79-report-grid label>input[readonly],#p79OvertimeDialog .p79-report-grid label>select:disabled{background:#f1f5f9!important;color:#475569!important;opacity:1}
+  #p79OvertimeDialog .p79-report-grid label>span,#p79OvertimeDialog .p79-report-grid label>small{margin:0!important;font-size:12px!important;line-height:1.4!important;overflow-wrap:anywhere;text-align:left!important}
   #p79OvertimeDialog .p79-report-grid label:has(#p79OtNote){grid-column:1/-1}
-  #p79OvertimeDialog>p{margin:0!important;padding:2px 5px!important;font-size:12px!important;line-height:1.35!important;overflow-wrap:anywhere}
+  #p79OvertimeDialog .p79-report-grid label:has(#p79OtLeaveDates),#p79OvertimeDialog .p79-report-grid label:has(#p79OtForEmp){background:#f8fafc;border-radius:8px;padding:8px}
+  #p79OvertimeDialog>p{margin:0!important;padding:2px 0!important;font-size:13px!important;line-height:1.5!important;text-align:left!important;overflow-wrap:anywhere}
   #p79OvertimeDialog>p:empty{display:none!important}
-  #p79OvertimeDialog #p79OtPreview,#p79OvertimeDialog #p79OtCoverPlanPreview,#p79OvertimeDialog #p79OtIndependentNotice,#p79OvertimeDialog .p79-planned-review-evidence{margin:0!important;padding:4px 7px!important;font-size:12px!important;line-height:1.4!important;overflow-wrap:anywhere}
-  #p79OvertimeDialog button{font-size:12px!important;line-height:1.3!important;min-height:32px!important;padding:5px 9px!important}
+  #p79OvertimeDialog #p79OtPreview,#p79OvertimeDialog #p79OtCoverPlanPreview,#p79OvertimeDialog #p79OtIndependentNotice,#p79OvertimeDialog .p79-planned-review-evidence{margin:0!important;padding:8px 12px!important;font-size:13px!important;line-height:1.5!important;text-align:left!important;overflow-wrap:anywhere}
+  #p79OvertimeDialog #p79OtPreview[data-ot-category]{background:#f1f5f9!important;color:#334155!important;border:1px solid #e2e8f0}
+  #p79OvertimeDialog button{font-size:13px!important;line-height:1.4!important;min-height:38px!important;padding:8px 12px!important;border-radius:7px!important}
   #p79OvertimeDialog>button{width:100%!important;margin:0!important}
-  #p79OvertimeDialog>#p79OtStage{font-weight:700}
+  #p79OvertimeDialog>#p79OtStage{grid-column:1/-1;order:10;font-weight:700;background:#0369a1!important;color:white!important}
+  #p79OvertimeDialog>#p79OtManageOptions,#p79OvertimeDialog>#p79OtReloadOptions{order:11;background:#fff!important;color:#334155!important;border:1px solid #cbd5e1!important}
+  #p79OvertimeDialog button:disabled{opacity:.55;cursor:not-allowed}
   @media(max-width:620px){
-   #p79OvertimeDialog[open]{padding:8px!important;gap:4px!important}
-   #p79OvertimeDialog .p79-report-grid{grid-template-columns:minmax(0,1fr);gap:4px!important}
-   #p79OvertimeDialog .p79-report-grid label{grid-template-columns:minmax(100px,auto) minmax(0,1fr)}
-   #p79OvertimeDialog .p79-report-grid label>input,#p79OvertimeDialog .p79-report-grid label>select{min-height:36px!important;height:36px!important}
-   #p79OvertimeDialog button{min-height:36px!important}
+   #p79OvertimeDialog[open]{padding:12px!important;gap:8px!important;grid-template-columns:minmax(0,1fr)}
+   #p79OvertimeDialog .p79-report-grid{grid-template-columns:minmax(0,1fr);gap:9px!important}
+   #p79OvertimeDialog .p79-report-grid label>input,#p79OvertimeDialog .p79-report-grid label>select{min-height:40px!important;height:40px!important}
   }
   </style><div class="p79-ot-dialog-header"><h2>`+esc(title)+'</h2><button type="button" id="p79OtClose">✕ 關閉</button></div>'+content;
   // A manual preplan launched from the planned-review dialog must remain in
