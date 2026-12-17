@@ -25,8 +25,8 @@ function fixture(mode="success"){
  let dialog,editor,activeReads=0,maxReads=0,monthCalls=0,leaveCalls=0,posted=0;
  const waits=[],editCalls=[],completions=[],nodes={};let saved=false;
  const corrected={...report,actualPunchFormalEditV1:true,actualPunchFormalIndependentV1:true,attendanceInId:'IN',attendanceOutId:'OUT',adjustedIndependentFrom:{reason:'actual-punch-outside-cover',leaveId:'L',forEmpId:'P',coverDate:date,overtimeDate:date}};
- const workers=mode==='paid'?['A','B']:['A','B','C'];
- const contextFor=(emp,d)=>{const data=makeContext(emp,d);if(mode==='paid'&&d===date)data.schedules[0].schedule.__meta[d]={overtimeReport:{...corrected,id:emp==='A'?'R1':'R2',code:emp==='A'?'延16-20':'延20-24'}};if(mode==='next'&&d===date){if(emp==='A'&&saved)data.schedules[0].schedule.__meta[d]={overtimeReport:corrected};if(emp==='B')data.schedules[0].schedule.__meta[d]={overtimeReport:{...report,id:'R2'}};}return data;};
+ const workers=['paid','multi'].includes(mode)?['A','B']:['A','B','C'];
+ const contextFor=(emp,d)=>{const data=makeContext(emp,d);if(mode==='multi'&&d===date&&emp==='A'){const r={...report,adjustedIndependentFrom:undefined,note:'本人加班'};data.schedules[0].schedule.__meta[d]={overtimeReport:r,overtimeReports:[{...r,id:'R-SECOND',code:'延20-24'}]};}if(mode==='paid'&&d===date)data.schedules[0].schedule.__meta[d]={overtimeReport:{...corrected,id:emp==='A'?'R1':'R2',code:emp==='A'?'延16-20':'延20-24'}};if(mode==='next'&&d===date){if(emp==='A'&&saved)data.schedules[0].schedule.__meta[d]={overtimeReport:corrected};if(emp==='B')data.schedules[0].schedule.__meta[d]={overtimeReport:{...report,id:'R2'}};}return data;};
  const fresh={ok:true,leaveRecords:[{id:'L',empId:'P',status:'已核准',startDate:date,endDate:date}],leaveCoverAssignments:[{leaveId:'L',startDate:date,endDate:date,workerIds:workers,mode:'two'}]};
  function element(){return {dataset:{},children:[],textContent:'',disabled:false,hidden:false,style:{},setAttribute(){},append(...xs){this.children.push(...xs);},replaceChildren(){this.children=[];},querySelectorAll(){return []}}}
  const document={body:{appendChild(d){d.isConnected=true;dialog=d;}},getElementById(id){return id==='p79SavedCoverDetailsDialog'?dialog?.isConnected?dialog:null:editor;},createElement(tag){
@@ -53,7 +53,7 @@ function fixture(mode="success"){
    if(!q.has('overtimeDate'))return contextFor(emp,d); // fresh click context
    activeReads++;maxReads=Math.max(activeReads,maxReads);
    try{
-    if(emp==='A'||mode==='next'||mode==='paid')return contextFor(emp,d);
+    if(emp==='A'||mode==='next'||mode==='paid'||mode==='multi')return contextFor(emp,d);
     return await new Promise(resolve=>waits.push(()=>resolve(makeContext(emp,d))));
    }finally{activeReads--;}
   }});
@@ -113,5 +113,13 @@ function fixture(mode="success"){
  for(const cell of paid.nodes['[data-rows]'].cells){assert.equal(cell.style.color,'#166534');assert.match(cell.textContent,/不計入原代班/);}
  const paidStatus=paid.ctx.p79LeaveOvertimeVerified.get('L');
  assert.equal(paidStatus.complete,true);assert.equal(paidStatus.covered,0);assert.equal(paidStatus.independent,2);assert.equal(paidStatus.reported,2);paid.dialog.close();
+ const multi=fixture('multi');await multi.ctx.p79ReportSavedLeaveCover('L','A');await ticks();
+ const multiCell=multi.nodes['[data-rows]'].cells[0];
+ assert.match(multiCell.textContent,/找到 2 筆原報單/);
+ assert.equal(multi.editCalls.length,0,'multiple candidates must not auto-select');
+ const multiButtons=multiCell.children.filter(x=>x.dataset.coverEdit);
+ assert.equal(multiButtons.length,1,'only primary report has the exact-ID editor');
+ assert(multiCell.children.some(x=>/R-SECOND.*附加時段/.test(x.textContent)),'secondary and its blocker must be visible');
+ await multiButtons[0].onclick();await ticks();assert.equal(multi.editCalls[0].reportId,'R1');multi.dialog.close();
  console.log('PASS bounded parallel dates, per-row edit while another row is pending, shared months, original ID, close/reopen and no writes');
 })().catch(error=>{console.error(error);process.exitCode=1;});
