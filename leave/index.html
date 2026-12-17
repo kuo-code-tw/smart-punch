@@ -1665,7 +1665,13 @@ async function p79ReportSavedLeaveCover(id,selectedEmpId=''){
        cell.textContent='已預排（尚未正式申報）｜'+fields.join('｜');
        planned++;
       }else if(report.planned===false&&String(report.id||'').trim()){
-       cell.textContent='已正式申報｜'+fields.join('｜');
+       // Keep the verified formal summary consistent; retain audit details in the tooltip.
+       const summary=['請假代班',report.typeName||report.category||'',period.label||report.code||'',
+        report.declaredHours!=null?'申報 '+report.declaredHours+' 小時':'',
+        report.convertedHours!=null&&String(report.convertedHours)!==''?'換算 '+report.convertedHours+' 小時':''
+       ].filter(Boolean);
+       cell.textContent='已正式申報｜'+summary.join('｜')+(period.warning?'｜'+period.warning:'');
+       cell.title=fields.join('｜');
        cell.style.color='#166534';cell.style.background='#dcfce7';cell.style.borderRadius='4px';
        reported++;
       }else{
