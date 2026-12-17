@@ -61,3 +61,26 @@ y=formalFixture();delete y.request.adjustedRosterShift;assert.throws(()=>run(y),
 y=formalFixture();y.rows[1].schedule.__meta[day].overtimeReport.revoked=true;assert.throws(()=>run(y),/正式調班|正式原申報/);
 y=formalFixture();y.covers[0].workerIds.reverse();y.covers[0].periodMode='same-day';assert.throws(()=>run(y),/不符合已儲存/);
 console.log('PASS formal saved receipt: exact punch reclassification, original ID, authorized roster request, immutable source, same-day guard and conflicting/approved/revoked refusal');
+
+// V173: the actual paid work is independent if it cannot prove original cover.
+const independentFixture=()=>{const z=formalFixture();z.request.actualPunchFormalIndependentV1=true;z.rows[0].schedule.__meta[day].leaveOriginalShift='晚';return z;};
+let z=independentFixture(),initial=JSON.stringify(z),fixed=run(z),rr=fixed.report,mm=fixed.rows[1].schedule.__meta[day];
+assert.equal(rr.id,'R');assert.equal(rr.actualPunchFormalIndependentV1,true);assert.equal(rr.planned,false);
+assert.equal(rr.leaveId,'');assert.equal(rr.coverDate,'');assert.equal(mm.forEmpId,'');assert.equal(rr.overtimeDate,day);
+assert.equal(rr.adjustedIndependentFrom.leaveId,'L1');assert.equal(rr.adjustedIndependentFrom.forEmpId,'L');assert.equal(rr.adjustedIndependentFrom.coverDate,day);assert.equal(rr.adjustedIndependentFrom.reason,'actual-punch-outside-cover');
+assert.equal(rr.attendanceInId,'I');assert.equal(rr.attendanceOutId,'O');assert.equal(fixed.rows[1].schedule[day],'早');assert.equal(fixed.rows[0].schedule[day],'年');assert.equal(JSON.stringify(z),initial);
+const draft={id:'R',preventReplace:true,date:day,overtimeDate:day,coverDate:day,forEmpId:'L',leaveHandoffId:'L1',rule:api.report(rule)};
+assert.equal(api.formalIndependentReceipt(draft,rr),true);assert.equal(api.verifySavedReport(draft,{report:rr}),true);
+assert.equal(api.formalIndependentReceipt(draft,{...rr,adjustedIndependentFrom:{...rr.adjustedIndependentFrom,leaveId:'OTHER'}}),false);
+assert.equal(api.formalIndependentReceipt(draft,{...rr,leaveId:'L1'}),false);
+assert.equal(api.formalIndependentReceipt(draft,{...rr,actualPunchFormalIndependentV1:false}),false);
+z.rows=JSON.parse(JSON.stringify(fixed.rows));z.attendance=null;assert.equal(run(z).duplicate,true);
+z=independentFixture();z.rows[0].schedule.__meta[day].leaveOriginalShift='中';assert.equal(run(z).report.leaveId,'L1');
+z=independentFixture();z.covers[0].periodMode='same-day';z.covers[0].workerIds.reverse();assert.equal(run(z).report.actualPunchFormalIndependentV1,true);
+z=independentFixture();Object.assign(z.rows[1].schedule.__meta[day].overtimeReport,{leaveId:'L1',coverDate:day});z.rows[1].schedule.__meta[day].forEmpId='L';assert.equal(run(z).report.leaveId,'');
+z=independentFixture();z.request.overtimeDate=next;z.rows[1].schedule.__meta[day].overtimeReport.overtimeDate=next;assert.equal(run(z).report.overtimeDate,day);assert.equal(run(z).report.adjustedIndependentFrom.overtimeDate,next);
+z=independentFixture();z.rows[1].schedule.__meta[next]={overtimeReport:{...rr,id:'DUPLICATE',workDate:next}};assert.throws(()=>run(z),/同一實際打卡/);
+for(const mutate of [x=>x.attendance.outId='OTHER',x=>x.attendance.end=Date.parse(day+'T19:44:00+08:00'),x=>x.rows[1].schedule.__meta[day].overtimeReport.approvedBy='manager',x=>x.rows[1].schedule.__meta[day].overtimeReport.revoked=true,x=>x.covers.push({...x.covers[0],leaveId:'OTHER'}),x=>x.leaves[0].status='已取消',x=>delete x.request.adjustedRosterShift]){
+ z=independentFixture();mutate(z);initial=JSON.stringify(z);assert.throws(()=>run(z));assert.equal(JSON.stringify(z),initial);
+}
+console.log('PASS V173: independent correction, same ID, punch/shift and origin audit, receipt verification, exact replay, unchanged leave, duplicate prevention and rejection safeguards');

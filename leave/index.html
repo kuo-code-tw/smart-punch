@@ -879,7 +879,7 @@ function p79LeaveCoverage(leave,covers=window.p79LeaveCoverAssignments||[],cance
 }
 function p79OvertimeIsLinked(leaveId,entry,meta){
  const report=meta?.overtimeReport;
- if(!report||!String(report.id||'').trim()||meta?.overtimeExcluded===true)return false;
+ if(!report||report.adjustedIndependentFrom||!String(report.id||'').trim()||meta?.overtimeExcluded===true)return false;
  const norm=v=>String(v||'').trim().toUpperCase();
  const link=String(report.leaveHandoffId||report.leaveId||meta.leaveId||'').trim();
  const person=norm(report.forEmpId||meta.forEmpId);
@@ -914,7 +914,7 @@ function p79ResolveLeaveOvertime(leaveId,entry,cloudMonths){
    if(!report?.id||report.deleted||report.revoked||revoked.has(String(report.id)))continue;
    const primary=report===meta.overtimeReport;
    const reportCredit=String(report.overtimeDate||(primary?meta.overtimeDate:'')||date);
-   if(reportCredit!==credit)continue;
+   if(reportCredit!==credit){const a=report.adjustedIndependentFrom;if(a&&String(a.leaveId)===String(leaveId)&&norm(a.forEmpId)===norm(entry.forEmpId)&&String(a.coverDate)===credit)other.push({report,date});continue;}
    if(String(report.workDate||date)!==date){conflict=true;continue;}
    const link=String(report.leaveHandoffId||report.leaveId||(primary?meta.leaveId:'')||'');
    const person=norm(report.forEmpId||(primary?meta.forEmpId:''));
@@ -2588,7 +2588,7 @@ async function saveAdminCreateLeave(){
 </script>
 
 <script src="../attendance/v6-engine.js?v=20261014.109&punchTime=20261126-v1"></script>
-<script src="../assets/port79-overtime-report.js?v=20261119-overtime-safe-queue-date-names-v2&punchTime=20261126-v1&deletedLeave=20261126-v1&ruleAudit=v164&manualDateRange=20261130-v2&manualPreplanShift=20261130-v1&manualFormalDate=20261130-v1&roundedCoverage=20261207-v1&shortExtension=20261214-v1&coverOverride=20261214-v1&coverWorkDate=20261214-v1&coverCredit=20261214-v1&crossDateReceipt=20261214-v1&legacyReceipt=20261214-v2&manualSelection=20261214-v1&manualRelation=20261214-v2&compactDialog=20261215-v1&actualPunchCover=20261215-v1&coverIntegrity=20261215-v1&formalActualEdit=20261215-v1&plainMessages=20261215-v1&dialogFont=20261215-v1&directEdit=20261216-v1"></script>
+<script src="../assets/port79-overtime-report.js?v=20261119-overtime-safe-queue-date-names-v2&punchTime=20261126-v1&deletedLeave=20261126-v1&ruleAudit=v164&manualDateRange=20261130-v2&manualPreplanShift=20261130-v1&manualFormalDate=20261130-v1&roundedCoverage=20261207-v1&shortExtension=20261214-v1&coverOverride=20261214-v1&coverWorkDate=20261214-v1&coverCredit=20261214-v1&crossDateReceipt=20261214-v1&legacyReceipt=20261214-v2&manualSelection=20261214-v1&manualRelation=20261214-v2&compactDialog=20261215-v1&actualPunchCover=20261215-v1&coverIntegrity=20261215-v1&formalActualEdit=20261217-v173&plainMessages=20261215-v1&dialogFont=20261215-v1&directEdit=20261216-v1"></script>
 <script>
 function p79DirectAttendanceTimestamp(record){
  const raw=String(record?.timeStr||'').trim();
@@ -2704,7 +2704,7 @@ async function p79SaveWorkOvertimeDraft(draft){
     throw Error('正式 GAS 尚未確認依實際打卡修正班別，保留原申報 ID');
   }
   if(appendSegment){P79Overtime.verifySavedReport(draft,result);if(result.report?.planned!==false||String(result.report?.workDate||'')!==draft.date||String(result.report?.overtimeDate||'')!==overtimeDate)throw Error('新增時段的正式日期或狀態讀回不符，保留原申報 ID 待核對。');}
-  if(overtimeDate!==String(draft.date)&&String(result.report?.overtimeDate||'')!==overtimeDate)
+  if(overtimeDate!==String(draft.date)&&String(result.report?.overtimeDate||'')!==overtimeDate&&!P79Overtime.formalIndependentReceipt(draft,result.report))
    throw Error('正式 GAS 未確認加班歸屬日；請核對原申報 ID，不可重複新增。');
   return result;
  }catch(error){if(error?.name==='AbortError'||error instanceof TypeError||/Failed to fetch|NetworkError/i.test(error?.message||''))throw Error('加班寫入結果尚未確認；已保留內容，請再次按儲存核對，同一筆申報不會重複新增。');throw error;}finally{clearTimeout(timer)}
@@ -2790,7 +2790,7 @@ function p79DiscardLeaveHandoff(leaveId){
 // are required; historical meta.forEmpId remains readable for old records.
 function p79LeaveHandoffMatchesOvertime(h,e,meta){
  const report=meta?.overtimeReport;
- if(!report||!String(report.id||'').trim()||meta?.overtimeExcluded===true)return false;
+ if(!report||report.adjustedIndependentFrom||!String(report.id||'').trim()||meta?.overtimeExcluded===true)return false;
  const norm=v=>String(v||'').trim().toUpperCase();
  const leaveId=String(e?.leaveId||h?.id||'').trim();
  const linkedLeave=String(report.leaveHandoffId||report.leaveId||meta.leaveId||'').trim();

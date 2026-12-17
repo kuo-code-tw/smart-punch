@@ -14,6 +14,8 @@ function typhoonDate(date,roster={},snapshot=null){
  return false;
 }
 function coverFor(empId,date,meta={},report={},snapshot=null){
+ // A confirmed independent amendment retains historical linkage only, never coverage credit.
+ if(report.actualPunchFormalIndependentV1===true&&report.actualPunchFormalEditV1===true&&report.adjustedIndependentFrom?.reason==='actual-punch-outside-cover'&&!report.leaveId&&!report.forEmpId&&!meta.forEmpId)return false;
  if(report.category==='代'||/代班/.test(norm(report.typeName)))return true;
  const covers=snapshot?.leaveCoverAssignments||[];
  const matching=covers.some(c=>
