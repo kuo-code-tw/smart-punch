@@ -507,7 +507,8 @@ function mutationStamp(){
  try{return Number(sessionStorage.getItem('port79_cache_mutated_at')||0)}catch(e){return 0}
 }
 function markMutation(){
- const now=Math.max(Date.now(),mutationStamp()+1);
+ // Exclude snapshots saved earlier in this same millisecond as well.
+ const now=Math.max(Date.now()+1,mutationStamp()+1);
  mutationGeneration++;
  try{sessionStorage.setItem('port79_cache_mutated_at',String(now))}catch(e){}
  clearMemory();
@@ -693,7 +694,7 @@ async function storeApi(url,data,sys='',savedAt=Date.now()){
  if(sys){const u=urlInfo(url).u,scope=Object.fromEntries(['month','year','scope','type'].filter(k=>u?.searchParams.has(k)).map(k=>[k,u.searchParams.get(k)]));await put({key:systemKey(sys),kind:'system',system:sys,scope,savedAt:Date.now(),size:safeSize(data),data});}
 }
 function jsonResponse(data,cacheState='1'){
- return new Response(JSON.stringify(data),{status:200,headers:{'Content-Type':'application/json;charset=UTF-8','X-PORT79-CACHE':cacheState}});
+ return new Response(JSON.stringify(data),{status:200,headers:{'Content-Type':'application/json;charset=UTF-8','Cache-Control':'private, no-store','X-PORT79-CACHE':cacheState}});
 }
 
 async function getHistoryPreview(url){
@@ -715,7 +716,10 @@ function nativeFetch(input,init){
  const key=method==='GET'?actionKey(url):null;
  const viewer=viewerKey(),credential=token(),generation=mutationGeneration,startedAt=Date.now(),scope=displayScope();
  const requestCredentials=['token','userToken','gcToken','adminToken'].map(k=>info.u?.searchParams.get(k)).filter(Boolean);
- return rawFetch(input,init).then(response=>{
+ // Business responses must not enter browser HTTP caches; IndexedDB remains scope-checked.
+ const transportInit=info.u?.origin==='https://script.google.com'&&info.u.pathname.startsWith('/macros/s/')
+  ?{...init,cache:'no-store'}:init;
+ return rawFetch(input,transportInit).then(response=>{
   if(key){
    readVersions.set(info.action,(readVersions.get(info.action)||0)+1);
    if(response.ok){
@@ -747,7 +751,7 @@ function coalescedNetwork(key,input,init,url){
 }
 
 window.fetch=async function(input,init){
- const method=String(init?.method||'GET').toUpperCase();
+ const method=String(init?.method||input?.method||'GET').toUpperCase();
  let url=typeof input==='string'?input:input?.url;
  const info=urlInfo(url);
  // 舊版 GET 也必須帶登入權杖；限定 Apps Script，不傳送到其他來源。
@@ -769,11 +773,17 @@ window.fetch=async function(input,init){
  if(window.P79FullRefreshRunning===true || init?.signal || init?.cache==='no-store' || ['getScheduleDataSecure','getAttendanceMainDirect'].includes(info.action)||info.u?.searchParams.get('fresh')==='1')return nativeFetch(input,init);
  const key=actionKey(url);
  if(!key)return nativeFetch(input,init);
+ const context=displaySnapshotContext();
+ const requestTokens=['token','userToken','gcToken','adminToken'].map(k=>info.u?.searchParams.get(k)).filter(Boolean);
+ // A URL's credentials must match the active session before any local response.
+ if(!context.credential||!requestTokens.length||requestTokens.some(t=>t!==context.credential)||
+    info.u.origin!=='https://script.google.com'||info.u.origin+info.u.pathname!==context.endpoint)
+  return nativeFetch(input,init);
 
  let cached=null;
  try{cached=await Promise.race([get(key),new Promise(resolve=>setTimeout(()=>resolve(null),40))])}catch(e){}
  const stamp=mutationStamp();
- if(cached&&Number(cached.savedAt||0)<stamp)cached=null;
+ if(cached&&(!validDisplaySnapshot(cached,context)||cached.displayScope!==context.scope||Number(cached.savedAt||0)<stamp))cached=null;
 
  const action=urlInfo(url).action;
  const age=cached?Date.now()-Number(cached.savedAt||0):Infinity;
@@ -782,7 +792,8 @@ window.fetch=async function(input,init){
  // Very recent data: answer immediately and skip a redundant GAS request.
  if(cached&&ttl>0&&age<=ttl)return jsonResponse(cached.data,'fresh');
 
- const network=coalescedNetwork(key,input,init,url);
+ // Do not share a pending response across logins or permission changes.
+ const network=coalescedNetwork(JSON.stringify([key,context.credential,context.scope]),input,init,url);
  if(!cached||age>MAX_FALLBACK_AGE_MS)return network;
 
  const winner=await Promise.race([
@@ -790,6 +801,7 @@ window.fetch=async function(input,init){
   new Promise(resolve=>setTimeout(()=>resolve({type:'cache'}),NETWORK_GRACE_MS))
  ]);
  if(winner.type==='network')return winner.r;
+ if(!validDisplaySnapshot(cached,context)||cached.displayScope!==context.scope)return network;
  if(winner.type==='error')return jsonResponse(cached.data,'fallback');
  network.catch(()=>{});
  return jsonResponse(cached.data,'stale');

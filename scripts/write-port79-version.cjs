@@ -13,6 +13,20 @@ function version(commit,day){
  return 'V'+date.slice(2).replace(/-/g,'')+'.'+
   (Number.parseInt(sha.slice(0,8),16)%100000).toString().padStart(5,'0');
 }
+// Version only tracked local JS/CSS tag URLs. Never rewrite API URLs or business data.
+function stampStaticAssets(html,host,files,commit){
+ return html.replace(/<(script|link)\b[^>]*>/gi,tag=>tag.replace(/\b(src|href)=(['"])(.*?)\2/gi,(attribute,name,quote,value)=>{
+  if(!value||/^(?:[a-z][a-z0-9+.-]*:|\/|#)/i.test(value))return attribute;
+  const hashAt=value.indexOf('#'),fragment=hashAt<0?'':value.slice(hashAt);
+  const plain=hashAt<0?value:value.slice(0,hashAt),question=plain.indexOf('?');
+  const resource=question<0?plain:plain.slice(0,question);
+  const resolved=path.posix.normalize(path.posix.join(path.posix.dirname(host),resource));
+  if(!/\.(?:js|css)$/i.test(resource)||!files.has(resolved))return attribute;
+  const params=new URLSearchParams((question<0?'':plain.slice(question+1)).replace(/&amp;/g,'&'));
+  params.set('releaseCommit',commit);
+  return name+'='+quote+resource+'?'+params.toString()+fragment+quote;
+ }));
+}
 function create(destination='.'){
  const commit=cp.execFileSync('git',['rev-parse','HEAD'],{encoding:'utf8'}).trim();
  const date=cp.execFileSync('git',['log','-1','--format=%cs'],{encoding:'utf8'}).trim();
@@ -27,14 +41,15 @@ function create(destination='.'){
   if(!html.includes(placeholder))throw Error('Homepage build identity placeholder missing');
   fs.writeFileSync(home,html.replace(placeholder,marker),'utf8');
  }
- // The shared overtime dialog must not reuse an older cached script after
- // an official release. Stamp the same exact commit in every production host.
- for(const folder of ['attendance','work-hours','schedule','leave']){
-  const host=path.resolve(destination,folder,'index.html');
+ // Give every public program dependency an exact build identity. Browser/CDN
+ // reuse remains available within a release; the next release gets fresh URLs.
+ const files=new Set(cp.execFileSync('git',['ls-files','-z']).toString('utf8').split('\0'));
+ const allowed=require('./write-port79-site-files.cjs').allowed;
+ for(const file of files){
+  if(!allowed(file)||!file.endsWith('.html'))continue;
+  const host=path.resolve(destination,file);
   if(!fs.existsSync(host))continue;
-  const before=fs.readFileSync(host,'utf8');
-  const after=before.replace(/(port79-overtime-report\.js)(\?[^"'\s<>]*)?(?=["'])/g,
-   (_,asset,query)=>asset+(query||'?v=1').replace(/&releaseCommit=[a-f0-9]{40}/g,'')+'&releaseCommit='+commit);
+  const before=fs.readFileSync(host,'utf8'),after=stampStaticAssets(before,file,files,commit);
   if(after!==before)fs.writeFileSync(host,after,'utf8');
  }
  fs.writeFileSync(output,JSON.stringify(manifest,null,2)+'\n','utf8');
@@ -42,4 +57,4 @@ function create(destination='.'){
  return manifest;
 }
 if(require.main===module)create(process.argv[2]||'.');
-module.exports={version,create};
+module.exports={version,stampStaticAssets,create};
