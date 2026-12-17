@@ -42,7 +42,7 @@ assert(css.includes('grid-template-columns:minmax(0,1fr) 342px'),
 assert(css.includes('#p79PixelFilterBar')&&css.includes('#p79PixelQuotaTable'));
 assert(css.includes('#p79PixelPages')&&css.includes('.p79-leave-visual-calendar'));
 assert(css.includes('#p79LeaveVisualStats')&&css.includes('repeat(5,minmax(0,1fr))'));
-assert(js.includes("const pageSize=7"),'reference screenshot has seven display rows');
+assert(js.includes('let pageSize=7,lastRowHeight=38'),'initial fallback is replaced by measured viewport capacity');
 assert(js.includes("const createButton=document.getElementById('adminCreateLeaveBtn')"),
  'must reuse the real new-leave action');
 assert(js.includes("filter.append(createButton)"),'must move existing real button, never clone');
@@ -90,3 +90,37 @@ assert(css.includes('/* 20261117 leave duplicate-header removal and compact vert
 assert(css.includes('#p79WorkspaceTopbar{') && css.includes('#p79WorkspaceStatus{'), 'original top tools and live status stay present');
 assert(html.includes('compact=20261117-clean-header-v1'), 'new header resources must bypass browser cache');
 console.log('PASS leave reference visual: header/nav/KPIs/records/quotas/calendar aligned, original operations and cloud data retained');
+
+
+ // Simulate the first cloud-render microtask before the compact row CSS settles.
+ // The screenshot shows five tall initial rows, then usable viewport space.
+ const pagerCode=js.slice(js.indexOf(' let currentPage=1;'),js.indexOf(' // Right: show the actual'));
+ const rows55=Array.from({length:55},(_,i)=>({hidden:false,cells:[{},{}],textContent:'worker-'+i,getBoundingClientRect:()=>({height:rowHeight})}));
+ let rowHeight=80,hidden=false,top=150,viewport=630,footerHeight=46,scrollbar=15;
+ const frames=[],observers=[],events={},paragraph={},buttons={children:[],replaceChildren(){this.children=[];},append(x){this.children.push(x);}};
+ const listen=()=>{};
+ const pagerContext={window:{innerHeight:viewport,requestAnimationFrame:fn=>{frames.push(fn);},addEventListener:(k,fn)=>events[k]=fn},
+ document:{createElement:()=>({}),head:{append(){}},getElementById:()=>null},
+ ResizeObserver:class{constructor(fn){observers.push(fn);}observe(){}},MutationObserver:class{constructor(fn){this.fn=fn;}observe(){}},
+ table:{tHead:{getBoundingClientRect:()=>({bottom:top,height:40})},getBoundingClientRect:()=>({top:top-40}),getClientRects:()=>hidden?[]:[{}]},
+ tableWrap:{get offsetHeight(){return 200+scrollbar},clientHeight:200},filter:{},footer:{getBoundingClientRect:()=>({height:footerHeight})},
+ active:()=>true,body:{querySelectorAll:()=>rows55},search:{value:'',addEventListener:listen},searchButton:{addEventListener:listen},
+ pagination:buttons,text:paragraph,make:(_tag,_cls,label)=>({label,addEventListener(_event,fn){this.click=fn;}}),
+ admin:{},balanceMode:null,heading:{},tabs:{},Promise,Set};
+ vm.createContext(pagerContext);vm.runInContext(pagerCode+';globalThis.pager={queueTableUpdate,updateTable};',pagerContext);
+ const visibleCount=()=>rows55.filter(r=>!r.hidden).length;
+ pagerContext.pager.updateTable();assert.equal(visibleCount(),5,'unstable initial row size yields only five visible records');
+ pagerContext.pager.queueTableUpdate();
+ rowHeight=38; // Delayed compact styles finish before the scheduled second frame.
+ while(frames.length)frames.shift()();
+ assert.equal(visibleCount(),10,'initial reload must refit to ten visible rows without a pagination click');
+ assert.match(paragraph.textContent,/顯示 1–10 筆，共 55 筆/);
+ // A layout observer also handles a later header/footer resize without user input.
+ top=110;observers[0]();while(frames.length)frames.shift()();
+ assert.equal(visibleCount(),11);
+ hidden=true;top=0;pagerContext.pager.updateTable();assert.equal(visibleCount(),11,'hidden tabs cannot collapse page size');
+ hidden=false;top=150;events.resize();while(frames.length)frames.shift()();
+ assert.equal(visibleCount(),10);
+ const page2=buttons.children.find(b=>b.label==='2');page2.click();assert.match(paragraph.textContent,/顯示 11–20 筆，共 55 筆/);
+ assert.equal(rows55.length,55,'pagination never removes a source row');
+ console.log('PASS delayed initial layout, no-click viewport refit, hidden tab, resize and page navigation');
