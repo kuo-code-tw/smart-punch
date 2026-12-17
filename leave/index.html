@@ -926,17 +926,17 @@ function p79ResolveLeaveOvertime(leaveId,entry,cloudMonths){
    if(!report?.id||report.deleted||report.revoked||revoked.has(String(report.id)))continue;
    const primary=report===meta.overtimeReport;
    const reportCredit=String(report.overtimeDate||(primary?meta.overtimeDate:'')||date);
-   if(reportCredit!==credit){const a=report.adjustedIndependentFrom;if(a&&String(a.leaveId)===String(leaveId)&&norm(a.forEmpId)===norm(entry.forEmpId)&&String(a.coverDate)===credit)other.push({report,date});continue;}
+   if(reportCredit!==credit){const a=report.adjustedIndependentFrom;if(a&&String(a.leaveId)===String(leaveId)&&norm(a.forEmpId)===norm(entry.forEmpId)&&String(a.coverDate)===credit)other.push({report,date,primary});continue;}
    if(String(report.workDate||date)!==date){conflict=true;continue;}
    const link=String(report.leaveHandoffId||report.leaveId||(primary?meta.leaveId:'')||'');
    const person=norm(report.forEmpId||(primary?meta.forEmpId:''));
-   if(report.adjustedIndependentFrom||report.independentOvertime===true){other.push({report,date});continue;}
+   if(report.adjustedIndependentFrom||report.independentOvertime===true){other.push({report,date,primary});continue;}
    const explicit=link===String(leaveId)&&person===norm(entry.forEmpId)&&!!person;
    const legacy=!link&&date===credit&&person===norm(entry.forEmpId)&&!!person&&!!entry.code&&String(entry.code)===String(report.code);
    if((explicit||legacy)&&String(report.coverDate||credit)===credit){
     if(seen.has(String(report.id)))conflict=true;
     seen.add(String(report.id));matches.push({report,date});
-   }else other.push({report,date});
+   }else other.push({report,date,primary});
   }
  }
  if(conflict||matches.length>1)return {state:'unverified',reason:'同一代班有多筆或日期不一致，須核對原報單',other};
@@ -956,6 +956,19 @@ function p79ResolveLeaveOvertime(leaveId,entry,cloudMonths){
 // the leave-ID receipt. Attribute these only with independent official evidence.
 // Read-only historical attribution: require official assignment, exact
 // leave shift coverage, saved rule and original punch IDs, not date alone.
+// Display distinct original records, even when more than one exists. Only
+// a specific primary report can be edited by the original-ID save pathway.
+function p79LeaveReviewCandidates(resolved){
+ const items=new Map();
+ for(const candidate of resolved?.other||[]){
+  const report=candidate?.report;
+  if(!report?.id)continue;
+  const key=String(candidate.date)+'|'+String(report.id);
+  const prior=items.get(key);
+  if(!prior||candidate.primary===true)items.set(key,candidate);
+ }
+ return [...items.values()];
+}
 function p79ProveGeneralLeaveOvertime(leaveId,entry,resolved,contexts){
  const norm=v=>String(v||'').trim().toUpperCase(),str=v=>String(v??'').trim();
  const day=str(entry.coverDate||entry.overtimeDate||entry.date),id=norm(entry.empId),target=norm(entry.forEmpId);
@@ -1383,6 +1396,9 @@ function p79OriginalCoverEditPrefill(leaveId,entry,candidate,cloud,freshLeave,ap
   throw Error('原報單已變更、撤銷或不是主要正式報單；不覆蓋其他紀錄');
  if(JSON.stringify(report)!==JSON.stringify(candidate.report))
   throw Error('原報單內容已變更，請重新核對');
+ if(meta.overtimeReports?.length)throw Error('此日已有其他加班時段，正式修改目前只支援單一原報單；請保留各筆紀錄並於工時管理核對，不可覆蓋其他時段');
+ if(['approvalStatus','approvedBy','approvedAt','reviewedBy','reviewedAt'].some(k=>report[k]!=null&&report[k]!==''))
+  throw Error('原報單已審核，請先依原審核流程處理，不可直接改寫');
  if(str(report.workDate||date)!==date||str(report.overtimeDate||meta.overtimeDate||date)!==credit)
   throw Error('原報單歸屬日不符，不可改寫日期');
  if([report.leaveId,report.leaveHandoffId,meta.leaveId,meta.leaveHandoffId].filter(Boolean).some(v=>str(v)!==str(leaveId))||
@@ -1555,19 +1571,26 @@ async function p79ReportSavedLeaveCover(id,selectedEmpId=''){
        '已有加班紀錄，但尚未證實屬於本筆請假代班；請核對原報單。':'已有加班紀錄，代班對象待確認。'
       };
       cell.textContent=displayReasons[resolved.reason]||resolved.reason||'原加班待確認，請勿重複申報。';
-      // Do not offer a new filing. A unique authoritative candidate can be
-      // reviewed and explicitly corrected under its original saved ID.
-      const candidate=resolved.other?.length===1?resolved.other[0]:null;
-      if(candidate?.report?.id&&candidate.report.planned===false&&confirmedEdits.has(String(candidate.report.id))){
-       cell.textContent='原報單已儲存，正在等待雲端最新紀錄確認；請勿重複修改。';
-      }else if(candidate?.report?.id&&candidate.report.planned===false&&p79CanReportOvertime()){
+      // Show each existing record and the exact reason if it is not editable.
+      // Multiple candidates require explicit selection; never auto-file one.
+      const candidates=p79LeaveReviewCandidates(resolved);
+      if(candidates.length>1)cell.textContent+=' 找到 '+candidates.length+' 筆原報單，請核對正確時段。';
+      if(!candidates.length)cell.textContent+=' 目前沒有可確認的原報單編號，請重新整理或至工時管理核對。';
+      for(const candidate of candidates){
        const original=candidate.report,period=p79LeaveSavedOvertimePeriod(original);
        const info=document.createElement('div');info.style.cssText='margin-top:4px;color:var(--muted,#52677e);font-size:12px';
        info.textContent=['原報單',candidate.date,original.typeName||original.category,period.label||original.code,
-        original.declaredHours!=null?original.declaredHours+' 小時':''].filter(Boolean).join('｜');
+        original.declaredHours!=null?original.declaredHours+' 小時':'','編號 '+String(original.id)].filter(Boolean).join('｜');
+       const reason=confirmedEdits.has(String(original.id))?'已儲存，等待正式讀回，請勿重複修改':
+        original.planned===true?'此筆是預排，請從工時管理的預排明細修改':
+        original.planned!==false?'正式申報狀態未確認，請至工時管理核對':
+        candidate.primary===false?'此筆為附加時段；請至工時管理核對原報單，不可覆蓋主要申報':
+        !p79CanReportOvertime()?'目前帳號沒有修改加班的權限':
+        original.actualPunchFormalIndependentV1===true&&original.adjustedIndependentFrom?'已完成本人加班修正，不可重複處理':'';
+       if(reason){info.textContent+='｜'+reason;cell.append(info);continue;}
        const edit=document.createElement('button');edit.type='button';edit.textContent='修改加班';edit.style.cssText='margin-top:4px;padding:4px 9px;font-size:13px';
        // This row already completed its authoritative scoped read.
-       edit.dataset.coverEdit='1';edit.disabled=editBusy;
+       edit.dataset.coverEdit='1';edit.dataset.coverEditAuto=candidates.length===1?'1':'0';edit.disabled=editBusy;
        const feedback=document.createElement('div');feedback.setAttribute('role','status');feedback.setAttribute('aria-live','polite');
        feedback.style.cssText='margin-top:3px;font-size:13px;overflow-wrap:anywhere';
        edit.onclick=async()=>{
@@ -1690,7 +1713,7 @@ async function p79ReportSavedLeaveCover(id,selectedEmpId=''){
     await p79OpenLeaveOvertimeHandoff();
    };
    if(autoNext&&p79CanReportOvertime()){
-    const nextEdit=Array.from(body.querySelectorAll('[data-cover-edit]')).find(button=>!button.disabled);
+    const nextEdit=Array.from(body.querySelectorAll('[data-cover-edit]')).find(button=>!button.disabled&&button.dataset.coverEditAuto==='1');
     if(nextEdit)nextAction=()=>nextEdit.onclick();
     else if(pending.length)nextAction=()=>continueButton.onclick();
    }
