@@ -25,8 +25,9 @@ function fixture(mode="success"){
  let dialog,editor,activeReads=0,maxReads=0,monthCalls=0,leaveCalls=0,posted=0;
  const waits=[],editCalls=[],completions=[],nodes={};let saved=false;
  const corrected={...report,actualPunchFormalEditV1:true,actualPunchFormalIndependentV1:true,attendanceInId:'IN',attendanceOutId:'OUT',adjustedIndependentFrom:{reason:'actual-punch-outside-cover',leaveId:'L',forEmpId:'P',coverDate:date,overtimeDate:date}};
- const contextFor=(emp,d)=>{const data=makeContext(emp,d);if(mode==='next'&&d===date){if(emp==='A'&&saved)data.schedules[0].schedule.__meta[d]={overtimeReport:corrected};if(emp==='B')data.schedules[0].schedule.__meta[d]={overtimeReport:{...report,id:'R2'}};}return data;};
- const fresh={ok:true,leaveRecords:[{id:'L',empId:'P',status:'已核准',startDate:date,endDate:date}],leaveCoverAssignments:[{leaveId:'L',startDate:date,endDate:date,workerIds:['A','B','C'],mode:'two'}]};
+ const workers=mode==='paid'?['A','B']:['A','B','C'];
+ const contextFor=(emp,d)=>{const data=makeContext(emp,d);if(mode==='paid'&&d===date)data.schedules[0].schedule.__meta[d]={overtimeReport:{...corrected,id:emp==='A'?'R1':'R2',code:emp==='A'?'延16-20':'延20-24'}};if(mode==='next'&&d===date){if(emp==='A'&&saved)data.schedules[0].schedule.__meta[d]={overtimeReport:corrected};if(emp==='B')data.schedules[0].schedule.__meta[d]={overtimeReport:{...report,id:'R2'}};}return data;};
+ const fresh={ok:true,leaveRecords:[{id:'L',empId:'P',status:'已核准',startDate:date,endDate:date}],leaveCoverAssignments:[{leaveId:'L',startDate:date,endDate:date,workerIds:workers,mode:'two'}]};
  function element(){return {dataset:{},children:[],textContent:'',disabled:false,hidden:false,style:{},setAttribute(){},append(...xs){this.children.push(...xs);},replaceChildren(){this.children=[];},querySelectorAll(){return []}}}
  const document={body:{appendChild(d){d.isConnected=true;dialog=d;}},getElementById(id){return id==='p79SavedCoverDetailsDialog'?dialog?.isConnected?dialog:null:editor;},createElement(tag){
   const el=element();if(tag!=='dialog')return el;
@@ -38,8 +39,8 @@ function fixture(mode="success"){
   return el;
  }};
  const ctx=vm.createContext({Date,Map,Set,console,document,leaveAccess:'manage',p79LeaveListAudit:null,GAS_URL:'https://example.test/gas',leaveRequestToken:()=> 'TOKEN',p79CanReportOvertime:()=>true,esc:v=>v,normalizeLeaveFilterDate:v=>v,
-  p79BuildLeaveCoverWorkdayEntries:async()=>['A','B','C'].map(empId=>({empId,name:empId,date,coverDate:date,forEmpId:'P'})),p79LeaveSavedOvertimePeriod:r=>({label:r.code}),
-  p79LeaveCoverage:()=>({complete:true,units:['A','B','C'].map(empId=>({empId,date})),signature:'s'}),p79LeaveOvertimeVerified:new Map(),p79ApplyCompletion:(...a)=>completions.push(a),leaveRecords:fresh.leaveRecords,
+  p79BuildLeaveCoverWorkdayEntries:async()=>workers.map(empId=>({empId,name:empId,date,coverDate:date,forEmpId:'P'})),p79LeaveSavedOvertimePeriod:r=>({label:r.code}),
+  p79LeaveCoverage:()=>({complete:true,units:workers.map(empId=>({empId,date})),signature:'s'}),p79LeaveOvertimeVerified:new Map(),p79ApplyCompletion:(...a)=>completions.push(a),leaveRecords:fresh.leaveRecords,
   p79ActivateLeaveHandoff:()=>{posted++;},p79OpenLeaveOvertimeHandoff:async()=>{},confirm:()=>{throw Error("native confirm must never be called during opening");},
   P79Overtime:{openReport:async p=>{editCalls.push(p);if(mode==='reject')throw Error('network test');if(mode==='closed')return null;editor={open:true,querySelector:()=>({textContent:mode==='error'?'❌ 雲端讀取失敗':''}),focus(){}};return editor;}},
   jsonFetch:async(url,options)=>{
@@ -52,7 +53,7 @@ function fixture(mode="success"){
    if(!q.has('overtimeDate'))return contextFor(emp,d); // fresh click context
    activeReads++;maxReads=Math.max(activeReads,maxReads);
    try{
-    if(emp==='A'||mode==='next')return contextFor(emp,d);
+    if(emp==='A'||mode==='next'||mode==='paid')return contextFor(emp,d);
     return await new Promise(resolve=>waits.push(()=>resolve(makeContext(emp,d))));
    }finally{activeReads--;}
   }});
@@ -103,6 +104,14 @@ function fixture(mode="success"){
  const one=c.ctx.p79RememberLeaveOvertime('L',coverage,{['A|'+date]:'reported',['B|'+date]:'pending'},'test');
  assert.equal(one.workers.A,'reported');assert.equal(one.workers.B,'pending');assert.equal(one.complete,false);assert.equal(one.reported,1);
  const both=c.ctx.p79RememberLeaveOvertime('L',coverage,{['A|'+date]:'reported',['B|'+date]:'reported'},'test');assert.equal(both.complete,true);
- const independent=c.ctx.p79RememberLeaveOvertime('L',coverage,{['A|'+date]:'reported',['B|'+date]:'independent'},'test');assert.equal(independent.complete,false);assert.equal(independent.workers.B,'independent');
+ const independent=c.ctx.p79RememberLeaveOvertime('L',coverage,{['A|'+date]:'reported',['B|'+date]:'independent'},'test');assert.equal(independent.complete,true);assert.equal(independent.workers.B,'independent');assert.equal(independent.reported,2);assert.equal(independent.covered,1);assert.equal(independent.independent,1);
+ assert(c.ctx.p79LeaveFilingComplete('independent'));assert(!c.ctx.p79LeaveFilingComplete('pending'));assert(!c.ctx.p79LeaveFilingComplete('planned'));
+ assert.equal(c.ctx.p79LeaveProgressText(independent,true),'加班：已申報完成（本人 1 筆）');
+ const paid=fixture('paid');await paid.ctx.p79ReportSavedLeaveCover('L');await ticks();
+ assert.match(paid.nodes['[data-status]'].textContent,/已正式申報 2 \/ 2 筆｜全部申報完成｜代班加班 0 筆｜本人加班 2 筆/);
+ assert.equal(paid.nodes['[data-continue]'].hidden,true);assert.equal(paid.editCalls.length,0);
+ for(const cell of paid.nodes['[data-rows]'].cells){assert.equal(cell.style.color,'#166534');assert.match(cell.textContent,/不計入原代班/);}
+ const paidStatus=paid.ctx.p79LeaveOvertimeVerified.get('L');
+ assert.equal(paidStatus.complete,true);assert.equal(paidStatus.covered,0);assert.equal(paidStatus.independent,2);assert.equal(paidStatus.reported,2);paid.dialog.close();
  console.log('PASS bounded parallel dates, per-row edit while another row is pending, shared months, original ID, close/reopen and no writes');
 })().catch(error=>{console.error(error);process.exitCode=1;});
