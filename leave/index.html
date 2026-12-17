@@ -2807,7 +2807,8 @@ async function p79SaveWorkOvertimeDraft(draft){
   }
  };
  const prepared=P79Overtime.takeSaveContext?.(draft);
- const cloud=prepared||await read('getOvertimeReportContext','出勤與班表核對'),attendance=cloud;
+ // Formal edits must use a fresh authoritative snapshot immediately before saving.
+ const cloud=(!draft.preventReplace&&prepared)||await read('getOvertimeReportContext','出勤與班表核對'),attendance=cloud;
  const overtimeDate=String(draft.overtimeDate||draft.date);
   if(draft.coverPeriodMode==='same-day'&&cloud?.capabilities?.sameDayCoverFourHourV1!==true)
    throw Error('正式 GAS 尚未部署同日兩位各4小時代班驗證；保留申報資料，不送出錯誤日期或時段。');
@@ -2837,6 +2838,7 @@ async function p79SaveWorkOvertimeDraft(draft){
   throw Error('此人當日已有申報或預排，請開啟原紀錄處理，避免覆蓋。');
  }
  if(draft.preventReplace&&String(previous?.id||'')!==String(draft.id))throw Error('原申報已變更或不存在，請重新讀取核對。');
+ if(draft.preventReplace&&previous?.planned===false&&((draft.expectedOriginalCode&&String(previous.code)!==String(draft.expectedOriginalCode))||(draft.expectedOriginalCategory&&String(previous.category)!==String(draft.expectedOriginalCategory))))throw Error('原正式申報代碼或類型已變更，請重新開啟原報單核對；未調整班別');
  const formalActual=P79Overtime.formalActualCoverEditRequest(draft,cloud,pairs,previous,roster);
  const actualCoverRule=!formalActual&&cloud.capabilities?.actualPunchCoverV1===true&&!planned&&draft.leaveHandoffId&&draft.forEmpId&&pairs.length===1?
   P79Overtime.actualPunchExtensionRule(pairs[0].start,pairs[0].end,draft.date,P79Overtime.activeReportRules()):null;
@@ -2851,6 +2853,7 @@ async function p79SaveWorkOvertimeDraft(draft){
   date:draft.date,workDate:draft.date,overtimeDate,...(formalActual||(actualCoverProof?{actualPunchCoverV1:true}:{})),category:draft.rule.category,code:draft.rule.code,typeName:draft.rule.typeName,
   forEmpId:draft.forEmpId||'',leaveHandoffId:draft.leaveHandoffId||'',note:draft.note||'',coverDate:draft.coverDate||draft.date,
    coverPeriodMode:draft.coverPeriodMode||'',
+  ...(formalActual?{expectedOriginalCode:String(draft.expectedOriginalCode||''),expectedOriginalCategory:String(draft.expectedOriginalCategory||''),expectedPunchStart:draft.expectedPunchStart,expectedPunchEnd:draft.expectedPunchEnd}:{}),
   expectedRevision:cloud.revision,replaceReportId:appendSegment||orphanId?'':previous?.id||'',orphanPlannedReportId:orphanId,planned,
   attendanceInId:pairs[0]?.row.clockIn.id||'',attendanceOutId:pairs[0]?.row.clockOut.id||''};
  const ctl=new AbortController(),timer=setTimeout(()=>ctl.abort(),45000);
