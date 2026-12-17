@@ -257,7 +257,7 @@
    actual.actualPunchFormalEditV1===true&&actual.actualPunchFormalIndependentV1===true&&actual.planned===false&&
    !actual.leaveId&&!actual.leaveHandoffId&&!actual.forEmpId&&!actual.coverDate&&
    String(actual.workDate)===String(draft.date)&&String(actual.overtimeDate)===String(draft.date)&&
-   a?.reason==='actual-punch-outside-cover'&&String(a.leaveId)===String(draft.leaveHandoffId)&&
+   ['actual-punch-outside-cover','legacy-independent-reconciliation'].includes(a?.reason)&&String(a.leaveId)===String(draft.leaveHandoffId)&&
    norm(a.forEmpId)===norm(draft.forEmpId)&&String(a.coverDate)===String(draft.coverDate||draft.date)&&
    String(a.overtimeDate)===String(draft.overtimeDate||draft.date));
  }

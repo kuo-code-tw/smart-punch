@@ -119,3 +119,30 @@ console.log('PASS V173: independent correction, same ID, punch/shift and origin 
  assert.equal(api.verifySavedReport(crossDraft,{report:crossSaved.report}),true);
  assert.equal(ctx.p79PlanDirectReport_(crossSaved.rows,crossRequest,crossRule,null,[cover],crossLeaves,[]).duplicate,true);
  console.log('PASS cross-midnight alias correction: exact selected cloud rule, screenshot timestamps, original ID, saved readback, duplicate and conflict guards');
+
+// V174: reconcile a previously independent legacy receipt with stale active
+// leave metadata, preserving the original receipt and historical source.
+const oldLegacy=()=>{const x=independentFixture(),m=x.rows[1].schedule.__meta[day],r=m.overtimeReport;
+ Object.assign(r,{manualAdjustedPeriod:true,adjustedIndependentFrom:{leaveId:'L1',forEmpId:'L',coverDate:day,overtimeDate:day},
+  leaveId:'L1',leaveHandoffId:'L1',forEmpId:'L',coverDate:day,code:'延16-20'});
+ m.forEmpId='L';x.rows[1].schedule[day]='早';delete x.request.adjustedRosterShift;
+ x.attendance.end=Date.parse(day+'T19:48:00+08:00');
+ Object.assign(x.request,{expectedOriginalCode:' 延16-20 ',expectedOriginalCategory:'延',expectedPunchStart:String(x.attendance.start),expectedPunchEnd:x.attendance.end});
+ return x;
+};
+for(const shift of ['中','晚']){
+ let f=oldLegacy();f.rows[0].schedule.__meta[day].leaveOriginalShift=shift;
+ const snapshot=JSON.stringify(f),plan=run(f),r=plan.report;
+ assert.equal(r.id,'R');assert.equal(r.actualPunchFormalIndependentV1,true);assert.equal(r.leaveId,'');assert.equal(r.coverDate,'');
+ assert.equal(plan.rows[1].schedule[day],'早');assert.equal(plan.rows[1].schedule.__meta[day].forEmpId,'');
+ assert.equal(r.declaredHours,4);assert.equal(r.convertedHours,6.02);assert.equal(JSON.stringify(f),snapshot);
+ assert.equal(api.formalIndependentReceipt(draft,r),true);
+ f.rows=plan.rows;f.attendance=null;assert.equal(run(f).duplicate,true);
+}
+for(const mutate of [x=>x.request.expectedOriginalCode='other',x=>x.request.expectedPunchEnd++,
+ x=>x.rows[1].schedule.__meta[day].overtimeReport.adjustedIndependentFrom.leaveId='OTHER',
+ x=>x.rows[1].schedule.__meta[day].overtimeReport.approvedBy='manager',
+ x=>x.rows[1].schedule.__meta[day].overtimeReport.revoked=true]){
+ let f=oldLegacy();mutate(f);const snapshot=JSON.stringify(f);assert.throws(()=>run(f));assert.equal(JSON.stringify(f),snapshot);
+}
+console.log('PASS V174 legacy independent audit: restored link cleared, exact original ID, 07:35–19:48, unchanged source, replay and conflict checks');

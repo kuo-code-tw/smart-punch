@@ -2759,7 +2759,7 @@ async function saveAdminCreateLeave(){
 </script>
 
 <script src="../attendance/v6-engine.js?v=20261014.109&punchTime=20261126-v1"></script>
-<script src="../assets/port79-overtime-report.js?v=20261119-overtime-safe-queue-date-names-v2&punchTime=20261126-v1&deletedLeave=20261126-v1&ruleAudit=v164&manualDateRange=20261130-v2&manualPreplanShift=20261130-v1&manualFormalDate=20261130-v1&roundedCoverage=20261207-v1&shortExtension=20261214-v1&coverOverride=20261214-v1&coverWorkDate=20261214-v1&coverCredit=20261214-v1&crossDateReceipt=20261214-v1&legacyReceipt=20261214-v2&manualSelection=20261214-v1&manualRelation=20261214-v2&compactDialog=20261215-v1&actualPunchCover=20261215-v1&coverIntegrity=20261215-v1&formalActualEdit=20261217-v173&plainMessages=20261215-v1&dialogFont=20261215-v1&directEdit=20261216-v1&continueVerified=20261217-v1"></script>
+<script src="../assets/port79-overtime-report.js?v=20261119-overtime-safe-queue-date-names-v2&punchTime=20261126-v1&deletedLeave=20261126-v1&ruleAudit=v164&manualDateRange=20261130-v2&manualPreplanShift=20261130-v1&manualFormalDate=20261130-v1&roundedCoverage=20261207-v1&shortExtension=20261214-v1&coverOverride=20261214-v1&coverWorkDate=20261214-v1&coverCredit=20261214-v1&crossDateReceipt=20261214-v1&legacyReceipt=20261214-v2&manualSelection=20261214-v1&manualRelation=20261214-v2&compactDialog=20261215-v1&actualPunchCover=20261215-v1&coverIntegrity=20261215-v1&formalActualEdit=20261217-v174&plainMessages=20261215-v1&dialogFont=20261215-v1&directEdit=20261216-v1&continueVerified=20261217-v1"></script>
 <script>
 function p79DirectAttendanceTimestamp(record){
  const raw=String(record?.timeStr||'').trim();
@@ -2838,7 +2838,7 @@ async function p79SaveWorkOvertimeDraft(draft){
   throw Error('此人當日已有申報或預排，請開啟原紀錄處理，避免覆蓋。');
  }
  if(draft.preventReplace&&String(previous?.id||'')!==String(draft.id))throw Error('原申報已變更或不存在，請重新讀取核對。');
- if(draft.preventReplace&&previous?.planned===false&&((draft.expectedOriginalCode&&String(previous.code)!==String(draft.expectedOriginalCode))||(draft.expectedOriginalCategory&&String(previous.category)!==String(draft.expectedOriginalCategory))))throw Error('原正式申報代碼或類型已變更，請重新開啟原報單核對；未調整班別');
+ if(draft.preventReplace&&previous?.planned===false&&((draft.expectedOriginalCode&&String(previous.code).trim()!==String(draft.expectedOriginalCode).trim())||(draft.expectedOriginalCategory&&String(previous.category).trim()!==String(draft.expectedOriginalCategory).trim())))throw Error('原正式申報代碼或類型已變更，請重新開啟原報單核對；未調整班別');
  const formalActual=P79Overtime.formalActualCoverEditRequest(draft,cloud,pairs,previous,roster);
  const actualCoverRule=!formalActual&&cloud.capabilities?.actualPunchCoverV1===true&&!planned&&draft.leaveHandoffId&&draft.forEmpId&&pairs.length===1?
   P79Overtime.actualPunchExtensionRule(pairs[0].start,pairs[0].end,draft.date,P79Overtime.activeReportRules()):null;
@@ -2853,7 +2853,7 @@ async function p79SaveWorkOvertimeDraft(draft){
   date:draft.date,workDate:draft.date,overtimeDate,...(formalActual||(actualCoverProof?{actualPunchCoverV1:true}:{})),category:draft.rule.category,code:draft.rule.code,typeName:draft.rule.typeName,
   forEmpId:draft.forEmpId||'',leaveHandoffId:draft.leaveHandoffId||'',note:draft.note||'',coverDate:draft.coverDate||draft.date,
    coverPeriodMode:draft.coverPeriodMode||'',
-  ...(formalActual?{expectedOriginalCode:String(draft.expectedOriginalCode||''),expectedOriginalCategory:String(draft.expectedOriginalCategory||''),expectedPunchStart:draft.expectedPunchStart,expectedPunchEnd:draft.expectedPunchEnd}:{}),
+  ...(formalActual?{expectedOriginalCode:String(previous.code||''),expectedOriginalCategory:String(previous.category||''),expectedPunchStart:pairs[0].start,expectedPunchEnd:pairs[0].end}:{}),
   expectedRevision:cloud.revision,replaceReportId:appendSegment||orphanId?'':previous?.id||'',orphanPlannedReportId:orphanId,planned,
   attendanceInId:pairs[0]?.row.clockIn.id||'',attendanceOutId:pairs[0]?.row.clockOut.id||''};
  const ctl=new AbortController(),timer=setTimeout(()=>ctl.abort(),45000);
