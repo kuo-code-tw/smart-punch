@@ -958,9 +958,8 @@ function p79ResolveLeaveOvertime(leaveId,entry,cloudMonths){
  }
  if(incomplete)return {state:'unverified',reason:'相鄰日期班表尚未完整核對',other};
  const independent=other.filter(x=>p79VerifiedIndependentLeaveReceipt(leaveId,entry,x.report,x.date));
- // The primary report can also appear in the historical array. Count identical verified receipts once, but retain conflicting or unrelated records.
- const uniqueIndependent=new Map(independent.map(x=>[JSON.stringify([x.date,String(x.report.id)]),x]));
- if(uniqueIndependent.size===1&&independent.length===other.length)return {...uniqueIndependent.values().next().value,state:'independent',other};
+ const unique=p79IdenticalIndependentCandidate(other);
+ if(unique&&independent.length===other.length)return {...unique,state:'independent',other};
  if(other.some(x=>x.report.adjustedIndependentFrom||x.report.independentOvertime===true))return {state:'unverified',reason:'異動紀錄顯示此報單已轉為本人加班，原代班尚未由此報單完成。',other};
  if(other.length)return {state:'unverified',reason:other.some(x=>!x.report.leaveId&&!x.report.leaveHandoffId&&/本人加班/.test(String(x.report.note||'')))?'已有正式本人加班（非代班），未關聯本請假單；請核對原申報，不要重複新增。':'已有加班紀錄，但尚未證實屬於本筆請假代班；請核對原報單。',other};
  return {state:'pending',other};
@@ -981,6 +980,62 @@ function p79LeaveReviewCandidates(resolved){
   if(!prior||candidate.primary===true)items.set(key,candidate);
  }
  return [...items.values()];
+}
+// Only byte-equivalent receipt fields may be collapsed; a reused ID with
+// different hours, punches or audit metadata is a real conflict.
+function p79IdenticalIndependentCandidate(items){
+ if(!items?.length)return null;
+ const canonical=v=>v&&typeof v==='object'?(Array.isArray(v)?v.map(canonical):
+  Object.fromEntries(Object.keys(v).sort().map(k=>[k,canonical(v[k])]))):v;
+ const first=items[0],fingerprint=JSON.stringify(canonical(first.report));
+ return items.every(x=>x.date===first.date&&JSON.stringify(canonical(x.report))===fingerprint)?
+  items.find(x=>x.primary===true)||first:null;
+}
+// Older GAS persisted a confirmed personal conversion without the V173/V174
+// flags. Verify its original source and saved actual punches, without writing
+// or relinking the receipt (personal overtime is NOT proof of leave coverage).
+function p79ProveLegacyIndependentLeaveOvertime(leaveId,entry,resolved,contexts){
+ if(resolved.state!=='unverified'||resolved.reason!=='異動紀錄顯示此報單已轉為本人加班，原代班尚未由此報單完成。')return null;
+ const candidate=p79IdenticalIndependentCandidate(resolved.other),r=candidate?.report,a=r?.adjustedIndependentFrom;
+ const norm=v=>String(v||'').trim().toUpperCase(),day=String(entry.coverDate||entry.overtimeDate||entry.date||'');
+ const worker=norm(entry.empId),target=norm(entry.forEmpId),cloud=contexts.get(day),api=typeof window!=='undefined'&&window.P79Overtime;
+ if(!candidate||candidate.primary!==true||candidate.date!==day||!api||!worker||!target||worker===target||
+    !a||a.reason||!a.leaveId||String(a.leaveId)!==String(leaveId)||norm(a.forEmpId)!==target||
+    String(a.coverDate)!==day||String(a.overtimeDate)!==day||r.actualPunchFormalIndependentV1===true||r.actualPunchFormalEditV1===true||
+    r.planned!==false||r.status!=='已核對出勤'||r.deleted||r.revoked||r.category!=='延'||
+    [r.leaveId,r.leaveHandoffId].filter(Boolean).some(v=>String(v)!==String(leaveId))||
+    r.forEmpId&&norm(r.forEmpId)!==target||r.coverDate&&String(r.coverDate)!==day||
+    (r.leaveId||r.leaveHandoffId||r.forEmpId||r.coverDate)&&r.manualAdjustedPeriod!==true||
+    r.workDate!==day||r.overtimeDate!==day||
+    !r.attendanceInId||!r.attendanceOutId||!Number.isFinite(Number(r.actualMinutes))||Number(r.actualMinutes)<=0)return null;
+ const roster=cloud?.schedules?.find(x=>norm(x.empId)===worker)?.schedule,meta=roster?.__meta?.[day];
+ if(!meta||meta.overtimeExcluded||meta.overtimeReport?.id!==r.id||meta.forEmpId&&norm(meta.forEmpId)!==target||
+    [meta.leaveId,meta.leaveHandoffId].filter(Boolean).some(v=>String(v)!==String(leaveId))||
+    meta.coverDate&&String(meta.coverDate)!==day||
+    (meta.overtimeRevocations||[]).some(x=>x?.confirmed&&String(x.reportId)===String(r.id)))return null;
+ const covers=(cloud.leaveCoverAssignments||[]).flatMap(c=>Array.isArray(c.dailyAssignments)&&c.dailyAssignments.length?
+  c.dailyAssignments.filter(x=>x.date===day).map(x=>({...c,...x})):c.startDate<=day&&day<=c.endDate?[c]:[])
+  .filter(c=>(c.workerIds||[]).map(norm).includes(worker));
+ if(covers.length!==1||String(covers[0].leaveId)!==String(leaveId)||norm(covers[0].leaveEmpId)!==target||
+    (cloud.leaveCoverCancellations||[]).some(c=>String(c.leaveId)===String(leaveId)&&c.startDate<=day&&day<=(c.endDate||c.startDate)))return null;
+ const rule=[r.category,r.code,r.declaredHours,r.convertedHours,r.normalStart,r.normalEnd,r.overtimeStart,r.overtimeEnd,r.position,r.typeName];
+ try{
+  api.validate([rule]);
+  const pairs=api.reportAttendancePairs(cloud.records,worker,day,r);
+  if(pairs.length!==1)return null;
+  const p=pairs[0];
+  if(String(p.row?.clockIn?.id)!==String(r.attendanceInId)||String(p.row?.clockOut?.id)!==String(r.attendanceOutId)||
+     !(p.end>p.start)||p.end-p.start>24*3600000)return null;
+  const normal=api.interval(day,r.normalStart,r.normalEnd),raw=api.interval(day,r.overtimeStart,r.overtimeEnd);
+  const offset=r.position==='after'?normal[1]-raw[0]:normal[0]-raw[1];
+  if(offset%86400000!==0)return null;
+  const ot=raw.map(t=>t+offset),minutes=Math.max(0,Math.floor((Math.min(p.end,ot[1])-Math.max(p.start,ot[0]))/60000));
+  if(minutes!==Number(r.actualMinutes)||ot[1]-ot[0]!==Number(r.declaredHours)*3600000)return null;
+  if(r.manualAdjustedPeriod===true){
+   if(Math.min(p.end,normal[1])<=Math.max(p.start,normal[0])||minutes<1)return null;
+  }else if(api.ruleAttendanceIssue(p.start,p.end,day,rule,roster))return null;
+ }catch(_){return null;}
+ return {...candidate,state:'independent',other:resolved.other};
 }
 function p79ProveGeneralLeaveOvertime(leaveId,entry,resolved,contexts){
  const norm=v=>String(v||'').trim().toUpperCase(),str=v=>String(v??'').trim();
@@ -1136,7 +1191,7 @@ async function p79ReadScopedLeaveOvertimeOnce(leaveId,entry,readContext,parallel
   contexts.set(date,cloud);
  }
  const resolved=p79ResolveLeaveOvertime(leaveId,entry,months);
- return p79ProveGeneralLeaveOvertime(leaveId,entry,resolved,contexts)||p79ProveUnlinkedLeaveOvertime(leaveId,entry,resolved,contexts)||resolved;
+ return p79ProveLegacyIndependentLeaveOvertime(leaveId,entry,resolved,contexts)||p79ProveGeneralLeaveOvertime(leaveId,entry,resolved,contexts)||p79ProveUnlinkedLeaveOvertime(leaveId,entry,resolved,contexts)||resolved;
 }
 async function p79FetchScopedLeaveOvertime(leaveId,entry,token,readLane){
  const request=date=>jsonFetch(GAS_URL+'?action=getOvertimeReportContext&gcToken='+encodeURIComponent(token)+
@@ -3071,7 +3126,15 @@ async function p79ReconcileLeaveHandoff(){
     contextByEntry.set(JSON.stringify([String(e.empId).trim().toUpperCase(),e.date,String(e.leaveId||h.id)]),data);
    }
    const month=String(e.date||'').slice(0,7);
-   const state=p79LeaveHandoffEntryState(h,e,data,active);
+   let state=p79LeaveHandoffEntryState(h,e,data,active);
+   // An old personal conversion must never be offered as a new report.
+   // Reuse scoped reads and the same independent receipt proof as the detail.
+   const auditReport=data.schedules?.find(r=>String(r.empId||'').trim().toUpperCase()===String(e.empId||'').trim().toUpperCase())?.schedule?.__meta?.[e.date]?.overtimeReport;
+   if(state==='pending'&&auditReport?.adjustedIndependentFrom){
+    const verified=await p79ReadScopedLeaveOvertime(e.leaveId||h.id,e,date=>fetchEntry({...e,date}));
+    if(verified.state==='independent')state='independent-reported';
+    else throw Error('原本人加班報單仍須核對，保留原編號，不可重複申報');
+   }
    if(state==='unverified')throw Error('無法找到 '+e.empId+' 的正式班表，保留佇列待核對');
     if(state==='wrong-workdate')throw Error(e.empId+' 的申報歸屬需核對：實際出勤 '+e.date+
      '、加班歸屬 '+(e.overtimeDate||e.coverDate||e.date)+'；保留原ID，不可重複建立。');
