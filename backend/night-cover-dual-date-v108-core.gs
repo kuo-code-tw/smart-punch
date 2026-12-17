@@ -285,6 +285,7 @@ function p79SaveDirectOvertimeReport_(ss,data,writeLock){
   if(plan.report.adjustedCoverReview===true&&saved.adjustedCoverReview!==true)throw Error('調班核對標記未通過正式讀回確認');
   if(data.actualPunchFormalEditV1===true&&(saved.actualPunchFormalEditV1!==true||saved.planned!==false||
      String(saved.leaveId||'')!==String(data.leaveHandoffId||'')||String(saved.coverDate||'')!==String(data.coverDate||date)||
+     String(saved.attendanceInId||'')!==String(data.attendanceInId||'')||String(saved.attendanceOutId||'')!==String(data.attendanceOutId||'')||
      normalizeEmpId_(verify.schedule.__meta[date].forEmpId)!==normalizeEmpId_(data.forEmpId)))
    throw Error('正式申報依出勤調班及原請假關聯未通過讀回核對，保留原ID');
   if(plan.report.adjustedIndependentFrom&&['leaveId','forEmpId','coverDate','overtimeDate'].some(k=>String(saved.adjustedIndependentFrom?.[k]||'')!==String(plan.report.adjustedIndependentFrom[k]||'')))throw Error('本人加班原代班稽核未通過正式讀回確認');
