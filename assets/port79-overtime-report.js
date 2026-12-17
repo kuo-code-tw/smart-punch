@@ -1915,7 +1915,7 @@
  // Never substitute the first period (often 08-16) for a 24-08 employee.
  // A complete punch pair must uniquely match an enabled ordinary extension.
  // Never choose a rule merely because it is first or matches a stale roster.
- function actualPunchExtensionRule(start,end,date,rows){
+ function actualPunchExtensionRule(start,end,date,rows,selectedRule=null){
   if(!Number.isFinite(start)||!Number.isFinite(end)||end<=start||end-start>18*3600000)return null;
   const anchors=[[480,960],[960,0],[0,480]],unique=new Map();
   for(const row of rows||[]){
@@ -1924,7 +1924,20 @@
    if(!inferRule(start,end,date,[row],'延')||ruleAttendanceIssue(start,end,date,row,null))continue;
    unique.set(JSON.stringify(report(row)),row);
   }
-  return unique.size===1?[...unique.values()][0]:null;
+  if(!selectedRule)return unique.size===1?[...unique.values()][0]:null;
+  // The original formal editor has already selected an exact enabled cloud
+  // rule. Legacy full-attendance codes and overtime-only codes may describe
+  // the same physical intervals and conversion. They are not competing shifts.
+  // Never substitute another code or guess a different conversion/type.
+  const chosen=unique.get(JSON.stringify(selectedRule));
+  if(!chosen)return null;
+  const identity=row=>{
+   const r=report(row);
+   return JSON.stringify([r.category,r.typeName,r.declaredHours,r.convertedHours,
+    hour(r.normalStart),hour(r.normalEnd),hour(r.overtimeStart),hour(r.overtimeEnd),r.position]);
+  };
+  const expected=identity(chosen);
+  return [...unique.values()].every(row=>identity(row)===expected)?chosen:null;
  }
  // Shared save-time proof for both existing formal report editors.
  function formalActualCoverEditRequest(draft,cloud,pairs,previous,roster){
@@ -1952,7 +1965,7 @@
      Number.isFinite(draft.expectedPunchEnd)&&draft.expectedPunchEnd!==pairs[0].end)
    throw Error('實際打卡在修改期間已變更，請重新核對');
   if(!Array.isArray(cloud.config?.[CONFIG]))throw Error('正式雲端加班規則未讀齊，未修改原申報');
-  const actual=actualPunchExtensionRule(pairs[0].start,pairs[0].end,date,activeReportRows(cloud.config[CONFIG],cloud.config));
+  const actual=actualPunchExtensionRule(pairs[0].start,pairs[0].end,date,activeReportRows(cloud.config[CONFIG],cloud.config),draft.rule);
   if(!actual||JSON.stringify(report(actual))!==JSON.stringify(draft.rule))
    throw Error('完整打卡未能唯一證實所選正常班及加班時段，請依實際上下班核對');
   const anchors={早:[480,960],中:[960,0],晚:[0,480]};
