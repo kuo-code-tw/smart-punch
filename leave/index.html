@@ -1394,6 +1394,13 @@ function p79LeaveSavedOvertimePeriod(report){
  if(result.label!==original)result.originalCode=original;
  return result;
 }
+// Shared presentation for verified formal overtime, regardless of attribution.
+function p79FormalOvertimeSummary(report,period,kind){
+ const fields=[kind,report.typeName||report.category||'',period.label||report.code||'',
+  report.declaredHours!=null?'申報 '+report.declaredHours+' 小時':'',
+  report.convertedHours!=null&&String(report.convertedHours)!==''?'換算 '+report.convertedHours+' 小時':''].filter(Boolean);
+ return '已正式申報｜'+fields.join('｜')+(period.warning?'｜'+period.warning:'');
+}
 let p79SavedCoverReportBusy=false;
 // Explicit operator review of an existing primary report only. Opening the
 // editor never creates a report, changes the source relation or writes to GAS.
@@ -1591,7 +1598,8 @@ async function p79ReportSavedLeaveCover(id,selectedEmpId=''){
      remember(entry,resolved.state);
      if(resolved.state==='independent'){
       const period=p79LeaveSavedOvertimePeriod(report);
-      cell.textContent='已正式申報（本人加班）｜'+(period.label||report.code||'')+'｜'+report.declaredHours+' 小時（不計入原代班）';
+      cell.textContent=p79FormalOvertimeSummary(report,period,'本人加班');
+      cell.title=['本人加班，不計入原代班',period.originalCode?'原申報代碼 '+period.originalCode:'',period.warning||'',report.note||''].filter(Boolean).join('｜');
       cell.style.color='#166534';cell.style.background='#dcfce7';cell.style.borderRadius='4px';
       independentReported++;continue;
      }
@@ -1704,11 +1712,7 @@ async function p79ReportSavedLeaveCover(id,selectedEmpId=''){
        planned++;
       }else if(report.planned===false&&String(report.id||'').trim()){
        // Keep the verified formal summary consistent; retain audit details in the tooltip.
-       const summary=['請假代班',report.typeName||report.category||'',period.label||report.code||'',
-        report.declaredHours!=null?'申報 '+report.declaredHours+' 小時':'',
-        report.convertedHours!=null&&String(report.convertedHours)!==''?'換算 '+report.convertedHours+' 小時':''
-       ].filter(Boolean);
-       cell.textContent='已正式申報｜'+summary.join('｜')+(period.warning?'｜'+period.warning:'');
+       cell.textContent=p79FormalOvertimeSummary(report,period,'請假代班');
        cell.title=fields.join('｜');
        cell.style.color='#166534';cell.style.background='#dcfce7';cell.style.borderRadius='4px';
        reported++;
