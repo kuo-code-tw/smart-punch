@@ -74,12 +74,9 @@ function init(){
  if(createButton)filter.append(createButton);
  const fields=toolbar?[...toolbar.children]:[];
  for(const field of fields)filter.append(field);
- const search=make('input','p79-pixel-search');
- search.id='p79PixelLeaveSearch';search.type='search';
- search.placeholder='⌕  姓名／工號';search.setAttribute('aria-label','依姓名或工號搜尋顯示中的請假紀錄');
  const searchButton=make('button','p79-pixel-search-btn','查詢');
  searchButton.type='button';
- filter.append(search,searchButton);
+ filter.append(searchButton);
  const extra=make('details','p79-pixel-extra');
  const extraSummary=make('summary','','其他操作');
  extra.append(extraSummary);
@@ -136,10 +133,10 @@ function init(){
   // The official empty/unverified message is a single colspan cell, not a record.
   // Leave it visible regardless of local keyword search and never paginate it.
   const all=[...body.querySelectorAll(':scope > tr')].filter(tr=>tr.cells.length>1);
-  const keyword=search.value.trim().toLocaleLowerCase('zh-TW');
+
   // Display-only search. All department/job/status filtering remains
   // delegated to the original official leave table controller.
-  const matches=all.filter(tr=>!keyword||tr.textContent.toLocaleLowerCase('zh-TW').includes(keyword));
+  const matches=all;
   fitPageSize(matches);
   const maxPage=Math.max(1,Math.ceil(matches.length/pageSize));
   currentPage=Math.min(currentPage,maxPage);
@@ -185,7 +182,6 @@ function init(){
   const layoutObserver=new ResizeObserver(()=>queueTableUpdate());
   for(const node of [heading,tabs,filter,table.tHead,tableWrap,footer,document.getElementById('p79WorkspaceTopbar'),document.getElementById('p79LeaveVisualStats')])if(node)layoutObserver.observe(node);
  }
- search.addEventListener('input',()=>queueTableUpdate(true));
  searchButton.addEventListener('click',()=>queueTableUpdate(true));
  for(const id of ['filterMonth','filterDept','filterJob','filterStatus']){
   document.getElementById(id)?.addEventListener('change',()=>queueTableUpdate(true));
