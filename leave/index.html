@@ -1249,10 +1249,10 @@ function renderAdmin(){
      <td>${leaveTypeBadge(leaveType)}</td>
      <td class="p79-leave-date-inline">${esc(l.startTime||l.startDate||'')} ～ ${esc(l.endTime||l.endDate||l.startTime||l.startDate||'')}</td>
      <td>${esc(l.days??l.hours??'')}</td>
-     <td><div class="p79-leave-reason">${l.reason?'<div class="p79-leave-reason-text">'+esc(l.reason)+'</div>':''}${coverDisplay}</div></td>
+     <td><div class="p79-leave-reason">${l.reason?'<div class="p79-leave-reason-text" title="'+esc(l.reason)+'">'+esc(l.reason)+'</div>':''}${coverDisplay}</div></td>
      <td><div class="p79-leave-status-inline">${badge(l.status)}<span class="p79-leave-completion-state ${coverComplete?'p79-workflow-complete':'p79-workflow-incomplete'}" data-p79-completion-status="cover" data-p79-leave-id="${esc(l.id)}">代班：${coverComplete?'已安排完成':'未申報完成'}</span><span class="p79-leave-completion-state ${overtimeComplete?'p79-workflow-complete':'p79-workflow-incomplete'}" data-p79-completion-status="overtime" data-p79-leave-id="${esc(l.id)}">加班：${overtimeComplete?'已申報完成':'未申報完成'}</span></div></td>
      <td>${leaveAccess==='manage'?`<div class="actions"><button style="background:#dcfce7;color:#166534" onclick="setLeaveStatus('${esc(l.id)}','已核准')">核准</button><button style="background:#ffe4e6;color:#9f1239" onclick="setLeaveStatus('${esc(l.id)}','已駁回')">駁回</button><button style="background:#e2e8f0;color:#334155" onclick="deleteLeave('${esc(l.id)}')">刪除</button></div>`:'只能查看'}</td>
-     <td><span class="leave-remain ${remainClass}">${remainText}</span>${emp&&remain!=null?`<div class="note" style="font-size:11px">${esc(leaveBalanceExplanation(emp,info))}</div>`:''}</td>
+     <td><span class="leave-remain ${remainClass}" title="${emp&&remain!=null?esc(leaveBalanceExplanation(emp,info)):''}">${remainText}</span>${emp&&remain!=null?`<div class="note" style="font-size:11px">${esc(leaveBalanceExplanation(emp,info))}</div>`:''}</td>
    </tr>`;
  }).join(''):'<tr><td colspan="9">'+(leaveRecords.length?(month?'所選月份沒有符合資料。':'目前篩選條件沒有符合資料，請調整單位、職稱或狀態。'):(month?'所選月份沒有請假紀錄':'目前沒有請假紀錄'))+'</td></tr>';
  if(currentMode==='admin')p79AuditVisibleLeaveOvertime(rows.filter(l=>String(l.status)==='已核准'));
@@ -3240,6 +3240,29 @@ body[data-p79-system="leave"] #adminMode table.leave-admin-table .p79-leave-comp
 body[data-p79-system="leave"] #adminMode .leave-admin-table .p79-leave-status-inline{
  flex-wrap:wrap!important;justify-content:center!important;gap:4px!important
 }
+</style>
+<style id="p79-leave-single-line-20261217">
+html body[data-p79-system="leave"] #adminMode table.leave-admin-table{table-layout:auto!important;min-width:1450px!important;width:100%!important}
+html body[data-p79-system="leave"] #adminMode .table-wrap{overflow-x:auto!important}
+html body[data-p79-system="leave"] #adminMode table.leave-admin-table tbody tr,
+html body[data-p79-system="leave"] #adminMode table.leave-admin-table tbody tr td,
+html.p79-leave-pixel-admin body[data-p79-system="leave"] #adminMode table.leave-admin-table tbody tr td:first-child{height:38px!important;min-height:0!important;max-height:none!important}
+html body[data-p79-system="leave"] #adminMode table.leave-admin-table tbody tr td{padding:5px 7px!important;white-space:nowrap!important;vertical-align:middle!important;font-size:12px!important;line-height:1.3!important}
+html body[data-p79-system="leave"] #adminMode table.leave-admin-table tbody .p79-leave-person,
+html body[data-p79-system="leave"] #adminMode table.leave-admin-table tbody .p79-leave-person>div,
+html body[data-p79-system="leave"] #adminMode table.leave-admin-table tbody .p79-leave-cover-inline,
+html body[data-p79-system="leave"] #adminMode table.leave-admin-table tbody .p79-leave-status-inline,
+html body[data-p79-system="leave"] #adminMode table.leave-admin-table tbody .actions{display:inline-flex!important;flex-direction:row!important;flex-wrap:nowrap!important;align-items:center!important;justify-content:center!important;gap:4px!important;min-width:0!important;width:auto!important;white-space:nowrap!important}
+html body[data-p79-system="leave"] #adminMode table.leave-admin-table tbody td:first-child button.p79-leave-person-name{font-size:14px!important;min-height:0!important;line-height:1.3!important}
+html body[data-p79-system="leave"] #adminMode table.leave-admin-table tbody .p79-leave-avatar{display:none!important}
+html body[data-p79-system="leave"] #adminMode table.leave-admin-table tbody .p79-leave-person small{display:inline!important;font-size:10px!important;white-space:nowrap!important}
+html body[data-p79-system="leave"] #adminMode table.leave-admin-table tbody .actions button,
+html body[data-p79-system="leave"] #adminMode table.leave-admin-table tbody .p79-cover-again{font-size:11px!important;min-height:24px!important;height:auto!important;padding:3px 5px!important;white-space:nowrap!important}
+html body[data-p79-system="leave"] #adminMode table.leave-admin-table tbody .p79-leave-cover-names,
+html body[data-p79-system="leave"] #adminMode table.leave-admin-table tbody .p79-leave-reason-text{display:inline-block!important;max-width:150px!important;overflow:hidden!important;text-overflow:ellipsis!important;white-space:nowrap!important;vertical-align:middle!important}
+html body[data-p79-system="leave"] #adminMode table.leave-admin-table tbody .p79-leave-reason{display:inline-flex!important;flex-direction:row!important;flex-wrap:nowrap!important;align-items:center!important;gap:4px!important}
+html body[data-p79-system="leave"] #adminMode table.leave-admin-table tbody .leave-remain{font-size:14px!important;display:inline!important}
+html body[data-p79-system="leave"] #adminMode table.leave-admin-table tbody td:last-child .note{display:none!important}
 </style>
 </body>
 </html>
