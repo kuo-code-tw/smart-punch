@@ -277,7 +277,7 @@ function init(){
          const warning='請假正式雲端紀錄尚未同步｜筆數待確認（目前不是 0 筆的正式核對結果）';
          if(officialSummary.textContent!==warning)officialSummary.textContent=warning;
        }
-       const emptyRow=document.querySelector('#adminLeaveBody td[colspan="9"]');
+       const emptyRow=document.querySelector('#adminLeaveBody tr > td:only-child[colspan]');
        if(emptyRow){
          const message='正式請假紀錄讀取未完成，請按原本的「重新整理」讀取；目前尚無法確認請假筆數。';
          if(emptyRow.textContent!==message)emptyRow.textContent=message;
