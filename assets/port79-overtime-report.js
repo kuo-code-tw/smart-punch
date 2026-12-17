@@ -1217,13 +1217,13 @@
    #p79OvertimeDialog .p79-report-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px;margin:8px 0}
    #p79OvertimeDialog .p79-report-grid label{display:flex;flex-direction:column;gap:5px;font-size:14px;font-weight:700}
    #p79OvertimeDialog select,#p79OvertimeDialog input{font-size:14px!important;padding:8px!important}
-   #p79OvertimeDialog [data-ot-category="休"]{background:#dbeafe!important;color:#1e40af!important}
-   #p79OvertimeDialog [data-ot-category="國"]{background:#dcfce7!important;color:#166534!important}
-   #p79OvertimeDialog [data-ot-category="例"]{background:#ede9fe!important;color:#5b21b6!important}
-   #p79OvertimeDialog [data-ot-category="代"]{background:#cffafe!important;color:#155e75!important}
-   #p79OvertimeDialog [data-ot-category="延"]{background:#ffe4e6!important;color:#9f1239!important}
-   #p79OvertimeDialog [data-ot-special="election"]{background:#ffebbf!important;color:#975600!important}
-   #p79OvertimeDialog [data-ot-special="typhoon"]{background:#e9ddfa!important;color:#7040a0!important}
+   #p79OvertimeDialog [data-ot-category="休"],#p79OvertimeDialog #p79OtCode[data-ot-category="休"]{background:#dbeafe!important;color:#1e40af!important}
+   #p79OvertimeDialog [data-ot-category="國"],#p79OvertimeDialog #p79OtCode[data-ot-category="國"]{background:#dcfce7!important;color:#166534!important}
+   #p79OvertimeDialog [data-ot-category="例"],#p79OvertimeDialog #p79OtCode[data-ot-category="例"]{background:#ede9fe!important;color:#5b21b6!important}
+   #p79OvertimeDialog [data-ot-category="代"],#p79OvertimeDialog #p79OtCode[data-ot-category="代"]{background:#cffafe!important;color:#155e75!important}
+   #p79OvertimeDialog [data-ot-category="延"],#p79OvertimeDialog #p79OtCode[data-ot-category="延"]{background:#ffe4e6!important;color:#9f1239!important}
+   #p79OvertimeDialog [data-ot-special="election"],#p79OvertimeDialog #p79OtCode[data-ot-special="election"]{background:#ffebbf!important;color:#975600!important}
+   #p79OvertimeDialog [data-ot-special="typhoon"],#p79OvertimeDialog #p79OtCode[data-ot-special="typhoon"]{background:#e9ddfa!important;color:#7040a0!important}
    #p79OvertimeDialog #p79OtForEmp{background:#fff1f2!important;color:#9f1239!important}
    #p79OvertimeDialog #p79OtEmp{background:#ecfeff!important;color:#155e75!important}
    #p79OvertimeDialog #p79OtDate{background:#f0fdf4!important;color:#166534!important}
