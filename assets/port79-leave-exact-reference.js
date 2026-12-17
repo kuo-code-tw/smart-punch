@@ -106,14 +106,23 @@ function init(){
  // Local pagination: display-only, fitted to available viewport. The original DOM cells,
  // onclick handlers, cloud approval/cover buttons and export remain intact.
  let currentPage=1;
- let pageSize=7;
+ let pageSize=7,lastRowHeight=38;
  function fitPageSize(matches){
-  const row=matches.find(tr=>!tr.hidden&&tr.getBoundingClientRect().height>0);
-  const top=table.tHead?.getBoundingClientRect().bottom||table.getBoundingClientRect().top;
-  const height=row?.getBoundingClientRect().height||40;
-  const available=window.innerHeight-top-(footer.getBoundingClientRect().height||44)-24;
-  const next=Math.max(1,Math.min(100,Math.floor(available/height)));
-  if(top>0&&next!==pageSize){
+  // Ignore the hidden admin card (employee/annual-balance tab). A zero
+  // layout during initialization must not become the permanent page size.
+  if(!table.getClientRects().length||!matches.length)return;
+  const head=table.tHead?.getBoundingClientRect(),rect=table.getBoundingClientRect();
+  const top=head?.height>0?head.bottom:rect.top;
+  const viewport=window.visualViewport?.height||window.innerHeight;
+  if(!Number.isFinite(top)||top<=0||top>=viewport)return;
+  const heights=matches.filter(tr=>!tr.hidden).map(tr=>tr.getBoundingClientRect().height)
+   .filter(h=>Number.isFinite(h)&&h>0).sort((a,b)=>a-b);
+  if(heights.length)lastRowHeight=heights[Math.floor(heights.length/2)];
+  const footerHeight=footer.getBoundingClientRect().height||44;
+  const scrollbar=tableWrap?Math.max(0,Math.min(24,tableWrap.offsetHeight-tableWrap.clientHeight)):0;
+  const available=viewport-top-footerHeight-scrollbar-12;
+  const next=Math.max(1,Math.min(100,Math.floor(available/lastRowHeight)));
+  if(next!==pageSize){
    currentPage=Math.floor((currentPage-1)*pageSize/next)+1;
    pageSize=next;
   }
@@ -123,7 +132,7 @@ function init(){
  document.head.append(alignment);
  const selectedStatus=()=>document.getElementById('filterStatus')?.value||'';
  function updateTable(){
-  if(!active())return;
+  if(!active()||!table.getClientRects().length)return;
   // The official empty/unverified message is a single colspan cell, not a record.
   // Leave it visible regardless of local keyword search and never paginate it.
   const all=[...body.querySelectorAll(':scope > tr')].filter(tr=>tr.cells.length>1);
@@ -149,14 +158,33 @@ function init(){
   for(let p=start;p<=Math.min(maxPage,start+4);p++)build(String(p),p,false,p===currentPage);
   build('›',Math.min(maxPage,currentPage+1),currentPage===maxPage);
  }
- let queued=false;
+ let queued=false,reflowQueued=false;
  function queueTableUpdate(reset=false){
   if(reset)currentPage=1;
-  if(queued)return;queued=true;
-  Promise.resolve().then(()=>{queued=false;updateTable()});
+  if(!queued){
+   queued=true;
+   Promise.resolve().then(()=>{queued=false;updateTable()});
+  }
+  // The first microtask can run before the workspace/sidebar, compact row
+  // CSS or fonts have settled. Re-measure after paint without user input.
+  if(!reflowQueued){
+   reflowQueued=true;
+   window.requestAnimationFrame(()=>window.requestAnimationFrame(()=>{
+    reflowQueued=false;updateTable();
+   }));
+  }
  }
  window.addEventListener('resize',()=>queueTableUpdate());
+ window.visualViewport?.addEventListener('resize',()=>queueTableUpdate());
  window.addEventListener('load',()=>queueTableUpdate(),{once:true});
+ document.fonts?.ready.then(()=>queueTableUpdate()).catch(()=>{});
+ // Catch layout-only changes after async cloud rows/styles arrive, including
+ // horizontal scrollbar, footer wrapping and the header moving on load.
+ // The observer schedules frames, not synchronous writes in its callback.
+ if(typeof ResizeObserver==='function'){
+  const layoutObserver=new ResizeObserver(()=>queueTableUpdate());
+  for(const node of [heading,tabs,filter,table.tHead,tableWrap,footer,document.getElementById('p79WorkspaceTopbar'),document.getElementById('p79LeaveVisualStats')])if(node)layoutObserver.observe(node);
+ }
  search.addEventListener('input',()=>queueTableUpdate(true));
  searchButton.addEventListener('click',()=>queueTableUpdate(true));
  for(const id of ['filterMonth','filterDept','filterJob','filterStatus']){
