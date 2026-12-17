@@ -103,10 +103,24 @@ function init(){
  if(originalHeading)originalHeading.setAttribute('data-p79-pixel-original-heading','true');
  if(toolbar)toolbar.setAttribute('data-p79-pixel-original-toolbar','true');
 
- // Local pagination: display-only 7 rows/page. The original DOM cells,
+ // Local pagination: display-only, fitted to available viewport. The original DOM cells,
  // onclick handlers, cloud approval/cover buttons and export remain intact.
  let currentPage=1;
- const pageSize=7;
+ let pageSize=7;
+ function fitPageSize(matches){
+  const row=matches.find(tr=>!tr.hidden&&tr.getBoundingClientRect().height>0);
+  const top=table.tHead?.getBoundingClientRect().bottom||table.getBoundingClientRect().top;
+  const height=row?.getBoundingClientRect().height||40;
+  const available=window.innerHeight-top-(footer.getBoundingClientRect().height||44)-24;
+  const next=Math.max(1,Math.min(100,Math.floor(available/height)));
+  if(top>0&&next!==pageSize){
+   currentPage=Math.floor((currentPage-1)*pageSize/next)+1;
+   pageSize=next;
+  }
+ }
+ const alignment=document.createElement('style');
+ alignment.textContent='html.p79-leave-pixel-admin body[data-p79-system="leave"] #adminMode table.leave-admin-table :is(th,td):nth-child(6){text-align:left!important} html.p79-leave-pixel-admin body[data-p79-system="leave"] #adminMode table.leave-admin-table td:nth-child(6) :is(.actions,.p79-leave-cover-inline){justify-content:flex-start!important;text-align:left!important}';
+ document.head.append(alignment);
  const selectedStatus=()=>document.getElementById('filterStatus')?.value||'';
  function updateTable(){
   if(!active())return;
@@ -117,6 +131,7 @@ function init(){
   // Display-only search. All department/job/status filtering remains
   // delegated to the original official leave table controller.
   const matches=all.filter(tr=>!keyword||tr.textContent.toLocaleLowerCase('zh-TW').includes(keyword));
+  fitPageSize(matches);
   const maxPage=Math.max(1,Math.ceil(matches.length/pageSize));
   currentPage=Math.min(currentPage,maxPage);
   const keep=new Set(matches.slice((currentPage-1)*pageSize,currentPage*pageSize));
@@ -140,6 +155,8 @@ function init(){
   if(queued)return;queued=true;
   Promise.resolve().then(()=>{queued=false;updateTable()});
  }
+ window.addEventListener('resize',()=>queueTableUpdate());
+ window.addEventListener('load',()=>queueTableUpdate(),{once:true});
  search.addEventListener('input',()=>queueTableUpdate(true));
  searchButton.addEventListener('click',()=>queueTableUpdate(true));
  for(const id of ['filterMonth','filterDept','filterJob','filterStatus']){
