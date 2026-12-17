@@ -47,8 +47,12 @@ assert(html.includes("period.originalCode?'原申報代碼 '"),'traceable cloud 
 assert(html.includes('period.warning||'), 'mismatched reports require explicit warning');
 assert(html.includes('resolved=await p79FetchScopedLeaveOvertime(id,entry,token,run=>readLane(')&&html.includes('const report=resolved.report;'),
  'dialog must use the scoped authenticated receipt when monthly data cannot confirm the report');
-assert(html.includes("if(report.planned===true){")&&html.includes("cell.textContent='已預排（尚未正式申報）｜'")&&html.includes("report.planned===false&&String(report.id||'').trim()")&&html.includes("cell.textContent='已正式申報｜'"),
+assert(html.includes("if(report.planned===true){")&&html.includes("cell.textContent='已預排（尚未正式申報）｜'")&&html.includes("report.planned===false&&String(report.id||'').trim()")&&html.includes("cell.textContent=p79FormalOvertimeSummary(report,period,'請假代班')")&&html.includes("cell.textContent=p79FormalOvertimeSummary(report,period,'本人加班')"),
  'planned and formal identity must be preserved');
+// Formal summaries use the shared formatter introduced by the previous update.
+const formal={...before,planned:false};
+for(const kind of ['本人加班','請假代班'])assert.equal(context.p79FormalOvertimeSummary(formal,show(formal),kind),
+ '已正式申報｜'+kind+'｜平日延時加班｜延20-24｜申報 4 小時｜換算 6.02 小時');
 for(const m of html.matchAll(/<script\b([^>]*)>([\s\S]*?)<\/script>/g))
  if(!/\bsrc=|application\/json|importmap/.test(m[1]))new vm.Script(m[2]);
 console.log('PASS leave saved overtime: 20-08 full-work code yields verified 延20-24 actual 4h, original cloud code retained, no incorrect auto-fix, night shifts and immutable reports');

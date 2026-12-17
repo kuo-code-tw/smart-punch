@@ -130,6 +130,12 @@ const oldLegacy=()=>{const x=independentFixture(),m=x.rows[1].schedule.__meta[da
  Object.assign(x.request,{expectedOriginalCode:' 延16-20 ',expectedOriginalCategory:'延',expectedPunchStart:String(x.attendance.start),expectedPunchEnd:x.attendance.end});
  return x;
 };
+// Integrate actual generated GAS receipts with the leave management UI and
+// queue, not just the submission dialog's successful save verification.
+const leaveHTML=fs.readFileSync('leave/index.html','utf8');
+const leaveUI=vm.createContext({Date,Map,Set,normalizeLeaveFilterDate:v=>String(v||'').slice(0,10)});
+vm.runInContext(leaveHTML.slice(leaveHTML.indexOf('function p79LeaveReportDates('),leaveHTML.indexOf('function p79ApplyCompletion(')),leaveUI);
+vm.runInContext(leaveHTML.slice(leaveHTML.indexOf('function p79LeaveHandoffMatchesOvertime('),leaveHTML.indexOf('async function p79ReconcileLeaveHandoff(')),leaveUI);
 for(const shift of ['中','晚']){
  let f=oldLegacy();f.rows[0].schedule.__meta[day].leaveOriginalShift=shift;
  const snapshot=JSON.stringify(f),plan=run(f),r=plan.report;
@@ -137,6 +143,32 @@ for(const shift of ['中','晚']){
  assert.equal(plan.rows[1].schedule[day],'早');assert.equal(plan.rows[1].schedule.__meta[day].forEmpId,'');
  assert.equal(r.declaredHours,4);assert.equal(r.convertedHours,6.02);assert.equal(JSON.stringify(f),snapshot);
  assert.equal(api.formalIndependentReceipt(draft,r),true);
+ assert.equal(r.adjustedIndependentFrom.reason,shift==='中'?'legacy-independent-reconciliation':'actual-punch-outside-cover');
+ const entry={empId:'W',forEmpId:'L',date:day,coverDate:day,overtimeDate:day,code:r.code};
+ const cloud={schedules:plan.rows,leaveCoverAssignments:f.covers};
+ const months=new Map([[day.slice(0,7),cloud]]);
+ const resolve=()=>leaveUI.p79ResolveLeaveOvertime('L1',entry,months);
+ const queue=()=>leaveUI.p79LeaveHandoffEntryState({id:'L1'},entry,cloud,true);
+ assert.equal(resolve().state,'independent','both verified GAS receipt reasons must resolve as personal, not unresolved cover');
+ assert.equal(resolve().report.id,'R');
+ assert.equal(queue(),'independent-reported','verified personal report must not remain in the original filing queue');
+ assert.equal(leaveUI.p79LeaveFilingComplete(resolve().state),true);
+ const m=plan.rows[1].schedule.__meta[day];
+ for(const invalid of [
+  {...r,actualPunchFormalIndependentV1:false},{...r,actualPunchFormalEditV1:false},
+  {...r,attendanceOutId:''},{...r,forEmpId:'L'},
+  {...r,planned:true},{...r,revoked:true},{...r,deleted:true},
+  {...r,adjustedIndependentFrom:{...r.adjustedIndependentFrom,reason:'unknown'}},
+  {...r,adjustedIndependentFrom:{...r.adjustedIndependentFrom,leaveId:'OTHER'}},
+  {...r,adjustedIndependentFrom:{...r.adjustedIndependentFrom,forEmpId:'OTHER'}},
+  {...r,adjustedIndependentFrom:{...r.adjustedIndependentFrom,coverDate:next}}
+ ]){
+  m.overtimeReport=invalid;
+  assert.notEqual(resolve().state,'independent');assert.notEqual(queue(),'independent-reported');
+ }
+ m.overtimeReport=r;m.overtimeRevocations=[{confirmed:true,reportId:r.id}];
+ assert.notEqual(resolve().state,'independent');assert.notEqual(queue(),'independent-reported');
+ delete m.overtimeRevocations;
  f.rows=plan.rows;f.attendance=null;assert.equal(run(f).duplicate,true);
 }
 for(const mutate of [x=>x.request.expectedOriginalCode='other',x=>x.request.expectedPunchEnd++,

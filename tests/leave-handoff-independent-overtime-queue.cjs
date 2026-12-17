@@ -4,7 +4,9 @@ const html=fs.readFileSync('leave/index.html','utf8');
 const start=html.indexOf('function p79LeaveHandoffMatchesOvertime('),end=html.indexOf('async function p79ReconcileLeaveHandoff()',start);
 assert(start>=0&&end>start,'live association and queue functions found');
 const ctx={Date,Error,Map,Set,Array,Math,String,normalizeLeaveFilterDate:value=>String(value||'').slice(0,10)};
-vm.createContext(ctx);vm.runInContext(html.slice(start,end),ctx);
+const receiptStart=html.indexOf('function p79VerifiedIndependentLeaveReceipt('),receiptEnd=html.indexOf('function p79ResolveLeaveOvertime(',receiptStart);
+assert(receiptStart>=0&&receiptEnd>receiptStart);
+vm.createContext(ctx);vm.runInContext(html.slice(receiptStart,receiptEnd)+html.slice(start,end),ctx);
 const queue=ctx.p79LeaveHandoffEntryState,day='2026-11-14',leaveId='LEAVE-14',h={id:leaveId};
 const entry={date:day,coverDate:day,overtimeDate:day,code:'延16-04',
  empId:'WORKER',forEmpId:'LEAVER',leaveId};

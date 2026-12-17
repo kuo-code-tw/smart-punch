@@ -28,7 +28,9 @@ assert.equal(g.P79Overtime.normalizeLeaveCoverHandoffEntry(origin,{id:'L1'},mapp
 const begin=leave.indexOf('function p79LeaveHandoffMatchesOvertime(');
 const end=leave.indexOf('function p79UpdateLeaveHandoffBanner()',begin);
 assert(begin>0&&end>begin,'actual handoff reconciler must exist');
-const code=leave.slice(begin,end);
+const receiptStart=leave.indexOf('function p79VerifiedIndependentLeaveReceipt('),receiptEnd=leave.indexOf('function p79ResolveLeaveOvertime(',receiptStart);
+assert(receiptStart>=0&&receiptEnd>receiptStart);
+const code=leave.slice(receiptStart,receiptEnd)+leave.slice(begin,end);
 async function run(initial,original=origin){
  const session={id:'L1',createdAt:1700000000000,pendingReports:true,entries:[initial]};
  let store=JSON.stringify(session),calls=[];

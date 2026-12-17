@@ -914,7 +914,8 @@ function p79VerifiedIndependentLeaveReceipt(leaveId,entry,report,date){
  const a=report?.adjustedIndependentFrom,norm=v=>String(v||'').trim().toUpperCase();
  return !!(report?.id&&report.planned===false&&!report.deleted&&!report.revoked&&
   report.actualPunchFormalEditV1===true&&report.actualPunchFormalIndependentV1===true&&
-  a?.reason==='actual-punch-outside-cover'&&String(a.leaveId)===String(leaveId)&&
+  // V173 and V174 both produce a verified formal personal receipt.
+  ['actual-punch-outside-cover','legacy-independent-reconciliation'].includes(a?.reason)&&String(a.leaveId)===String(leaveId)&&
   norm(a.forEmpId)===norm(entry.forEmpId)&&String(a.coverDate)===String(entry.coverDate||entry.overtimeDate||entry.date)&&
   !report.leaveId&&!report.leaveHandoffId&&!report.forEmpId&&!report.coverDate&&
   String(report.workDate)===date&&String(report.overtimeDate)===date&&
@@ -2997,15 +2998,11 @@ function p79LeaveHandoffEntryState(h,e,cloud,active){
   if(String(e.overtimeDate||date)!==date&&String(report.overtimeDate||'')!==String(e.overtimeDate))return 'wrong-workdate';
   return 'reported';
  }
- if(!meta.overtimeExcluded&&report?.id&&report.planned===false&&!report.deleted&&!report.revoked&&
+ // Use the same formal-receipt verifier as the detail and completion list.
+ // Otherwise a successful V174 reconciliation remains in the filing queue.
+ if(!meta.overtimeExcluded&&report?.id&&
     !(meta.overtimeRevocations||[]).some(x=>x?.confirmed&&String(x.reportId)===String(report.id))&&
-    report.actualPunchFormalEditV1===true&&report.actualPunchFormalIndependentV1===true&&
-    report.adjustedIndependentFrom?.reason==='actual-punch-outside-cover'&&
-    String(report.adjustedIndependentFrom.leaveId)===String(e.leaveId||h.id)&&
-    norm(report.adjustedIndependentFrom.forEmpId)===norm(e.forEmpId)&&
-    String(report.adjustedIndependentFrom.coverDate)===coverDate&&
-    !report.leaveId&&!report.leaveHandoffId&&!report.forEmpId&&!report.coverDate&&
-    String(report.workDate)===date&&String(report.overtimeDate)===date&&report.attendanceInId&&report.attendanceOutId)
+    p79VerifiedIndependentLeaveReceipt(e.leaveId||h.id,{...e,coverDate},report,date))
   return 'independent-reported';
  if(e.readonlyWrongDate===true&&e.originalReportId)return 'pending';
  // 排班已有代班的舊佇列不重複提示；僅當次新增代班允許連續申報。

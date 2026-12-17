@@ -44,6 +44,15 @@ assert.equal((await read(async d=>({...data(d),schedules:[{empId:'W',schedule:{_
 const independent={id:'R',planned:false,actualPunchFormalEditV1:true,actualPunchFormalIndependentV1:true,workDate:day,overtimeDate:day,attendanceInId:'IN',attendanceOutId:'OUT',adjustedIndependentFrom:{reason:'actual-punch-outside-cover',leaveId:'L',forEmpId:'P',coverDate:day,overtimeDate:day}};
 const independentData=d=>({...data(d),report:d===day?independent:null,schedules:[{empId:'W',schedule:{__meta:{[d]:d===day?{overtimeReport:independent}:{}}}}]});
 assert.equal((await read(async d=>independentData(d))).state,'independent');
+// V174 formal receipt readback: both valid reason codes must survive the
+// authenticated fallback, retain the original ID, and never claim cover pay.
+const legacy={...independent,adjustedIndependentFrom:{...independent.adjustedIndependentFrom,reason:'legacy-independent-reconciliation'}};
+const legacyData=d=>({...independentData(d),report:d===day?legacy:null,schedules:[{empId:'W',schedule:{__meta:{[d]:d===day?{overtimeReport:legacy}:{}}}}]});
+const confirmedLegacy=await read(async d=>legacyData(d));
+assert.equal(confirmedLegacy.state,'independent');assert.equal(confirmedLegacy.report.id,'R');
+assert.equal(confirmedLegacy.report.leaveId,undefined);
+const mismatch=await read(async d=>({...legacyData(d),revision:d===next?'9:2:3:2026-12':'1:2:3:2026-12'}));
+assert.equal(mismatch.state,'unverified');
 assert.equal((await read(async d=>{const x=independentData(d);if(d===day)x.schedules[0].schedule.__meta[d].overtimeReport={...independent,adjustedIndependentFrom:{...independent.adjustedIndependentFrom,leaveId:'OTHER'}};return x})).state,'unverified');
 console.log('PASS scoped direct overtime receipt fallback and safe negative states');
 })().catch(e=>{console.error(e);process.exitCode=1});
