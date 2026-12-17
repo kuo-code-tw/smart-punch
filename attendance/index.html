@@ -16832,6 +16832,27 @@ function getManualPairRecordAnchor(record) {
             const adjusted=!!row?.clockIn&&actual&&key!==actual;
             return '<span class="block font-bold '+(adjusted?'text-blue-800 dark:text-blue-200':'text-slate-700 dark:text-slate-200')+'">'+escapeHtml(key.replaceAll('-','/'))+'</span>'+(adjusted?'<span class="inline-flex rounded bg-blue-100 px-2 py-0.5 text-[10px] font-bold text-blue-800 dark:bg-blue-950 dark:text-blue-200" title="依晚班歸屬前一工作日；簽到與簽退欄保留實際打卡時間">凌晨歸前日</span>':'');
         }
+        function p79AttendanceCoverNameTooltip(row,person){
+            const day=attendanceRowDateIso(row);
+            const id=String(person?.empId||row.empId||'').trim().toUpperCase();
+            if(!id||!/^\d{4}-\d{2}-\d{2}$/.test(day))return '';
+            const state=p79AttendanceOvertimeMonths.get(day.slice(0,7));
+            if(!state?.ready||state.token!==getAttendanceEmployeeMasterToken())return '';
+            const covers=(state.covers||[]).filter(a=>day>=a.startDate&&day<=a.endDate&&(a.workerIds||[]).some(x=>String(x).trim().toUpperCase()===id));
+            const roster=state.rows.find(r=>String(r.empId||'').trim().toUpperCase()===id)?.schedule||{};
+            const meta=roster.__meta?.[day]||{};
+            return [...new Set(covers.map(a=>{
+                const leave=(state.leaveRecords||[]).find(l=>a.leaveId!=null&&String(l.id)===String(a.leaveId));
+                const target=(state.people||[]).find(e=>String(e.empId||'').trim().toUpperCase()===String(a.leaveEmpId||'').trim().toUpperCase());
+                const name=leave?.name||target?.name||a.leaveEmpId;
+                if(!name)return '';
+                const lines=['代班請假人員：'+name];
+                if(leave?.leaveType)lines.push('假別：'+leave.leaveType);
+                lines.push('請假日期：'+(leave?.startTime||leave?.startDate||a.startDate)+' ～ '+(leave?.endTime||leave?.endDate||a.endDate));
+                if(String(meta.forEmpId||'').trim().toUpperCase()===String(a.leaveEmpId||'').trim().toUpperCase()&&meta.overtimeStart&&meta.overtimeEnd)lines.push('代班時段：'+meta.overtimeStart+' ～ '+meta.overtimeEnd);
+                return lines.join('\n');
+            }).filter(Boolean))].join('\n\n');
+        }
         function renderAdminRecordsTable() {
             const tbody = document.getElementById('adminRecordsTableBody');
 
@@ -17114,7 +17135,7 @@ function getManualPairRecordAnchor(record) {
                         data-p79-in-time="${escapeHtml(String(normalizeImportedAttendanceTime(row.clockIn?.timeStr || '')))}"
                         data-p79-out-time="${escapeHtml(String(normalizeImportedAttendanceTime(row.clockOut?.timeStr || '')))}">
                         <td class="px-2 py-3 text-center font-mono font-bold whitespace-nowrap">${row.attNo ?? ''}</td>
-                        <td class="px-2 py-3 text-center font-semibold whitespace-nowrap">${row.name || ''}</td>
+                        <td class="px-2 py-3 text-center font-semibold whitespace-nowrap">${(()=>{const tip=p79AttendanceCoverNameTooltip(row,reportEmployee||displayEmp);return tip?`<span tabindex="0" class="cursor-help underline decoration-dotted underline-offset-4" title="${escapeHtml(tip)}" aria-label="${escapeHtml((row.name||'')+'；'+tip)}">${escapeHtml(row.name||'')}</span>`:escapeHtml(row.name||'');})()}</td>
                         <td class="px-2 py-3 text-center whitespace-nowrap">${escapeHtml(displayDept)}</td>
                         <td class="px-2 py-3 text-center whitespace-nowrap">${displayUnit || '--'}</td>
                         <td class="px-2 py-3 text-center whitespace-nowrap">${displayJobTitle || '--'}</td>
