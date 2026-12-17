@@ -267,6 +267,13 @@ function init(){
      const cloudReady=typeof p79LeaveCloudDataReady!=='undefined'&&p79LeaveCloudDataReady===true;
      const unverified=!cloudReady;
      document.documentElement.classList.toggle('p79-leave-cloud-unverified',unverified);
+     const lastSync=typeof p79LeaveLastSync!=='undefined'?p79LeaveLastSync:0;
+     const hasPreview=typeof p79LeaveHasPreview!=='undefined'&&p79LeaveHasPreview;
+     const syncing=typeof p79LeaveSyncState==='undefined'||p79LeaveSyncState==='loading';
+     const notice=hasPreview||lastSync
+       ?(syncing?'背景同步中':'暫時無法同步')+'｜保留上次資料'+(lastSync?'｜上次同步 '+new Date(lastSync).toLocaleTimeString('zh-TW'):'（本機快取）')
+       :(syncing?'正在同步正式請假紀錄，筆數待確認。':'暫時無法同步正式請假紀錄，筆數待確認。');
+     if(statusBanner.textContent!==notice)statusBanner.textContent=notice;
      statusBanner.hidden=!unverified;
      const officialSummary=document.getElementById('adminLeaveSummary');
      if(unverified&&rs.length===0){
