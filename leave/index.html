@@ -560,7 +560,10 @@ async function loadCloud(show=false,requireFresh=false,identityReady=null,entryR
   }
   if(!d?.ok){const message=d?.error||'雲端讀取失敗';if(!adminSession&&p79LeaveAuthError(message)){p79EmployeeLeaveReauth();return false;}throw new Error(message);}
   cloudFinished=true;p79LeaveCloudDataReady=true;
-  p79LeaveOvertimeVerified.clear();p79LeaveListAudit=null;
+  p79LeaveListAudit=null;
+  // Retain recent verified results for the same authenticated session and coverage.
+  if(p79LeaveVerifiedToken!==token)p79LeaveOvertimeVerified.clear();
+  p79LeaveVerifiedToken=token;
   employees=Array.isArray(d.employees)?d.employees:[];
   leaveRecords=adminSession&&Array.isArray(d.leaveRecords)?d.leaveRecords:[];
   window.p79LeaveCoverAssignments=Array.isArray(d.leaveCoverAssignments)?d.leaveCoverAssignments:[];
@@ -841,6 +844,7 @@ function p79LeaveCancelledCoverTextV102(leaveId,active,cancellations,people,mont
 
 
 const p79LeaveOvertimeVerified=new Map();
+let p79LeaveVerifiedToken=null;
 let p79LeaveListAudit=null;
 function p79LeaveCoverage(leave,covers=window.p79LeaveCoverAssignments||[],cancellations=window.p79LeaveCoverCancellations||[]){
  const start=normalizeLeaveFilterDate(leave.startTime||leave.startDate);
@@ -1157,7 +1161,7 @@ function p79LeaveProgressText(verified,done){
  const suffix=personal?'（本人 '+personal+' 筆）':'';
  if(done)return '加班：已申報完成'+suffix;
  const total=Number(verified?.total||0),reported=Number(verified?.reported||0);
- return reported>0&&total>0?'加班：已申報 '+reported+'/'+total+suffix:'加班：未申報完成';
+ return reported>0&&total>0?'加班：已申報 '+reported+'/'+total+suffix:!verified||Object.keys(verified.states||{}).length<total?'加班：核對中':Object.values(verified.states||{}).includes('unverified')?'加班：待核對':'加班：未申報完成';
 }
 function p79RememberLeaveOvertime(leaveId,coverage,states,source){
  // Filing completion is about verified paid overtime, not whether its
@@ -1217,7 +1221,6 @@ function p79AuditVisibleLeaveOvertime(visible){
  if(p79LeaveListAudit?.key===key&&Date.now()-p79LeaveListAudit.at<90000)return;
  const request={key,at:Date.now()};p79LeaveListAudit=request;
  void (async()=>{
-  await new Promise(resolve=>setTimeout(resolve,700));
   if(p79LeaveListAudit!==request||leaveRequestToken()!==token)return;
   const cloud=new Map(),snapshots=new Map();
   // Publish positive per-worker receipts without waiting for other workers.
@@ -1246,7 +1249,10 @@ function p79AuditVisibleLeaveOvertime(visible){
    publishConfirmed();
   }
   if(p79LeaveListAudit!==request||leaveRequestToken()!==token)return;
-  for(const {leave,coverage} of records){
+  let nextRecord=0;
+  const checkRecord=async()=>{
+  for(let index=nextRecord++;index<records.length;index=nextRecord++){
+   const {leave,coverage}=records[index];
    if(p79LeaveListAudit!==request||leaveRequestToken()!==token)return;
    const states=snapshots.get(String(leave.id))||{};
    const approvedLeave={start:normalizeLeaveFilterDate(leave.startTime||leave.startDate),
@@ -1262,6 +1268,8 @@ function p79AuditVisibleLeaveOvertime(visible){
    }
    p79RememberLeaveOvertime(leave.id,coverage,states,'scoped-list');
   }
+  };
+  await Promise.all([checkRecord(),checkRecord(),checkRecord()]);
  })().catch(error=>console.warn('[PORT79] 加班核對未完成，維持灰色狀態',error));
 }
 
@@ -1327,7 +1335,7 @@ function renderAdmin(){
      <td class="p79-leave-date-inline">${esc(l.startTime||l.startDate||'')} ～ ${esc(l.endTime||l.endDate||l.startTime||l.startDate||'')}</td>
      <td>${esc(l.days??l.hours??'')}</td>
      <td><div class="p79-leave-reason">${coverDisplay}</div></td>
-     <td><div class="p79-leave-status-inline">${badge(l.status)}<span class="p79-leave-completion-state ${coverDisplayComplete?'p79-workflow-complete':'p79-workflow-incomplete'}" data-p79-completion-status="cover" data-p79-no-cover="${noCoverRequired}" data-p79-leave-id="${esc(l.id)}">代班：${noCoverRequired?'無須代班':coverComplete?'已安排完成':'未申報完成'}</span><span class="p79-leave-completion-state ${overtimeComplete?'p79-workflow-complete':'p79-workflow-incomplete'}" data-p79-completion-status="overtime" data-p79-leave-id="${esc(l.id)}">${p79LeaveProgressText(activeVerified,overtimeComplete)}</span></div></td>
+     <td><div class="p79-leave-status-inline">${badge(l.status)}<span class="p79-leave-completion-state ${coverDisplayComplete?'p79-workflow-complete':'p79-workflow-incomplete'}" data-p79-completion-status="cover" data-p79-no-cover="${noCoverRequired}" data-p79-leave-id="${esc(l.id)}">代班：${noCoverRequired?'無須代班':coverComplete?'已安排完成':'未申報完成'}</span><span class="p79-leave-completion-state ${overtimeComplete||noCoverRequired?'p79-workflow-complete':'p79-workflow-incomplete'}" data-p79-completion-status="overtime" data-p79-leave-id="${esc(l.id)}">${noCoverRequired?'加班：無須申報':String(l.status)!=='已核准'?'加班：未申報完成':p79LeaveProgressText(activeVerified,overtimeComplete)}</span></div></td>
      <td>${leaveAccess==='manage'?`<div class="actions"><button style="background:#dcfce7;color:#166534" onclick="setLeaveStatus('${esc(l.id)}','已核准')">核准</button><button style="background:#ffe4e6;color:#9f1239" onclick="setLeaveStatus('${esc(l.id)}','已駁回')">駁回</button><button style="background:#e2e8f0;color:#334155" onclick="deleteLeave('${esc(l.id)}')">刪除</button></div>`:'只能查看'}</td>
      <td><span class="leave-remain ${remainClass}" title="${emp&&remain!=null?esc(leaveBalanceExplanation(emp,info)):''}">${remainText}</span>${emp&&remain!=null?`<div class="note" style="font-size:11px">${esc(leaveBalanceExplanation(emp,info))}</div>`:''}</td>
      <td class="p79-leave-remarks"><span class="p79-leave-reason-text" title="${esc(l.reason||'')}">${esc(l.reason||'')}</span></td>
@@ -1521,8 +1529,8 @@ async function p79ReportSavedLeaveCover(id,selectedEmpId=''){
    const cells=Array.from(body.querySelectorAll('[data-entry-status]')),monthContexts=new Map(),monthReads=new Map(),pending=[];
    const coverage=p79LeaveCoverage(leave,fresh.leaveCoverAssignments||[],fresh.leaveCoverCancellations||[]);
    const prior=p79LeaveOvertimeVerified.get(String(id));
-   const states=selectedEmpId&&prior?.signature===coverage.signature&&Date.now()-prior.at<90000?{...prior.states}:{};
-   const remember=(entry,state)=>{states[norm(entry.empId)+'|'+String(entry.coverDate||entry.overtimeDate||entry.date)]=state;};
+   const states=prior?.signature===coverage.signature&&Date.now()-prior.at<90000?{...prior.states}:{};
+   const remember=(entry,state)=>{states[p79LeaveUnitKey(entry)]=state;p79RememberLeaveOvertime(id,coverage,states,'scoped-detail');};
    let reported=0,planned=0,unverified=0,independentReported=0,restCovers=0,checked=0,nextIndex=0,authFailed=false;
    const progress=()=>{if(active())status.textContent='已核對 '+checked+' / '+entries.length+' 筆｜已完成核對的項目可直接修改';};
    const loadMonth=month=>{
