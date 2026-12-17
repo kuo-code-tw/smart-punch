@@ -89,7 +89,12 @@ function p79DirectManualAdjustedPeriodV1_(date,rule,attendance){
 // V174: legacy independent audit is evidence, not a blanket conflict.
 function p79LegacyIndependentFormalV174_(r,request){
  const a=r?.adjustedIndependentFrom,date=String(request.date);
- return !!(a&&r.actualPunchFormalIndependentV1!==true&&r.manualAdjustedPeriod===true&&request.actualPunchFormalIndependentV1===true&&
+ // V175: old formally linked receipts may retain the exact source audit without the manual-adjustment flag.
+ const linkedLegacy=!!(a&&!a.reason&&r.planned===false&&r.status==='已核對出勤'&&r.category==='延'&&Number(r.declaredHours)===4&&
+  r.actualPunchFormalEditV1!==true&&r.attendanceInId&&r.attendanceOutId&&r.leaveId&&r.forEmpId&&r.coverDate&&
+  String(r.leaveId)===String(a.leaveId)&&normalizeEmpId_(r.forEmpId)===normalizeEmpId_(a.forEmpId)&&String(r.coverDate)===String(a.coverDate)&&
+  String(r.workDate)===date&&String(r.overtimeDate)===String(a.overtimeDate));
+ return !!(a&&r.actualPunchFormalIndependentV1!==true&&(r.manualAdjustedPeriod===true||linkedLegacy)&&request.actualPunchFormalIndependentV1===true&&
   a.leaveId&&String(a.leaveId)===String(request.leaveHandoffId||'')&&normalizeEmpId_(a.forEmpId)===normalizeEmpId_(request.forEmpId)&&
   String(a.coverDate)===String(request.coverDate||date)&&String(a.overtimeDate)===String(request.overtimeDate||date));
 }
