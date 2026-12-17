@@ -84,3 +84,38 @@ for(const mutate of [x=>x.attendance.outId='OTHER',x=>x.attendance.end=Date.pars
  z=independentFixture();mutate(z);initial=JSON.stringify(z);assert.throws(()=>run(z));assert.equal(JSON.stringify(z),initial);
 }
 console.log('PASS V173: independent correction, same ID, punch/shift and origin audit, receipt verification, exact replay, unchanged leave, duplicate prevention and rejection safeguards');
+
+
+ // Formal cross-midnight report: old full-session and new overtime-only codes
+ // are aliases for the same paid rule, not two competing physical shifts.
+ const crossDay='2026-12-13',crossNext='2026-12-14';
+ const crossStart=Date.parse(crossDay+'T19:51:00+08:00'),crossEnd=Date.parse(crossNext+'T07:48:00+08:00');
+ const crossRule=['延','延20-24',4,6.02,'24','08','20','24','before','平日延時加班'];
+ const crossLegacy=['延','延20-08',4,6.02,'24','08','20','24','before','平日延長加班'];
+ const cfg={overtimeConversionRowsV1:[crossRule,crossLegacy],overtimeReportTypesV1:[['平日延時加班','延']],overtimeArchivedRuleKeysV1:[]};
+ const cover={leaveId:'L1',leaveEmpId:'L',startDate:crossDay,endDate:crossDay,mode:'two',workerIds:['X','W'],periodMode:'same-day'};
+ const cloud={config:cfg,leaveCoverAssignments:[cover],capabilities:{actualPunchFormalEditV1:true,actualPunchFormalIndependentV1:true}};
+ const pair={start:crossStart,end:crossEnd,row:{clockIn:{id:'I'},clockOut:{id:'O'}}};
+ const prev={id:'R',planned:false,attendanceInId:'I',attendanceOutId:'O'};
+ const crossDraft={id:'R',preventReplace:true,date:crossDay,coverDate:crossDay,overtimeDate:crossDay,empId:'W',forEmpId:'L',leaveHandoffId:'L1',rule:api.report(crossRule)};
+ assert.equal(api.actualPunchExtensionRule(crossStart,crossEnd,crossDay,[crossRule,crossLegacy]),null);
+ const proof=api.formalActualCoverEditRequest(crossDraft,cloud,[pair],prev,{[crossDay]:'晚'});
+ assert.equal(proof.actualPunchFormalEditV1,true);
+ assert.equal(proof.actualPunchFormalIndependentV1,true);
+ assert.equal(proof.adjustedRosterShift,undefined);
+ assert.throws(()=>api.formalActualCoverEditRequest(crossDraft,{...cloud,config:{...cfg,overtimeConversionRowsV1:[crossRule,[...crossLegacy.slice(0,3),7,...crossLegacy.slice(4)]]}},[pair],prev,{[crossDay]:'晚'}),/唯一證實/);
+ assert.throws(()=>api.formalActualCoverEditRequest(crossDraft,cloud,[{...pair,end:Date.parse(crossNext+'T07:44:00+08:00')}],prev,{[crossDay]:'晚'}),/唯一證實/);
+ assert.throws(()=>api.formalActualCoverEditRequest(crossDraft,{...cloud,config:{...cfg,overtimeConversionRowsV1:[crossLegacy]}},[pair],prev,{[crossDay]:'晚'}),/唯一證實/);
+ assert.throws(()=>api.formalActualCoverEditRequest(crossDraft,cloud,[pair,{...pair}],prev,{[crossDay]:'晚'}),/唯一核對/);
+ const crossRows=[{empId:'L',schedule:{[crossDay]:'年',__meta:{[crossDay]:{leaveOriginalShift:'中'}}}},{empId:'W',schedule:{[crossDay]:'晚',__meta:{[crossDay]:{forEmpId:'L',overtimeReport:{...prev,leaveId:'L1',forEmpId:'L',coverDate:crossDay,workDate:crossDay,overtimeDate:crossDay,category:'延',code:'延20-24'}}}}}];
+ const crossRequest={...proof,id:'R',replaceReportId:'R',empId:'W',date:crossDay,month:crossDay.slice(0,7),workDate:crossDay,coverDate:crossDay,overtimeDate:crossDay,forEmpId:'L',leaveHandoffId:'L1',planned:false,attendanceInId:'I',attendanceOutId:'O',coverPeriodMode:'same-day'};
+ const crossAtt={start:crossStart,end:crossEnd,inId:'I',outId:'O'};
+ const crossLeaves=[{id:'L1',empId:'L',startDate:crossDay,endDate:crossDay,status:'已核准'}];
+ const crossSaved=ctx.p79PlanDirectReport_(crossRows,crossRequest,crossRule,crossAtt,[cover],crossLeaves,[]);
+ assert.equal(crossSaved.report.id,'R');
+ assert.equal(crossSaved.report.declaredHours,4);
+ assert.equal(crossSaved.report.convertedHours,6.02);
+ assert.equal(crossSaved.report.leaveId,'L1');
+ assert.equal(api.verifySavedReport(crossDraft,{report:crossSaved.report}),true);
+ assert.equal(ctx.p79PlanDirectReport_(crossSaved.rows,crossRequest,crossRule,null,[cover],crossLeaves,[]).duplicate,true);
+ console.log('PASS cross-midnight alias correction: exact selected cloud rule, screenshot timestamps, original ID, saved readback, duplicate and conflict guards');
