@@ -23,7 +23,9 @@ async function parallelResolver(){
 }
 function fixture(mode="success"){
  let dialog,editor,activeReads=0,maxReads=0,monthCalls=0,leaveCalls=0,posted=0;
- const waits=[],editCalls=[],completions=[],nodes={};
+ const waits=[],editCalls=[],completions=[],nodes={};let saved=false;
+ const corrected={...report,actualPunchFormalEditV1:true,actualPunchFormalIndependentV1:true,attendanceInId:'IN',attendanceOutId:'OUT',adjustedIndependentFrom:{reason:'actual-punch-outside-cover',leaveId:'L',forEmpId:'P',coverDate:date,overtimeDate:date}};
+ const contextFor=(emp,d)=>{const data=makeContext(emp,d);if(mode==='next'&&d===date){if(emp==='A'&&saved)data.schedules[0].schedule.__meta[d]={overtimeReport:corrected};if(emp==='B')data.schedules[0].schedule.__meta[d]={overtimeReport:{...report,id:'R2'}};}return data;};
  const fresh={ok:true,leaveRecords:[{id:'L',empId:'P',status:'已核准',startDate:date,endDate:date}],leaveCoverAssignments:[{leaveId:'L',startDate:date,endDate:date,workerIds:['A','B','C'],mode:'two'}]};
  function element(){return {dataset:{},children:[],textContent:'',disabled:false,hidden:false,style:{},setAttribute(){},append(...xs){this.children.push(...xs);},replaceChildren(){this.children=[];},querySelectorAll(){return []}}}
  const document={body:{appendChild(d){d.isConnected=true;dialog=d;}},getElementById(id){return id==='p79SavedCoverDetailsDialog'?dialog?.isConnected?dialog:null:editor;},createElement(tag){
@@ -47,10 +49,10 @@ function fixture(mode="success"){
    if(action==='getScheduleDataSecure'){monthCalls++;return {ok:true,month:'2026-12',schedules:[]};}
    assert.equal(action,'getOvertimeReportContext');
    const emp=q.get('empId'),d=q.get('date');
-   if(!q.has('overtimeDate'))return makeContext(emp,d); // fresh click context
+   if(!q.has('overtimeDate'))return contextFor(emp,d); // fresh click context
    activeReads++;maxReads=Math.max(activeReads,maxReads);
    try{
-    if(emp==='A')return makeContext(emp,d);
+    if(emp==='A'||mode==='next')return contextFor(emp,d);
     return await new Promise(resolve=>waits.push(()=>resolve(makeContext(emp,d))));
    }finally{activeReads--;}
   }});
@@ -58,7 +60,7 @@ function fixture(mode="success"){
  // Exercise the real edit event, stub only authoritative prefill integration
  // (its complete validation is covered by the existing receipt tests).
  ctx.p79OriginalCoverEditPrefill=(_id,entry,candidate)=>({empId:entry.empId,reportId:candidate.report.id,note:report.note});
- return {ctx,nodes,waits,editCalls,completions,counts:()=>({activeReads,maxReads,monthCalls,leaveCalls,posted}),get dialog(){return dialog;}};
+ return {ctx,nodes,waits,editCalls,completions,confirmSave(){saved=true;editCalls[0].onConfirmedSave({result:{report:corrected}});},counts:()=>({activeReads,maxReads,monthCalls,leaveCalls,posted}),get dialog(){return dialog;}};
 }
 (async()=>{
  await parallelResolver();
@@ -72,7 +74,8 @@ function fixture(mode="success"){
  assert(f.waits.length>0,'other employee is still loading');assert.equal(f.counts().monthCalls,1,'one monthly request');
  assert(f.counts().maxReads<=3,'cloud lane bounded');
  await edit.onclick();await ticks();
- assert.equal(f.editCalls.length,1);assert.equal(f.editCalls[0].reportId,'R1');assert.equal(f.editCalls[0].note,report.note,'opening must not change original note');assert.equal(f.dialog.open,false);assert.equal(f.counts().posted,0);
+ assert.equal(f.editCalls.length,1);assert.equal(f.editCalls[0].reportId,'R1');assert.equal(f.editCalls[0].note,report.note,'opening must not change original note');assert.equal(f.dialog.open,true);assert.equal(f.counts().posted,0);
+ f.dialog.close();
  // Closing an incomplete viewer does not block another open.
  await f.ctx.p79ReportSavedLeaveCover('L');await ticks();assert.equal(f.dialog.open,true);f.dialog.close();
  while(f.waits.length){f.waits.shift()();await ticks();}
@@ -84,5 +87,14 @@ function fixture(mode="success"){
   assert.equal(x.dialog.open,true);assert.equal(button.disabled,false);assert.equal(x.counts().posted,0);
   x.dialog.close();while(x.waits.length){x.waits.shift()();await ticks();}
  }
+ const n=fixture('next');await n.ctx.p79ReportSavedLeaveCover('L');await ticks();
+ await n.nodes['[data-rows]'].cells[0].children.find(x=>x.dataset.coverEdit).onclick();await ticks();
+ assert.equal(n.editCalls[0].reportId,'R1');assert.equal(n.dialog.open,true);
+ n.confirmSave();await ticks();
+ assert.equal(n.editCalls.length,2,'confirmed save automatically opens the next different editable report');
+ assert.equal(n.editCalls[1].reportId,'R2');
+ assert.match(n.nodes['[data-rows]'].cells[0].textContent,/已正式申報（本人加班）/);
+ assert(!n.nodes['[data-rows]'].cells[0].children.some(x=>x.dataset.coverEdit),'confirmed independent report cannot reopen');
+ assert.equal(n.dialog.open,true);n.dialog.close();
  console.log('PASS bounded parallel dates, per-row edit while another row is pending, shared months, original ID, close/reopen and no writes');
 })().catch(error=>{console.error(error);process.exitCode=1;});
