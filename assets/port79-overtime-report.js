@@ -3214,6 +3214,10 @@
        const savedDraft=independentFormal?{...draft,leaveHandoffId:'',forEmpId:'',coverDate:draft.date,overtimeDate:draft.date}:draft;
        try{global.dispatchEvent?.(new CustomEvent('p79-overtime-report-saved',{detail:{draft:savedDraft,result}}));}
        catch(error){console.warn('申報已儲存；畫面通知未完成',error);}
+       if(typeof prefill.onConfirmedSave==='function'){
+        try{prefill.onConfirmedSave({draft,result});}
+        catch(error){console.warn('申報已儲存；代班明細更新未完成',error);}
+       }
        if(progress?.nextAuto&&typeof global.p79OpenLeaveOvertimeHandoff==='function'){
         try{await global.p79OpenLeaveOvertimeHandoff(true);}
         catch(error){
