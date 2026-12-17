@@ -1461,7 +1461,7 @@ async function p79ReportSavedLeaveCover(id){
      if(authFailed||leaveRequestToken()!==token)throw Error('登入驗證未完成，請重新登入後核對');
      let resolved=p79ResolveLeaveOvertime(id,entry,monthContexts);
      if(resolved.state!=='reported'&&resolved.state!=='planned'){
-      cell.textContent='月份班表未確認，正在核對本人正式加班及相鄰出勤日…';
+      cell.textContent='正在核對出勤及加班紀錄，請稍候…';
       resolved=await p79FetchScopedLeaveOvertime(id,entry,token,run=>readLane(()=>{
        if(!active()||leaveRequestToken()!==token||authFailed)throw Error('登入驗證未完成或明細已關閉');
        return run();
