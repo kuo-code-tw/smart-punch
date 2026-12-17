@@ -450,6 +450,7 @@ function leaveRequestToken(){
  return String(sessionStorage.getItem('port79_user_token')||sessionStorage.getItem('port79_admin_token')||'').trim();
 }
 let p79LeaveCloudDataReady=false;
+let p79LeaveLastSync=0,p79LeaveSyncState='loading',p79LeaveHasPreview=false,p79LeaveSyncToken=null,p79LeaveRetryTimer=null;
 let p79LeaveLoadGeneration=0;
 const p79LeaveReads=new Map();
 // ReadError / transient transport faults are safe to retry ONLY for GET reads.
@@ -508,6 +509,7 @@ async function p79HydrateLeaveComputerCache(canApply=()=>true){
   employees=row.data.employees;leaveRecords=Array.isArray(row.data.leaveRecords)?row.data.leaveRecords:[];
   window.p79LeaveCoverAssignments=Array.isArray(row.data.leaveCoverAssignments)?row.data.leaveCoverAssignments:[];
    window.p79LeaveCoverCancellations=Array.isArray(row.data.leaveCoverCancellations)?row.data.leaveCoverCancellations:[];
+  p79LeaveHasPreview=Array.isArray(row.data.leaveRecords);
   populateDepartments();renderAll();setStatus('⚡ 本機請假快取已顯示｜背景核對雲端中','info');return true;
  }catch(e){console.warn('請假本機快取讀取失敗',e);return false;}
 }
@@ -537,6 +539,8 @@ async function loadCloud(show=false,requireFresh=false,identityReady=null,entryR
  const session=adminSession;
  let token=leaveRequestToken(),cloudFinished=false,last;
  const endpoint=GAS_URL,storedIdentity=session?storedToken():'';
+ if(p79LeaveSyncToken!==token){p79LeaveLastSync=0;p79LeaveHasPreview=false;p79LeaveCloudDataReady=false;p79LeaveSyncToken=token;}
+ clearTimeout(p79LeaveRetryTimer);p79LeaveSyncState='loading';
  const canApply=()=>generation===p79LeaveLoadGeneration&&adminSession===session&&leaveRequestToken()===token&&GAS_URL===endpoint&&(!session||storedToken()===storedIdentity);
  // Disk hydration runs alongside the cloud read; fresh cloud always wins.
  const preview=!show&&!requireFresh&&adminSession&&!employees.length
@@ -559,7 +563,7 @@ async function loadCloud(show=false,requireFresh=false,identityReady=null,entryR
    }
   }
   if(!d?.ok){const message=d?.error||'雲端讀取失敗';if(!adminSession&&p79LeaveAuthError(message)){p79EmployeeLeaveReauth();return false;}throw new Error(message);}
-  cloudFinished=true;p79LeaveCloudDataReady=true;
+  cloudFinished=true;p79LeaveCloudDataReady=true;p79LeaveLastSync=Date.now();p79LeaveSyncState='ready';p79LeaveHasPreview=true;
   p79LeaveListAudit=null;
   // Retain recent verified results for the same authenticated session and coverage.
   if(p79LeaveVerifiedToken!==token)p79LeaveOvertimeVerified.clear();
@@ -574,7 +578,9 @@ async function loadCloud(show=false,requireFresh=false,identityReady=null,entryR
   const displayedLabel=displayedMonth?displayedMonth.slice(0,4)+'年'+Number(displayedMonth.slice(5,7))+'月':'全部月份';
   const displayedLeaveCount=leaveRecords.filter(l=>p79LeaveMatchesMonth(l,displayedMonth)).length;
   setStatus(adminSession?('☁️ 雲端同步完成｜人員 '+employees.length+'｜'+displayedLabel+'請假 '+displayedLeaveCount+' 筆'):'☁️ 員工請假申請模式已就緒','');return true;
- }catch(e){last=e;p79LeaveCloudDataReady=false;}
+ }catch(e){last=e;if(canApply()){p79LeaveCloudDataReady=false;p79LeaveSyncState='failed';
+  if(session&&!requireFresh&&!p79LeaveAuthError(String(e?.message||e)))p79LeaveRetryTimer=setTimeout(()=>{if(canApply()&&document.visibilityState!=='hidden')void loadCloud(false);},60000);
+ }}
  // A failed update keeps the display; cached rows never count as confirmed readback.
  if(!canApply()){if(requireFresh)throw new Error('登入或資料來源已變更，尚未確認最新雲端資料');return false;}
  if(requireFresh){cloudFinished=true;throw last||new Error('無法讀回最新雲端資料，尚未確認匯入成功');}
@@ -583,7 +589,7 @@ async function loadCloud(show=false,requireFresh=false,identityReady=null,entryR
  cloudFinished=true;
  if(adminSession&&employees.length){
   const reason=/ReadError/i.test(String(last?.message||last||''))?'（ReadError）':'';
-  setStatus('☁️ 請假雲端同步未完成'+reason+'｜目前顯示上次資料，不能當作已儲存確認；儲存前會重新核對正式雲端。','warn');return false;
+  setStatus('☁️ 暫時無法同步'+reason+'｜'+(p79LeaveHasPreview?'保留上次資料':'請假紀錄待確認')+(p79LeaveLastSync?'｜上次同步 '+new Date(p79LeaveLastSync).toLocaleTimeString('zh-TW'):'')+'｜背景重試','warn');return false;
  }
  // No full-data preview is available. Try the lightweight roster once, without a retry chain.
  if(adminSession){
@@ -1300,7 +1306,7 @@ function renderAdmin(){
    const leaveType=/特休|年假/.test(String(l.leaveType||''))?'年假':String(l.leaveType||'');
    const cover=coverIndex.get(String(l.id));
    const coverage=p79LeaveCoverage(l);
-   const coverComplete=coverage.complete&&p79LeaveCloudDataReady===true;
+   const coverComplete=coverage.complete&&(p79LeaveCloudDataReady===true||p79LeaveLastSync>0);
    const verified=p79LeaveOvertimeVerified.get(String(l.id));
    const activeVerified=verified?.signature===coverage.signature&&Date.now()-verified.at<90000?verified:null;
    const overtimeComplete=coverComplete&&activeVerified?.complete===true;
@@ -3359,7 +3365,7 @@ html.p79-leave-reference-admin body[data-p79-system="leave"] > main > #p79LeaveV
 <script defer src="../assets/port79-leave-ui-v115.js?v=20261117-production-v115b"></script>
 <script>window.p79AuthorizedManagementFilters=()=>{try{return !!adminSession&&!!adminToken&&['admin','superadmin'].includes(adminSession.adminRole)&&['view','manage'].includes(leaveAccess);}catch(_){return false}};</script>
 <script src="../assets/port79-hidden-job-titles.js?v=20261117-hr-hidden-v1&adminFilters=20261130-v1"></script>
-<script src="../assets/port79-leave-reference-visual.js?v=20261116-reference-tab-stroke-v3&compat=20261117-production-reference-repaired-v1&picker=20261117-hidden-job-v4&statsScope=20261202-v1&remarks=20261217-v1"></script>
+<script src="../assets/port79-leave-reference-visual.js?v=20261116-reference-tab-stroke-v3&compat=20261117-production-reference-repaired-v1&picker=20261117-hidden-job-v4&statsScope=20261202-v1&remarks=20261217-v1&syncNotice=20261217-v2"></script>
 <script src="../assets/port79-leave-exact-reference.js?v=20261116-reference-match-v3&field=20261117-number-hidden-v1&compat=20261117-production-reference-repaired-v1&compact=20261117-clean-header-v1&picker=20261117-hidden-job-v4&singleTab=20261202-v1&pageCount=20261202-v1&viewportRefit=20261217-v1"></script>
 <!-- Match the common seven-system sidebar; loaded after both leave-only screenshot skins. -->
 <link rel="stylesheet" href="../assets/port79-leave-unified-sidebar.css?v=20261118-common-sidebar-v1">
