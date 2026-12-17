@@ -39,7 +39,7 @@ function fixture(mode="success"){
  }};
  const ctx=vm.createContext({Date,Map,Set,console,document,leaveAccess:'manage',p79LeaveListAudit:null,GAS_URL:'https://example.test/gas',leaveRequestToken:()=> 'TOKEN',p79CanReportOvertime:()=>true,esc:v=>v,normalizeLeaveFilterDate:v=>v,
   p79BuildLeaveCoverWorkdayEntries:async()=>['A','B','C'].map(empId=>({empId,name:empId,date,coverDate:date,forEmpId:'P'})),p79LeaveSavedOvertimePeriod:r=>({label:r.code}),
-  p79LeaveCoverage:()=>({complete:true,units:[{}, {}, {}],signature:'s'}),p79LeaveOvertimeVerified:new Map(),p79ApplyCompletion:(...a)=>completions.push(a),leaveRecords:fresh.leaveRecords,
+  p79LeaveCoverage:()=>({complete:true,units:['A','B','C'].map(empId=>({empId,date})),signature:'s'}),p79LeaveOvertimeVerified:new Map(),p79ApplyCompletion:(...a)=>completions.push(a),leaveRecords:fresh.leaveRecords,
   p79ActivateLeaveHandoff:()=>{posted++;},p79OpenLeaveOvertimeHandoff:async()=>{},confirm:()=>{throw Error("native confirm must never be called during opening");},
   P79Overtime:{openReport:async p=>{editCalls.push(p);if(mode==='reject')throw Error('network test');if(mode==='closed')return null;editor={open:true,querySelector:()=>({textContent:mode==='error'?'❌ 雲端讀取失敗':''}),focus(){}};return editor;}},
   jsonFetch:async(url,options)=>{
@@ -96,5 +96,13 @@ function fixture(mode="success"){
  assert.match(n.nodes['[data-rows]'].cells[0].textContent,/已正式申報（本人加班）/);
  assert(!n.nodes['[data-rows]'].cells[0].children.some(x=>x.dataset.coverEdit),'confirmed independent report cannot reopen');
  assert.equal(n.dialog.open,true);n.dialog.close();
+ const single=fixture('next');await single.ctx.p79ReportSavedLeaveCover('L','B');await ticks();
+ assert.equal(single.nodes['[data-rows]'].cells.length,1,'individual selection isolates that employee');
+ assert.equal(single.editCalls.length,1);assert.equal(single.editCalls[0].empId,'B');single.dialog.close();
+ const c=fixture('next'),coverage={complete:true,signature:'s',units:[{empId:'A',date},{empId:'B',date}]};
+ const one=c.ctx.p79RememberLeaveOvertime('L',coverage,{['A|'+date]:'reported',['B|'+date]:'pending'},'test');
+ assert.equal(one.workers.A,'reported');assert.equal(one.workers.B,'pending');assert.equal(one.complete,false);assert.equal(one.reported,1);
+ const both=c.ctx.p79RememberLeaveOvertime('L',coverage,{['A|'+date]:'reported',['B|'+date]:'reported'},'test');assert.equal(both.complete,true);
+ const independent=c.ctx.p79RememberLeaveOvertime('L',coverage,{['A|'+date]:'reported',['B|'+date]:'independent'},'test');assert.equal(independent.complete,false);assert.equal(independent.workers.B,'independent');
  console.log('PASS bounded parallel dates, per-row edit while another row is pending, shared months, original ID, close/reopen and no writes');
 })().catch(error=>{console.error(error);process.exitCode=1;});
