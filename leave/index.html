@@ -1118,11 +1118,12 @@ function p79ApplyCompletion(leaveId,coverComplete,overtimeComplete){
  for(const el of root.querySelectorAll('[data-p79-completion-button],[data-p79-completion-status]')){
   if(String(el.dataset.p79LeaveId)!==String(leaveId))continue;
   const isCover=el.dataset.p79CompletionButton==='cover'||el.dataset.p79CompletionStatus==='cover';
-  const done=isCover?coverComplete:overtimeComplete;
+  const noCover=isCover&&el.dataset.p79NoCover==='true';
+  const done=isCover?(coverComplete||noCover):overtimeComplete;
   el.classList.toggle('p79-workflow-complete',!!done);
   el.classList.toggle('p79-workflow-incomplete',!done);
   if(el.hasAttribute('data-p79-completion-status'))
-   el.textContent=isCover?(done?'代班：已安排完成':'代班：未申報完成'):
+   el.textContent=isCover?(noCover?'代班：無須代班':done?'代班：已安排完成':'代班：未申報完成'):
     (done?'加班：已申報完成':'加班：未申報完成');
   if(el.hasAttribute('data-p79-completion-button'))
    el.title=done?'已核對完成':'未申報完成或雲端資料尚未核對';
@@ -1237,11 +1238,13 @@ function renderAdmin(){
    const coverText=cancelledCoverText||(workerNames.length
      ? (cover?.mode==='rest'?'排休代班：':'加班代班：')+workerNames.join('、')
      : l.source==='manual-admin-no-cover'?'無須代班人員':'尚未安排代班');
+   const noCoverRequired=coverText==='無須代班人員'&&String(l.status)==='已核准';
+   const coverDisplayComplete=coverComplete||noCoverRequired;
    const coverButton=String(l.status)==='已核准'&&leaveAccess==='manage'
-     ? `<button type="button" class="p79-cover-again p79-leave-step-button ${coverComplete?'p79-workflow-complete':'p79-workflow-incomplete'}" data-p79-completion-button="cover" data-p79-leave-id="${esc(l.id)}" onclick="p79OpenLeaveCover('${esc(l.id)}')">安排代班</button><button type="button" class="p79-cover-again p79-leave-step-button ${overtimeComplete?'p79-workflow-complete':'p79-workflow-incomplete'}" data-p79-completion-button="overtime" data-p79-leave-id="${esc(l.id)}" onclick="p79ReportSavedLeaveCover('${esc(l.id)}')">申報加班</button>`
+     ? `<button type="button" class="p79-cover-again p79-leave-step-button ${coverDisplayComplete?'p79-workflow-complete':'p79-workflow-incomplete'}" data-p79-completion-button="cover" data-p79-no-cover="${noCoverRequired}" data-p79-leave-id="${esc(l.id)}" onclick="p79OpenLeaveCover('${esc(l.id)}')">安排代班</button><button type="button" class="p79-cover-again p79-leave-step-button ${overtimeComplete?'p79-workflow-complete':'p79-workflow-incomplete'}" data-p79-completion-button="overtime" data-p79-leave-id="${esc(l.id)}" onclick="p79ReportSavedLeaveCover('${esc(l.id)}')">申報加班</button>`
      : '';
    const coverDisplay=String(l.status)==='已核准'
-     ? `<span class="p79-leave-cover-inline">${coverButton}<span class="p79-leave-cover-names" title="${esc(coverText)}">${esc(coverText)}</span></span>`
+     ? `<span class="p79-leave-cover-inline">${coverButton}<span class="p79-leave-cover-names${noCoverRequired?' p79-workflow-complete':''}" ${noCoverRequired?'style="color:#166534;background:#dcfce7;border-radius:4px;padding:2px 5px"':''} title="${esc(coverText)}">${esc(coverText)}</span></span>`
      : '';
    return `<tr>
      <td><div class="p79-leave-person"><span class="p79-leave-avatar" aria-hidden="true">♙</span><div><button type="button" class="p79-leave-person-name" data-p79-detail-id="${esc(l.id)}" title="查看這筆請假明細">${esc(l.name||'')}</button><small>${esc(l.empId||l.attNo||'')}</small></div></div></td>
@@ -1250,7 +1253,7 @@ function renderAdmin(){
      <td class="p79-leave-date-inline">${esc(l.startTime||l.startDate||'')} ～ ${esc(l.endTime||l.endDate||l.startTime||l.startDate||'')}</td>
      <td>${esc(l.days??l.hours??'')}</td>
      <td><div class="p79-leave-reason">${coverDisplay}</div></td>
-     <td><div class="p79-leave-status-inline">${badge(l.status)}<span class="p79-leave-completion-state ${coverComplete?'p79-workflow-complete':'p79-workflow-incomplete'}" data-p79-completion-status="cover" data-p79-leave-id="${esc(l.id)}">代班：${coverComplete?'已安排完成':'未申報完成'}</span><span class="p79-leave-completion-state ${overtimeComplete?'p79-workflow-complete':'p79-workflow-incomplete'}" data-p79-completion-status="overtime" data-p79-leave-id="${esc(l.id)}">加班：${overtimeComplete?'已申報完成':'未申報完成'}</span></div></td>
+     <td><div class="p79-leave-status-inline">${badge(l.status)}<span class="p79-leave-completion-state ${coverDisplayComplete?'p79-workflow-complete':'p79-workflow-incomplete'}" data-p79-completion-status="cover" data-p79-no-cover="${noCoverRequired}" data-p79-leave-id="${esc(l.id)}">代班：${noCoverRequired?'無須代班':coverComplete?'已安排完成':'未申報完成'}</span><span class="p79-leave-completion-state ${overtimeComplete?'p79-workflow-complete':'p79-workflow-incomplete'}" data-p79-completion-status="overtime" data-p79-leave-id="${esc(l.id)}">加班：${overtimeComplete?'已申報完成':'未申報完成'}</span></div></td>
      <td>${leaveAccess==='manage'?`<div class="actions"><button style="background:#dcfce7;color:#166534" onclick="setLeaveStatus('${esc(l.id)}','已核准')">核准</button><button style="background:#ffe4e6;color:#9f1239" onclick="setLeaveStatus('${esc(l.id)}','已駁回')">駁回</button><button style="background:#e2e8f0;color:#334155" onclick="deleteLeave('${esc(l.id)}')">刪除</button></div>`:'只能查看'}</td>
      <td><span class="leave-remain ${remainClass}" title="${emp&&remain!=null?esc(leaveBalanceExplanation(emp,info)):''}">${remainText}</span>${emp&&remain!=null?`<div class="note" style="font-size:11px">${esc(leaveBalanceExplanation(emp,info))}</div>`:''}</td>
      <td class="p79-leave-remarks"><span class="p79-leave-reason-text" title="${esc(l.reason||'')}">${esc(l.reason||'')}</span></td>
