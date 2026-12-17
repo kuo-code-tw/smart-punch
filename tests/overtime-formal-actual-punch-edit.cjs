@@ -178,3 +178,37 @@ for(const mutate of [x=>x.request.expectedOriginalCode='other',x=>x.request.expe
  let f=oldLegacy();mutate(f);const snapshot=JSON.stringify(f);assert.throws(()=>run(f));assert.equal(JSON.stringify(f),snapshot);
 }
 console.log('PASS V174 legacy independent audit: restored link cleared, exact original ID, 07:35–19:48, unchanged source, replay and conflict checks');
+
+
+// V175: exact historical active link with an older independent audit but no
+// manualAdjustedPeriod flag. The night shift before-midnight alias is a
+// personal report when the original leave shift is early, not duplicate cover.
+{
+ const night=['延','延20-08',4,6.02,'24','08','20','24','before','平日延時加班'];
+ const factory=()=>{const x=oldLegacy(),m=x.rows[1].schedule.__meta[day],r=m.overtimeReport;
+ delete r.manualAdjustedPeriod;
+ Object.assign(r,{status:'已核對出勤',declaredHours:4,code:night[1],normalStart:'24',normalEnd:'08',overtimeStart:'20',overtimeEnd:'24',position:'before'});
+ x.rows[1].schedule[day]='晚';x.rows[0].schedule.__meta[day].leaveOriginalShift='早';
+ x.attendance.start=Date.parse(day+'T19:42:00+08:00');x.attendance.end=Date.parse(next+'T07:48:00+08:00');
+ Object.assign(x.request,{expectedOriginalCode:night[1],expectedPunchStart:x.attendance.start,expectedPunchEnd:x.attendance.end});
+ return x;};
+ const submit=x=>ctx.p79PlanDirectReport_(x.rows,x.request,night,x.attendance,x.covers,x.leaves,[]);
+ const f=factory(),snapshot=JSON.stringify(f),out=submit(f);
+ assert.equal(out.report.id,'R');assert.equal(out.report.actualPunchFormalIndependentV1,true);
+ assert.equal(out.report.adjustedIndependentFrom.reason,'actual-punch-outside-cover');
+ assert.equal(out.report.declaredHours,4);assert.equal(out.report.actualMinutes,240);
+ assert.equal(out.report.leaveId,'');assert.equal(out.rows[1].schedule.__meta[day].forEmpId,'');
+ assert.equal(JSON.stringify(f),snapshot);
+ f.rows=out.rows;f.attendance=null;assert.equal(submit(f).duplicate,true);
+ for(const mutate of [
+  x=>x.rows[1].schedule.__meta[day].overtimeReport.adjustedIndependentFrom.forEmpId='OTHER',
+  x=>x.rows[1].schedule.__meta[day].overtimeReport.status='預排待出勤',
+  x=>x.rows[1].schedule.__meta[day].overtimeReport.declaredHours=8,
+  x=>x.rows[1].schedule.__meta[day].overtimeReport.adjustedIndependentFrom.reason='unknown',
+  x=>x.request.attendanceOutId='OTHER',
+  x=>x.rows[1].schedule.__meta[day].overtimeReport.approvedBy='manager',
+  x=>x.rows[1].schedule.__meta[day].overtimeReport.revoked=true,
+  x=>x.covers.push({...x.covers[0],leaveId:'OTHER'})
+ ]){const y=factory();mutate(y);const before=JSON.stringify(y);assert.throws(()=>submit(y));assert.equal(JSON.stringify(y),before);}
+ console.log('PASS V175 legacy missing manual flag: same night receipt, personal 4h, immutable original and rejection guards');
+}
