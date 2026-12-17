@@ -1413,8 +1413,14 @@ function p79OriginalCoverEditPrefill(leaveId,entry,candidate,cloud,freshLeave,ap
     [report.forEmpId,meta.forEmpId].filter(Boolean).some(v=>norm(v)!==target)||
     [report.coverDate,meta.coverDate].filter(Boolean).some(v=>str(v)!==credit))
   throw Error('原報單已關聯其他請假或日期，不可覆蓋');
- const leave=freshLeave?.leaveRecords?.find(l=>str(l.id)===str(leaveId)&&norm(l.empId)===target&&l.status==='已核准');
- if(freshLeave?.ok!==true||!leave)throw Error('原請假尚未確認有效');
+ if(freshLeave?.ok!==true)throw Error('正式請假資料讀取失敗：'+String(freshLeave?.error||'雲端未確認成功，請重試'));
+ if(!Array.isArray(freshLeave.leaveRecords))throw Error('雲端未回傳正式請假清單');
+ const matchingLeaves=freshLeave.leaveRecords.filter(l=>str(l.id)===str(leaveId));
+ if(matchingLeaves.length!==1)throw Error(matchingLeaves.length?'原請假單編號重複，請核對':'正式請假清單找不到原請假單');
+ const leave=matchingLeaves[0];
+ if(norm(leave.empId)!==target)throw Error('原請假人員工號與代班對象不一致');
+ if(str(leave.status)!=='已核准')throw Error('原請假尚未核准（目前狀態：'+(str(leave.status)||'空白')+'）');
+ if(!Array.isArray(freshLeave.leaveCoverAssignments))throw Error('雲端未回傳正式代班安排');
  const coverage=p79LeaveCoverage(leave,freshLeave.leaveCoverAssignments||[],freshLeave.leaveCoverCancellations||[]);
  if(!coverage.units.some(u=>u.date===credit&&norm(u.empId)===worker))
   throw Error('正式代班安排已取消或變更');
@@ -1610,14 +1616,21 @@ async function p79ReportSavedLeaveCover(id,selectedEmpId=''){
         for(const button of body.querySelectorAll('[data-cover-edit]'))button.disabled=true;
         edit.textContent='讀取原報單…';feedback.textContent='正在讀取原報單及代班資料…';
         try{
-         const [cloud,current]=await Promise.all([
-          jsonFetch(GAS_URL+'?action=getOvertimeReportContext&gcToken='+encodeURIComponent(token)+
+         // Read sequentially to avoid competing for the same GAS worker.
+         const cloud=await jsonFetch(GAS_URL+'?action=getOvertimeReportContext&gcToken='+encodeURIComponent(token)+
            '&empId='+encodeURIComponent(entry.empId)+'&date='+encodeURIComponent(candidate.date)+
            '&coverDate='+encodeURIComponent(entry.coverDate||entry.date)+'&leaveHandoffId='+encodeURIComponent(id)+'&t='+Date.now(),
-           {cache:'no-store',redirect:'follow'},45000),
-          jsonFetch(GAS_URL+'?action=getLeaveData&token='+encodeURIComponent(token)+'&t='+Date.now(),
-           {cache:'no-store',redirect:'follow'},22000)
-         ]);
+           {cache:'no-store',redirect:'follow'},45000);
+         let current;
+         for(let attempt=0;attempt<2;attempt++){
+          if(!active()||leaveRequestToken()!==token)return;
+          try{
+           current=await jsonFetch(GAS_URL+'?action=getLeaveData&token='+encodeURIComponent(token)+'&t='+Date.now(),
+            {cache:'no-store',redirect:'follow'},22000);
+           if(current?.ok===true&&Array.isArray(current.leaveRecords))break;
+          }catch(error){if(attempt===1)throw Error('正式請假資料讀取失敗：'+String(error.message||error));}
+          if(attempt===0)await new Promise(resolve=>setTimeout(resolve,350));
+         }
          if(!active())return;
          if(leaveRequestToken()!==token)throw Error('登入已變更，請重新登入');
          if(!p79CanReportOvertime()||leaveAccess!=='manage')throw Error('目前沒有修改加班的權限');
