@@ -1146,6 +1146,8 @@ html.dark body[data-p79-system="attendance"] #adminRecordsTableBody tr td[data-p
 <script defer src="../assets/port79-hover-notes.js?v=20261125-hover-v1"></script>
 <script src="../assets/port79-session-audit.js?v=1"></script>
 <script src="../assets/port79-attendance-timing.js?v=176"></script>
+<script src="../assets/port79-manual-status.js?v=177"></script>
+<script src="../assets/port79-status-xlsx.js?v=177"></script>
 </head>
 <!-- v2026.09.28.8.0：五大系統統一介面／重新整理／編輯模式同步／篩選樣式一致化；保留原系統資料與核心邏輯。 -->
 <body class="port79-employee-only bg-slate-50 text-slate-800 dark:bg-slate-900 dark:text-slate-100 min-h-screen flex flex-col justify-between transition-colors duration-200" data-p79-system="attendance">
@@ -1465,7 +1467,7 @@ html.dark body[data-p79-system="attendance"] #adminRecordsTableBody tr td[data-p
                             <label class="block text-[10px] font-semibold text-slate-500 dark:text-slate-400 mb-1">📊 狀態</label>
                             <select id="recordStatusFilter" onchange="onRecordStatusFilterChange()" class="w-full px-2 py-2 bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-200 rounded-xl text-xs focus:outline-none focus:ring-2 focus:ring-indigo-500/20">
                                 <option value="ALL">全部狀態</option>
-                                <option value="ABNORMAL">異常</option><option value="LATE">遲到</option><option value="EARLY">早退</option>
+                                <option value="ABNORMAL">異常</option><option value="LATE">遲到</option><option value="EARLY">早退</option><option value="ABSENT">曠職</option>
                                 <option value="PENDING">待確認（待簽退／班表待核對）</option>
                                 <option value="NORMAL">正常</option>
                             </select>
@@ -15436,7 +15438,29 @@ function p79TimingAssessment(row){
  if(!candidates.length||unresolved||candidates.length>1&&candidates[0].distance===candidates[1].distance)return p79TimingPending('班別／有效申報無法唯一判定');
  const match=candidates[0],result=api.calculate(a,b,match.span[0],match.span[1],match.rule);result.reasons=['正式班別 '+match.rule.shift+'｜'+match.day];return result;
 }
-function p79TimingMatches(row,filter){return !filter||filter==='ALL'||(filter==='LATE'?row.lateMinutes>0:filter==='EARLY'?row.earlyMinutes>0:row.attendanceAssessment===filter);}
+let p79ManualStatusCache=new Map(),p79ManualStatusToken='';
+function p79StatusKey(row){const id=String(row?.empId||'').trim().toUpperCase(),date=p79AttendanceOvertimeDate(row);return id&&/^\d{4}-\d{2}-\d{2}$/.test(date)?P79ManualStatus.key(id,date):'';}
+function p79StatusEntries(month){const token=getAttendanceEmployeeMasterToken();if(token!==p79ManualStatusToken){p79ManualStatusCache.clear();p79ManualStatusToken=token;}return p79ManualStatusCache.get(month);}
+function p79LoadManualStatus(month,force=false){if(!isAdminLoggedIn||!/^\d{4}-\d{2}$/.test(month))return Promise.resolve(null);const token=getAttendanceEmployeeMasterToken();if(!token)return Promise.resolve(null);const old=p79StatusEntries(month);if(old&&(old.pending||!force&&Date.now()<old.until))return old.promise;
+ const entry={token,until:Date.now()+20000,pending:true,ready:false,rows:new Map(),canEdit:false};p79ManualStatusCache.set(month,entry);entry.promise=(async()=>{const ctrl=new AbortController(),timer=setTimeout(()=>ctrl.abort(),20000);try{const res=await fetch(getActiveGasUrl()+'?'+new URLSearchParams({action:'getAttendanceManualStatusV1',token,month}),{cache:'no-store',signal:ctrl.signal});const d=await res.json();if(!res.ok||!d.ok||d.month!==month||!Array.isArray(d.rows))throw Error(d.error||'人工考勤狀態讀取失敗');entry.rows=new Map(d.rows.map(x=>[P79ManualStatus.key(x.empId,x.date),x]));entry.canEdit=d.canEdit===true;entry.ready=true;entry.until=Date.now()+60000;return entry;}catch(e){entry.error=e.message;return null;}finally{clearTimeout(timer);entry.pending=false;if(p79StatusEntries(month)===entry)p79QueueAttendanceOvertimeRepaint();}})();return entry.promise;
+}
+function p79StatusAssessment(row,now=Date.now()){const base=row.statusOnly?{kind:'PENDING',status:'無打卡待核',lateMinutes:0,earlyMinutes:0}:p79AttendanceRowAssessment(row,now);if(!window.P79ManualStatus||!isAdminLoggedIn)return base;const key=p79StatusKey(row);if(!key||(row.records||[]).some(r=>r.__p79PairIdentity))return P79ManualStatus.effective(base,null);const month=key.slice(-10,-3);p79LoadManualStatus(month);const state=p79StatusEntries(month);const result=P79ManualStatus.effective(base,state?.ready?state.rows.get(key):null);if(!state?.ready)result.reasons=[...(result.reasons||[]),state?.error?'人工狀態讀取失敗，顯示自動判定':'人工狀態讀取中'];return result;}
+function p79StatusMonthScope(rows,from,to,month){const months=new Set(rows.map(r=>p79AttendanceOvertimeDate(r).slice(0,7)).filter(m=>/^\d{4}-\d{2}$/.test(m)));if(/^\d{4}-\d{2}$/.test(month))months.add(month);if(from&&to){let d=from.slice(0,7);for(let i=0;i<120&&d<=to.slice(0,7);i++){months.add(d);const [y,m]=d.split('-').map(Number);d=new Date(Date.UTC(y,m,1)).toISOString().slice(0,7);}}return [...months];}
+function p79StatusVirtualRows(rows,people,from,to,month,dept,job,name){if(!window.P79ManualStatus||!isAdminLoggedIn)return rows;const months=p79StatusMonthScope(rows,from,to,month),out=rows.slice(),seen=new Set(rows.map(p79StatusKey)),pool=new Map(people.filter(e=>!e._attendanceDerived&&canCurrentAdminViewEmployee(e)&&canCurrentAdminViewDataRow(e)).map(e=>[String(e.empId||'').trim().toUpperCase(),e]));const today=new Date(Date.now()+8*3600000).toISOString().slice(0,10);
+ function add(id,date){const emp=pool.get(id),key=P79ManualStatus.key(id,date);if(!emp||seen.has(key)||date>today||from&&date<from||to&&date>to||!from&&!to&&/^\d{4}-\d{2}$/.test(month)&&date.slice(0,7)!==month||!p79EmployeeDateEligible(emp,date))return;if(dept!=='ALL'&&p79AttendanceSectionValue(emp)!==dept||job!=='ALL'&&String(emp.jobTitle||emp.deptDetail||'')!==job)return;if(name!=='ALL'&&name!==String(emp.empId)&&name!=='NAME:'+String(emp.name||'')&&name!=='ATTNO:'+normalizeAttendanceIdentityAttNo(emp.attNo))return;
+ seen.add(key);out.push({empId:emp.empId,attNo:emp.attNo,name:emp.name,dept:emp.dept,jobTitle:emp.jobTitle,dateKey:date,accountingDateKey:date,accountingMonthKey:date.slice(0,7),clockIn:null,clockOut:null,records:[],statusOnly:true});}
+ for(const m of months){p79LoadManualStatus(m);const state=p79StatusEntries(m);if(state?.ready)for(const event of state.rows.values())if(event.status!=='AUTO')add(event.empId,event.date);}
+ // On a single selected day, show completed scheduled shifts without any punches as pending only.
+ if(from&&from===to&&from<today){p79LoadTimingConfig();p79LoadAttendanceOvertimeMonth(from.slice(0,7));const roster=p79AttendanceOvertimeMonths.get(from.slice(0,7)),rules=p79TimingCache?.config?.rules||[];if(roster?.ready&&roster.token===getAttendanceEmployeeMasterToken())for(const r of roster.rows){const code=String(r.schedule?.[from]||'').trim(),rule=rules.find(x=>x.shift===code);if(rule&&P79AttendanceTiming.interval(from,rule)[1]<Date.now())add(String(r.empId||'').trim().toUpperCase(),from);}}
+ return out;
+}
+async function p79StatusOpen(index){if(!requireAdminAction('attendanceEdit','設定考勤狀態'))return;const row=p79AdminAttendanceReportRows[index];if(!row||!window.P79ManualStatus||(row.records||[]).some(r=>r.__p79PairIdentity))return showToast('身分不明，禁止設定','warning');const key=p79StatusKey(row),date=key.slice(-10),month=date.slice(0,7),id=String(row.empId||'').trim().toUpperCase();if(!key||date>new Date(Date.now()+8*3600000).toISOString().slice(0,10))return showToast('日期無效','warning');
+ const state=await p79LoadManualStatus(month,true);if(!state?.ready||!state.canEdit)return showToast('未取得正式考勤編輯權限或雲端狀態','warning');const prior=state.rows.get(key),original=row.statusOnly?{status:'無打卡待核'}:p79AttendanceRowAssessment(row);const dialog=document.createElement('dialog');dialog.style.cssText='max-width:min(94vw,460px);width:100%;padding:20px;border:1px solid #94a3b8;border-radius:16px;color:inherit;background:var(--p79-dialog-bg,#fff)';dialog.className='dark:bg-slate-900 dark:text-slate-100';const heading=document.createElement('h3');heading.textContent=row.name+'｜'+date+' 考勤狀態';heading.className='font-bold text-lg';const auto=document.createElement('p');auto.textContent='自動判定：'+original.status+'（原始紀錄不變）';const previous=document.createElement('p');previous.textContent=prior?'上次：'+P79ManualStatus.labels[prior.status]+'｜'+prior.actorName+'｜'+new Date(prior.at).toLocaleString('zh-TW',{timeZone:'Asia/Taipei'}):'尚無人工異動';const select=document.createElement('select');select.style.cssText='width:100%;margin:12px 0;padding:10px;border:1px solid #94a3b8;border-radius:8px';select.className='dark:bg-slate-800';select.setAttribute('aria-label','考勤狀態');for(const [v,label] of Object.entries(P79ManualStatus.labels)){const opt=document.createElement('option');opt.value=v;opt.textContent=label;select.append(opt);}select.value=prior?.status||'AUTO';const reason=document.createElement('textarea');reason.placeholder='異動原因（必填，最多300字）';reason.maxLength=300;reason.rows=3;reason.setAttribute('aria-label','異動原因');reason.style.cssText='width:100%;padding:10px;border:1px solid #94a3b8;border-radius:8px';reason.className='dark:bg-slate-800';const msg=document.createElement('p');msg.setAttribute('role','status');const save=document.createElement('button'),cancel=document.createElement('button');save.textContent='儲存狀態';cancel.textContent='取消';save.className='px-4 py-2 bg-indigo-700 text-white rounded-lg';cancel.className='px-4 py-2 ml-2 rounded-lg border';dialog.append(heading,auto,previous,select,reason,msg,save,cancel);document.body.append(dialog);dialog.addEventListener('close',()=>dialog.remove());cancel.onclick=()=>dialog.close();dialog.showModal();let requestId='',requestPayload='';
+ save.onclick=async()=>{const text=reason.value.trim();if(!text){msg.textContent='請填寫異動原因';return;}if(!requireAdminAction('attendanceEdit','設定考勤狀態'))return;save.disabled=true;cancel.disabled=true;select.disabled=true;reason.disabled=true;msg.textContent='正在儲存正式異動…';const payload=JSON.stringify([select.value,text]);if(payload!==requestPayload){requestId=crypto.randomUUID();requestPayload=payload;}const ctrl=new AbortController(),timer=setTimeout(()=>ctrl.abort(),30000);try{const token=getAttendanceEmployeeMasterToken();if(token!==state.token)throw Error('登入身分已變更');const res=await fetch(getActiveGasUrl(),{method:'POST',headers:{'Content-Type':'text/plain;charset=utf-8'},body:JSON.stringify({action:'saveAttendanceManualStatusV1',token,gcToken:token,empId:id,date,status:select.value,reason:text,expectedRevision:prior?.revision||'',requestId}),signal:ctrl.signal});const d=await res.json();if(!res.ok||!d.ok||d.row?.empId!==id||d.row?.date!==date)throw Error(d.error||'儲存未確認');if(p79StatusEntries(month)===state)state.rows.set(key,d.row);await p79LoadManualStatus(month,true);dialog.close();p79QueueAttendanceOvertimeRepaint();showToast('已儲存考勤狀態','success');}catch(e){msg.textContent='未確認儲存：'+e.message+'，可重試或關閉後重新讀取。';}finally{clearTimeout(timer);save.disabled=false;cancel.disabled=false;select.disabled=false;reason.disabled=false;}};
+}
+function p79StatusNameHtml(row,idx,tip,allow){const label=escapeHtml(row.name||''),red=row.manualRed?'color:#dc2626;font-weight:700;':'';const title=escapeHtml((tip?tip+'｜':'')+(allow?'點選設定考勤狀態':''));return allow?'<button type="button" onclick="p79StatusOpen('+idx+')" style="'+red+'" class="underline decoration-dotted underline-offset-4" title="'+title+'">'+label+'</button>':'<span style="'+red+'" title="'+title+'">'+label+'</span>';}
+function p79StatusRedCell(ws,row,col){if(col<0)return;const cell=ws[XLSX.utils.encode_cell({r:row,c:col})];if(cell){const refs=ws['!p79RedCells']||(ws['!p79RedCells']=[]);const ref=XLSX.utils.encode_cell({r:row,c:col});if(!refs.includes(ref))refs.push(ref);}}
+function p79TimingMatches(row,filter){return window.P79ManualStatus?P79ManualStatus.matches(row,filter):(!filter||filter==='ALL'||row.attendanceAssessment===filter);}
 async function p79TimingPrepare(shifts){const c=await p79LoadTimingConfig();if(!c?.enabled)return;const months=new Set();for(const row of shifts)for(const day of p79TimingDays(row))months.add(day.slice(0,7));for(const month of months)p79LoadAttendanceOvertimeMonth(month);const end=Date.now()+30000;while(Date.now()<end&&[...months].some(m=>p79AttendanceOvertimeMonths.get(m)?.pending))await new Promise(r=>setTimeout(r,250));}
         function p79AttendanceRowAssessment(row,now=Date.now()){
             const input=!!row?.clockIn,output=!!row?.clockOut;
@@ -15473,8 +15497,8 @@ async function p79TimingPrepare(shifts){const c=await p79LoadTimingConfig();if(!
             return {kind:'ABNORMAL',status:input?'缺少簽退':output?'缺少簽到':'缺少上下班'};
         }
         function p79FilterAttendanceStatus(rows,filter,now=Date.now()){
-            return rows.map(row=>{const result=p79AttendanceRowAssessment(row,now);return {...row,attendanceStatus:result.status,attendanceAssessment:result.kind,attendanceAssessmentReasons:result.reasons||[],lateMinutes:result.lateMinutes||0,earlyMinutes:result.earlyMinutes||0};})
-                .filter(row=>!filter||filter==='ALL'||(filter==='LATE'?row.lateMinutes>0:filter==='EARLY'?row.earlyMinutes>0:row.attendanceAssessment===filter));
+            return rows.map(row=>{const result=typeof p79StatusAssessment==='function'?p79StatusAssessment(row,now):p79AttendanceRowAssessment(row,now);return {...row,attendanceStatus:result.status,attendanceAssessment:result.kind,attendanceAssessmentReasons:result.reasons||[],lateMinutes:result.lateMinutes||0,earlyMinutes:result.earlyMinutes||0,manualLate:result.late??(result.lateMinutes>0),manualEarly:result.early??(result.earlyMinutes>0),manualAbsent:result.absent===true,manualRed:result.red??(result.lateMinutes>0||result.earlyMinutes>0)};})
+                .filter(row=>!filter||filter==='ALL'||(filter==='LATE'?row.manualLate:filter==='EARLY'?row.manualEarly:filter==='ABSENT'?row.manualAbsent:row.attendanceAssessment===filter));
         }
         function onRecordStatusFilterChange(){
             const chosen=document.getElementById('recordStatusFilter')?.value||'ALL';
@@ -15488,7 +15512,7 @@ async function p79TimingPrepare(shifts){const c=await p79LoadTimingConfig();if(!
             }
             onRecordDataScopeChange();
         }
-        function getAttendanceStatusBadge(status) {if(/遲到|早退/.test(String(status)))return '<span class="px-2.5 py-1 rounded-lg text-[10px] bg-rose-100 text-rose-700 font-bold">'+escapeHtml(status)+'</span>';if(/缺.*待核/.test(String(status)))return '<span class="px-2.5 py-1 rounded-lg text-[10px] bg-amber-100 text-amber-800 font-bold">'+escapeHtml(status)+'</span>';
+        function getAttendanceStatusBadge(status) {if(/遲到|早退|曠職/.test(String(status)))return '<span class="px-2.5 py-1 rounded-lg text-[10px] bg-rose-100 text-rose-700 font-bold">'+escapeHtml(status)+'</span>';if(/缺.*待核/.test(String(status)))return '<span class="px-2.5 py-1 rounded-lg text-[10px] bg-amber-100 text-amber-800 font-bold">'+escapeHtml(status)+'</span>';
             if (status === '員工身分待核對') return '<span class="px-2.5 py-1 rounded-lg text-[10px] bg-rose-100 text-rose-700 font-bold">員工身分待核對</span>';
             if (status === '原始打卡時間不完整') return `<span class="px-2.5 py-1 rounded-lg text-[10px] bg-rose-100 text-rose-700 font-bold">原始打卡時間不完整</span>`;
             if (status === '補卡日期待核對') return '<span class="px-2.5 py-1 rounded-lg text-[10px] bg-amber-100 text-amber-800 font-bold" title="同日下班時間早於上班，請核對跨日日期">補卡日期待核對</span>';
@@ -16971,6 +16995,7 @@ async function p79TimingPrepare(shifts){const c=await p79LoadTimingConfig();if(!
             if(monthFilter!=='ALL')dailyRows = dailyRows.filter(row =>
                 attendanceRowDatePageKey(row, datePageMonth).startsWith(datePageMonth + '-')
             );
+            dailyRows=p79StatusVirtualRows(dailyRows,visibleEmployees,dateFrom,dateTo,monthFilter,deptFilter,jobTitleFilter,nameFilter);
             const evaluatedRows=p79FilterAttendanceStatus(dailyRows,'ALL');
             const statusCounts={ABNORMAL:0,PENDING:0,NORMAL:0};
             evaluatedRows.forEach(row=>{if(Object.hasOwn(statusCounts,row.attendanceAssessment))statusCounts[row.attendanceAssessment]++;});
@@ -17138,7 +17163,7 @@ async function p79TimingPrepare(shifts){const c=await p79LoadTimingConfig();if(!
                 // 補卡預設日期以畫面本列實際已打卡事件為準，不使用可能從舊班次沿用的 row.dateKey。
                 // 缺下班以現有上班日為準；缺上班以現有下班日為準；跨日仍可在視窗手動改日期。
                 const manualAnchorTime = row.clockIn?.timeStr || row.clockOut?.timeStr || '';
-                const manualAnchorDate = String(getAttendanceDateKey(manualAnchorTime) || '').trim();
+                const manualAnchorDate = String(getAttendanceDateKey(manualAnchorTime) || row.dateKey || '').trim();
                 const manualDate = encodeURIComponent(manualAnchorDate || String(row.dateKey || ''));
                 const manualClockInId = encodeURIComponent(String(row.clockIn?.id ?? ''));
                 const manualClockOutId = encodeURIComponent(String(row.clockOut?.id ?? ''));
@@ -17173,7 +17198,7 @@ async function p79TimingPrepare(shifts){const c=await p79LoadTimingConfig();if(!
                         data-p79-in-time="${escapeHtml(String(normalizeImportedAttendanceTime(row.clockIn?.timeStr || '')))}"
                         data-p79-out-time="${escapeHtml(String(normalizeImportedAttendanceTime(row.clockOut?.timeStr || '')))}">
                         <td class="px-2 py-3 text-center font-mono font-bold whitespace-nowrap">${row.attNo ?? ''}</td>
-                        <td class="px-2 py-3 text-center font-semibold whitespace-nowrap">${(()=>{const tip=p79AttendanceCoverNameTooltip(row,reportEmployee||displayEmp);return tip?`<span tabindex="0" class="cursor-help underline decoration-dotted underline-offset-4" title="${escapeHtml(tip)}" aria-label="${escapeHtml((row.name||'')+'；'+tip)}">${escapeHtml(row.name||'')}</span>`:escapeHtml(row.name||'');})()}</td>
+                        <td class="px-2 py-3 text-center font-semibold whitespace-nowrap">${p79StatusNameHtml(row,rowIndex,p79AttendanceCoverNameTooltip(row,reportEmployee||displayEmp),allowAttendanceEdit)}</td>
                         <td class="px-2 py-3 text-center whitespace-nowrap">${escapeHtml(displayDept)}</td>
                         <td class="px-2 py-3 text-center whitespace-nowrap">${displayUnit || '--'}</td>
                         <td class="px-2 py-3 text-center whitespace-nowrap">${displayJobTitle || '--'}</td>
@@ -19182,13 +19207,14 @@ function p79EmployeeDateEligible(emp,date) {
                 const emp = findEmployeeForAttendanceIdentity(session, visibleEmployees);
                 if (!emp||!p79EmployeeDateEligible(emp,String(session.accountingDateKey||session.dateKey||''))) return;
                 attendanceDays.get(String(emp.empId || ''))?.add(Number(dateMatch[3]));
-                const result=typeof p79AttendanceRowAssessment==='function'?p79AttendanceRowAssessment(session):{},key=String(emp.empId||'')+'|'+Number(dateMatch[3]),prior=timing.get(key)||{lateMinutes:0,earlyMinutes:0,pending:0,lateCount:0,earlyCount:0};prior.lateMinutes+=result.lateMinutes||0;prior.earlyMinutes+=result.earlyMinutes||0;prior.lateCount+=result.lateMinutes>0?1:0;prior.earlyCount+=result.earlyMinutes>0?1:0;prior.pending+=result.kind==='PENDING'?1:0;timing.set(key,prior);
+                const result=typeof p79StatusAssessment==='function'?p79StatusAssessment(session):typeof p79AttendanceRowAssessment==='function'?p79AttendanceRowAssessment(session):{},key=String(emp.empId||'')+'|'+Number(dateMatch[3]),prior=timing.get(key)||{lateMinutes:0,earlyMinutes:0,pending:0,lateCount:0,earlyCount:0};prior.lateMinutes+=result.lateMinutes||0;prior.earlyMinutes+=result.earlyMinutes||0;prior.lateCount+=((result.late??(result.lateMinutes>0))?1:0);prior.earlyCount+=((result.early??(result.earlyMinutes>0))?1:0);prior.pending+=result.kind==='PENDING'?1:0;prior.absent=result.absent?1:(prior.absent||0);prior.red=prior.red||result.red;prior.manual=prior.manual||result.manual?.status||'';timing.set(key,prior);
             });
+            if(typeof p79LoadManualStatus==='function'&&typeof P79ManualStatus!=='undefined'){const m=year+'-'+String(month).padStart(2,'0');p79LoadManualStatus(m);const state=p79StatusEntries(m);if(state?.ready){for(const emp of visibleEmployees){const id=String(emp.empId||'');for(let day=1;day<=31;day++){const event=state.rows.get(P79ManualStatus.key(id,m+'-'+String(day).padStart(2,'0')));if(!event||event.status==='AUTO')continue;const key=id+'|'+day,t=timing.get(key)||{lateMinutes:0,earlyMinutes:0};const result=P79ManualStatus.effective({kind:'PENDING',status:'無打卡待核',lateMinutes:t.lateMinutes,earlyMinutes:t.earlyMinutes},event);Object.assign(t,{lateCount:result.late?1:0,earlyCount:result.early?1:0,pending:result.kind==='PENDING'?1:0,absent:result.absent?1:0,manual:event.status,red:result.red});timing.set(key,t);}}}}
             return attendanceDays;
         }
 
-        function p79TimingStatsLabel(t){return [t.lateMinutes?'遲'+t.lateMinutes+'分':'',t.earlyMinutes?'早'+t.earlyMinutes+'分':'',t.pending?'待核':''].filter(Boolean).join('／');}
-        function p79TimingStatsTotal(map,id){const total={lateMinutes:0,earlyMinutes:0,lateCount:0,earlyCount:0,pending:0};for(let d=1;d<=31;d++){const t=map.get(id+'|'+d);if(t)for(const k of Object.keys(total))total[k]+=t[k]||0;}return total;}
+        function p79TimingStatsLabel(t){return [t.absent?'曠職':'',t.lateCount?'遲'+(t.lateMinutes?t.lateMinutes+'分':'到'):'',t.earlyCount?'早'+(t.earlyMinutes?t.earlyMinutes+'分':'退'):'',t.pending?'待核':'',t.manual==='NORMAL'?'人工正常':''].filter(Boolean).join('／');}
+        function p79TimingStatsTotal(map,id){const total={lateMinutes:0,earlyMinutes:0,lateCount:0,earlyCount:0,pending:0,absent:0};for(let d=1;d<=31;d++){const t=map.get(id+'|'+d);if(t)for(const k of Object.keys(total))total[k]+=t[k]||0;}return total;}
         function renderAttendanceStatsTable() {
             const head = document.getElementById('attendanceStatsTableHead');
             const body = document.getElementById('attendanceStatsTableBody');
@@ -19242,14 +19268,14 @@ function p79EmployeeDateEligible(emp,date) {
                 const dayCells = Array.from({ length: 31 }, (_, index) => {
                     const day = index + 1;
                     if (day > daysInMonth) return `<td class="p79-stats-day-cell border-l border-slate-100 dark:border-slate-700 bg-slate-100/70 dark:bg-slate-950/60 text-slate-300 dark:text-slate-600">×</td>`;
-                    const t=attendanceDays.timing.get(String(emp.empId||'')+'|'+day);if(t&&(t.lateMinutes||t.earlyMinutes||t.pending))return '<td class="p79-stats-day-cell border-l border-slate-100 text-amber-700 font-bold" title="'+escapeHtml(p79TimingStatsLabel(t))+'">'+escapeHtml(p79TimingStatsLabel(t))+'</td>';
+                    const t=attendanceDays.timing.get(String(emp.empId||'')+'|'+day);if(t&&p79TimingStatsLabel(t))return '<td class="p79-stats-day-cell border-l border-slate-100 font-bold '+(t.red?'text-red-600 dark:text-red-400':'text-amber-700')+'" title="'+escapeHtml(p79TimingStatsLabel(t))+'">'+escapeHtml(p79TimingStatsLabel(t))+'</td>';
                     if (days.has(day)) return `<td class="p79-stats-day-cell border-l border-slate-100 dark:border-slate-700 bg-emerald-50 dark:bg-emerald-950/40 text-emerald-700 dark:text-emerald-300 font-black">V</td>`;
                     return `<td class="p79-stats-day-cell border-l border-slate-100 dark:border-slate-700 text-slate-300 dark:text-slate-600">—</td>`;
                 }).join('');
                 return `<tr class="hover:bg-slate-50 dark:hover:bg-slate-700/40">
                     <td class="p79-stats-dept-cell sticky z-10 font-semibold bg-white dark:bg-slate-800">${escapeHtml(emp.dept || '一般')}</td>
                     <td class="p79-stats-job-cell sticky z-10 bg-white dark:bg-slate-800">${escapeHtml(emp.jobTitle || emp.deptDetail || '未設定')}</td>
-                    <td class="p79-stats-person-cell sticky z-10 bg-white dark:bg-slate-800"><span class="p79-stats-person-name font-bold">${escapeHtml(emp.name || '未命名')}</span><span class="p79-stats-person-id font-mono text-slate-400">${escapeHtml(emp.empId || '--')}</span></td>
+                    <td class="p79-stats-person-cell sticky z-10 bg-white dark:bg-slate-800"><span class="p79-stats-person-name font-bold ${Array.from({length:31},(_,i)=>attendanceDays.timing.get(String(emp.empId||'')+'|'+(i+1))).some(t=>t?.red)?'text-red-600 dark:text-red-400':''}">${escapeHtml(emp.name || '未命名')}</span><span class="p79-stats-person-id font-mono text-slate-400">${escapeHtml(emp.empId || '--')}</span></td>
                     ${dayCells}
                     <td class="p79-stats-total-cell sticky right-0 z-10 border-l-2 border-indigo-100 dark:border-indigo-900 bg-indigo-50 dark:bg-indigo-950/50 text-indigo-700 dark:text-indigo-300 font-black">${days.size}<br><small>${escapeHtml(p79TimingStatsLabel(p79TimingStatsTotal(attendanceDays.timing,String(emp.empId||''))))}</small></td>
                 </tr>`;
@@ -19391,11 +19417,11 @@ function p79EmployeeDateEligible(emp,date) {
                 return;
             }
 
-            await p79TimingPrepare((window.P79AttendanceV6?.buildShifts||buildDailyAttendanceRows)(records.filter(canCurrentAdminViewDataRow)));
+            if(!await p79LoadManualStatus(monthValue,true)){showToast('人工狀態尚未讀取，暫停匯出','warning');return;}await p79TimingPrepare((window.P79AttendanceV6?.buildShifts||buildDailyAttendanceRows)(records.filter(canCurrentAdminViewDataRow)));
             const attendanceDays = buildAttendanceDayMapByShift(visibleEmployees, year, month);
 
             const dayHeaders = Array.from({ length: 31 }, (_, index) => index + 1 <= daysInMonth ? String(index + 1) : '');
-            const sheetRows = [['公司', '完整工號', '姓名', '部門', '職稱', ...dayHeaders, '結算天數','遲到次數','遲到分鐘','早退次數','早退分鐘','待核次數']];
+            const sheetRows = [['公司', '完整工號', '姓名', '部門', '職稱', ...dayHeaders, '結算天數','遲到次數','自動遲到分鐘','早退次數','自動早退分鐘','待核次數','曠職日數']];
             visibleEmployees.forEach(emp => {
                 const empId = String(emp.empId || '');
                 const company = empId.match(/^([A-Za-z]+)/)?.[1]?.toUpperCase() || '';
@@ -19407,16 +19433,17 @@ function p79EmployeeDateEligible(emp,date) {
                 });
                 sheetRows.push([
                     company, empId, emp.name || '', emp.dept || '一般', emp.jobTitle || emp.deptDetail || '未設定',
-                    ...dailyValues, days.size,...(()=>{const t=p79TimingStatsTotal(attendanceDays.timing,empId);return [t.lateCount,t.lateMinutes,t.earlyCount,t.earlyMinutes,t.pending];})()
+                    ...dailyValues, days.size,...(()=>{const t=p79TimingStatsTotal(attendanceDays.timing,empId);return [t.lateCount,t.lateMinutes,t.earlyCount,t.earlyMinutes,t.pending,t.absent];})()
                 ]);
             });
 
             const worksheet = XLSX.utils.aoa_to_sheet(sheetRows);
+            visibleEmployees.forEach((emp,i)=>{let red=false;for(let day=1;day<=31;day++){const t=attendanceDays.timing.get(String(emp.empId||'')+'|'+day);if(t?.red){red=true;p79StatusRedCell(worksheet,i+1,day+4);}}if(red)p79StatusRedCell(worksheet,i+1,2);});
             worksheet['!cols'] = [8, 16, 14, 16, 14, ...Array.from({ length: 31 }, (_, index) => index + 1 <= daysInMonth ? 8 : 5), 10].map(wch => ({ wch }));
             worksheet['!autofilter'] = { ref: `A1:${XLSX.utils.encode_col(sheetRows[0].length-1)}${sheetRows.length}` };
             const workbook = XLSX.utils.book_new();
             XLSX.utils.book_append_sheet(workbook, worksheet, `${year}-${String(month).padStart(2, '0')}出勤統計`);
-            XLSX.writeFile(workbook, `出勤天數統計_${monthValue}.xlsx`);
+            P79StatusXlsx.write(XLSX,workbook, `出勤天數統計_${monthValue}.xlsx`);
             showToast('出勤天數統計 試算表 匯出成功！', 'success');
         }
 
@@ -23554,9 +23581,10 @@ function p79EmployeeDateEligible(emp,date) {
             update('正在建立員工身分索引…');
             await new Promise(resolve=>setTimeout(resolve,0));guard();
             const identityPool=getAttendanceIdentityEmployeePool();
-            const timingMap=new Map();if(selectedFields.some(f=>['timingStatus','lateMinutes','earlyMinutes'].includes(f.key))){await p79TimingPrepare(exportScope.shifts);guard();for(const row of exportScope.shifts){const t=p79AttendanceRowAssessment(row);for(const [p,side] of [[row.clockIn,'IN'],[row.clockOut,'OUT']])if(p?.id)timingMap.set(String(p.id),{timingStatus:t.status,lateMinutes:side==='IN'?t.lateMinutes||0:0,earlyMinutes:side==='OUT'?t.earlyMinutes||0:0});}}
+            const timingMap=new Map(),statusState=await p79LoadManualStatus(exportMonth,true);guard();if(!statusState?.ready)throw Error('人工考勤狀態尚未讀取，禁止匯出不完整資料');await p79TimingPrepare(exportScope.shifts);guard();const dayAssessments=new Map();for(const row of exportScope.shifts){const t=p79StatusAssessment(row);dayAssessments.set(p79StatusKey(row),t);for(const [p,side] of [[row.clockIn,'IN'],[row.clockOut,'OUT']])if(p?.id)timingMap.set(String(p.id),{timingStatus:t.status,lateMinutes:side==='IN'?t.lateMinutes||0:0,earlyMinutes:side==='OUT'?t.earlyMinutes||0:0,red:t.red});}
+            const statusPeople=new Map(getAdminAttendanceEmployees().filter(e=>!e._attendanceDerived&&canCurrentAdminViewEmployee(e)&&canCurrentAdminViewDataRow(e)).map(e=>[String(e.empId||'').toUpperCase(),e]));const statusRows=[['工號','姓名','班次日期','人工狀態','自動判定','自動遲到分鐘','自動早退分鐘','異動原因','修改人','修改時間']];const statusRed=[];for(const event of statusState.rows.values()){const emp=statusPeople.get(event.empId);if(!emp||event.status==='AUTO'||event.date<start||event.date>end||companyFilter!=='ALL'&&(String(event.empId).match(/^([A-Z]+)/)?.[1]||'')!==companyFilter)continue;const t=dayAssessments.get(P79ManualStatus.key(event.empId,event.date))||P79ManualStatus.effective({kind:'PENDING',status:'無打卡待核',lateMinutes:0,earlyMinutes:0},event);statusRows.push([event.empId,emp.name,event.date,P79ManualStatus.labels[event.status],t.automaticStatus,t.lateMinutes||0,t.earlyMinutes||0,event.reason,event.actorName,event.at]);if(t.red)statusRed.push(statusRows.length-1);}
             const {visibleRecords,sheetRows}=await p79PrepareAttendanceExportRows(exportScope.records,selectedFields,companyFilter,identityPool,update,guard,timingMap);
-            if (visibleRecords.length === 0 && !includeSchedule) {
+            if (visibleRecords.length === 0 && !includeSchedule && statusRows.length===1) {
                 update('未產生檔案：當月原始考勤 '+exportScope.centerCount+' 筆，所選日期配對 '+exportScope.records.length+' 筆，但目前公司／組織篩選及查看權限符合 0 筆。請核對篩選條件。');
                 showToast('目前篩選條件沒有可匯出考勤，請查看視窗說明', 'warning');
                 return;
@@ -23567,7 +23595,9 @@ function p79EmployeeDateEligible(emp,date) {
             const worksheet = XLSX.utils.aoa_to_sheet(sheetRows);
             worksheet['!cols'] = selectedFields.map(field => ({ wch: ({ attNo: 10, empId: 15, name: 14, dept: 16, jobTitle: 14, time: 22, status: 14, location: 28, note: 28 })[field.key] || 16 }));
             const workbook = XLSX.utils.book_new();
+            visibleRecords.forEach((record,i)=>{if(timingMap.get(String(record.id||''))?.red)for(const key of ['name','timingStatus','lateMinutes','earlyMinutes'])p79StatusRedCell(worksheet,i+1,selectedFields.findIndex(f=>f.key===key));});
             XLSX.utils.book_append_sheet(workbook, worksheet, '考勤紀錄');
+            if(statusRows.length>1){const ws=XLSX.utils.aoa_to_sheet(statusRows);for(const i of statusRed){p79StatusRedCell(ws,i,1);p79StatusRedCell(ws,i,3);}XLSX.utils.book_append_sheet(workbook,ws,'人工考勤狀態');}
             let rosterGroupWarning='';
             if(includeSchedule){
                 update('正在讀取排班系統最新正式班表（整月、完整加班時段）…');
@@ -23603,7 +23633,7 @@ function p79EmployeeDateEligible(emp,date) {
             update('正在產生 Excel 檔案（'+visibleRecords.length+' 筆，資料整理已完成）…');
             await new Promise(resolve=>setTimeout(resolve,0));guard();
             const companySuffix = companyFilter === 'ALL' ? 'AP_AN' : companyFilter;
-            XLSX.writeFile(workbook, `${sysConfig.companyName || defaultConfig.companyName}_考勤紀錄_${dateLabel}_${companySuffix}.xlsx`);
+            P79StatusXlsx.write(XLSX,workbook, `${sysConfig.companyName || defaultConfig.companyName}_考勤紀錄_${dateLabel}_${companySuffix}.xlsx`);
             closeExportRecordsModal();
             showToast(rosterGroupWarning?`${exportMonth} 考勤及正式班表已匯出；${rosterGroupWarning} 請查看「班表組別核對」${missingPairs.length?'及「考勤缺漏核對」':''}工作表。`:missingPairs.length?`${exportMonth} 已匯出，但有 ${missingPairs.length} 筆配對缺卡，請查看「考勤缺漏核對」工作表`:`${exportMonth} 考勤紀錄 試算表 匯出成功，共 ${visibleRecords.length} 筆`,rosterGroupWarning||missingPairs.length?'warning':'success');
             } catch(error) {

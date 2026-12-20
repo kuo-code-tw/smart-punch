@@ -1,0 +1,8 @@
+/* V177 effective attendance status, immutable original assessment. */
+(function(root,factory){const api=factory();if(typeof module==='object'&&module.exports)module.exports=api;else root.P79ManualStatus=api;})(typeof globalThis!=='undefined'?globalThis:this,function(){
+ const labels={AUTO:'恢復自動判定',NORMAL:'正常',LATE:'遲到',EARLY:'早退',BOTH:'遲到及早退',ABSENT:'曠職',PENDING:'待核對'};
+ const key=(id,date)=>String(id||'').trim().toUpperCase()+'|'+String(date||'');
+ function effective(base,entry){const automatic={...base,lateMinutes:Number(base.lateMinutes)||0,earlyMinutes:Number(base.earlyMinutes)||0};let status=automatic.status,kind=automatic.kind,late=automatic.lateMinutes>0,early=automatic.earlyMinutes>0,absent=false;const manual=entry&&entry.status!=='AUTO'&&Object.hasOwn(labels,entry.status)?entry:null;if(manual){const c=manual.status;kind=c==='NORMAL'?'NORMAL':c==='PENDING'?'PENDING':'ABNORMAL';late=c==='LATE'||c==='BOTH';early=c==='EARLY'||c==='BOTH';absent=c==='ABSENT';status=late||early?[late?'遲到'+(automatic.lateMinutes?' '+automatic.lateMinutes+' 分':''):'',early?'早退'+(automatic.earlyMinutes?' '+automatic.earlyMinutes+' 分':''):''].filter(Boolean).join('／'):labels[c];}return {...automatic,status,kind,late,early,absent,automaticStatus:automatic.status,manual,red:late||early||absent,reasons:manual?['人工設定｜原自動判定：'+automatic.status+'｜'+manual.reason,...(automatic.reasons||[])]:automatic.reasons||[]};}
+ function matches(row,filter){return !filter||filter==='ALL'||(filter==='LATE'?row.manualLate===true:filter==='EARLY'?row.manualEarly===true:filter==='ABSENT'?row.manualAbsent===true:row.attendanceAssessment===filter);}
+ return {labels,key,effective,matches};
+});
