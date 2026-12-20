@@ -15422,7 +15422,7 @@ function p79TimingAssessment(row){
  const api=P79AttendanceTiming,a=p79TimingTimestamp(row.clockIn),b=p79TimingTimestamp(row.clockOut),id=String(row.empId||'').trim().toUpperCase(),token=getAttendanceEmployeeMasterToken();
  if(!Number.isFinite(a)||!Number.isFinite(b)||!id)return p79TimingPending('原始打卡時間／身分不完整');
  const days=p79TimingDays(row),candidates=[];let waiting=false,unresolved=false;
- for(const day of days){const month=day.slice(0,7);p79LoadAttendanceOvertimeMonth(month,token);const state=p79AttendanceOvertimeMonths.get(month);if(!state?.ready||state.token!==token){waiting=true;continue;}const list=state.rows.filter(r=>String(r.empId||'').trim().toUpperCase()===id&&(!r.month||r.month===month));if(!list.length)continue;if(list.some(r=>JSON.stringify(r.schedule)!==JSON.stringify(list[0].schedule))){unresolved=true;continue;}const roster=list[0].schedule||{},meta=roster.__meta?.[day]||{},code=String(roster[day]||'').trim();const rule=c.rules.find(r=>r.shift===code),base=rule?api.interval(day,rule):null;const cover=(state.covers||[]).find(x=>day>=x.startDate&&day<=x.endDate&&(x.workerIds||[]).some(v=>String(v).trim().toUpperCase()===id));const active=[meta.overtimeReport,...(meta.overtimeReports||[])].filter(r=>r?.id&&r.planned===false&&!meta.overtimeExcluded&&!(meta.overtimeRevocations||[]).some(v=>v.confirmed===true&&v.reportId===r.id));const unique=[...new Map(active.map(r=>[r.id,r])).values()];const exact=unique.filter(r=>r.attendanceInId&&r.attendanceOutId&&String(r.attendanceInId)===String(row.clockIn.id)&&String(r.attendanceOutId)===String(row.clockOut.id));
+ for(const day of days){const month=day.slice(0,7);p79LoadAttendanceOvertimeMonth(month,token);const state=p79AttendanceOvertimeMonths.get(month);if(!state?.ready||state.token!==token){waiting=true;continue;}const list=state.rows.filter(r=>String(r.empId||'').trim().toUpperCase()===id&&(!r.month||r.month===month));if(!list.length)continue;if(list.some(r=>JSON.stringify(r.schedule)!==JSON.stringify(list[0].schedule))){unresolved=true;continue;}const roster=list[0].schedule||{},meta=roster.__meta?.[day]||{},code=String(roster[day]||'').trim();const rule=c.rules.find(r=>r.shift===code),base=rule?api.interval(day,rule):null;const cover=(state.covers||[]).find(x=>day>=x.startDate&&day<=x.endDate&&(x.workerIds||[]).some(v=>String(v).trim().toUpperCase()===id));const active=[meta.overtimeReport,...(meta.overtimeReports||[])].filter(r=>r?.id&&r.planned===false&&!r.deleted&&!r.revoked&&!meta.overtimeExcluded&&!(meta.overtimeRevocations||[]).some(v=>v.confirmed===true&&v.reportId===r.id));const unique=[...new Map(active.map(r=>[r.id,r])).values()];const exact=unique.filter(r=>r.attendanceInId&&r.attendanceOutId&&String(r.attendanceInId)===String(row.clockIn.id)&&String(r.attendanceOutId)===String(row.clockOut.id));
  if(!base&&!exact.length)continue;
  if(base&&!exact.length&&Math.abs(a-base[0])>12*3600000)continue;
  if((cover||meta.forEmpId)&&!exact.length){if(day===p79AttendanceOvertimeDate(row)||base&&Math.abs(a-base[0])<8*3600000)unresolved=true;continue;}
@@ -15438,13 +15438,13 @@ function p79TimingAssessment(row){
 }
 function p79TimingMatches(row,filter){return !filter||filter==='ALL'||(filter==='LATE'?row.lateMinutes>0:filter==='EARLY'?row.earlyMinutes>0:row.attendanceAssessment===filter);}
 async function p79TimingPrepare(shifts){const c=await p79LoadTimingConfig();if(!c?.enabled)return;const months=new Set();for(const row of shifts)for(const day of p79TimingDays(row))months.add(day.slice(0,7));for(const month of months)p79LoadAttendanceOvertimeMonth(month);const end=Date.now()+30000;while(Date.now()<end&&[...months].some(m=>p79AttendanceOvertimeMonths.get(m)?.pending))await new Promise(r=>setTimeout(r,250));}
-function p79AttendanceRowAssessment(row,now=Date.now()){
+        function p79AttendanceRowAssessment(row,now=Date.now()){
             const input=!!row?.clockIn,output=!!row?.clockOut;
             if((row?.records||[]).some(record=>record?.__p79PairIdentity))
                 return {kind:'ABNORMAL',status:'員工身分待核對',reasons:['同筆打卡的工號與考勤號指向不同員工，禁止自動配對；請核對原始身分']};
             const a=input?getAttendanceTimestamp(row.clockIn):NaN,b=output?getAttendanceTimestamp(row.clockOut):NaN;
             if(row?.timePrecisionIssue===true)return {kind:'ABNORMAL',status:'原始打卡時間不完整',reasons:['雲端只有日期，未推測成00:00；需核對原始時間']};
-            if(input!==output){const missing=p79TimingAssessment(row);if(missing)return missing;}
+            if(input!==output&&typeof p79TimingAssessment==='function'){const missing=p79TimingAssessment(row);if(missing)return missing;}
             if(row?.dateConflict===true&&input!==output&&(output||!Number.isFinite(a)||now-a>=24*3600000))
                 return {kind:'ABNORMAL',status:input?'缺少簽退':'缺少簽到',reasons:['同日有逆序打卡，需確認班次日期及缺卡，未改動原始時間']};
             if(row?.dateConflict===true)return {kind:'PENDING',status:'補卡日期待核對',reasons:['同日下班時間早於上班；需核對跨日日期，原始時間未更動']};
@@ -15453,7 +15453,7 @@ function p79AttendanceRowAssessment(row,now=Date.now()){
                     '與同一員工另 '+Number(row.overlapPeerCount||1)+' 筆完整班次重疊（最多 '+Number(row.overlapMinutes||0)+' 分鐘），兩筆均保留，未核對前不可重複計算正式工時或加班'
                 ]};
             if(row?.pairingIssue===true)return {kind:'ABNORMAL',status:'班次配對異常'};
-            const timing=p79TimingAssessment(row);if(timing)return timing;
+            const timing=typeof p79TimingAssessment==='function'?p79TimingAssessment(row):null;if(timing)return timing;
             if(input&&output){
                 if(!Number.isFinite(a)||!Number.isFinite(b)||b<=a||b-a>24*3600000)return {kind:'ABNORMAL',status:'班次時間異常'};
                 const edited=r=>r?.manuallyEdited===true||String(r?.manuallyEdited||'').toLowerCase()==='true';
@@ -15474,7 +15474,7 @@ function p79AttendanceRowAssessment(row,now=Date.now()){
         }
         function p79FilterAttendanceStatus(rows,filter,now=Date.now()){
             return rows.map(row=>{const result=p79AttendanceRowAssessment(row,now);return {...row,attendanceStatus:result.status,attendanceAssessment:result.kind,attendanceAssessmentReasons:result.reasons||[],lateMinutes:result.lateMinutes||0,earlyMinutes:result.earlyMinutes||0};})
-                .filter(row=>p79TimingMatches(row,filter));
+                .filter(row=>!filter||filter==='ALL'||(filter==='LATE'?row.lateMinutes>0:filter==='EARLY'?row.earlyMinutes>0:row.attendanceAssessment===filter));
         }
         function onRecordStatusFilterChange(){
             const chosen=document.getElementById('recordStatusFilter')?.value||'ALL';
@@ -19176,13 +19176,13 @@ function p79EmployeeDateEligible(emp,date) {
             // 以完整班次統計，而不是逐筆原始刷卡統計。
             // 班次所屬月份以「上班簽到日」為準，因此 9/30 23:35 至 10/1 07:48 只計入 9 月 30 日。
             const timing=new Map();attendanceDays.timing=timing;
-            (window.P79AttendanceV6?.buildShifts||buildDailyAttendanceRows)(visibleRecords).forEach(session => {
+            (typeof window!=='undefined'&&window.P79AttendanceV6?.buildShifts||buildDailyAttendanceRows)(visibleRecords).forEach(session => {
                 const dateMatch = String(session.accountingDateKey || session.dateKey || '').match(/^(\d{4})[\/-](\d{2})[\/-](\d{2})$/);
                 if (!dateMatch || Number(dateMatch[1]) !== year || Number(dateMatch[2]) !== month) return;
                 const emp = findEmployeeForAttendanceIdentity(session, visibleEmployees);
                 if (!emp||!p79EmployeeDateEligible(emp,String(session.accountingDateKey||session.dateKey||''))) return;
                 attendanceDays.get(String(emp.empId || ''))?.add(Number(dateMatch[3]));
-                const result=p79AttendanceRowAssessment(session),key=String(emp.empId||'')+'|'+Number(dateMatch[3]),prior=timing.get(key)||{lateMinutes:0,earlyMinutes:0,pending:0,lateCount:0,earlyCount:0};prior.lateMinutes+=result.lateMinutes||0;prior.earlyMinutes+=result.earlyMinutes||0;prior.lateCount+=result.lateMinutes>0?1:0;prior.earlyCount+=result.earlyMinutes>0?1:0;prior.pending+=result.kind==='PENDING'?1:0;timing.set(key,prior);
+                const result=typeof p79AttendanceRowAssessment==='function'?p79AttendanceRowAssessment(session):{},key=String(emp.empId||'')+'|'+Number(dateMatch[3]),prior=timing.get(key)||{lateMinutes:0,earlyMinutes:0,pending:0,lateCount:0,earlyCount:0};prior.lateMinutes+=result.lateMinutes||0;prior.earlyMinutes+=result.earlyMinutes||0;prior.lateCount+=result.lateMinutes>0?1:0;prior.earlyCount+=result.earlyMinutes>0?1:0;prior.pending+=result.kind==='PENDING'?1:0;timing.set(key,prior);
             });
             return attendanceDays;
         }
