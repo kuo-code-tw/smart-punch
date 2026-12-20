@@ -123,7 +123,7 @@ html[data-theme="dark"] .harbor-image{opacity:.35;background-image:linear-gradie
 <label class="checkrow"><input id="missingRepeatEnabled" type="checkbox"><span><strong>未完成時重複提醒</strong></span></label>
 <div class="field idle-field"><label for="missingRepeat">每隔</label><div><input id="missingRepeat" type="number" min="1" max="1440" step="1" inputmode="numeric" value="30"> 分鐘</div></div>
 <div class="note" id="missingPreview" aria-live="polite"></div><div class="note">0 分鐘表示到應打卡時間即可提醒。跨日、跨月、正式加班與請假核對不可停用；資料不完整不推測漏卡。員工打卡時暫停提醒。網頁須開啟或重新進入；本版不提供鎖屏推播。首次部署預設關閉，待測試確認後由管理員啟用。</div></section>
-<section class="panel wide" id="specialWorkTime"><h3>🕒 特殊日上班時間設定 <small>全系統</small></h3>
+<section class="panel wide" id="attendanceTiming"><h3>遲到／早退判定設定 <small>全系統</small></h3><p>班別代碼與正式班表一致。結束時間早於開始時間即跨日；晚班可設定翌日開始。超過容許時間計完整分鐘，缺卡待核。</p><label class="checkrow"><input id="timingEnabled" type="checkbox" disabled>啟用班別遲到早退判定</label><div style="overflow-x:auto"><table style="min-width:760px;width:100%;text-align:left"><thead><tr><th>班別代碼</th><th>開始日</th><th>上班</th><th>下班</th><th>遲到容許 時／分</th><th>早退容許 時／分</th><th></th></tr></thead><tbody id="timingRows"></tbody></table></div><div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:12px"><button id="timingAdd" type="button" disabled>＋新增班別</button><button id="timingReload" type="button" disabled>重新讀取</button><button id="timingSave" type="button" class="primary" disabled>儲存遲到早退設定</button></div><p id="timingStatus" role="status">等待驗證</p></section><section class="panel wide" id="specialWorkTime"><h3>🕒 特殊日上班時間設定 <small>全系統</small></h3>
 <p>依日期分別設定選舉日及颱風日的預定上班時間，適用全部公司、單位及組別。選擇日期後可手動輸入任意有效時間（例如 10:00、11:00），清空時間可取消該日設定。</p>
 <div class="field idle-field"><label for="electionWorkDate">選舉日日期</label><input type="date" id="electionWorkDate" style="width:auto;max-width:60%"></div>
 <div class="field idle-field"><label for="electionWorkTime">選舉日上班時間</label><input type="time" id="electionWorkTime" step="60" style="width:auto;max-width:60%"></div>
@@ -139,6 +139,7 @@ html[data-theme="dark"] .harbor-image{opacity:.35;background-image:linear-gradie
 <div class="utility-line"><span id="cloudState" aria-live="polite">尚未測試連線</span><button type="button" id="cloudPing">測試雲端連線</button><button type="button" id="reloadCloud">重新讀取設定</button></div>
 <div class="bar"><div id="status" role="status" aria-live="polite">正在讀取雲端系統設定…</div><button type="button" id="save" class="primary">▣ 儲存設定</button></div>
 </div></div></main></div></div>
+<script src="../assets/port79-attendance-timing.js?v=176"></script>
 <script>
 (function(){
 'use strict';
@@ -233,7 +234,15 @@ function cloudSettingsAllowed(meta){
  if(active&&String(active.adminRole||active.role||'').toLowerCase()==='employee'&&(!cloudId||!localId||cloudId!==localId))return false;
  return !(cloudId&&localId&&cloudId!==localId);
 }
-async function init(){
+var timingRevision=null;
+function timingMsg(m){q('timingStatus').textContent=m;}
+function timingRow(r){var tr=D.createElement('tr');function cell(el){var td=D.createElement('td');td.style.padding='5px';td.appendChild(el);tr.appendChild(td);}function input(k,t,v,max){var el=D.createElement('input');el.dataset.key=k;el.type=t;el.value=String(v);el.setAttribute('aria-label',k);el.style.width=t==='number'?'58px':'100px';if(t==='number'){el.min=0;el.max=max;el.step=1;el.required=true;}if(t==='text')el.maxLength=24;return el;}
+cell(input('shift','text',r.shift||''));var select=D.createElement('select');select.dataset.key='dayOffset';[0,1].forEach(function(n){var o=D.createElement('option');o.value=n;o.textContent=n?'翌日':'班表日';select.appendChild(o);});select.value=String(r.dayOffset||0);cell(select);cell(input('start','time',r.start||'08:00'));cell(input('end','time',r.end||'16:00'));['late','early'].forEach(function(k){var box=D.createElement('div');box.style.display='flex';box.style.gap='4px';var n=r[k+'Minutes']||0;box.appendChild(input(k+'Hours','number',Math.floor(n/60),23));box.appendChild(input(k+'Mins','number',n%60,59));cell(box);});var del=D.createElement('button');del.type='button';del.textContent='刪除';del.onclick=function(){tr.remove();};cell(del);q('timingRows').appendChild(tr);}
+function timingControls(on){['timingEnabled','timingAdd','timingSave','timingReload'].forEach(id=>q(id).disabled=!on);q('timingRows').querySelectorAll('input,select,button').forEach(el=>el.disabled=!on);}
+function timingApply(c){timingRevision=c.revision;q('timingEnabled').checked=c.enabled;q('timingRows').replaceChildren();c.rules.forEach(timingRow);}
+async function timingReload(){if(!verifiedSuperadmin)return;timingControls(false);try{var d=await cloudGet('getAttendanceTimingV1');timingApply(d.config);timingMsg('已讀取正式設定（修訂 '+timingRevision+'）');}catch(e){timingMsg('讀取失敗：'+e.message);}finally{timingControls(timingRevision!==null);q('timingReload').disabled=false;}}
+async function timingSave(){if(!verifiedSuperadmin||timingRevision===null)return;try{var rules=Array.from(q('timingRows').rows).map(tr=>{var v=k=>tr.querySelector('[data-key="'+k+'"]').value;var n=(k,max)=>{var raw=v(k),x=Number(raw);if(!raw||!Number.isInteger(x)||x<0||x>max)throw Error('容許時間必須是有效整數');return x;};return {shift:v('shift').trim(),start:v('start'),end:v('end'),dayOffset:Number(v('dayOffset')),lateMinutes:n('lateHours',23)*60+n('lateMins',59),earlyMinutes:n('earlyHours',23)*60+n('earlyMins',59)};});var config=Object.assign(P79AttendanceTiming.validate({enabled:q('timingEnabled').checked,rules}),{revision:timingRevision});timingControls(false);var d=await cloudPost({action:'saveAttendanceTimingV1',config});timingApply(d.config);timingMsg('✅ 已儲存並讀回確認（修訂 '+timingRevision+'）');}catch(e){timingMsg('儲存失敗：'+e.message);}finally{timingControls(true);}}
+async function init(){q('timingAdd').onclick=function(){if(q('timingRows').rows.length<40)timingRow({});else timingMsg('最多40班');};q('timingReload').onclick=timingReload;q('timingSave').onclick=timingSave;
  setLocalAppearance();q('workingClockMode').value=localStorage.getItem('p79_working_report_clock_preview_v1')==='assume-utc'?'assume-utc':'taipei';q('workingClockMode').addEventListener('change',function(){saveLocal('p79_working_report_clock_preview_v1',this.value==='assume-utc'?'assume-utc':'taipei');status('✅ 船舶作業時區顯示已儲存至本瀏覽器','ok');});q('yearMode').addEventListener('change',function(){saveLocal('port79_year_mode',this.checked?'roc':'gregorian');status('✅ 年份顯示方式已儲存到本瀏覽器','ok');});
  q('themeMode').addEventListener('change',function(){var mode=this.checked?'dark':'light';saveLocal('port79_theme',mode);D.documentElement.setAttribute('data-theme',mode);status('✅ 主題已套用到本瀏覽器','ok');});
  specialKinds.forEach(function(k){q(k+'WorkDate').addEventListener('change',function(){paintSpecial(k);});q(k+'WorkTime').addEventListener('input',function(){editSpecial(k);});});
@@ -250,7 +259,7 @@ async function init(){
  try{auth=await cloudGet('getSessionMeta');
  if(!cloudSettingsAllowed(auth))throw Error('此頁只允許超級管理員修改；管理員請返回原工作模組');
  q('operator').textContent=String(auth.name||auth.empId||'超級管理員')+'｜超級管理員';
- verifiedSuperadmin=true;authorizeLinks();q('loginGate').hidden=true;await reload();
+ verifiedSuperadmin=true;authorizeLinks();q('loginGate').hidden=true;await Promise.all([reload(),timingReload()]);
  }catch(e){q('gateText').textContent='系統拒絕開啟設定中心：'+String(e.message||e);}}
 D.addEventListener('DOMContentLoaded',init);
 })();

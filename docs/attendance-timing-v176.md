@@ -1,0 +1,2 @@
+# V176 attendance timing
+Production GAS deployed from V175 with GET `getAttendanceTimingV1` and POST `saveAttendanceTimingV1` routes in the existing doGet/doPost before legacy dispatch. Backend functions in backend/attendance-timing-v176.gs. No punch or overtime source writes. Default disabled until administrator configures and enables. Rollback GAS deployment to V175 and revert this commit. Run `node tests/attendance-timing-v176.test.js`.
