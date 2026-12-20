@@ -15409,11 +15409,15 @@ function getManualPairRecordAnchor(record) {
             });
         }
         let p79TimingCache=null;
+function p79RefreshTimingConfig(){p79TimingCache=null;p79LoadTimingConfig();p79QueueAttendanceOvertimeRepaint();}
+window.addEventListener('storage',e=>{if(e.key==='p79AttendanceTimingChanged')p79RefreshTimingConfig();});
+window.addEventListener('focus',()=>{if(p79TimingCache&&!p79TimingCache.pending)p79RefreshTimingConfig();});
+document.addEventListener('visibilitychange',()=>{if(!document.hidden&&p79TimingCache&&!p79TimingCache.pending)p79RefreshTimingConfig();});
 function p79LoadTimingConfig(){
  const token=getAttendanceEmployeeMasterToken();if(!token)return Promise.resolve(null);
  if(p79TimingCache?.token===token&&(p79TimingCache.pending||Date.now()<p79TimingCache.until))return p79TimingCache.promise;
  const entry={token,pending:true,until:0,config:null};p79TimingCache=entry;
- entry.promise=(async()=>{const controller=new AbortController(),timer=setTimeout(()=>controller.abort(),20000);try{const r=await fetch(getActiveGasUrl()+'?'+new URLSearchParams({action:'getAttendanceTimingV1',token}),{cache:'no-store',signal:controller.signal});const d=await r.json();if(!r.ok||!d.ok)throw Error(d.error||'設定讀取失敗');entry.config=P79AttendanceTiming.validate(d.config);entry.until=Date.now()+60000;return entry.config;}catch(e){entry.until=Date.now()+30000;return null;}finally{entry.pending=false;clearTimeout(timer);if(p79TimingCache===entry)p79QueueAttendanceOvertimeRepaint();}})();return entry.promise;
+ entry.promise=(async()=>{const controller=new AbortController(),timer=setTimeout(()=>controller.abort(),20000);try{const r=await fetch(getActiveGasUrl()+'?'+new URLSearchParams({action:'getAttendanceTimingV1',token}),{cache:'no-store',signal:controller.signal});const d=await r.json();if(!r.ok||!d.ok)throw Error(d.error||'設定讀取失敗');entry.config=P79AttendanceTiming.validate(d.config);entry.until=Date.now()+60000;setTimeout(()=>{if(p79TimingCache===entry&&!document.hidden)p79LoadTimingConfig();},60500);return entry.config;}catch(e){entry.until=Date.now()+30000;return null;}finally{entry.pending=false;clearTimeout(timer);if(p79TimingCache===entry)p79QueueAttendanceOvertimeRepaint();}})();return entry.promise;
 }
 function p79TimingPending(reason){return {kind:'PENDING',status:'班表待核對',reasons:[reason],lateMinutes:0,earlyMinutes:0};}
 function p79TimingTimestamp(r){const s=String(normalizeImportedAttendanceTime(String(r?.timeStr||''))||'');const m=s.match(/^(\d{4})[-\/](\d{1,2})[-\/](\d{1,2})[ T](\d{1,2}):(\d{2})(?::(\d{2}))?/);if(!m)return NaN;return Date.parse(m[1]+'-'+m[2].padStart(2,'0')+'-'+m[3].padStart(2,'0')+'T'+m[4].padStart(2,'0')+':'+m[5]+':'+(String(r?.timeStr||'').match(/:\d{2}:(\d{2})(?:\.\d+)?$/)?.[1]||m[6]||'00')+'+08:00');}
@@ -15421,7 +15425,7 @@ function p79TimingDays(row){const api=P79AttendanceTiming,a=p79TimingTimestamp(r
 function p79TimingReportInterval(day,r,base,a){const api=P79AttendanceTiming;const parse=t=>{const m=String(t||'').match(/^(\d{1,2})(?::(\d{2}))?$/);return m&&Number(m[1])<=48&&Number(m[2]||0)<60?Number(m[1])*60+Number(m[2]||0):NaN;};const x=parse(r.overtimeStart),y=parse(r.overtimeEnd);if(!Number.isFinite(x)||!Number.isFinite(y)||x===y)return null;let start=api.anchor(day)+x*60000,end=api.anchor(day)+y*60000;while(end<=start)end+=86400000;const variants=[-1,0,1].map(n=>[start+n*86400000,end+n*86400000]);const dist=p=>base?Math.max(0,base[0]-p[1],p[0]-base[1]):Math.abs(p[0]-a);return variants.sort((p,q)=>dist(p)-dist(q)||Math.abs(p[0]-(base?.[0]||a))-Math.abs(q[0]-(base?.[0]||a)))[0];}
 function p79TimingAssessment(row){
  if(!window.P79AttendanceTiming)return p79TimingPending('判定元件尚未載入');
- p79LoadTimingConfig();const c=p79TimingCache?.config;if(!c)return p79TimingPending('遲到早退設定尚未讀取');if(!c.enabled)return null;
+ p79LoadTimingConfig();const c=p79TimingCache?.config;if(!c)return p79TimingPending('遲到早退設定尚未讀取');if(!c.enabled)return (!row.clockIn||!row.clockOut)?{kind:'PENDING',status:row.clockIn?'缺少簽退待核':row.clockOut?'缺少簽到待核':'缺卡待核',lateMinutes:0,earlyMinutes:0}:null;
  if(!row.clockIn||!row.clockOut)return {kind:'PENDING',status:row.clockIn?'缺少簽退待核':row.clockOut?'缺少簽到待核':'缺卡待核',lateMinutes:0,earlyMinutes:0};
  const api=P79AttendanceTiming,a=p79TimingTimestamp(row.clockIn),b=p79TimingTimestamp(row.clockOut),id=String(row.empId||'').trim().toUpperCase(),token=getAttendanceEmployeeMasterToken();
  if(!Number.isFinite(a)||!Number.isFinite(b)||!id)return p79TimingPending('原始打卡時間／身分不完整');
@@ -15453,7 +15457,7 @@ function p79StatusVirtualRows(rows,people,from,to,month,dept,job,name){if(!windo
  seen.add(key);out.push({empId:emp.empId,attNo:emp.attNo,name:emp.name,dept:emp.dept,jobTitle:emp.jobTitle,dateKey:date,accountingDateKey:date,accountingMonthKey:date.slice(0,7),clockIn:null,clockOut:null,records:[],statusOnly:true});}
  for(const m of months){p79LoadManualStatus(m);const state=p79StatusEntries(m);if(state?.ready)for(const event of state.rows.values())if(event.status!=='AUTO')add(event.empId,event.date);}
  // On a single selected day, show completed scheduled shifts without any punches as pending only.
- if(from&&from===to&&from<today){p79LoadTimingConfig();p79LoadAttendanceOvertimeMonth(from.slice(0,7));const roster=p79AttendanceOvertimeMonths.get(from.slice(0,7)),rules=p79TimingCache?.config?.rules||[];if(roster?.ready&&roster.token===getAttendanceEmployeeMasterToken())for(const r of roster.rows){const code=String(r.schedule?.[from]||'').trim(),rule=rules.find(x=>x.shift===code);if(rule&&P79AttendanceTiming.interval(from,rule)[1]<Date.now())add(String(r.empId||'').trim().toUpperCase(),from);}}
+ if(from&&from===to&&from<today){p79LoadTimingConfig();p79LoadAttendanceOvertimeMonth(from.slice(0,7));const roster=p79AttendanceOvertimeMonths.get(from.slice(0,7)),rules=p79TimingCache?.config?.enabled?p79TimingCache.config.rules:[];if(roster?.ready&&roster.token===getAttendanceEmployeeMasterToken())for(const r of roster.rows){const code=String(r.schedule?.[from]||'').trim(),rule=rules.find(x=>x.shift===code);if(rule&&P79AttendanceTiming.interval(from,rule)[1]<Date.now())add(String(r.empId||'').trim().toUpperCase(),from);}}
  return out;
 }
 async function p79StatusOpen(index){if(!requireAdminAction('attendanceEdit','設定考勤狀態'))return;const row=p79AdminAttendanceReportRows[index];if(!row||!window.P79ManualStatus||(row.records||[]).some(r=>r.__p79PairIdentity))return showToast('身分不明，禁止設定','warning');const key=p79StatusKey(row),date=key.slice(-10),month=date.slice(0,7),id=String(row.empId||'').trim().toUpperCase();if(!key||date>new Date(Date.now()+8*3600000).toISOString().slice(0,10))return showToast('日期無效','warning');
