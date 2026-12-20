@@ -1148,6 +1148,7 @@ html.dark body[data-p79-system="attendance"] #adminRecordsTableBody tr td[data-p
 <script src="../assets/port79-attendance-timing.js?v=176"></script>
 <script src="../assets/port79-manual-status.js?v=177"></script>
 <script src="../assets/port79-status-xlsx.js?v=177"></script>
+<style id="p79-status-red-v177">tr[data-p79-status-red="true"] td[data-p79-side],tr[data-p79-status-red="true"] td[data-p79-side] *,tr[data-p79-status-red="true"] [data-p79-effective-status],tr[data-p79-status-red="true"] [data-p79-effective-status] *{color:#dc2626!important;font-weight:700} .dark tr[data-p79-status-red="true"] td[data-p79-side],.dark tr[data-p79-status-red="true"] td[data-p79-side] *,.dark tr[data-p79-status-red="true"] [data-p79-effective-status],.dark tr[data-p79-status-red="true"] [data-p79-effective-status] *{color:#f87171!important}</style>
 </head>
 <!-- v2026.09.28.8.0：五大系統統一介面／重新整理／編輯模式同步／篩選樣式一致化；保留原系統資料與核心邏輯。 -->
 <body class="port79-employee-only bg-slate-50 text-slate-800 dark:bg-slate-900 dark:text-slate-100 min-h-screen flex flex-col justify-between transition-colors duration-200" data-p79-system="attendance">
@@ -17190,6 +17191,7 @@ async function p79TimingPrepare(shifts){const c=await p79LoadTimingConfig();if(!
 
                 return `
                     <tr class="hover:bg-slate-50 dark:hover:bg-slate-700/50 transition"
+                        ${row.manualRed?'data-p79-status-red="true"':''}
                         data-p79-att-no="${escapeHtml(String(row.attNo ?? ''))}"
                         data-p79-name="${escapeHtml(String(row.name || ''))}"
                         data-p79-in-id="${escapeHtml(String(row.clockIn?.id ?? ''))}"
@@ -17208,7 +17210,7 @@ async function p79TimingPrepare(shifts){const c=await p79LoadTimingConfig();if(!
                         <td data-p79-attendance-hours data-p79-short-reported="${shortReportedAttendance ? '1' : '0'}" class="px-2 py-3 text-center font-semibold whitespace-nowrap ${shortReportedAttendance ? shortAttendanceClass : 'text-teal-700 dark:text-teal-300'}" ${shortReportedAttendance ? 'title="'+escapeHtml(shortAttendanceTitle)+'"' : ''}>${attendanceRowAttendanceText(row)}</td>
                         <td data-p79-overtime-hours data-p79-short-reported="${shortReportedAttendance ? '1' : '0'}" tabindex="0" onclick="this.focus()" title="${shortReportedAttendance ? escapeHtml(shortAttendanceTitle)+'；' : ''}滑鼠移入或點選顯示其他加班資訊" class="px-2 py-3 text-center font-black whitespace-nowrap ${shortReportedAttendance ? shortAttendanceClass : 'text-indigo-700 dark:text-indigo-300'}">${overtimeHoursHtml}</td>
                         <td class="px-2 py-3 text-center whitespace-nowrap">${overtimeSubmissionState === 'none' ? `<button type="button" onclick="p79OpenAdminAttendanceOvertime(${rowIndex})" ${canReportThisRow ? '' : 'disabled'} class="inline-flex items-center justify-center rounded-lg border border-sky-300 bg-sky-50 px-2.5 py-1.5 text-xs font-bold text-sky-800 hover:bg-sky-100 hover:border-sky-500 disabled:opacity-50 disabled:cursor-not-allowed" title="${canReportThisRow ? '帶入員工與班次日期，開啟正式加班申報' : !p79CanReportOvertime() ? '目前帳號沒有申報加班權限' : !row.clockIn || !row.clockOut ? '尚未完成上下班打卡' : '無法核對員工或日期'}">＋ 申報加班</button>` : ''}</td>
-                        <td class="px-2 py-3 text-center whitespace-nowrap" ${nightWorkdayNote ? `title="${nightWorkdayTooltip}" aria-label="${nightWorkdayTooltip}"` : ''}>${nightWorkdayBadge}${statusBadge}${crossMonthBadge}${extraChecks}</td>
+                        <td class="px-2 py-3 text-center whitespace-nowrap" ${nightWorkdayNote ? `title="${nightWorkdayTooltip}" aria-label="${nightWorkdayTooltip}"` : ''}>${nightWorkdayBadge}<span data-p79-effective-status>${statusBadge}</span>${crossMonthBadge}${extraChecks}</td>
                         <td data-p79-schedule-rest class="px-2 py-3 text-center whitespace-nowrap min-w-[260px]" title="${escapeHtml(rosterRestTitle)}">${rosterRestHtml}</td>
                         <td class="px-2 py-3 text-center">
                             <div class="flex justify-center min-w-[42px]">
@@ -23595,7 +23597,7 @@ function p79EmployeeDateEligible(emp,date) {
             const worksheet = XLSX.utils.aoa_to_sheet(sheetRows);
             worksheet['!cols'] = selectedFields.map(field => ({ wch: ({ attNo: 10, empId: 15, name: 14, dept: 16, jobTitle: 14, time: 22, status: 14, location: 28, note: 28 })[field.key] || 16 }));
             const workbook = XLSX.utils.book_new();
-            visibleRecords.forEach((record,i)=>{if(timingMap.get(String(record.id||''))?.red)for(const key of ['name','timingStatus','lateMinutes','earlyMinutes'])p79StatusRedCell(worksheet,i+1,selectedFields.findIndex(f=>f.key===key));});
+            visibleRecords.forEach((record,i)=>{if(timingMap.get(String(record.id||''))?.red)for(const key of ['name','time','status','timingStatus','lateMinutes','earlyMinutes'])p79StatusRedCell(worksheet,i+1,selectedFields.findIndex(f=>f.key===key));});
             XLSX.utils.book_append_sheet(workbook, worksheet, '考勤紀錄');
             if(statusRows.length>1){const ws=XLSX.utils.aoa_to_sheet(statusRows);for(const i of statusRed){p79StatusRedCell(ws,i,1);p79StatusRedCell(ws,i,3);}XLSX.utils.book_append_sheet(workbook,ws,'人工考勤狀態');}
             let rosterGroupWarning='';
