@@ -1149,6 +1149,7 @@ html.dark body[data-p79-system="attendance"] #adminRecordsTableBody tr td[data-p
 <script src="../assets/port79-manual-status.js?v=177"></script>
 <script src="../assets/port79-status-xlsx.js?v=177"></script>
 <style id="p79-status-red-v177">tr[data-p79-status-red="true"] td[data-p79-side],tr[data-p79-status-red="true"] td[data-p79-side] *,tr[data-p79-status-red="true"] [data-p79-effective-status],tr[data-p79-status-red="true"] [data-p79-effective-status] *{color:#dc2626!important;font-weight:700} .dark tr[data-p79-status-red="true"] td[data-p79-side],.dark tr[data-p79-status-red="true"] td[data-p79-side] *,.dark tr[data-p79-status-red="true"] [data-p79-effective-status],.dark tr[data-p79-status-red="true"] [data-p79-effective-status] *{color:#f87171!important}</style>
+<style>tr[data-p79-status-red="true"] [data-p79-status-number],tr[data-p79-status-red="true"] [data-p79-status-number] *,tr[data-p79-status-red="true"] [data-p79-status-name],tr[data-p79-status-red="true"] [data-p79-status-name] *{color:#dc2626!important;font-weight:700}.dark tr[data-p79-status-red="true"] [data-p79-status-number],.dark tr[data-p79-status-red="true"] [data-p79-status-number] *,.dark tr[data-p79-status-red="true"] [data-p79-status-name],.dark tr[data-p79-status-red="true"] [data-p79-status-name] *{color:#f87171!important}</style>
 </head>
 <!-- v2026.09.28.8.0：五大系統統一介面／重新整理／編輯模式同步／篩選樣式一致化；保留原系統資料與核心邏輯。 -->
 <body class="port79-employee-only bg-slate-50 text-slate-800 dark:bg-slate-900 dark:text-slate-100 min-h-screen flex flex-col justify-between transition-colors duration-200" data-p79-system="attendance">
@@ -17199,8 +17200,8 @@ async function p79TimingPrepare(shifts){const c=await p79LoadTimingConfig();if(!
                         data-p79-date-key="${escapeHtml(String(row.dateKey || ''))}"
                         data-p79-in-time="${escapeHtml(String(normalizeImportedAttendanceTime(row.clockIn?.timeStr || '')))}"
                         data-p79-out-time="${escapeHtml(String(normalizeImportedAttendanceTime(row.clockOut?.timeStr || '')))}">
-                        <td class="px-2 py-3 text-center font-mono font-bold whitespace-nowrap">${row.attNo ?? ''}</td>
-                        <td class="px-2 py-3 text-center font-semibold whitespace-nowrap">${p79StatusNameHtml(row,rowIndex,p79AttendanceCoverNameTooltip(row,reportEmployee||displayEmp),allowAttendanceEdit)}</td>
+                        <td data-p79-status-number class="px-2 py-3 text-center font-mono font-bold whitespace-nowrap">${allowAttendanceEdit?`<button type="button" class="underline decoration-dotted underline-offset-4 cursor-pointer" onclick="p79StatusOpen(${rowIndex})" title="設定考勤狀態">${escapeHtml(String(row.attNo ?? '—'))}</button>`:escapeHtml(String(row.attNo ?? ''))}</td>
+                        <td data-p79-status-name class="px-2 py-3 text-center font-semibold whitespace-nowrap">${(()=>{const tip=p79AttendanceCoverNameTooltip(row,reportEmployee||displayEmp);return tip?`<span tabindex="0" class="cursor-help underline decoration-dotted underline-offset-4" title="${escapeHtml(tip)}" aria-label="${escapeHtml((row.name||'')+'；'+tip)}">${escapeHtml(row.name||'')}</span>`:escapeHtml(row.name||'');})()}</td>
                         <td class="px-2 py-3 text-center whitespace-nowrap">${escapeHtml(displayDept)}</td>
                         <td class="px-2 py-3 text-center whitespace-nowrap">${displayUnit || '--'}</td>
                         <td class="px-2 py-3 text-center whitespace-nowrap">${displayJobTitle || '--'}</td>
