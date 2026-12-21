@@ -118,7 +118,8 @@ function init(){
   const footerHeight=footer.getBoundingClientRect().height||44;
   const scrollbar=tableWrap?Math.max(0,Math.min(24,tableWrap.offsetHeight-tableWrap.clientHeight)):0;
   const available=viewport-top-footerHeight-scrollbar-12;
-  const next=Math.max(1,Math.min(100,Math.floor(available/lastRowHeight)));
+  // Never collapse a populated page to one row during transient workspace layout.
+  const next=Math.max(7,Math.min(100,Math.floor(available/Math.min(72,Math.max(28,lastRowHeight)))));
   if(next!==pageSize){
    currentPage=Math.floor((currentPage-1)*pageSize/next)+1;
    pageSize=next;
