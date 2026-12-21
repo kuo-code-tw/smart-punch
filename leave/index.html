@@ -1227,7 +1227,10 @@ function p79LeaveProgressText(verified,done){
  const total=Number(verified?.total||0),reported=Number(verified?.reported||0);
  return reported>0&&total>0?'加班：已申報 '+reported+'/'+total+suffix:!verified||Object.keys(verified.states||{}).length<total?'加班：核對中':Object.values(verified.states||{}).includes('unverified')?'加班：待核對':'加班：未申報完成';
 }
+function p79StableLeaveState(previous,next){return p79LeaveFilingComplete(previous)&&(!next||next==='unverified')?previous:next;}
 function p79RememberLeaveOvertime(leaveId,coverage,states,source){
+ const prior=p79LeaveOvertimeVerified.get(String(leaveId));
+ if(prior?.signature===coverage.signature)for(const entry of coverage.units){const key=p79LeaveUnitKey(entry);const next=p79StableLeaveState(prior.states[key],states[key]);if(next)states[key]=next;}
  // Filing completion is about verified paid overtime, not whether its
  // accounting attribution is cover or personal. The resolver only returns
  // independent after verifying the original report ID and audit relationship.
@@ -1292,7 +1295,7 @@ function p79AuditVisibleLeaveOvertime(visible){
    for(const {leave,coverage} of records){
     const id=String(leave.id),previous=p79LeaveOvertimeVerified.get(id);
     const states=snapshots.get(id)||{};
-    if(previous?.signature===coverage.signature&&Date.now()-previous.at<90000)Object.assign(states,previous.states||{});
+    if(previous?.signature===coverage.signature)Object.assign(states,previous.states||{});
     for(const entry of coverage.units){
      const state=p79ResolveLeaveOvertime(leave.id,entry,cloud).state;
      if(state==='reported'||state==='independent')states[p79LeaveUnitKey(entry)]=state;
@@ -1366,7 +1369,7 @@ function renderAdmin(){
    const coverage=p79LeaveCoverage(l);
    const coverComplete=coverage.complete&&(p79LeaveCloudDataReady===true||p79LeaveLastSync>0);
    const verified=p79LeaveOvertimeVerified.get(String(l.id));
-   const activeVerified=verified?.signature===coverage.signature&&Date.now()-verified.at<90000?verified:null;
+   const activeVerified=verified?.signature===coverage.signature?verified:null;
    const overtimeComplete=coverComplete&&activeVerified?.complete===true;
    const workerIds=Array.isArray(cover?.workerIds)?cover.workerIds.filter(Boolean):[];
    const workerNames=workerIds.map(id=>{
@@ -1617,7 +1620,7 @@ async function p79ReportSavedLeaveCover(id,selectedEmpId=''){
    const cells=Array.from(body.querySelectorAll('[data-entry-status]')),monthContexts=new Map(),monthReads=new Map(),pending=[];
    const coverage=p79LeaveCoverage(leave,fresh.leaveCoverAssignments||[],fresh.leaveCoverCancellations||[]);
    const prior=p79LeaveOvertimeVerified.get(String(id));
-   const states=prior?.signature===coverage.signature&&Date.now()-prior.at<90000?{...prior.states}:{};
+   const states=prior?.signature===coverage.signature?{...prior.states}:{};
    const remember=(entry,state)=>{states[p79LeaveUnitKey(entry)]=state;p79RememberLeaveOvertime(id,coverage,states,'scoped-detail');};
    let reported=0,planned=0,unverified=0,independentReported=0,restCovers=0,checked=0,nextIndex=0,authFailed=false;
    const progress=()=>{if(active())status.textContent='已核對 '+checked+' / '+entries.length+' 筆｜已完成核對的項目可直接修改';};
@@ -1827,9 +1830,10 @@ async function p79ReportSavedLeaveCover(id,selectedEmpId=''){
    if(dialog.isConnected){
     status.textContent='加班明細讀取失敗：'+String(error.message||error)+'；請重新整理。';
     if(!selectedEmpId){
-     p79LeaveOvertimeVerified.delete(String(id));
      const displayed=leaveRecords.find(l=>String(l.id)===String(id));
-     p79ApplyCompletion(id,displayed?p79LeaveCoverage(displayed).complete:false,false);
+     const prior=p79LeaveOvertimeVerified.get(String(id));
+     const coverage=displayed?p79LeaveCoverage(displayed):null;
+     p79ApplyCompletion(id,!!coverage?.complete,!!(coverage&&prior?.signature===coverage.signature&&prior.complete));
     }
    }
   }finally{
@@ -3260,7 +3264,7 @@ window.addEventListener('p79-overtime-report-saved',()=>{
  // Do not issue an extra background cloud read at the same instant:
  // it contends with the new filing's reads and may lock the GAS worker.
  p79LeaveHandoffContext=null;
- p79LeaveOvertimeVerified.clear();p79LeaveListAudit=null;
+ p79LeaveListAudit=null;
  if(currentMode==='admin')renderAdmin();
  p79UpdateLeaveHandoffBanner();
 });
