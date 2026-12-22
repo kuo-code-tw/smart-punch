@@ -1,6 +1,54 @@
+/* PORT79 | Configurable same-origin system tabs. Browser preference only. */
+(function(){
+'use strict';
+if(window.P79SystemNavigation)return;
+const KEY='port79_system_new_tab_v1';
+const source=document.currentScript?.src||new URL('assets/port79-management-workspace.js',location.href).href;
+const root=new URL('../',source);
+const modules=new Set(['','attendance/','schedule/','leave/','hr/','work-hours/','aqc-efficiency/','history-data/','settings/','yard-dashboard/']);
+const authKeys=['port79_user_session','port79_user_token','port79_admin_token','port79_gc_token','port79_gc_superadmin_token','admin_session','aqc_admin_logged_in','aqc_admin_id','aqc_admin_role','aqc_admin_name','aqc_admin_active_tab','port79_sso_verified','port79_home_emp_id','port79_leave_emp_id','port79_entry_mode','port79_gas_url','p79_workhours_permission','port79_attendance_return_mode','port79_idle_last_activity_v1','port79_idle_login_fingerprint_v1'];
+function enabled(){try{return localStorage.getItem(KEY)!=='0';}catch(_){return true;}}
+function systemPath(url){
+ if(url.origin!==root.origin||!url.pathname.startsWith(root.pathname))return null;
+ const path=url.pathname.slice(root.pathname.length).replace(/index\.html$/i,'');
+ return modules.has(path)?path:null;
+}
+function nativeDesktop(){return location.origin==='https://port79assets.example'&&typeof window.chrome?.webview?.postMessage==='function';}
+function open(href){
+ if(!enabled()||nativeDesktop())return false;
+ let url,current;try{url=new URL(href,location.href);current=new URL(location.href);}catch(_){return false;}
+ const target=systemPath(url),from=systemPath(current);
+ if(target===null||from===null||target===from||url.searchParams.has('logout'))return false;
+ let child;
+ try{
+  // about:blank inherits this trusted same-origin context. Keep only existing
+  // login/entry metadata; never duplicate unsaved report queues or edit locks.
+  child=window.open('about:blank','_blank');
+  if(!child)throw Error('popup blocked');
+  const keep=authKeys.map(k=>[k,sessionStorage.getItem(k)]).filter(([,v])=>v!==null);
+  child.sessionStorage.clear();
+  keep.forEach(([k,v])=>child.sessionStorage.setItem(k,v));
+  child.opener=null;
+  child.location.replace(url.href);
+ }catch(_){
+  try{child?.close();}catch(e){}
+  alert('瀏覽器未能開啟新分頁，請允許彈出視窗後再試；原頁面保留。');
+ }
+ return true;
+}
+window.P79SystemNavigation=Object.freeze({key:KEY,enabled,open});
+document.addEventListener('click',event=>{
+ // The homepage cards/sidebar retain their existing permission and SSO
+ // launch handlers. Only intercept actual system links in subpages.
+ if(systemPath(new URL(location.href))===''||event.defaultPrevented||event.button!==0||event.ctrlKey||event.metaKey||event.shiftKey||event.altKey)return;
+ const anchor=event.target?.closest?.('#p79SevenNav a[href], .main-nav a[data-nav][href], .nav a[href], a[href="../leave/"]');
+ if(!anchor||anchor.hasAttribute('download')||anchor.target==='_blank'||anchor.dataset.p79SystemLogout==='1')return;
+ if(open(anchor.href)){event.preventDefault();event.stopImmediatePropagation();}
+},true);
+})();
 /* PORT79 IDLE-LOGOUT SHARED LOADER 2026-11-11 */
 (function(){
- if(window.__port79IdleTimeoutLoader)return;
+ if(document.currentScript?.dataset.p79NavigationOnly==='1'||window.__port79IdleTimeoutLoader)return;
  window.__port79IdleTimeoutLoader=true;
  const source=document.currentScript?.src||new URL('assets/port79-management-workspace.js',location.href).href;
  const s=document.createElement('script');
@@ -12,6 +60,7 @@
 /* Presentation only: reuse existing navigation, permissions, actions and DOM nodes. */
 (function(){
 'use strict';
+if(document.currentScript?.dataset.p79NavigationOnly==='1')return;
 const d=document,home=!d.body.dataset.p79System;
 const paths={attendance:'attendance/',schedule:'schedule/',leave:'leave/',hr:'hr/',workhours:'work-hours/',efficiency:'aqc-efficiency/',history:'history-data/',settings:'settings/'};
 const meta={home:['首頁','整合人力、考勤、排班與船舶作業，讓每一天的管理更順暢。'],attendance:['考勤管理','查詢出勤紀錄、核對異常與補卡，掌握每日出勤狀況。'],schedule:['排班管理','依月份、單位與組別查看班表，安排班別與人力。'],leave:['請假管理','請假申請、審核與可休天數，集中管理。'],hr:['人資管理','維護員工主檔、組織資料與系統權限。'],workhours:['加班管理','查詢出勤統計、核對申報加班與月結工時。'],efficiency:['碼頭系統管理','船舶作業明細、人員效率與月報輸出，集中查詢。'],history:['歷史資料庫','依月份查詢考勤、排班與船舶歷史資料。'],settings:['系統設置','集中管理實際可用的全域設定、備份與系統管理入口。']};
