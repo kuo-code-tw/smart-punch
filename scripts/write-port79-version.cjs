@@ -37,6 +37,16 @@ function create(destination='.'){
    (_,asset,query)=>asset+(query||'?v=1').replace(/&releaseCommit=[a-f0-9]{40}/g,'')+'&releaseCommit='+commit);
   if(after!==before)fs.writeFileSync(host,after,'utf8');
  }
+ // Version the shared system navigation in every host, including the homepage
+ // and independent settings screen, so browser caches cannot retain old links.
+ for(const folder of ['','attendance','work-hours','schedule','leave','hr','aqc-efficiency','history-data','settings']){
+  const host=path.resolve(destination,folder,'index.html');
+  if(!fs.existsSync(host))continue;
+  const before=fs.readFileSync(host,'utf8');
+  const after=before.replace(/(port79-management-workspace\.js)(\?[^"'\s<>]*)?(?=["'])/g,
+   (_,asset,query)=>asset+(query||'?v=1').replace(/&releaseCommit=[a-f0-9]{40}/g,'')+'&releaseCommit='+commit);
+  if(after!==before)fs.writeFileSync(host,after,'utf8');
+ }
  fs.writeFileSync(output,JSON.stringify(manifest,null,2)+'\n','utf8');
  process.stdout.write('Published website '+manifest.version+' '+commit+'\n');
  return manifest;
