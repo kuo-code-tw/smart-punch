@@ -100,31 +100,11 @@ function init(){
  if(originalHeading)originalHeading.setAttribute('data-p79-pixel-original-heading','true');
  if(toolbar)toolbar.setAttribute('data-p79-pixel-original-toolbar','true');
 
- // Local pagination: display-only, fitted to available viewport. The original DOM cells,
- // onclick handlers, cloud approval/cover buttons and export remain intact.
+ // Local pagination: display-only, with a stable page boundary. A viewport
+ // height change or different row heights must never skip or repeat records.
+ // On small screens the existing page scroll exposes the remaining rows.
  let currentPage=1;
- let pageSize=7,lastRowHeight=38;
- function fitPageSize(matches){
-  // Ignore the hidden admin card (employee/annual-balance tab). A zero
-  // layout during initialization must not become the permanent page size.
-  if(!table.getClientRects().length||!matches.length)return;
-  const head=table.tHead?.getBoundingClientRect(),rect=table.getBoundingClientRect();
-  const top=head?.height>0?head.bottom:rect.top;
-  const viewport=window.visualViewport?.height||window.innerHeight;
-  if(!Number.isFinite(top)||top<=0||top>=viewport)return;
-  const heights=matches.filter(tr=>!tr.hidden).map(tr=>tr.getBoundingClientRect().height)
-   .filter(h=>Number.isFinite(h)&&h>0).sort((a,b)=>a-b);
-  if(heights.length)lastRowHeight=heights[Math.floor(heights.length/2)];
-  const footerHeight=footer.getBoundingClientRect().height||44;
-  const scrollbar=tableWrap?Math.max(0,Math.min(24,tableWrap.offsetHeight-tableWrap.clientHeight)):0;
-  const available=viewport-top-footerHeight-scrollbar-12;
-  // Never collapse a populated page to one row during transient workspace layout.
-  const next=Math.max(7,Math.min(100,Math.floor(available/Math.min(72,Math.max(28,lastRowHeight)))));
-  if(next!==pageSize){
-   currentPage=Math.floor((currentPage-1)*pageSize/next)+1;
-   pageSize=next;
-  }
- }
+ const pageSize=10;
  const alignment=document.createElement('style');
  alignment.textContent='html.p79-leave-pixel-admin body[data-p79-system="leave"] #adminMode table.leave-admin-table :is(th,td):nth-child(6){text-align:left!important} html.p79-leave-pixel-admin body[data-p79-system="leave"] #adminMode table.leave-admin-table td:nth-child(6) :is(.actions,.p79-leave-cover-inline){justify-content:flex-start!important;text-align:left!important}';
  document.head.append(alignment);
@@ -138,7 +118,6 @@ function init(){
   // Display-only search. All department/job/status filtering remains
   // delegated to the original official leave table controller.
   const matches=all;
-  fitPageSize(matches);
   const maxPage=Math.max(1,Math.ceil(matches.length/pageSize));
   currentPage=Math.min(currentPage,maxPage);
   const keep=new Set(matches.slice((currentPage-1)*pageSize,currentPage*pageSize));
@@ -163,8 +142,8 @@ function init(){
    queued=true;
    Promise.resolve().then(()=>{queued=false;updateTable()});
   }
-  // The first microtask can run before the workspace/sidebar, compact row
-  // CSS or fonts have settled. Re-measure after paint without user input.
+  // The first microtask can run before the workspace is visible.
+  // Reapply the same page boundary after paint, without remeasuring.
   if(!reflowQueued){
    reflowQueued=true;
    window.requestAnimationFrame(()=>window.requestAnimationFrame(()=>{
@@ -176,13 +155,6 @@ function init(){
  window.visualViewport?.addEventListener('resize',()=>queueTableUpdate());
  window.addEventListener('load',()=>queueTableUpdate(),{once:true});
  document.fonts?.ready.then(()=>queueTableUpdate()).catch(()=>{});
- // Catch layout-only changes after async cloud rows/styles arrive, including
- // horizontal scrollbar, footer wrapping and the header moving on load.
- // The observer schedules frames, not synchronous writes in its callback.
- if(typeof ResizeObserver==='function'){
-  const layoutObserver=new ResizeObserver(()=>queueTableUpdate());
-  for(const node of [heading,tabs,filter,table.tHead,tableWrap,footer,document.getElementById('p79WorkspaceTopbar'),document.getElementById('p79LeaveVisualStats')])if(node)layoutObserver.observe(node);
- }
  searchButton.addEventListener('click',()=>queueTableUpdate(true));
  for(const id of ['filterMonth','filterDept','filterJob','filterStatus']){
   document.getElementById(id)?.addEventListener('change',()=>queueTableUpdate(true));
