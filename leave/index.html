@@ -2278,7 +2278,7 @@ async function p79ReportSavedLeaveCover(id,selectedEmpId=''){
    // An unresolved report belongs to its own employee/day. It must not
    // prevent another verified, unfiled worker from continuing. Only the
    // pending entries are enqueued; the original completion guard stays intact.
-   continueButton.hidden=!pending.some(e=>!batchItems.some(x=>entryKey(x.entry)===entryKey(e)))||!p79CanReportOvertime();
+   continueButton.hidden=!pending.length||!p79CanReportOvertime();
    continueButton.onclick=async()=>{
     if(continueButton.disabled||!pending.length||!p79CanReportOvertime()||!leaveRequestToken())return;
     sessionStorage.setItem('port79_leave_overtime_handoff_v1',JSON.stringify({
