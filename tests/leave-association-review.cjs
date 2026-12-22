@@ -11,7 +11,7 @@ const original={...rule,id:'original',planned:false,workDate:date,overtimeDate:d
 const meta={overtimeReport:original};
 const pair={start:Date.parse(date+'T07:44:00+08:00'),end:Date.parse(date+'T19:45:00+08:00'),row:{clockIn:{id:'in'},clockOut:{id:'out'}}};
 const assignment={leaveId,leaveEmpId:target,startDate:date,endDate:date,workerIds:[worker,'W003'],mode:'two',periodMode:'same-day'};
-const cloud={ok:true,empId:worker,date,revision:'r1',leaveCoverAssignments:[assignment],config:{[api.CONFIG]:[row]},schedules:[{empId:worker,schedule:{[date]:'早',__meta:{[date]:meta}}},{empId:target,schedule:{[date]:'中'}}]};
+const cloud={capabilities:{sameDayCoverFourHourV1:true,actualPunchFormalEditV1:true},ok:true,empId:worker,date,revision:'r1',leaveCoverAssignments:[assignment],config:{[api.CONFIG]:[row]},schedules:[{empId:worker,schedule:{[date]:'早',__meta:{[date]:meta}}},{empId:target,schedule:{[date]:'中'}}]};
 const draft={id:original.id,rule,empId:worker,forEmpId:target,date,coverDate:date,overtimeDate:date,leaveHandoffId:leaveId,preventReplace:true,leaveAssociationOnly:true,originalAssociationSnapshot:JSON.stringify(original),expectedPunchStart:pair.start,expectedPunchEnd:pair.end};
 const candidate={report:original,date,primary:true},entry={empId:worker,forEmpId:target,coverDate:date};
 const resolved={state:'unverified',other:[candidate],reason:'已有正式本人加班（非代班），未關聯本請假單；請核對原申報，不要重複新增。'};
@@ -20,6 +20,15 @@ assert.equal(ctx.p79LeaveAssociationCandidate({...resolved,other:[candidate,{...
 assert.equal(ctx.p79LeaveAssociationCandidate({...resolved,other:[{...candidate,report:{...original,leaveId:'other'}}]},entry),null);
 const check=(d=draft,c=cloud,r=original,m=meta,p=[pair])=>ctx.p79CheckLeaveAssociationDraft(d,c,r,m,p,api);
 assert.equal(check().sameDay,true);
+const legacy={...cloud,leaveCoverAssignments:[{...assignment,periodMode:undefined}],schedules:[cloud.schedules[0],{empId:target,schedule:{[date]:'晚'}}]};
+assert.equal(check(draft,legacy).actualProof.normalShift,'早');
+assert.equal(check(draft,legacy).expected[0],Date.parse(date+'T16:00:00+08:00'));
+assert.equal(check(draft,legacy).sameDay,true);
+assert.throws(()=>check(draft,{...legacy,capabilities:{}}),/與原報單時段不同/);
+const shiftChanged={...legacy,schedules:[{empId:worker,schedule:{[date]:'中',__meta:{[date]:meta}}},legacy.schedules[1]]};
+assert.equal(check(draft,shiftChanged).actualProof.normalShift,'早');
+assert.equal(api.formalActualCoverEditRequest({...draft,coverPeriodMode:'same-day'},shiftChanged,[pair],original,shiftChanged.schedules[0].schedule).adjustedRosterShift.to,'早');
+
 assert.equal(check().expected[0],Date.parse(date+'T16:00:00+08:00'));
 assert.throws(()=>check(draft,{...cloud,leaveCoverAssignments:[assignment,{...assignment,leaveId:'other'}]}),/代班安排/);
 assert.throws(()=>check(draft,{...cloud,leaveCoverAssignments:[{...assignment,workerIds:['W003',worker]}]}),/與原報單時段不同/);
