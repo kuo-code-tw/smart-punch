@@ -1210,13 +1210,13 @@ async function p79ReadScopedLeaveOvertimeOnce(leaveId,entry,readContext,parallel
  const resolved=p79ResolveLeaveOvertime(leaveId,entry,months);
  return p79ProveLegacyIndependentLeaveOvertime(leaveId,entry,resolved,contexts)||p79ProveGeneralLeaveOvertime(leaveId,entry,resolved,contexts)||p79ProveUnlinkedLeaveOvertime(leaveId,entry,resolved,contexts)||resolved;
 }
-async function p79FetchScopedLeaveOvertime(leaveId,entry,token,readLane){
+async function p79FetchScopedLeaveOvertime(leaveId,entry,token,readLane,onContext){
  const request=date=>jsonFetch(GAS_URL+'?action=getOvertimeReportContext&gcToken='+encodeURIComponent(token)+
   '&empId='+encodeURIComponent(entry.empId)+'&date='+encodeURIComponent(date)+
   '&coverDate='+encodeURIComponent(entry.coverDate||entry.overtimeDate||entry.date)+
   '&overtimeDate='+encodeURIComponent(entry.coverDate||entry.overtimeDate||entry.date)+
   '&leaveHandoffId='+encodeURIComponent(leaveId)+'&t='+Date.now(),{cache:'no-store',redirect:'follow'},readLane?18000:45000);
- return p79ReadScopedLeaveOvertime(leaveId,entry,date=>readLane?readLane(()=>request(date)):request(date),!!readLane);
+ return p79ReadScopedLeaveOvertime(leaveId,entry,async date=>{const cloud=await (readLane?readLane(()=>request(date)):request(date));if(onContext)onContext(date,cloud);return cloud;},!!readLane);
 }
 // Shared detail/list readback: cached negative or unverified results require
 // the same authorized employee/date lookup before deciding completion.
@@ -1527,6 +1527,51 @@ function p79OriginalCoverEditPrefill(leaveId,entry,candidate,cloud,freshLeave,ap
   originalReportEvidence:{code:report.code||'',declaredHours:report.declaredHours,convertedHours:report.convertedHours},
   roster,attendance:{start:pairs[0].start,end:pairs[0].end},allowedEmpIds:[entry.empId]};
 }
+// Display only original, authorized punch instants; roster periods are never shown as punches.
+function p79CoverDetailAttendance(entry,date,report,cloud,api,buildRows){
+ const norm=v=>String(v||'').trim().toUpperCase(),worker=norm(entry.empId);
+ if(!cloud?.ok||norm(cloud.empId)!==worker||String(cloud.date)!==date||!cloud.revision||!Array.isArray(cloud.records))
+  throw Error('正式打卡尚未讀回');
+ const records=cloud.records.filter(r=>norm(r.empId)===worker);
+ const byId=new Map(),normalized=[];
+ const fmt=new Intl.DateTimeFormat('sv-SE',{timeZone:'Asia/Taipei',year:'numeric',month:'2-digit',day:'2-digit',hour:'2-digit',minute:'2-digit',second:'2-digit',hourCycle:'h23'});
+ for(const r of records){
+  const id=String(r.id||'').trim(),time=api.canonicalReportPunchEpoch(r);
+  if(!id||!Number.isFinite(time))continue;
+  if(byId.has(id)){const old=byId.get(id);if(old.time!==time||old.status!==String(r.status||''))throw Error('打卡紀錄不一致，待核對');continue;}
+  byId.set(id,{time,status:String(r.status||'')});
+  normalized.push({...r,__p79PairIdentity:worker,timeStr:fmt.format(new Date(time)).replace(/-/g,'/')});
+ }
+ const clock=r=>byId.get(String(r?.id||'').trim())?.time??null;
+ if(report?.id){
+  const pairs=api.reportAttendancePairs(records,worker,date,report);
+  const identified=report.planned===false&&report.attendanceInId&&report.attendanceOutId?
+   pairs.filter(p=>String(p.row?.clockIn?.id)===String(report.attendanceInId)&&String(p.row?.clockOut?.id)===String(report.attendanceOutId)):pairs;
+  if(identified.length===1)return {start:identified[0].start,end:identified[0].end,ambiguous:false};
+  if(identified.length>1)return {start:null,end:null,ambiguous:true};
+ }
+ // If the planned interval does not overlap the actual shift (or only one
+ // punch exists), use the attendance engine's accounting date, not a guessed
+ // adjacent calendar-date match. This is display only, never filing evidence.
+ const rows=buildRows(normalized).filter(r=>String(r.accountingDateKey||r.dateKey||'').replace(/\//g,'-')===date);
+ if(rows.length!==1)return {start:null,end:null,ambiguous:rows.length>1};
+ return {start:clock(rows[0].clockIn),end:clock(rows[0].clockOut),ambiguous:false};
+}
+function p79CoverDetailPunchText(ms){
+ if(!Number.isFinite(ms))return '未打卡';
+ const parts=new Intl.DateTimeFormat('en-GB',{timeZone:'Asia/Taipei',month:'2-digit',day:'2-digit',hour:'2-digit',minute:'2-digit',hourCycle:'h23'}).formatToParts(new Date(ms));
+ const get=k=>parts.find(p=>p.type===k)?.value||'';
+ return get('month')+'/'+get('day')+' '+get('hour')+':'+get('minute');
+}
+function p79RenderCoverDetailPunch(node,punch,message,tone='muted'){
+ node.replaceChildren();
+ const first=document.createElement('span'),second=document.createElement('span'),badge=document.createElement('span');
+ first.className=second.className='p79-cover-punch-time';
+ first.textContent='上班 '+(punch?punch.ambiguous?'待核對':p79CoverDetailPunchText(punch.start):'待確認');
+ second.textContent='下班 '+(punch?punch.ambiguous?'待核對':p79CoverDetailPunchText(punch.end):'待確認');
+ badge.className='p79-cover-punch-badge';badge.dataset.tone=tone;badge.textContent=message;badge.title=message;
+ node.append(first,second,badge);
+}
 async function p79ReportSavedLeaveCover(id,selectedEmpId=''){
  if(leaveAccess!=='manage')return;
  const existing=document.getElementById('p79SavedCoverDetailsDialog');
@@ -1537,7 +1582,20 @@ async function p79ReportSavedLeaveCover(id,selectedEmpId=''){
  const dialog=document.createElement('dialog');
  dialog.id='p79SavedCoverDetailsDialog';
  dialog.style.cssText='width:min(880px,95vw);max-height:86vh;overflow:auto;border:1px solid #cbd5e1;border-radius:12px;padding:12px;background:var(--card,#fff);color:var(--text,#172a44)';
- dialog.innerHTML='<div style="display:flex;justify-content:space-between;align-items:center;gap:12px"><h2 style="margin:0;font-size:19px">申報加班｜代班人員明細</h2><button type="button" data-close style="padding:7px 12px">✕ 關閉</button></div>'+
+ dialog.innerHTML='<style>'+
+  '#p79SavedCoverDetailsDialog .p79-cover-detail-card{display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:center;column-gap:14px;border:1px solid #dbe4ee;border-radius:9px;padding:10px 12px;line-height:1.5;background:rgba(148,163,184,.06)}'+
+  '#p79SavedCoverDetailsDialog .p79-cover-detail-main{min-width:0}'+
+  '#p79SavedCoverDetailsDialog .p79-cover-detail-actions{display:flex;flex-direction:column;align-items:flex-end;justify-content:center;gap:6px;min-width:104px}'+
+  '#p79SavedCoverDetailsDialog .p79-cover-detail-actions:empty{display:none}'+
+  '#p79SavedCoverDetailsDialog .p79-cover-detail-actions button{margin:0!important;min-height:38px;padding:8px 15px!important;border-radius:8px;font-weight:700;white-space:nowrap}'+
+  '#p79SavedCoverDetailsDialog .p79-cover-detail-actions button:disabled{opacity:.5;cursor:not-allowed}'+
+  '#p79SavedCoverDetailsDialog .p79-cover-punches{display:flex;flex-wrap:wrap;align-items:center;gap:5px 10px;margin-top:5px;font-size:13px}'+
+  '#p79SavedCoverDetailsDialog .p79-cover-punch-time{font-weight:700;font-variant-numeric:tabular-nums;white-space:nowrap}'+
+  '#p79SavedCoverDetailsDialog .p79-cover-punch-badge{border-radius:5px;background:#e2e8f0;color:#475569;padding:2px 7px;font-weight:600;max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}'+
+  '#p79SavedCoverDetailsDialog .p79-cover-punch-badge[data-tone=good]{background:#dcfce7;color:#166534}'+
+  '#p79SavedCoverDetailsDialog .p79-cover-punch-badge[data-tone=warn]{background:#fef3c7;color:#92400e}'+
+  '@media(max-width:520px){#p79SavedCoverDetailsDialog .p79-cover-detail-card{grid-template-columns:minmax(0,1fr);row-gap:8px}#p79SavedCoverDetailsDialog .p79-cover-detail-actions{align-items:flex-end}}'+
+  '</style><div style="display:flex;justify-content:space-between;align-items:center;gap:12px"><h2 style="margin:0;font-size:19px">申報加班｜代班人員明細</h2><button type="button" data-close style="padding:7px 12px">✕ 關閉</button></div>'+
   '<div data-leave-person style="margin:8px 0;padding:8px 10px;border:1px solid #cbd5e1;border-radius:6px;font-size:14px;line-height:1.5" hidden></div>'+
   '<p data-status role="status" aria-live="polite" style="margin:6px 0;font-size:13px;line-height:1.4">正在核對已儲存的請假與代班資料…</p>'+
   '<div data-rows style="display:grid;gap:4px;max-height:54vh;overflow:auto"></div>'+
@@ -1632,10 +1690,12 @@ async function p79ReportSavedLeaveCover(id,selectedEmpId=''){
     }
    }
    if(!entries.length)throw Error('找不到已儲存的代班人員');
-   body.innerHTML=entries.map(e=>'<div style="border:1px solid #dbe4ee;border-radius:6px;padding:5px 8px;line-height:1.4;background:rgba(148,163,184,.06)">'+
+   body.innerHTML=entries.map(e=>'<div class="p79-cover-detail-card"><div class="p79-cover-detail-main">'+
     '<b>代班人員：'+esc(e.name)+'</b> <small>'+esc(e.empId)+'</small>｜代班日期：'+esc(e.coverDate||e.overtimeDate||e.date)+
-    '<div data-entry-status style="margin-top:2px;font-size:13px;overflow-wrap:anywhere">正在核對加班申報…</div></div>').join('');
-   const cells=Array.from(body.querySelectorAll('[data-entry-status]')),monthContexts=new Map(),monthReads=new Map(),pending=[];
+    '<div data-entry-status style="margin-top:3px;font-size:13px;overflow-wrap:anywhere">正在核對加班申報…</div>'+
+    '<div data-entry-punches class="p79-cover-punches" aria-live="polite">正在讀取正式打卡…</div></div>'+
+    '<div data-entry-actions class="p79-cover-detail-actions"></div></div>').join('');
+   const cells=Array.from(body.querySelectorAll('[data-entry-status]')),punchCells=Array.from(body.querySelectorAll('[data-entry-punches]')),actionCells=Array.from(body.querySelectorAll('[data-entry-actions]')),monthContexts=new Map(),monthReads=new Map(),pending=[];
    let cloudReceipt=null;
    try{const response=await p79FetchCloudLeaveReceipts([String(id)],token);if(!active()||leaveRequestToken()!==token)return;cloudReceipt=response.rows.find(r=>String(r.leaveId)===String(id));p79ApplyCloudLeaveReceipt(leave,coverage,cloudReceipt);}catch(error){console.warn('[PORT79] 明細雲端核對尚未確認',error);}
    const prior=p79LeaveOvertimeVerified.get(String(id));
@@ -1658,7 +1718,7 @@ async function p79ReportSavedLeaveCover(id,selectedEmpId=''){
    const checkRows=async()=>{
    for(let i=nextIndex++;i<entries.length;i=nextIndex++){
     if(!active())return;
-    const entry=entries[i],cell=cells[i];
+    const entry=entries[i],cell=cells[i],punchCell=punchCells[i],actionCell=actionCells[i],rowContexts=new Map();
     try{
      if(authFailed||leaveRequestToken()!==token)throw Error('登入驗證未完成，請重新登入後核對');
      const receipt=cloudReceipt?.signature===coverage.signature?cloudReceipt.receipts?.[p79LeaveUnitKey(entry)]:null;
@@ -1674,12 +1734,45 @@ async function p79ReportSavedLeaveCover(id,selectedEmpId=''){
       resolved=await p79FetchScopedLeaveOvertime(id,entry,token,run=>readLane(()=>{
        if(!active()||leaveRequestToken()!==token||authFailed)throw Error('登入驗證未完成或明細已關閉');
        return run();
-      }));
+      }),(date,cloud)=>rowContexts.set(date,cloud));
       if(!active())return;
       if(authFailed||leaveRequestToken()!==token)throw Error('登入驗證未完成，請重新登入後核對');
      }
      const report=resolved.report;
      remember(entry,resolved.state);
+     let punch=null,planEligible=false,eligibility='正式打卡尚未確認',tone='warn';
+     try{
+      const date=String(resolved.date||entry.date);
+      if(!p79LeaveReportDates(entry).includes(date))throw Error('出勤日期待核對');
+      let cloud=rowContexts.get(date);
+      if(!cloud?.ok)cloud=await readLane(()=>{
+       if(!active()||leaveRequestToken()!==token||authFailed)throw Error('登入已變更或明細已關閉');
+       return jsonFetch(GAS_URL+'?action=getOvertimeReportContext&gcToken='+encodeURIComponent(token)+
+        '&empId='+encodeURIComponent(entry.empId)+'&date='+encodeURIComponent(date)+
+        '&coverDate='+encodeURIComponent(entry.coverDate||entry.date)+'&overtimeDate='+encodeURIComponent(entry.coverDate||entry.date)+'&leaveHandoffId='+encodeURIComponent(id)+'&t='+Date.now(),
+        {cache:'no-store',redirect:'follow'},18000);
+      });
+      if(!active()||leaveRequestToken()!==token)return;
+      punch=p79CoverDetailAttendance(entry,date,report,cloud,P79Overtime,P79AttendanceV6.buildShifts);
+      if(resolved.state==='planned'){
+       if(!p79CanReportOvertime())eligibility='無申報權限';
+       else {
+        const prefill=p79OriginalCoverEditPrefill(id,entry,{report,date},cloud,fresh,P79Overtime,true);
+        // The eligibility indicator must correspond to the exact punch pair
+        // that the authorized formal editor will use.
+        punch={...prefill.attendance,ambiguous:false};
+        planEligible=true;eligibility='符合申報條件';tone='good';
+       }
+      }else if(p79LeaveFilingComplete(resolved.state)){
+       eligibility='已正式申報';tone='good';
+      }else if(punch.ambiguous)eligibility='多筆班次，待核對';
+      else if(!Number.isFinite(punch.start)||!Number.isFinite(punch.end))eligibility='出勤不完整，待核對';
+      else eligibility='已讀取出勤，申報待核對';
+     }catch(error){
+      eligibility=String(error.message||error).split('；')[0].slice(0,80)||'打卡尚未確認';
+     }
+     if(!active()||leaveRequestToken()!==token)return;
+     p79RenderCoverDetailPunch(punchCell,punch,eligibility,tone);
      if(resolved.state==='independent'){
       const period=p79LeaveSavedOvertimePeriod(report);
       cell.textContent=p79FormalOvertimeSummary(report,period,'本人加班');
@@ -1714,7 +1807,8 @@ async function p79ReportSavedLeaveCover(id,selectedEmpId=''){
        if(reason){info.textContent+='｜'+reason;cell.append(info);continue;}
        const edit=document.createElement('button');edit.type='button';const actionLabel=isPlan?'正式申報':'修改加班';edit.textContent=actionLabel;edit.style.cssText='margin-top:4px;padding:4px 9px;font-size:13px'+(isPlan?';background:#2563eb;color:#fff;border-color:#2563eb':'');
        // This row already completed its authoritative scoped read.
-       edit.dataset.coverEdit='1';edit.dataset.coverEditAuto=!isPlan&&candidates.length===1?'1':'0';edit.disabled=editBusy;
+       edit.dataset.coverEdit='1';edit.dataset.coverEditAuto=!isPlan&&candidates.length===1?'1':'0';
+       edit.dataset.coverBlocked=isPlan&&!planEligible?'1':'0';edit.disabled=editBusy||edit.dataset.coverBlocked==='1';if(isPlan&&!planEligible)edit.title=eligibility;
        const feedback=document.createElement('div');feedback.setAttribute('role','status');feedback.setAttribute('aria-live','polite');
        feedback.style.cssText='margin-top:3px;font-size:13px;overflow-wrap:anywhere';
        edit.onclick=async()=>{
@@ -1772,14 +1866,14 @@ async function p79ReportSavedLeaveCover(id,selectedEmpId=''){
          editBusy=false;
          if(dialog.isConnected){
           edit.textContent=actionLabel;reloadButton.disabled=listBusy;continueButton.disabled=listBusy;
-          for(const button of body.querySelectorAll('[data-cover-edit]'))button.disabled=false;
+          for(const button of body.querySelectorAll('[data-cover-edit]'))button.disabled=button.dataset.coverBlocked==='1';
          }
          drainReads();
          if(active()&&(refreshAfterSave||refreshPlannedAfterSave)&&!listBusy)void refresh();
         }
        };
        if(!isPlan)cell.append(info);
-       cell.append(edit,feedback);
+       actionCell.append(edit);cell.append(feedback);
       }
       if(isPlan)planned++;else unverified++;continue;
      }
@@ -1813,6 +1907,7 @@ async function p79ReportSavedLeaveCover(id,selectedEmpId=''){
     }catch(error){
      if(!active())return;
      cell.textContent='無法核對：'+String(error.message||error);
+     p79RenderCoverDetailPunch(punchCell,null,'正式打卡尚未確認','warn');
      remember(entry,'unverified');unverified++;
      if(/登入驗證|重新登入|token.*(?:expired|invalid)|登入.*(?:過期|逾時)/i.test(String(error.message||error)))authFailed=true;
     }finally{checked++;progress();}
