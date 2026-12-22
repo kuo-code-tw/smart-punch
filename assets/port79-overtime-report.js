@@ -1382,6 +1382,25 @@
    #p79OvertimeDialog .p79-report-grid{grid-template-columns:minmax(0,1fr);gap:9px!important}
    #p79OvertimeDialog .p79-report-grid label>input,#p79OvertimeDialog .p79-report-grid label>select{min-height:40px!important;height:40px!important}
   }
+  /* Compact leave-linked formal review is the same authenticated form; only presentation changes. */
+  #p79OvertimeDialog[data-compact-leave-review="1"][open]{width:min(460px,calc(100vw - 24px))!important;max-width:calc(100vw - 24px)!important;padding:16px!important;gap:8px!important;max-height:calc(100dvh - 24px)!important}
+  #p79OvertimeDialog[data-compact-leave-review="1"] .p79-report-grid{grid-template-columns:repeat(2,minmax(0,1fr))!important;gap:8px!important;margin:0!important}
+  #p79OvertimeDialog[data-compact-leave-review="1"] .p79-report-grid label:has(#p79OtDate),
+  #p79OvertimeDialog[data-compact-leave-review="1"] .p79-report-grid label:has(#p79OtEmp),
+  #p79OvertimeDialog[data-compact-leave-review="1"] .p79-report-grid label:has(#p79OtRole),
+  #p79OvertimeDialog[data-compact-leave-review="1"] .p79-report-grid label:has(#p79OtNote),
+  #p79OvertimeDialog[data-compact-leave-review="1"] #p79OtForWrap,
+  #p79OvertimeDialog[data-compact-leave-review="1"] #p79OtLeaveDatesWrap,
+  #p79OvertimeDialog[data-compact-leave-review="1"] #p79OtRoleTypeHint,
+  #p79OvertimeDialog[data-compact-leave-review="1"] #p79OtRosterHint,
+  #p79OvertimeDialog[data-compact-leave-review="1"] #p79OtManageOptions,
+  #p79OvertimeDialog[data-compact-leave-review="1"] #p79OtReloadOptions,
+  #p79OvertimeDialog[data-compact-leave-review="1"] [data-p79-review-generic]{display:none!important}
+  #p79OvertimeDialog[data-compact-leave-review="1"] .p79-compact-review-summary{border:1px solid #dbe4ee;border-radius:8px;background:var(--card,#fff);padding:9px 11px;display:grid;gap:4px;font-size:13px;line-height:1.5}
+  #p79OvertimeDialog[data-compact-leave-review="1"] .p79-compact-review-summary strong{font-size:15px}
+  #p79OvertimeDialog[data-compact-leave-review="1"] .p79-compact-review-punch{color:#166534;background:#dcfce7;border-radius:5px;padding:4px 7px;font-weight:700;font-variant-numeric:tabular-nums}
+  #p79OvertimeDialog[data-compact-leave-review="1"] .p79-ot-dialog-header h2{font-size:18px}
+  @media(max-width:400px){#p79OvertimeDialog[data-compact-leave-review="1"] .p79-report-grid{grid-template-columns:minmax(0,1fr)!important}}
   </style><div class="p79-ot-dialog-header"><h2>`+esc(title)+'</h2><button type="button" id="p79OtClose">✕ 關閉</button></div>'+content;
   // A manual preplan launched from the planned-review dialog must remain in
   // that dialog and must never navigate to the homepage or touch login state.
@@ -2082,8 +2101,10 @@
  }
  async function openReport(prefill={}){
   const editingOriginal=Boolean(prefill.lockOriginal&&prefill.savedReport&&prefill.reportId);
-  const title=prefill.editPlannedOnly===true?'修改加班預排':editingOriginal?'修改加班申報':prefill.manualPlan===true?'新增預排（未正式申報）':'申報加班';
+  const compactLeaveReview=!!(prefill.compactLeaveReview===true&&editingOriginal&&prefill.plannedReview===true&&prefill.leaveHandoffId&&prefill.editPlannedOnly!==true);
+  const title=compactLeaveReview?'確認正式申報':prefill.editPlannedOnly===true?'修改加班預排':editingOriginal?'修改加班申報':prefill.manualPlan===true?'新增預排（未正式申報）':'申報加班';
   const loading=dialog(title,'<p id="p79OtStatus">正在核對權限及加班選項…</p>');
+  if(compactLeaveReview)loading.dataset.compactLeaveReview='1';
   loading.onclose=()=>loading.remove();
   try{
    if((!global.p79OvertimeContext?.canReport?.()||!global.p79OvertimeContext?.employees?.().length)&&global.p79OvertimeContext?.refreshAccess)await global.p79OvertimeContext.refreshAccess();
@@ -2133,7 +2154,7 @@
       preferredType:ruleType(matched),requirePeriodSelection:false};
    }
    const people=global.p79OvertimeContext.employees();
-   el.insertAdjacentHTML('beforeend','<div class="p79-report-grid"><label>加班類型<select id="p79OtKind" style="'+inputStyle+'"></select></label><label>加班日期<input id="p79OtDate" type="date" style="'+inputStyle+'"></label><label id="p79OtLeaveDatesWrap" style="display:none">請假日期（依核准紀錄）<select id="p79OtLeaveDates" style="'+inputStyle+'"></select></label><label id="p79OtForWrap">請假人員<select id="p79OtForEmp" style="'+inputStyle+'"></select></label><label>職稱<select id="p79OtRole" style="'+inputStyle+'"></select></label><label>代班／加班人員<select id="p79OtEmp" style="'+inputStyle+'"></select></label><label>出勤時段<select id="p79OtCode" style="'+inputStyle+'"></select></label><label>備註<input id="p79OtNote" maxlength="200" style="'+inputStyle+'"></label></div><div id="p79OtPreview" style="padding:8px;border-radius:8px"></div><p style="font-size:12px;color:#64748b;margin:4px 0">每位人員分別儲存一筆；儲存後可切換下一位人員繼續申報。</p><button id="p79OtStage" type="button" style="background:#0369a1;color:white;padding:9px 16px;border-radius:8px">儲存加班申報</button>');
+   el.insertAdjacentHTML('beforeend','<div class="p79-report-grid"><label>加班類型<select id="p79OtKind" style="'+inputStyle+'"></select></label><label>加班日期<input id="p79OtDate" type="date" style="'+inputStyle+'"></label><label id="p79OtLeaveDatesWrap" style="display:none">請假日期（依核准紀錄）<select id="p79OtLeaveDates" style="'+inputStyle+'"></select></label><label id="p79OtForWrap">請假人員<select id="p79OtForEmp" style="'+inputStyle+'"></select></label><label>職稱<select id="p79OtRole" style="'+inputStyle+'"></select></label><label>代班／加班人員<select id="p79OtEmp" style="'+inputStyle+'"></select></label><label>出勤時段<select id="p79OtCode" style="'+inputStyle+'"></select></label><label>備註<input id="p79OtNote" maxlength="200" style="'+inputStyle+'"></label></div><div id="p79OtPreview" style="padding:8px;border-radius:8px"></div><p data-p79-review-generic style="font-size:12px;color:#64748b;margin:4px 0">每位人員分別儲存一筆；儲存後可切換下一位人員繼續申報。</p><button id="p79OtStage" type="button" style="background:#0369a1;color:white;padding:9px 16px;border-radius:8px">儲存加班申報</button>');
    el.querySelector('#p79OtDate').value=new Intl.DateTimeFormat('sv-SE',{timeZone:'Asia/Taipei'}).format(new Date());
     // Explicit hand-picked monthly plans require the operator to enter a date.
     // Never silently use today for an employee whose future day is undecided.
@@ -2407,7 +2428,7 @@
      const approvedDate=String(prefill.coverDate||prefill.overtimeDate||date);
      const found=approvedLeaveDateChoices(leaveRecords,prefill.forEmpId||'').includes(approvedDate);
      if(source)source.textContent=(found?
-      (editingOriginal?'原請假及代班已帶入；修改原申報須重新核對實際出勤。':'原請假及代班已核對，尚未申報。'):
+      (compactLeaveReview?'':editingOriginal?'原請假及代班已帶入；修改原申報須重新核對實際出勤。':'原請假及代班已核對，尚未申報。'):
       '原代班已帶入，請假名單尚待核對。');
      leaveVerified=found;leaveVerifiedDate=found?date:'';
      return;
@@ -2754,7 +2775,17 @@
     const actual=actualPunchExtensionRule(Number(prefill.attendance.start),Number(prefill.attendance.end),String(dateInput.value),rows);
     if(actual){const index=rows.indexOf(actual);kind.value=ruleType(actual);refresh();select.value=String(index);preview();}
    }
-   if(editingOriginal&&prefill.plannedReview===true){
+   if(compactLeaveReview){
+    const name=people.find(e=>String(e.empId)===String(prefill.empId))?.name||prefill.empId;
+    const date=String(prefill.date||''),credit=String(prefill.overtimeDate||prefill.coverDate||date);
+    const fmt=ms=>Number.isFinite(ms)?new Intl.DateTimeFormat('zh-TW',{timeZone:'Asia/Taipei',month:'2-digit',day:'2-digit',hour:'2-digit',minute:'2-digit',hourCycle:'h23'}).format(new Date(ms)):'未確認';
+    const summary=document.createElement('div');summary.className='p79-compact-review-summary';
+    const person=document.createElement('strong');person.textContent=name+'（'+String(prefill.empId)+'）';
+    const dates=document.createElement('div');dates.textContent='出勤日 '+date+(credit!==date?'｜加班歸屬日 '+credit:'');
+    const punch=document.createElement('div');punch.className='p79-compact-review-punch';punch.textContent='上班 '+fmt(prefill.attendance?.start)+'　下班 '+fmt(prefill.attendance?.end);
+    summary.append(person,dates,punch);el.querySelector('.p79-report-grid').before(summary);
+   }
+   if(editingOriginal&&prefill.plannedReview===true&&!compactLeaveReview){
     const time=ms=>Number.isFinite(ms)?new Intl.DateTimeFormat('zh-TW',{timeZone:'Asia/Taipei',month:'2-digit',day:'2-digit',hour:'2-digit',minute:'2-digit',hour12:false}).format(new Date(ms)):'不完整';
     const start=prefill.attendance?.start,end=prefill.attendance?.end;
     el.querySelector('#p79OtPreview').insertAdjacentHTML('afterend',
@@ -2765,7 +2796,7 @@
    }
    if(editingOriginal){
     const evidence=prefill.originalReportEvidence;
-    if(evidence){
+    if(evidence&&!compactLeaveReview){
      const time=ms=>Number.isFinite(ms)?new Intl.DateTimeFormat('zh-TW',{timeZone:'Asia/Taipei',month:'2-digit',day:'2-digit',hour:'2-digit',minute:'2-digit',hour12:false}).format(new Date(ms)):'未確認';
      const originalText=['原申報 '+String(evidence.code||prefill.originalReportCode||''),evidence.declaredHours!=null?'申報 '+evidence.declaredHours+' 小時':'',evidence.convertedHours!=null&&evidence.convertedHours!==''?'換算 '+evidence.convertedHours+' 小時':'','實際打卡 '+time(prefill.attendance?.start)+' ～ '+time(prefill.attendance?.end)].filter(Boolean).join('｜');
      el.querySelector('#p79OtPreview').insertAdjacentHTML('afterend','<p style="font-size:13px;color:#334155">'+esc(originalText)+'</p>');
@@ -2774,7 +2805,7 @@
     dateInput.readOnly=true;
     empSelect.disabled=true;
     roleSelect.disabled=true;
-    el.querySelector('#p79OtStatus').textContent=prefill.editPlannedOnly===true?'修改原預排；儲存後仍未正式申報，不需要完整打卡。':prefill.plannedReview===true?'原預排已有打卡，請確認實際工作、休息時間及原申報時段；送出後沿用原申報 ID，不建立第二筆。':'修改原正式申報：保留員工與日期，請選擇正確時段或修改備註後儲存。';
+    el.querySelector('#p79OtStatus').textContent=compactLeaveReview?'確認後沿用原申報編號正式儲存。':prefill.editPlannedOnly===true?'修改原預排；儲存後仍未正式申報，不需要完整打卡。':prefill.plannedReview===true?'原預排已有打卡，請確認實際工作、休息時間及原申報時段；送出後沿用原申報 ID，不建立第二筆。':'修改原正式申報：保留員工與日期，請選擇正確時段或修改備註後儲存。';
    }
    el.insertAdjacentHTML('beforeend',' <button id="p79OtManageOptions" type="button" style="margin-left:10px;padding:10px;border:1px solid #0369a1;border-radius:8px">＋新增／管理加班類型與時段</button>');el.querySelector('#p79OtManageOptions').onclick=openRules;el.querySelector('#p79OtManageOptions').style.display=global.p79OvertimeContext?.canEditRules?.()?'inline-block':'none';
    function applyReportRows(nextRows){
