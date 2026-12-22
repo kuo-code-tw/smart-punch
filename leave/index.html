@@ -1254,7 +1254,7 @@ function p79RememberLeaveOvertime(leaveId,coverage,states,source){
  const covered=coverage.units.filter(entry=>states[p79LeaveUnitKey(entry)]==='reported').length;
  const independent=coverage.units.filter(entry=>states[p79LeaveUnitKey(entry)]==='independent').length;
  const reported=covered+independent;
- const complete=coverage.complete&&(coverage.units.length>0||coverage.restDates?.length>0)&&reported===coverage.units.length;
+ const complete=coverage.complete&&coverage.units.length>0&&reported===coverage.units.length;
  const workers=Object.fromEntries([...new Set(coverage.units.map(entry=>String(entry.empId||'').trim().toUpperCase()))]
   .map(empId=>[empId,p79LeaveWorkerState(coverage,states,empId)]));
  const verified={signature:coverage.signature,complete,source,at:Date.now(),states:{...states},workers,reported,covered,independent,total:coverage.units.length};
