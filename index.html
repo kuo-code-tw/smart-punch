@@ -2160,6 +2160,7 @@ document.addEventListener('visibilitychange',()=>{if(!document.hidden)refreshHom
  * for backups to survive closing the original browser tab. */
 function p79NavigateWhileBackingUp(href){
  const url=new URL(href,location.href).href;
+ if(window.P79SystemNavigation?.open(url))return;
  if(window.P79BrowserStartup?.busy?.()&&!window.Port79AllBackup?.isBusy?.()){
   // Preserve the homepage download without blocking the requested system.
   const other=window.open(url,'_blank');if(other){try{other.opener=null;}catch(ignore){}return;}
