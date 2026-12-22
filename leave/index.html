@@ -458,25 +458,32 @@ const p79LeaveReads=new Map();
 function p79LeaveIsTransientReadFailure(error){
  const raw=String(error?.error||error?.message||error||'');
  if(p79LeaveAuthError(raw))return false;
- return error?.retryable===true||/ReadError|雲端回應逾時|timeout|timed out|Failed to fetch|NetworkError|network request failed|Load failed|signal is aborted|abort without reason|HTTP 5\d\d|網路連線失敗|目前正在處理其他資料/i.test(raw);
+ return error?.retryable===true||/ReadError|雲端回應逾時|timeout|timed out|Failed to fetch|NetworkError|network request failed|Load failed|signal is aborted|abort without reason|HTTP 5\d\d|網路連線失敗|目前正在處理其他資料|雲端.*(?:正在更新|忙碌)|稍後自動重試|排班正在編輯/i.test(raw);
 }
-async function p79ReadOfficialLeaveWithRetry(token,{fresh=false,deadlineMs=50000,onRetry=null}={}){
+async function p79ReadOfficialLeaveWithRetry(token,{fresh=false,deadlineMs=50000,onRetry=null,isCurrent=null}={}){
  const deadline=Date.now()+Math.max(2500,deadlineMs);
  let previous=null;
+ const checkCurrent=()=>{if(typeof isCurrent==='function'&&!isCurrent())throw Error('登入已變更或明細已關閉');};
  for(let attempt=0;attempt<3;attempt++){
+  checkCurrent();
+  let retryAfter=0;
   const remaining=deadline-Date.now();
   if(remaining<2500)break;
   try{
    const d=await jsonFetch(GAS_URL+'?action=getLeaveData&token='+encodeURIComponent(token)+'&t='+Date.now(),
     {cache:'no-store',redirect:'follow'},Math.min(fresh?18000:14000,remaining-1000));
+   checkCurrent();
    if(d?.ok===true||!p79LeaveIsTransientReadFailure(d))return d;
    previous=Error(String(d.error||'ReadError'));
+   retryAfter=Number(d?.retryAfterMs)||0;
   }catch(error){
    if(!p79LeaveIsTransientReadFailure(error))throw error;
    previous=error;
+   retryAfter=Number(error?.retryAfterMs)||0;
   }
+  checkCurrent();
   if(attempt===2)break;
-  const delay=650*(attempt+1);
+  const delay=Math.min(6000,Math.max(650*(attempt+1),retryAfter));
   if(Date.now()+delay+2500>=deadline)break;
   if(typeof onRetry==='function')onRetry(attempt+1);
   await new Promise(resolve=>setTimeout(resolve,delay));
@@ -1643,9 +1650,11 @@ async function p79ReportSavedLeaveCover(id,selectedEmpId=''){
   try{
    const token=leaveRequestToken();
    if(!token)throw Error('找不到有效登入憑證，請返回首頁重新登入');
-   const fresh=await jsonFetch(GAS_URL+'?action=getLeaveData&token='+encodeURIComponent(token)+'&t='+Date.now(),{cache:'no-store',redirect:'follow'},22000);
-   if(!dialog.isConnected)return;
-   if(!fresh?.ok)throw Error(fresh?.error||'雲端請假資料讀取失敗');
+   const fresh=await p79ReadOfficialLeaveWithRetry(token,{fresh:true,deadlineMs:60000,
+    isCurrent:()=>active()&&leaveRequestToken()===token&&leaveAccess==='manage',
+    onRetry:n=>{if(active())status.textContent='雲端更新中，自動重試 '+n+'/2…';}});
+   if(!active()||leaveRequestToken()!==token||leaveAccess!=='manage')return;
+   if(fresh?.ok!==true||!Array.isArray(fresh.leaveRecords)||!Array.isArray(fresh.leaveCoverAssignments))throw Error(fresh?.error||'雲端請假與代班資料未完整讀回');
    const leave=(fresh.leaveRecords||[]).find(l=>String(l.id)===String(id));
    const covers=(fresh.leaveCoverAssignments||[]).filter(c=>String(c.leaveId)===String(id));
    if(!leave||leave.status!=='已核准')throw Error('這筆請假目前沒有有效的已儲存代班安排');
@@ -1825,16 +1834,9 @@ async function p79ReportSavedLeaveCover(id,selectedEmpId=''){
            '&empId='+encodeURIComponent(entry.empId)+'&date='+encodeURIComponent(candidate.date)+
            '&coverDate='+encodeURIComponent(entry.coverDate||entry.date)+'&leaveHandoffId='+encodeURIComponent(id)+'&t='+Date.now(),
            {cache:'no-store',redirect:'follow'},45000);
-         let current;
-         for(let attempt=0;attempt<2;attempt++){
-          if(!active()||leaveRequestToken()!==token)return;
-          try{
-           current=await jsonFetch(GAS_URL+'?action=getLeaveData&token='+encodeURIComponent(token)+'&t='+Date.now(),
-            {cache:'no-store',redirect:'follow'},22000);
-           if(current?.ok===true&&Array.isArray(current.leaveRecords))break;
-          }catch(error){if(attempt===1)throw Error('正式請假資料讀取失敗：'+String(error.message||error));}
-          if(attempt===0)await new Promise(resolve=>setTimeout(resolve,350));
-         }
+         const current=await p79ReadOfficialLeaveWithRetry(token,{fresh:true,deadlineMs:60000,
+          isCurrent:()=>active()&&leaveRequestToken()===token&&leaveAccess==='manage',
+          onRetry:n=>{if(active())feedback.textContent='雲端更新中，自動重試 '+n+'/2…';}});
          if(!active())return;
          if(leaveRequestToken()!==token)throw Error('登入已變更，請重新登入');
          if(!p79CanReportOvertime()||leaveAccess!=='manage')throw Error('目前沒有修改加班的權限');
@@ -1946,7 +1948,7 @@ async function p79ReportSavedLeaveCover(id,selectedEmpId=''){
    }
   }catch(error){
    if(dialog.isConnected){
-    status.textContent='加班明細讀取失敗：'+String(error.message||error)+'；請重新整理。';
+    status.textContent=/暫時未完成/.test(String(error.message||error))?'雲端暫忙，已自動重試，請稍後重新整理。':'加班明細讀取失敗：'+String(error.message||error);
     if(!selectedEmpId){
      const displayed=leaveRecords.find(l=>String(l.id)===String(id));
      const prior=p79LeaveOvertimeVerified.get(String(id));
