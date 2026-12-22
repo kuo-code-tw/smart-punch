@@ -81,11 +81,17 @@ async function simulate(adminRole){
  await new Promise(resolve=>setTimeout(resolve,10));
  assert.equal(field('loginGate').hidden,adminRole==='superadmin');
  if(adminRole!=='superadmin'){
+  field('systemNewTab').checked=false;field('systemNewTab').listeners.change.call(field('systemNewTab'));
+  assert.equal(local.get('port79_system_new_tab_v1'),undefined,'Unauthorised setting changes must be ignored');
   await field('save').listeners.click();
   assert.equal(writes,0,'Unauthorized role must not trigger saveConfig');
   return;
  }
  assert.equal(field('idleMinutes').value,'30','Read existing shared idle policy instead of replacing it');
+ assert.equal(field('systemNewTab').checked,true,'New tabs are enabled by default');
+ field('systemNewTab').checked=false;field('systemNewTab').listeners.change.call(field('systemNewTab'));
+ assert.equal(local.get('port79_system_new_tab_v1'),'0','Unchecked preference is immediately saved in this browser');
+ assert.equal(writes,0,'Local navigation must not change cloud configuration');
  field('idleMinutes').value='20';
  field('noticeEnabled').checked=true;field('noticeText').value='測試公告';
  field('desktopDownloadEnabled').checked=true;
@@ -113,6 +119,7 @@ async function simulate(adminRole){
  // Restore must not silently change local appearance if cloud write fails.
  failNextWrite=true;
  await field('restore').listeners.click();
+ assert.equal(local.get('port79_system_new_tab_v1'),'0','Failed restore preserves the chosen navigation preference');
  assert.equal(local.get('port79_theme'),'dark','Failed cloud restore must preserve local theme');
  assert.equal(local.get('port79_year_mode'),'roc','Failed cloud restore must preserve local calendar mode');
  assert.equal(field('noticeEnabled').checked,true,'Failed cloud restore must preserve draft');
@@ -126,6 +133,8 @@ async function simulate(adminRole){
  assert.equal(persisted.p79SystemSettingsV1.notice.text,'');
  assert.equal(persisted.p79SystemSettingsV1.windowsDownload.enabled,false,'Restore closes download by default');
  assert.equal(persisted.p79_hr_idle_logout_minutes_v1,5);
+ assert.equal(local.get('port79_system_new_tab_v1'),'1','Successful restore enables new tabs');
+ assert.equal(field('systemNewTab').checked,true);
  assert.equal(local.get('port79_theme'),'light');
  assert.equal(local.get('port79_year_mode'),'gregorian');
  assert.match(field('status').textContent,/讀回確認/);
