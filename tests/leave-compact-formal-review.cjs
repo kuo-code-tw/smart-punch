@@ -14,7 +14,7 @@ assert.equal(enabled(personal,true),true);
 assert.equal(enabled({...personal,independentOvertime:false},true),false);
 assert.equal(enabled({...personal,leaveIndependentPlanReview:false},true),false);
 assert.match(leave,/P79Overtime\.openReport\(\{\.\.\.prefill,compactLeaveReview:isPlan\|\|personalPlan\}\)/);
-assert.match(leave,/compactLeaveReview=20261222-v2/);
+assert.match(leave,/compactLeaveReview=20261222-v3/);
 assert.match(js,/width:min\(460px,calc\(100vw - 24px\)\)/);
 assert.match(js,/p79-compact-review-punch/);
 assert.match(js,/summary\.append\(person,dates,punch\)/);
@@ -23,4 +23,25 @@ assert.match(js,/const manualCoverage=verifyPlannedReviewSelection\(chosen\)===t
 assert.match(js,/await prepareSaveValidation\(validationRequest,true/);
 assert.match(js,/verifySavedReport\(draft,result\)/);
 assert.match(js,/prefill\.onConfirmedSave\(\{draft,result\}\)/);
-console.log('PASS compact leave review scope, evidence, unchanged formal validation and original save callback');
+assert.match(leave,/await Promise\.allSettled\(\[\.\.\.inFlightReads\]\)/);
+assert.match(leave,/await new Promise\(resolve=>editor\.addEventListener\('close',resolve,\{once:true\}\)\)/);
+assert.match(leave,/if\(p79LeaveReceiptInFlight\)await p79LeaveReceiptInFlight/);
+assert.match(leave,/prepared\?\.ok===true&&prepared\.revision/);
+assert.match(js,/if\(leaveReviewClose\)leaveReviewClose\.disabled=true/);
+async function checkExclusiveReadLane(){
+ const start=leave.indexOf('const readQueue=[],inFlightReads=new Set();');
+ const end=leave.indexOf(' const refresh=async()=>',start);
+ assert(start>=0&&end>start);
+ const source=leave.slice(start,end);
+ const simulate=new Function('assert','return (async()=>{let editBusy=false,activeReads=0;const active=()=>true;'+source+`
+ let release,started=0;const gate=new Promise(resolve=>release=resolve);
+ const first=readLane(async()=>{started++;await gate;return 'first';});
+ await Promise.resolve();assert.equal(started,1);
+ editBusy=true;const second=readLane(()=>{started++;return 'second';});
+ const drained=Promise.allSettled([...inFlightReads]);release();await drained;await first;
+ assert.equal(started,1,'no detail reads while editing');assert.equal(activeReads,0);
+ editBusy=false;drainReads();assert.equal(await second,'second');assert.equal(started,2);
+ })()`);
+ await simulate(assert);
+}
+checkExclusiveReadLane().then(()=>console.log('PASS compact review, receipt wait and exclusive read lane, unchanged formal validation')).catch(error=>{console.error(error);process.exitCode=1});
