@@ -1,0 +1,24 @@
+const assert=require('node:assert/strict'),fs=require('node:fs');
+const source=fs.readFileSync('assets/port79-leave-exact-reference.js','utf8');
+const state=source.slice(source.indexOf(' let currentPage=1;'),source.indexOf(' const alignment='));
+const update=source.slice(source.indexOf(' function updateTable(){'),source.indexOf(' let queued=false'));
+assert.match(state,/const pageSize=10/);
+assert.doesNotMatch(update,/fitPageSize|getBoundingClientRect|visualViewport/);
+const initial=Array.from({length:67},(_,i)=>({id:i+1,cells:[{},{}],hidden:false}));
+const body={rows:initial,querySelectorAll(){return this.rows;}};
+const pagination={items:[],replaceChildren(){this.items=[]},append(x){this.items.push(x)}};
+const text={textContent:''};
+const make=(tag,cls,label)=>({tag,cls,label,addEventListener(event,fn){this.click=fn;}});
+const app=new Function('body','pagination','text','make','active','table',state+update+'\nreturn {updateTable};')(body,pagination,text,make,()=>true,{getClientRects:()=>[{}]});
+const visible=()=>body.rows.filter(r=>r.cells.length>1&&!r.hidden).map(r=>r.id);
+const click=label=>{const b=pagination.items.find(x=>x.label===label);assert.ok(b&&!b.disabled);b.click();};
+app.updateTable();assert.deepEqual(visible(),Array.from({length:10},(_,i)=>i+1));assert.equal(text.textContent,'顯示 1–10 筆，共 67 筆');
+const traversed=[...visible()];
+for(let page=2;page<=7;page++){click('›');traversed.push(...visible());if(page===2)assert.equal(text.textContent,'顯示 11–20 筆，共 67 筆');}
+assert.deepEqual(traversed,initial.map(r=>r.id));assert.equal(text.textContent,'顯示 61–67 筆，共 67 筆');
+click('‹');assert.deepEqual(visible(),Array.from({length:10},(_,i)=>i+51));
+body.rows=initial.map(r=>({...r,hidden:false}));app.updateTable();assert.deepEqual(visible(),Array.from({length:10},(_,i)=>i+51));
+body.rows=initial.slice(0,3);app.updateTable();assert.deepEqual(visible(),[1,2,3]);assert.equal(text.textContent,'顯示 1–3 筆，共 3 筆');
+body.rows=[{cells:[{}],hidden:false}];app.updateTable();assert.equal(body.rows[0].hidden,false);assert.equal(text.textContent,'顯示 0–0 筆，共 0 筆');
+assert.match(source,/if\(reset\)currentPage=1/);
+console.log('PASS fixed 10-record pages: 67 rows traversed exactly once, refresh, filter, last page, empty message');
