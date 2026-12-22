@@ -2943,6 +2943,8 @@
     throw Error('實際打卡未完整涵蓋所選加班時段，請核對。');
    }
    let submissionBusy=false;
+   const leaveReviewClose=compactLeaveReview?el.querySelector('.p79-ot-dialog-header button'):null;
+   if(compactLeaveReview)el.addEventListener('cancel',event=>{if(submissionBusy)event.preventDefault();});
    // A temporarily blocked worker should not prevent filing for everyone else.
    // This only rearranges the pending handoff queue; NO overtime is saved,
    // approved, or marked completed by the skip action.
@@ -2971,6 +2973,7 @@
     if(prefill.readonlyWrongDate===true)return;
     if(submissionBusy)return;
     submissionBusy=true;let completed=false;
+    if(leaveReviewClose)leaveReviewClose.disabled=true;
     const stageButton=el.querySelector('#p79OtStage');stageButton.disabled=true;
     el.querySelector('#p79OtStatus').textContent='正在核對最新出勤、班表與加班設定…';
     try{
@@ -3216,7 +3219,7 @@
          if(!el.isConnected||selectionKey()!==selection)
           throw Error('申報視窗已關閉或內容已更動，停止自動重試；原申報內容已保留。');
          const waitMs=Math.min(6500,Math.max(1000,Number(error.retryAfterMs)||1200)*(attempt+1));
-         el.querySelector('#p79OtStatus').textContent='雲端正在處理其他資料（明確未寫入），自動重試 '+(attempt+1)+'/4…';
+         el.querySelector('#p79OtStatus').textContent='雲端忙碌，尚未寫入；自動重試 '+(attempt+1)+'/4…';
          await new Promise(resolve=>setTimeout(resolve,waitMs));
         }
        }
@@ -3260,7 +3263,7 @@
       }finally{button.disabled=completed}
      }else throw Error('申報儲存模組尚未載入；內容已保留，請重新整理後接續申報。');
     }catch(e){el.querySelector('#p79OtStatus').textContent='❌ '+overtimeDialogErrorText(e.message,prefill,selectedRow())}
-    finally{submissionBusy=false;if(!completed)stageButton.disabled=false;}
+    finally{submissionBusy=false;if(leaveReviewClose)leaveReviewClose.disabled=false;if(!completed)stageButton.disabled=false;}
    };
   }catch(e){
    if(el.isConnected&&el.open){
