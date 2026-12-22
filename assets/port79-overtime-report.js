@@ -2101,7 +2101,7 @@
  }
  async function openReport(prefill={}){
   const editingOriginal=Boolean(prefill.lockOriginal&&prefill.savedReport&&prefill.reportId);
-  const compactLeaveReview=!!(prefill.compactLeaveReview===true&&editingOriginal&&prefill.plannedReview===true&&prefill.leaveHandoffId&&prefill.editPlannedOnly!==true);
+  const compactLeaveReview=!!(prefill.compactLeaveReview===true&&editingOriginal&&prefill.plannedReview===true&&(prefill.leaveHandoffId||prefill.leaveIndependentPlanReview===true&&prefill.independentOvertime===true)&&prefill.editPlannedOnly!==true);
   const title=compactLeaveReview?'確認正式申報':prefill.editPlannedOnly===true?'修改加班預排':editingOriginal?'修改加班申報':prefill.manualPlan===true?'新增預排（未正式申報）':'申報加班';
   const loading=dialog(title,'<p id="p79OtStatus">正在核對權限及加班選項…</p>');
   if(compactLeaveReview)loading.dataset.compactLeaveReview='1';
@@ -2805,7 +2805,7 @@
     dateInput.readOnly=true;
     empSelect.disabled=true;
     roleSelect.disabled=true;
-    el.querySelector('#p79OtStatus').textContent=compactLeaveReview?'確認後沿用原申報編號正式儲存。':prefill.editPlannedOnly===true?'修改原預排；儲存後仍未正式申報，不需要完整打卡。':prefill.plannedReview===true?'原預排已有打卡，請確認實際工作、休息時間及原申報時段；送出後沿用原申報 ID，不建立第二筆。':'修改原正式申報：保留員工與日期，請選擇正確時段或修改備註後儲存。';
+    el.querySelector('#p79OtStatus').textContent=compactLeaveReview?(prefill.leaveIndependentPlanReview?'確認後正式申報本人加班，原代班仍待核對。':'確認後沿用原申報編號正式儲存。'):prefill.editPlannedOnly===true?'修改原預排；儲存後仍未正式申報，不需要完整打卡。':prefill.plannedReview===true?'原預排已有打卡，請確認實際工作、休息時間及原申報時段；送出後沿用原申報 ID，不建立第二筆。':'修改原正式申報：保留員工與日期，請選擇正確時段或修改備註後儲存。';
    }
    el.insertAdjacentHTML('beforeend',' <button id="p79OtManageOptions" type="button" style="margin-left:10px;padding:10px;border:1px solid #0369a1;border-radius:8px">＋新增／管理加班類型與時段</button>');el.querySelector('#p79OtManageOptions').onclick=openRules;el.querySelector('#p79OtManageOptions').style.display=global.p79OvertimeContext?.canEditRules?.()?'inline-block':'none';
    function applyReportRows(nextRows){
@@ -3034,7 +3034,7 @@
      // Existing independent planned-review edits can be durably staged
      // BEFORE network validation. Leave-linked, cross-date and manual monthly
      // plans keep their original synchronous validation/handoff workflow.
-     if(!isElectionRule(chosen)&&!manualCoverage&&global.P79OvertimeUploadQueue?.available?.()&&prefill.savedReport&&prefill.reportId&&prefill.plannedReview===true&&
+     if(!prefill.leaveIndependentPlanReview&&!isElectionRule(chosen)&&!manualCoverage&&global.P79OvertimeUploadQueue?.available?.()&&prefill.savedReport&&prefill.reportId&&prefill.plannedReview===true&&
         !prefill.leaveHandoffId&&!prefill.forEmpId&&(chosen[0]!=='延'||!forSelect.value)&&!prefill.monthlyRestPlanMonth&&prefill.manualPlan!==true&&
         String(prefill.empId)===String(empId)&&String(prefill.date)===date&&
         validationRequest.overtimeDate===date&&validationRequest.coverDate===date&&['休','例','國','延'].includes(chosen[0])){
@@ -3150,7 +3150,7 @@
      const formalNote=manualMonthlyFormal?global.P79MonthlyRest?.backfillContext?.(date.slice(0,7),planToday())?.note:'';
      if(manualMonthlyFormal&&!formalNote)throw Error('缺少正式補報歸屬月份，未送出');
      const enteredNote=el.querySelector('#p79OtNote').value;
-     const draft=Object.assign(validationRequest,{monthlyRestEightHour:prefill.monthlyRestEightHour===true||!!prefill.monthlyRestPlanMonth||manualMonthlyFormal,id:editingExisting?String(prefill.reportId):crypto.randomUUID(),manualPlan:prefill.manualPlan===true&&!manualMonthlyFormal,manualMonthlyFormal,editPlannedOnly:prefill.editPlannedOnly===true,manualReviewCoverage:manualCoverage,preventReplace:editingExisting,plannedReview:editingExisting&&prefill.plannedReview===true,expectedOriginalCode:editingOriginal?String(prefill.originalReportCode||''):'',expectedOriginalCategory:editingOriginal?String(prefill.originalReportCategory||''):'',expectedPunchStart:editingOriginal?Number(prefill.attendance?.start):null,expectedPunchEnd:editingOriginal?Number(prefill.attendance?.end):null,empId,date,rule:report(chosen),...pair,note:manualMonthlyFormal?[formalNote,enteredNote&&enteredNote!==prefill.note?enteredNote:''].filter(Boolean).join('／'):enteredNote||(independentFiling&&prefill.leaveHandoffId?'本人加班（非代班）':''),createdAt:Date.now(),gasUrl:auth().url,autoSave:true,leaveHandoffId:validationRequest.leaveHandoffId});
+     const draft=Object.assign(validationRequest,{monthlyRestEightHour:prefill.monthlyRestEightHour===true||!!prefill.monthlyRestPlanMonth||manualMonthlyFormal,id:editingExisting?String(prefill.reportId):crypto.randomUUID(),manualPlan:prefill.manualPlan===true&&!manualMonthlyFormal,manualMonthlyFormal,editPlannedOnly:prefill.editPlannedOnly===true,manualReviewCoverage:manualCoverage,preventReplace:editingExisting,plannedReview:editingExisting&&prefill.plannedReview===true,leaveIndependentPlanReview:prefill.leaveIndependentPlanReview===true,expectedOriginalCode:editingOriginal?String(prefill.originalReportCode||''):'',expectedOriginalCategory:editingOriginal?String(prefill.originalReportCategory||''):'',expectedPunchStart:editingOriginal?Number(prefill.attendance?.start):null,expectedPunchEnd:editingOriginal?Number(prefill.attendance?.end):null,empId,date,rule:report(chosen),...pair,note:manualMonthlyFormal?[formalNote,enteredNote&&enteredNote!==prefill.note?enteredNote:''].filter(Boolean).join('／'):enteredNote||(independentFiling&&prefill.leaveHandoffId?'本人加班（非代班）':''),createdAt:Date.now(),gasUrl:auth().url,autoSave:true,leaveHandoffId:validationRequest.leaveHandoffId});
      try{
       const pending=editingExisting?null:JSON.parse(sessionStorage.getItem(KEY)||'null');
       const matches=prior=>prior&&(!prior.gasUrl||prior.gasUrl===draft.gasUrl)&&
