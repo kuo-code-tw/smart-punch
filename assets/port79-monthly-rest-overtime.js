@@ -1339,7 +1339,7 @@ function rematchSelectedRestCandidates(requested,candidates,blocked=()=>false){
 }
 function personPeriodSuggestions(model,empId,asOf=today()){
  const key=id(empId),balanceRow=model?.balances?.find(b=>id(b.emp.empId)===key);
- if(!balanceRow)return {suggestions:[],reason:'缺少正式班表，無法建議日期'};
+ if(!balanceRow)return {suggestions:[],reason:'缺少正式班表，無法建議日期',summary:'缺少正式班表，無法建議日期'};
  const progress=reportProgress(model,empId);
  const remaining=Object.fromEntries(cats.map(c=>[c,progress[c].remaining]));
  const used=new Set((model.rows||[]).filter(r=>id(r.empId)===key&&r.saved).map(r=>r.date)),suggestions=[];
@@ -1366,7 +1366,13 @@ function personPeriodSuggestions(model,empId,asOf=today()){
  const notes=(model.reviewNotes?.[key]||[]).filter(n=>left.includes(n.category));
  const unique=[...new Map(notes.map(n=>[n.category+'|'+n.reason,n])).values()].sort((a,b)=>Number(b.date>=asOf)-Number(a.date>=asOf)||b.date.localeCompare(a.date));
  const reason=left.length?'仍缺 '+left.map(c=>c+remaining[c]+'天').join('／')+'；'+(unique.length?unique.slice(0,3).map(n=>n.date.slice(5)+' '+n.category+'：'+n.reason).join('；'):'未找到符合原假別及正式8小時條件的日期，請核對原班表與考勤'):'';
- return {suggestions:[...suggestions,...references],lastReported:balanceRow.lastReported||'',nextReportDate:balanceRow.nextReportDate||'',reason:[references.some(r=>!r.eligible)?'班表參考時段尚未取得申報資格，不能直接儲存為正式加班。':'',reason].filter(Boolean).join('；')};
+ const allSuggestions=[...suggestions,...references],notEligible=references.filter(r=>!r.eligible).length;
+ const summary=[
+  allSuggestions.length?'已有'+allSuggestions.length+'筆建議時段'+(notEligible?(notEligible===allSuggestions.length?'（暫不可申報）':'（其中'+notEligible+'筆暫不可申報）'):''):'',
+  left.length?'尚缺'+left.map(c=>({國:'國假',休:'休息日',例:'例假'}[c]||c)+remaining[c]+'天').join('／'):'',
+  left.length?'請核對班表及8小時出勤紀錄':''
+ ].filter(Boolean).join('，');
+ return {suggestions:allSuggestions,lastReported:balanceRow.lastReported||'',nextReportDate:balanceRow.nextReportDate||'',reason:[references.some(r=>!r.eligible)?'班表參考時段尚未取得申報資格，不能直接儲存為正式加班。':'',reason].filter(Boolean).join('；'),summary};
 }
 function rosterReviewRows(model,staff){
  const balances=new Map((model?.balances||[]).map(b=>[id(b.emp.empId),b]));
@@ -2002,7 +2008,7 @@ async function open(settings={}){
     const pendingQuotaHtml=pendingQuota.map(r=>{
       const emp=loadedPeople.find(e=>id(e.empId)===id(r.empId))||{};
       const hint=personPeriodSuggestions(model,r.empId);
-      return '<tr data-emp="'+esc(r.empId)+'" data-quota-pending="true"'+quotaAttr(r.empId)+'><td>—</td><td>待核</td><td>'+esc(job(emp))+'</td><td>'+esc(r.name)+'</td><td class="'+esc(r.category)+'">'+esc(r.category)+r.days+'天</td><td>尚未確認</td><td>'+esc(hint.reason||'尚無合格預排日期／完整考勤，保留缺額待核')+'</td></tr>';
+      return '<tr data-emp="'+esc(r.empId)+'" data-quota-pending="true"'+quotaAttr(r.empId)+'><td>—</td><td>待核</td><td>'+esc(job(emp))+'</td><td>'+esc(r.name)+'</td><td class="'+esc(r.category)+'">'+esc(r.category)+r.days+'天</td><td>尚未確認</td><td title="'+esc(hint.reason)+'">'+esc(hint.summary||hint.reason||'尚無合格預排日期／完整考勤，保留缺額待核')+'</td></tr>';
     }).join('');
     q('#mrPlanAll').checked=upcoming.length>0&&upcoming.every(r=>r.checked||r.saved);
     q('#mrPlanAll').indeterminate=selectedPlans.length>0&&!q('#mrPlanAll').checked;
@@ -2044,7 +2050,7 @@ async function open(settings={}){
        (x.unreported?'排休日有出勤未申報 '+x.unreported+' 天；':'')+
        (x.pending?'既有申報待核打卡 '+x.pending+' 天；':'')+
        (x.eligible?'正式可申報 '+x.eligible+' 筆；':'')+
-       (due>0?(hint.suggestions.length?'已有 '+hint.suggestions.length+' 筆時段建議；':'')+hint.reason:'無剩餘缺額，不需新增未休加班');
+       (due>0?(hint.summary||hint.reason):'無剩餘缺額，不需新增未休加班');
      const plans=(model.plannedRows||[]).filter(r=>id(r.empId)===id(x.emp.empId)&&!r.saved);
      const canManual=manualPlanSelectable(x,loadedMonth);
      // Opening the plan editor is not a write. Attendance still has to be
@@ -2052,7 +2058,7 @@ async function open(settings={}){
      const canPreplan=canManual&&snapshot?.provisional!==true&&(Number(x.remaining.休)>0||Number(x.remaining.國)>0);
      const pick=autoPlan?'<input type="checkbox" class="need-plan" data-emp="'+esc(x.emp.empId)+'" aria-label="勾選 '+esc(x.emp.name)+' 的自動預排" '+(plans.length&&plans.every(r=>r.checked)?'checked ':'')+(!plans.length||busy?'disabled':'')+'>':
       '<input type="checkbox" class="need-plan manual-person-pick" data-emp="'+esc(x.emp.empId)+'" aria-label="手動預排勾選 '+esc(x.emp.name)+'" '+(manualPeople.has(id(x.emp.empId))?'checked ':'')+(!canManual||busy?'disabled':'')+' title="'+(canManual?'勾選後指定日期與時段；不會自動申報':'班表不完整、沒有剩餘額度或無可預排的未來日期')+'">';
-     return '<tr data-review-type="'+reviewType+'" data-quota-progress="'+esc(JSON.stringify(quotaFor(x.emp.empId)))+'" data-period-suggestions="'+esc(JSON.stringify(hint.suggestions))+'" data-last-reported="'+esc(hint.lastReported||'')+'" data-next-report-date="'+esc(hint.nextReportDate||'')+'" data-can-preplan="'+String(canPreplan)+'"><td>'+pick+'</td><td>'+esc(x.emp.empId)+'</td><td>'+esc(x.role)+'</td><td>'+esc(x.emp.name)+'</td><td>'+esc(quota)+'</td><td>'+esc(status)+'</td></tr>';
+     return '<tr data-review-type="'+reviewType+'" data-quota-progress="'+esc(JSON.stringify(quotaFor(x.emp.empId)))+'" data-period-suggestions="'+esc(JSON.stringify(hint.suggestions))+'" data-last-reported="'+esc(hint.lastReported||'')+'" data-next-report-date="'+esc(hint.nextReportDate||'')+'" data-can-preplan="'+String(canPreplan)+'"><td>'+pick+'</td><td>'+esc(x.emp.empId)+'</td><td>'+esc(x.role)+'</td><td>'+esc(x.emp.name)+'</td><td>'+esc(quota)+'</td><td title="'+esc(hint.reason||status)+'">'+esc(status)+'</td></tr>';
     }).join('')||'<tr><td colspan="6">目前篩選內無未休額度或待核人員</td></tr>';
    const manualPicked=[...manualPeople.values()];
    q('#mrManualSummary').textContent='手動預排已勾選 '+manualPicked.length+' 人｜請逐人設定日期及時段後儲存';
