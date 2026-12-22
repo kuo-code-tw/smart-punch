@@ -1275,7 +1275,7 @@ function rosterPeriodReferences(snapshot,emp,b,month,rules,asOf=today()){
     const rule=ruleFor(date,roster,pair,category,rules);
     if(!rule||!fullDayRule(rule)||monthlyRestElectionPeriod(date,rule,roster))continue;
     if(g.P79Overtime.ruleAttendanceIssue?.(pair.start,pair.end,date,rule,roster))continue;
-    out.push({date,category,period:String(rule[1]),note:originalCategory?'已核對完整出勤；正式申報資格仍待核對':'已核對完整出勤；原排正常班，須核對假別後才能正式申報',referenceOnly:true,eligible:false,actualReference:true,rank:originalCategory?1:2});
+    out.push({date,category,period:String(rule[1]),note:originalCategory?'已核對完整出勤；正式申報資格仍待核對':'出勤已確認，原排正常班，待核假別後申報',referenceOnly:true,eligible:false,actualReference:true,rank:originalCategory?1:2});
    }
    continue;
   }
