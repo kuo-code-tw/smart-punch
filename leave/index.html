@@ -572,6 +572,7 @@ async function loadCloud(show=false,requireFresh=false,identityReady=null,entryR
   if(!d?.ok){const message=d?.error||'雲端讀取失敗';if(!adminSession&&p79LeaveAuthError(message)){p79EmployeeLeaveReauth();return false;}throw new Error(message);}
   cloudFinished=true;p79LeaveCloudDataReady=true;p79LeaveLastSync=Date.now();p79LeaveSyncState='ready';p79LeaveHasPreview=true;
   p79LeaveListAudit=null;
+  p79LeaveNoWorkResults.clear();
   // Retain recent verified results for the same authenticated session and coverage.
   if(p79LeaveVerifiedToken!==token)p79LeaveOvertimeVerified.clear();
   p79LeaveVerifiedToken=token;
@@ -859,6 +860,71 @@ function p79LeaveCancelledCoverTextV102(leaveId,active,cancellations,people,mont
 const p79LeaveOvertimeVerified=new Map();
 let p79LeaveVerifiedToken=null;
 let p79LeaveListAudit=null;
+const p79LeaveNoWorkResults=new Map();
+let p79LeaveNoWorkAudit=null;
+function p79LeaveNoWorkDisplay(leave,coverage){
+ const cached=p79LeaveNoWorkResults.get(String(leave.id));
+ const dates=cached&&cached.token===leaveRequestToken()&&cached.signature===coverage.signature&&Date.now()-cached.at<120000?cached.dates:[];
+ return window.P79LeaveNoWork?.displayCoverage(coverage,dates)||coverage;
+}
+async function p79AuditLeaveNoWork(records,token){
+ if(!window.P79LeaveNoWork||!window.P79ScheduleRestEvidence||!window.P79SchedulePunchRestore||!records.length||p79LeaveNoWorkAudit)return;
+ const today=new Intl.DateTimeFormat('sv-SE',{timeZone:'Asia/Taipei',year:'numeric',month:'2-digit',day:'2-digit'}).format(new Date());
+ const candidates=records.filter(x=>x.coverage.complete&&x.coverage.units.some(u=>u.date<today)&&
+   p79LeaveOvertimeVerified.get(String(x.leave.id))?.complete!==true);
+ if(!candidates.length)return;
+ const key=JSON.stringify(candidates.map(x=>[x.leave.id,x.coverage.signature]));
+ const generation=p79LeaveLoadGeneration,current=()=>token===leaveRequestToken()&&generation===p79LeaveLoadGeneration&&!!adminSession;
+ const task=(async()=>{
+  const people=employees.map(e=>({...e,id:String(e.empId||'').trim().toUpperCase()})).filter(e=>e.id);
+  const months=new Map(),pending=new Map(),read=(action,month)=>jsonFetch(GAS_URL+'?action='+action+'&month='+encodeURIComponent(month)+'&token='+encodeURIComponent(token)+'&gcToken='+encodeURIComponent(token)+'&t='+Date.now(),{cache:'no-store',redirect:'follow'},45000);
+  const getRoster=month=>{
+   if(!pending.has(month))pending.set(month,read('getScheduleDataSecure',month).then(cloud=>{
+    if(!current()||cloud?.ok!==true||!cloud.revision||!Array.isArray(cloud.schedules)||cloud.month&&cloud.month!==month)throw Error('正式班表未讀齊');
+    const row={schedules:cloud.schedules};months.set(month,row);return row;
+   }));
+   return pending.get(month);
+  };
+  const wanted=[...new Set(candidates.flatMap(x=>x.coverage.units.filter(u=>u.date<today).map(u=>u.date.slice(0,7))))].sort().reverse();
+  for(const month of wanted){
+   if(!current())return;
+   try{
+    const first=new Date(month+'-01T12:00:00Z'),adj=n=>new Date(Date.UTC(first.getUTCFullYear(),first.getUTCMonth()+n,1)).toISOString().slice(0,7);
+    await Promise.all([adj(-1),month,...(adj(1)<=today.slice(0,7)?[adj(1)]:[])].map(m=>getRoster(m).catch(()=>null)));
+    const own=months.get(month);if(!own)continue;
+    // Merge adjacent month roster cells solely for cross-midnight punch attribution.
+    const merged=new Map();
+    for(const m of [adj(-1),month,adj(1)])for(const row of months.get(m)?.schedules||[]){
+     const id=String(row.empId||'').trim().toUpperCase(),old=merged.get(id)||{};
+     merged.set(id,{...old,...row.schedule,__meta:{...(old.__meta||{}),...(row.schedule?.__meta||{})}});
+    }
+    const schedules=[...merged].map(([empId,schedule])=>({empId,schedule}));
+    const client=window.P79ScheduleRestEvidence.create({
+     token:()=>current()?token:'',employees:()=>people,schedules:()=>schedules,leaveDates:()=>[],
+     dateEligible:(person,date)=>{const start=normalizeLeaveFilterDate(person.employmentStartDate||person.hireDate||person.startDate);return (!start||date>=start)&&leaveEmployeeIsActive(person);},
+     timestamp:p79DirectAttendanceTimestamp,buildShifts:rows=>window.P79SchedulePunchRestore.buildAttendanceShifts(rows,people),
+     shiftForSession:row=>window.P79SchedulePunchRestore.displayShiftFromClockIn(row.clockIn,row.clockOut),
+     read:async(m)=>{
+      if(!current())throw Error('登入已變更');
+      const [official,raw]=await Promise.all([read('getAttendanceMainDirect',m),read('getAttendanceMonthRaw',m)]);
+      if(official?.ok!==true||raw?.ok!==true||!Array.isArray(official.records)||!Array.isArray(raw.records)||raw.month&&raw.month!==m)throw Error('正式考勤與原始打卡未讀齊');
+      return {...official,absenceReferenceRecords:raw.records};
+     }
+    });
+    own.evidence=await client.refresh(month);
+   }catch(error){console.warn('[PORT79] 代班無出勤核對未完成',error);}
+  }
+  if(!current())return;
+  for(const {leave,coverage} of candidates){
+   const latest=leaveRecords.find(x=>String(x.id)===String(leave.id));
+   if(!latest||p79LeaveCoverage(latest).signature!==coverage.signature)continue;
+   const dates=window.P79LeaveNoWork.verifiedDates(coverage,months,today,window.P79RestAttendance.verifiedNoWork);
+   p79LeaveNoWorkResults.set(String(leave.id),{token,signature:coverage.signature,at:Date.now(),dates});
+  }
+  if(current()&&currentMode==='admin')renderAdmin();
+ })().finally(()=>{if(p79LeaveNoWorkAudit?.task===task)p79LeaveNoWorkAudit=null;});
+ p79LeaveNoWorkAudit={task,key};return task;
+}
 function p79LeaveCoverage(leave,covers=window.p79LeaveCoverAssignments||[],cancellations=window.p79LeaveCoverCancellations||[]){
  const start=normalizeLeaveFilterDate(leave.startTime||leave.startDate);
  const end=normalizeLeaveFilterDate(leave.endTime||leave.endDate||leave.startTime||leave.startDate);
@@ -1338,7 +1404,8 @@ function p79AuditVisibleLeaveOvertime(visible){
    if(result.notModified)continue;
    for(const {leave,coverage} of batch)p79ApplyCloudLeaveReceipt(leave,coverage,result.rows.find(r=>String(r.leaveId)===String(leave.id)));
   }
- })().catch(error=>console.warn('[PORT79] 雲端核對未完成，保留同帳號最後正式結果',error)).finally(()=>{
+  if(current())await p79AuditLeaveNoWork(records,token);
+ })().catch(async error=>{console.warn('[PORT79] 雲端核對未完成，保留同帳號最後正式結果',error);if(current())await p79AuditLeaveNoWork(records,token);}).finally(()=>{
   if(p79LeaveReceiptInFlight===audit)p79LeaveReceiptInFlight=null;
   if(!p79SavedCoverReportBusy&&adminSession)p79LeaveReceiptTimer=setTimeout(()=>p79AuditVisibleLeaveOvertime(p79LeaveComparisonRows||[]),65000);
  });
@@ -1374,18 +1441,20 @@ function renderAdmin(){
    const cover=coverIndex.get(String(l.id));
    const coverage=p79LeaveCoverage(l);
    const cloudConfirmed=p79LeaveCloudDataReady===true||p79LeaveLastSync>0;
-   const restOnly=cloudConfirmed&&coverage.complete&&coverage.restDates.length===coverage.days&&coverage.days>0;
+   const displayCoverage=cloudConfirmed?p79LeaveNoWorkDisplay(l,coverage):coverage;
+   const restOnly=cloudConfirmed&&displayCoverage.complete&&displayCoverage.restDates.length===displayCoverage.days&&displayCoverage.days>0;
    const coverComplete=coverage.complete&&cloudConfirmed;
    const verified=p79LeaveOvertimeVerified.get(String(l.id));
    const activeVerified=verified?.signature===coverage.signature?verified:null;
-   const overtimeComplete=coverComplete&&(restOnly||activeVerified?.complete===true);
-   const workerIds=Array.isArray(cover?.workerIds)?cover.workerIds.filter(Boolean):[];
+   const overtimeComplete=coverComplete&&(restOnly||activeVerified?.complete===true||
+    displayCoverage.units.length>0&&displayCoverage.units.every(u=>p79LeaveFilingComplete(activeVerified?.states?.[p79LeaveUnitKey(u)])));
+   const workerIds=displayCoverage.restDates.length?[...new Set(displayCoverage.units.map(u=>u.empId))]:Array.isArray(cover?.workerIds)?cover.workerIds.filter(Boolean):[];
    const workerNames=workerIds.map(id=>{
      const e=peopleIndex.get(String(id).trim().toUpperCase());
      return e?.name||String(id);
    });
    const cancelledCoverText=p79LeaveCancelledCoverTextV102(l.id,window.p79LeaveCoverAssignments||[],window.p79LeaveCoverCancellations||[],peopleIndex,month,cloudConfirmed?coverage.restDates:[]);
-   const coverText=cancelledCoverText||(workerNames.length
+   const coverText=restOnly?'無須代班人員':cancelledCoverText||(workerNames.length
      ? (cover?.mode==='rest'?'排休代班：':'加班代班：')+workerNames.join('、')
      : l.source==='manual-admin-no-cover'?'無須代班人員':'尚未安排代班');
    const noCoverRequired=(restOnly||coverText==='無須代班人員')&&String(l.status)==='已核准';
@@ -1397,7 +1466,9 @@ function renderAdmin(){
     return leaveAccess==='manage'?'<button type="button" '+attrs+' onclick="p79ReportSavedLeaveCover(this.dataset.p79LeaveId,this.dataset.p79WorkerOvertime)">'+esc(workerNames[i])+'</button>':'<span '+attrs+'>'+esc(workerNames[i])+'</span>';
    }).join('');
    const restTextOnly=!!cancelledCoverText&&cloudConfirmed&&coverage.restDates.length>0&&!/待重新安排|請核對是否需補派/.test(cancelledCoverText);
-   const coverNames=workerNames.length&&(!cancelledCoverText||restTextOnly)?(cover?.mode==='rest'?'排休代班：':'加班代班：')+workerChips+(restTextOnly?' <span class="p79-workflow-complete" style="color:#166534;background:#dcfce7;border-radius:4px;padding:2px 5px">'+esc(cancelledCoverText)+'</span>':''):esc(coverText);
+   const restPreviewDates=displayCoverage.restDates.filter(d=>!coverage.restDates.includes(d));
+   const restPreview=restPreviewDates.length?' <span class="p79-workflow-complete" style="color:#166534;background:#dcfce7;border-radius:4px;padding:2px 5px">'+esc(restPreviewDates.map(d=>d.slice(5).replace('-','/')).join('、')+' 無須代班人員')+'</span>':'';
+   const coverNames=restOnly?'無須代班人員':workerNames.length&&(!cancelledCoverText||restTextOnly)?(cover?.mode==='rest'?'排休代班：':'加班代班：')+workerChips+(restTextOnly?' <span class="p79-workflow-complete" style="color:#166534;background:#dcfce7;border-radius:4px;padding:2px 5px">'+esc(cancelledCoverText)+'</span>':'')+restPreview:esc(coverText)+restPreview;
    const coverButton=String(l.status)==='已核准'&&leaveAccess==='manage'
      ? `<button type="button" class="p79-cover-again p79-leave-step-button ${coverDisplayComplete?'p79-workflow-complete':'p79-workflow-incomplete'}" data-p79-completion-button="cover" data-p79-no-cover="${noCoverRequired}" data-p79-leave-id="${esc(l.id)}" onclick="p79OpenLeaveCover('${esc(l.id)}')">安排代班</button><button type="button" class="p79-cover-again p79-leave-step-button ${overtimeComplete?'p79-workflow-complete':'p79-workflow-incomplete'}" data-p79-completion-button="overtime" data-p79-no-cover="${restOnly}" data-p79-leave-id="${esc(l.id)}" onclick="p79ReportSavedLeaveCover('${esc(l.id)}')">申報加班</button>`
      : '';
@@ -1980,9 +2051,10 @@ async function p79ReportSavedLeaveCover(id,selectedEmpId=''){
    details.textContent='假別：'+String(leave.leaveType||'未提供')+'｜請假日期：'+(leaveStart||'未提供')+(leaveEnd&&leaveEnd!==leaveStart?' ～ '+leaveEnd:'');
    leavePerson.replaceChildren(heading,details);leavePerson.hidden=false;
    const coverage=p79LeaveCoverage(leave,fresh.leaveCoverAssignments||[],fresh.leaveCoverCancellations||[]);
-   if(coverage.complete&&coverage.days>0&&coverage.restDates.length===coverage.days&&!covers.length){
+   const displayCoverage=p79LeaveNoWorkDisplay(leave,coverage);
+   if(displayCoverage.complete&&displayCoverage.days>0&&displayCoverage.restDates.length===displayCoverage.days){
     status.textContent='已核對完成｜未出勤休息，無須申報加班';
-    body.textContent=coverage.restDates.map(d=>d.slice(5).replace('-','/')+' 未出勤休息（無須代班）').join('；');
+    body.textContent=displayCoverage.restDates.map(d=>d.slice(5).replace('-','/')+' 未出勤休息（無須代班）').join('；');
     p79RememberLeaveOvertime(id,coverage,{},'cloud-authoritative');return;
    }
    if(!covers.length)throw Error('這筆請假目前沒有有效的已儲存代班安排');
@@ -2002,6 +2074,7 @@ async function p79ReportSavedLeaveCover(id,selectedEmpId=''){
     const mapped=await p79BuildLeaveCoverWorkdayEntries(String(id),String(leave.empId),assignments);
     for(const entry of mapped){
      if(selectedEmpId&&norm(entry.empId)!==norm(selectedEmpId))continue;
+     if(displayCoverage.restDates.includes(String(entry.coverDate||entry.date)))continue;
      const key=norm(entry.empId)+'|'+entry.date;
      if(seen.has(key))continue;seen.add(key);
      entries.push({...entry,mode:cover.mode||'',approvedLeave:{
@@ -3324,7 +3397,10 @@ async function saveAdminCreateLeave(){
 <script src="../assets/port79-special-overtime.js?v=20261023-date-editor&pair=20261126-v1&election=20261129-v140b"></script>
 <script src="../assets/port79-overtime-report.js?v=20261119-overtime-safe-queue-date-names-v2&punchTime=20261126-v1&deletedLeave=20261126-v1&ruleAudit=v164&manualDateRange=20261130-v2&manualPreplanShift=20261130-v1&manualFormalDate=20261130-v1&roundedCoverage=20261207-v1&shortExtension=20261214-v1&coverOverride=20261214-v1&coverWorkDate=20261214-v1&coverCredit=20261214-v1&crossDateReceipt=20261214-v1&legacyReceipt=20261214-v2&manualSelection=20261214-v1&manualRelation=20261214-v2&compactDialog=20261215-v1&actualPunchCover=20261215-v1&coverIntegrity=20261215-v1&formalActualEdit=20261217-v174&plainMessages=20261215-v1&dialogFont=20261215-v1&directEdit=20261216-v1&continueVerified=20261217-v1&compactLeaveReview=20261222-v3&rawRuleIdentity=20261223-v1"></script>
 <script src="../assets/port79-overtime-shift-match.js?v=20261124-planned-review-v3"></script>
-<script src="../assets/port79-rest-attendance.js?v=20261027-shift-priority&rev=20261027-workflow"></script>
+<script src="../assets/port79-rest-attendance.js?v=20261101-official-accounting-day-v1&noWork=20261106"></script>
+<script src="../assets/port79-schedule-punch-restore.js?v=20261223-leave-no-work"></script>
+<script src="../assets/port79-schedule-rest-evidence.js?v=20261206-responsive-sync-v2&memory=20261206-v1"></script>
+<script src="../assets/port79-leave-no-work.js?v=20261223-v1"></script>
 <script>
 function p79DirectAttendanceTimestamp(record){
  const raw=String(record?.timeStr||'').trim();
@@ -3830,6 +3906,7 @@ window.addEventListener('p79-overtime-report-saved',()=>{
  // Do not issue an extra background cloud read at the same instant:
  // it contends with the new filing's reads and may lock the GAS worker.
  p79LeaveHandoffContext=null;
+ p79LeaveNoWorkResults.clear();
  p79LeaveListAudit=null;
  if(currentMode==='admin')renderAdmin();
  p79UpdateLeaveHandoffBanner();
