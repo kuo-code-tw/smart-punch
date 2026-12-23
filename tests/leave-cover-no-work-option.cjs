@@ -22,5 +22,7 @@ vm.createContext(ctx);vm.runInContext(html.slice(start,end),ctx);
  result.rows[0].noCoverDates=[date,next];result.rows[0].signature='stale';await assert.rejects(ctx.p79ConfirmNoCoverFromAssignment('L','token'),/尚未確認全日無出勤/);
  ctx.leaveAccess='view';await assert.rejects(ctx.p79ConfirmNoCoverFromAssignment('L','token'),/沒有變更代班權限/);
  assert(html.indexOf("if($('p79LeaveCoverMode').value==='no-cover')")<html.indexOf("if(!first)return alert('請選擇代班人員')"));
+ const directSave=html.slice(html.indexOf("if($('p79LeaveCoverMode').value==='no-cover')"),html.indexOf('let daily;try{daily=window.P79ApprovedCoverAuto?.collect()'));
+ assert(!/\bconfirm\s*\(/.test(directSave),'no redundant browser confirmation');assert.match(directSave,/await p79ConfirmNoCoverFromAssignment/);
  console.log('PASS: no-cover dropdown, hide worker fields, authoritative all-day receipt, stale/partial/permission guards');
 })().catch(e=>{console.error(e);process.exitCode=1});

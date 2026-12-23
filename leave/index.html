@@ -2551,7 +2551,6 @@ async function p79SaveLeaveCover(){
  if(btn.disabled||leaveAccess!=='manage')return;
  if($('p79LeaveCoverMode').value==='no-cover'){
   const id=$('p79LeaveCoverId').value,token=leaveRequestToken();
-  if(!confirm('確認這筆請假無須代班人員？雲端將核對出勤並保留原報單。'))return;
   btn.disabled=true;btn.textContent='雲端核對中…';
   try{
    await p79ConfirmNoCoverFromAssignment(id,token);
