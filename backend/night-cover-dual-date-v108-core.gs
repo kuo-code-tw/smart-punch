@@ -28,6 +28,30 @@ function p79DirectRuleEnvelope_(date,row){
  throw Error('延長加班須選班前或班後');
 }
 
+// V180: identify the selected active rule by its full filing semantics, not a display alias.
+function p79SelectDirectRuleV180_(rules,data){
+ const labels={休:'休息日加班',國:'國定假日加班',例:'例假加班',代:'休假代班加班',延:'平日延時加班'};
+ const canonical=v=>{const n=String(v??'').trim();return n==='平日延長加班'?'平日延時加班':n==='代班加班'?'休假代班加班':n;};
+ const type=r=>{const n=canonical(r[9]);return !n||Object.values(labels).includes(n)?labels[r[0]]:n;};
+ const empty=v=>v==null||String(v).trim()==='';
+ const number=v=>empty(v)?null:Number(v);
+ const clock=v=>empty(v)?'':String(v).trim().replace(/^(\d{2}):00$/,'$1');
+ const fingerprint=r=>JSON.stringify([r[0],String(r[1]).trim(),number(r[2]),number(r[3]),clock(r[4]),clock(r[5]),clock(r[6]),clock(r[7]),String(r[8]||'').trim(),type(r)]);
+ const candidates=rules.filter(r=>Array.isArray(r)&&r[0]===data.category&&String(r[1]).trim()===String(data.code).trim());
+ // Unchanged legacy API for other pages. The verified leave flow sends the complete identity.
+ if(!data.ruleIdentityV1){
+  const matches=candidates.filter(r=>!data.typeName||!r[9]||r[9]===data.typeName);
+  if(matches.length!==1)throw Error('加班選項不存在或有重複，請重新選擇');
+  return matches[0];
+ }
+ const identity=data.ruleIdentityV1;
+ if(!Array.isArray(identity)||identity.length!==10||identity[0]!==data.category||identity[1]!==data.code||canonical(identity[9])!==canonical(data.typeName))throw Error('加班選項資料不一致，請重新核對');
+ const matches=candidates.filter(r=>fingerprint(r)===fingerprint(identity));
+ if(!matches.length)throw Error('雲端加班時段已變更或停用，請重新核對');
+ // Rows with equivalent time, hours and type differ only in legacy representation.
+ return matches.find(r=>r[9]===data.typeName)||matches[0];
+}
+
 function p79DirectResolvedRule_(row){
  var r=row.slice();
  if(r[3]===null||r[3]===undefined||String(r[3]).trim()==='')r[3]='';
@@ -269,9 +293,7 @@ function p79SaveDirectOvertimeReport_(ss,data,writeLock){
 
  const config=getSystemConfig_(),rules=config.overtimeConversionRowsV1;
  if(!Array.isArray(rules))throw Error('請先儲存雲端加班選項');
- const matches=rules.filter(function(r){return Array.isArray(r)&&r[0]===data.category&&r[1]===data.code&&(!data.typeName||!r[9]||r[9]===data.typeName);});
- if(matches.length!==1)throw Error('加班選項不存在或有重複，請重新選擇');
- const rule=p79DirectResolvedRule_(matches[0]);p79DirectRuleEnvelope_(date,rule);
+ const rule=p79DirectResolvedRule_(p79SelectDirectRuleV180_(rules,data));p79DirectRuleEnvelope_(date,rule);
  retry=!!(meta&&meta.overtimeReport&&meta.overtimeReport.id===data.id&&p79DirectReportSameRequest_(meta,data,rule));
  if(!retry&&(!data.expectedRevision||data.expectedRevision!==revision))throw Error('班表或請假資料已更新，請重新讀取再申報');
  if(data.adjustedRosterShift!=null&&

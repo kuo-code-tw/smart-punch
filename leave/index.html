@@ -3575,7 +3575,7 @@ async function p79SaveWorkOvertimeDraft(draft){
  }
 
  const body={action:'saveOvertimeReportDirect',token,gcToken:token,id:draft.id,empId:draft.empId,
-  date:draft.date,workDate:draft.date,overtimeDate,...(formalActual||(actualCoverProof?{actualPunchCoverV1:true}:{})),category:draft.rule.category,code:draft.rule.code,typeName:P79Overtime.directRuleTypeName(cloud.config,draft.rule,previous),
+  date:draft.date,workDate:draft.date,overtimeDate,...(formalActual||(actualCoverProof?{actualPunchCoverV1:true}:{})),category:draft.rule.category,code:draft.rule.code,typeName:draft.rule.typeName,ruleIdentityV1:[draft.rule.category,draft.rule.code,draft.rule.declaredHours,draft.rule.convertedHours,draft.rule.normalStart,draft.rule.normalEnd,draft.rule.overtimeStart,draft.rule.overtimeEnd,draft.rule.position,draft.rule.typeName],
   forEmpId:draft.forEmpId||'',leaveHandoffId:draft.leaveHandoffId||'',note:draft.note||'',coverDate:draft.coverDate||draft.date,
    coverPeriodMode:draft.coverPeriodMode||'',
   ...(draft.leaveAutomaticFiling&&draft.adjustedRosterShift?{adjustedRosterShift:draft.adjustedRosterShift}:{}),
