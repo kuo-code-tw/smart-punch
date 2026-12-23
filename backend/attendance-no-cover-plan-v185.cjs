@@ -24,7 +24,30 @@ const replacements=[
     "(target?date!==target:false)||"
   ]
 ];
-function apply(source){for(const [before,after] of replacements){if(source.split(before).length!==2)throw Error('Nonunique V184 anchor '+before.slice(0,100));source=source.replace(before,after);}source+='\n'+helper;new vm.Script(source);return source;}
+const guard="// Internal, execution-local scope; populated only after live no-cover proof under ScriptLock.\nvar P79_NO_COVER_CANCEL_SCOPE_V185_=null;\nfunction p79NoCoverCancellationGuardV185_(item,old,next){\n if(P79_OT_HISTORY_ACTION_!=='p79AutoOvertimeDaily'||P79_OT_HISTORY_ACTOR_?.empId!=='SYSTEM'||!next||!P79_NO_COVER_CANCEL_SCOPE_V185_)return false;\n const proof=P79_NO_COVER_CANCEL_SCOPE_V185_.get(item.id+'|'+item.date),om=old.__meta?.[item.date]||{},nm=next.__meta?.[item.date]||{};\n if(!proof||!om.overtimeReport||om.overtimeReport.planned!==true||p79OtAutoApproved_(om.overtimeReport)||String(om.overtimeReport.id)!==proof.reportId||nm.overtimeReport||nm.overtimeAutoCancellation?.reportId!==proof.reportId||String(next[item.date])!==proof.original)return false;\n const strip=m=>{const copy=JSON.parse(JSON.stringify(m));delete copy.overtimeRevocations;delete copy.overtimeAmendments;delete copy.overtimeRevisions;return p79OtHistoryCanonical_(copy);};\n return strip(om)===proof.before&&strip(nm)===proof.after;\n}\nfunction p79NoCoverCancellationDigestV185_(m){const copy=JSON.parse(JSON.stringify(m));delete copy.overtimeRevocations;delete copy.overtimeAmendments;delete copy.overtimeRevisions;return p79OtHistoryCanonical_(copy);}\n";
+replacements.push(...[
+  [
+    "if(p79NoAttendanceCancellationMatchesV101_(item,old,next))return;",
+    "if(p79NoAttendanceCancellationMatchesV101_(item,old,next)||p79NoCoverCancellationGuardV185_(item,old,next))return;"
+  ],
+  [
+    "var index=p79OtAutoEventIndex_(records,p79GetEmployeeMasterCached_(ss)),at=new Date().toISOString(),changes=[];",
+    "var index=p79OtAutoEventIndex_(records,p79GetEmployeeMasterCached_(ss)),at=new Date().toISOString(),changes=[],scoped=new Map();"
+  ],
+  [
+    "p79OtAutoChange_(t.row,{date:t.date,original:original,reportId:reportId},at);\n      changes.push",
+    "var priorDigest=p79NoCoverCancellationDigestV185_(meta);\n      p79OtAutoChange_(t.row,{date:t.date,original:original,reportId:reportId},at);\n      if(t.activeCover)scoped.set(t.id+'|'+t.date,{reportId:reportId,original:original,before:priorDigest,after:p79NoCoverCancellationDigestV185_(t.row.schedule.__meta[t.date])});\n      changes.push"
+  ],
+  [
+    "P79_OT_HISTORY_ACTOR_={empId:'SYSTEM',name:'系統歷史預排核對'};P79_OT_HISTORY_ACTION_='p79AutoOvertimeDaily';",
+    "P79_OT_HISTORY_ACTOR_={empId:'SYSTEM',name:'系統歷史預排核對'};P79_OT_HISTORY_ACTION_='p79AutoOvertimeDaily';P79_NO_COVER_CANCEL_SCOPE_V185_=scoped;"
+  ],
+  [
+    "}finally{P79_OT_HISTORY_ACTOR_=actor;P79_OT_HISTORY_ACTION_=action;}\n    return result;",
+    "}finally{P79_OT_HISTORY_ACTOR_=actor;P79_OT_HISTORY_ACTION_=action;P79_NO_COVER_CANCEL_SCOPE_V185_=null;}\n    return result;"
+  ]
+]);
+function apply(source){for(const [before,after] of replacements){if(source.split(before).length!==2)throw Error('Nonunique V184 anchor '+before.slice(0,100));source=source.replace(before,after);}source+='\n'+helper+'\n'+guard;new vm.Script(source);return source;}
 function test(){
  const date='2026-12-20',units=[{empId:'A',date},{empId:'B',date}];let complete=true,absent=true,calls=0;
  const ctx={normalizeEmpId_:v=>String(v||'').toUpperCase(),p79OtAutoApproved_:r=>!!r.approvedAt,p79GroupValue_:(_g,_k,read)=>read(),p79LeaveReceiptProofEngineV1_:()=>({coverage:()=>({complete,units}),dates:()=>[date]}),p79LinkedCancellationViewsV102_:()=>[],p79LeaveNoCoverProofV1_:()=>{calls++;return absent;}};
@@ -38,7 +61,15 @@ function test(){
  assert.equal(check({overtimeReport:{id:'P',planned:true,approvedAt:'x'}}),false);
  assert.equal(check({overtimeReport:{id:'P',planned:true,leaveId:'L'}}),false);
  assert.equal(check(meta,[],covers),false);assert.equal(check(meta,leaves,[...covers,...covers]),false);
- console.log('V185 no-cover proof: 8 scenarios PASS');
+ vm.runInContext(guard,ctx);ctx.P79_OT_HISTORY_ACTION_='p79AutoOvertimeDaily';ctx.P79_OT_HISTORY_ACTOR_={empId:'SYSTEM'};ctx.p79OtHistoryCanonical_=JSON.stringify;
+ const original={__meta:{[date]:meta},[date]:'晚'},nextMeta={overtimeAutoCancellation:{reportId:'P'},overtimeExcluded:true},next={__meta:{[date]:nextMeta},[date]:'休'};
+ const item={id:'A',date};ctx.P79_NO_COVER_CANCEL_SCOPE_V185_=new Map([['A|'+date,{reportId:'P',original:'休',before:ctx.p79NoCoverCancellationDigestV185_(meta),after:ctx.p79NoCoverCancellationDigestV185_(nextMeta)}]]);
+ assert.equal(ctx.p79NoCoverCancellationGuardV185_(item,original,next),true);
+ assert.equal(ctx.p79NoCoverCancellationGuardV185_({id:'B',date},original,next),false);
+ assert.equal(ctx.p79NoCoverCancellationGuardV185_(item,original,{...next,[date]:'例'}),false);
+ assert.equal(ctx.p79NoCoverCancellationGuardV185_(item,original,{...next,__meta:{[date]:{...nextMeta,leaveId:'unexpected'}}}),false);
+ ctx.P79_OT_HISTORY_ACTOR_={empId:'ADMIN'};assert.equal(ctx.p79NoCoverCancellationGuardV185_(item,original,next),false);
+ console.log('V185 no-cover proof and scoped guard: 13 scenarios PASS');
 }
 if(require.main===module){if(process.argv[2]==='--test')test();else if(process.argv.length===4)fs.writeFileSync(process.argv[3],apply(fs.readFileSync(process.argv[2],'utf8')));else throw Error('Specify original and output or --test');}
 module.exports={apply,test};
