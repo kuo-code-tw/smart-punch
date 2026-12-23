@@ -129,6 +129,18 @@ function latestCompletedVessels(vessels,limit=5){
  return [...jobs.values()].sort((a,b)=>key(b).localeCompare(key(a))||
   String(a.workingNo||a.name).localeCompare(String(b.workingNo||b.name))).slice(0,limit);
 }
+// Homepage only: keep the official No. unchanged and order naturally by descending serial.
+function completedVesselsByNo(vessels,limit=5){
+ const collator=new Intl.Collator('en',{numeric:true,sensitivity:'base'});
+ const no=v=>String(v.workingNo??'').trim();
+ return latestCompletedVessels(vessels,Number.MAX_SAFE_INTEGER).sort((a,b)=>{
+  const x=no(a),y=no(b);
+  if(!x||!y)return Number(!x)-Number(!y);
+  const nx=/^\d/.test(x),ny=/^\d/.test(y);
+  if(nx!==ny)return Number(ny)-Number(nx);
+  return collator.compare(y,x);
+ }).slice(0,limit);
+}
 function latestImportedVessels(vessels,limit=5){
  const jobs=new Map();for(const v of vessels){if(v.deleted||!Number.isFinite(Date.parse(String(v.importedAt||''))))continue;const key=v.workingNo||v.name+'|'+v.voyage;const previous=jobs.get(key);if(!previous||Date.parse(v.importedAt)>Date.parse(previous.importedAt))jobs.set(key,v);}
  return [...jobs.values()].sort((a,b)=>Date.parse(b.importedAt)-Date.parse(a.importedAt)||String(a.workingNo).localeCompare(String(b.workingNo))).slice(0,limit);
@@ -438,7 +450,7 @@ function analyzeOvertime(data,month){
    .sort((a,b)=>b.hours-a.hours||a.title.localeCompare(b.title,'zh-TW')),
   details:details.sort((a,b)=>b.date.localeCompare(a.date)||a.name.localeCompare(b.name,'zh-TW')||a.id.localeCompare(b.id))};
 }
-const api={analyzeVessels,analyzeAttendance,analyzeOvertime,attendanceDate,importTimestamp,shipCompletionTimestamp,shipCompletionDate,latestCompletedVessels,weeklyWindow,weeklyEfficiency,latestImportedVessels,shipScheduleRows,displayPersonName,rosterGroup,assignPersonGroups};
+const api={analyzeVessels,analyzeAttendance,analyzeOvertime,attendanceDate,importTimestamp,shipCompletionTimestamp,shipCompletionDate,latestCompletedVessels,completedVesselsByNo,weeklyWindow,weeklyEfficiency,latestImportedVessels,shipScheduleRows,displayPersonName,rosterGroup,assignPersonGroups};
 if(typeof module==='object'&&module.exports)module.exports=api;
 root.P79MonthlyDashboard=api;
 if(!root.document)return;
@@ -483,7 +495,7 @@ function vesselTrend(v){
 function vesselTable(v){
  const el=$('p79DashShipRanking');if(!el)return;
  if(!v.vessels.length){el.innerHTML='<tr><td colspan="6">本月沒有船舶資料</td></tr>';return}
- const latest=latestCompletedVessels(v.vessels,Number.MAX_SAFE_INTEGER);
+ const latest=completedVesselsByNo(v.vessels,Number.MAX_SAFE_INTEGER);
  el.innerHTML=latest.length?latest.map(s=>{const no=String(s.workingNo??'').trim(),day=String(s.completionDate||'');const completed=s.completedAt?String(s.completedAt).slice(5,16).replace('T',' ').replace('-','/'):day?day.slice(5).replace('-','/')+'（時間未記錄）':'—';return '<tr><td title="'+esc(no||'船舶管理未提供 No.')+'">'+esc(no||'—')+'</td><td>'+esc(s.name)+(s.chineseName?'（'+esc(s.chineseName)+'）':'')+'</td><td>'+esc(s.wharf||'—')+'</td><td>'+fmt(s.moves)+'</td><td>'+esc(completed)+'</td><td>'+fmt(s.rate,2)+'</td></tr>';}).join(''):'<tr><td colspan="6">本月沒有船舶資料</td></tr>';
 }
 function peopleTable(v){

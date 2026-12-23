@@ -79,11 +79,11 @@ let lastVesselsForChineseNames=null;
 function vessels(v){
  lastVesselsForChineseNames=v;
  const table=$('p79DashShipRanking'),model=g.P79MonthlyDashboard;
- // 依正式 WORKING SHEET LASHING 完工時刻排序；缺少時刻只使用有根據的日期。
+ // 依船舶管理正式 No. 由大到小排序；完工時間仍依原資料顯示。
  const source=Array.isArray(v.vessels)?v.vessels:[];
- const latest=model.latestCompletedVessels(source,Number.MAX_SAFE_INTEGER);
+ const latest=model.completedVesselsByNo(source,Number.MAX_SAFE_INTEGER);
  const countLabel=$('p79DashShipRankingCount');
- if(countLabel)countLabel.textContent='本月完工資料 '+latest.length+' 艘 · 依完工時間排序';
+ if(countLabel)countLabel.textContent='本月完工資料 '+latest.length+' 艘 · 依 No. 由大到小排序';
  const completionLabel=s=>{
   const full=String(s.completedAt||'').match(/^20\d{2}-(\d{2})-(\d{2})T(\d{2}):(\d{2})/);
   if(full)return full[1]+'/'+full[2]+' '+full[3]+':'+full[4];
