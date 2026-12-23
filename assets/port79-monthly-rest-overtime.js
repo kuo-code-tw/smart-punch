@@ -1290,8 +1290,18 @@ function rosterPeriodReferences(snapshot,emp,b,month,rules,asOf=today()){
     // operator's batch confirmation may select it; fresh quota/weekly guards
     // above still apply, and it must never be treated as actual attendance.
     const eligible=!!rule&&documented&&!issue;
-   const note=eligible?source+'；可勾選批次預排（未正式申報）':source+'；'+(issue||'班別尚需確認')+'，不可直接申報';
-   out.push({date,category,period:period.map(v=>String(v).includes(':')?String(v):String(v).padStart(2,'0')+':00').join(' – '),note,referenceOnly:true,eligible,issue,rank:eligible?0:originalCategory===category?1:2});
+   // Missing national-holiday designation must not hide a usable future
+   // working date. Suggest it for planning only; no quota or cloud write
+   // until the official roster confirms the national-holiday designation.
+   const occupied=(b.ledger||[]).some(x=>x.date===date&&['off','reserved','reported','reportedPendingAttendance','leave','election','typhoon','exemptOvertime','coverReported','coverPendingAttendance'].includes(x.kind));
+   const cover=(snapshot.leaveCoverAssignments||[]).some(a=>date>=a.startDate&&date<=a.endDate&&
+    (id(a.leaveEmpId)===employee||(a.workerIds||[]).some(w=>id(w)===employee)));
+   const proposalOnly=category==='國'&&!eligible&&!!rule&&!originalCategory&&!!shifts[original]&&
+    !originalRestDesignation(roster,date)&&!m.restCategoryLocked&&!m.restAllocationLocked&&!m.restSourceDate&&
+    !occupied&&!cover&&!b.quotaAudit?.quotaBlocked&&!b.quotaAudit?.absenceReviewPending&&
+    !futureRestEligibilityIssue(weekRoster,date,month,emp,'休',snapshot)&&!monthlyRestElectionPeriod(date,rule,weekRoster);
+   const note=eligible?source+'；可勾選批次預排（未正式申報）':proposalOnly?'已自動配對班別，待確認國假歸屬後儲存預排':source+'；'+(issue||'班別尚需確認')+'，不可直接申報';
+   out.push({date,category,period:period.map(v=>String(v).includes(':')?String(v):String(v).padStart(2,'0')+':00').join(' – '),note,referenceOnly:true,eligible,proposalOnly,issue:proposalOnly?'待確認國假歸屬':issue,rank:eligible?0:proposalOnly?1:originalCategory===category?2:3});
   }
  }
  return out.sort((a,b)=>Number(!!b.actualReference)-Number(!!a.actualReference)||a.rank-b.rank||a.date.localeCompare(b.date));
@@ -1354,7 +1364,11 @@ function personPeriodSuggestions(model,empId,asOf=today()){
  for(const r of model.plannedRows||[])add(r,true);
  for(const r of model.previewRows||[])add(r,true);
  const references=[],referenceCounts={};
- for(const ref of model.rosterReferences?.[key]||[]){
+ // Allocate eligible dates before references, and future proposals before
+ // historical reference-only attendance. Proposals do not spend quota.
+ const orderedReferences=[...(model.rosterReferences?.[key]||[])].sort((a,b)=>
+  Number(b.eligible===true)-Number(a.eligible===true)||Number(b.proposalOnly===true)-Number(a.proposalOnly===true));
+ for(const ref of orderedReferences){
   if(ref.date<(balanceRow.nextReportDate||'')||!(remaining[ref.category]>0)||used.has(ref.date))continue;
   if(ref.eligible!==true){
    if((referenceCounts[ref.category]||0)>=remaining[ref.category])continue;
@@ -1367,8 +1381,9 @@ function personPeriodSuggestions(model,empId,asOf=today()){
  const unique=[...new Map(notes.map(n=>[n.category+'|'+n.reason,n])).values()].sort((a,b)=>Number(b.date>=asOf)-Number(a.date>=asOf)||b.date.localeCompare(a.date));
  const reason=left.length?'仍缺 '+left.map(c=>c+remaining[c]+'天').join('／')+'；'+(unique.length?unique.slice(0,3).map(n=>n.date.slice(5)+' '+n.category+'：'+n.reason).join('；'):'未找到符合原假別及正式8小時條件的日期，請核對原班表與考勤'):'';
  const allSuggestions=[...suggestions,...references],notEligible=references.filter(r=>!r.eligible).length;
+ const proposedCount=references.filter(r=>r.proposalOnly===true).length;
  const summary=[
-  allSuggestions.length?'已有'+allSuggestions.length+'筆建議時段'+(notEligible?(notEligible===allSuggestions.length?'（暫不可申報）':'（其中'+notEligible+'筆暫不可申報）'):''):'',
+  allSuggestions.length?'已有'+allSuggestions.length+'筆建議時段'+(proposedCount?'（'+proposedCount+'筆預排日期待核）':notEligible?(notEligible===allSuggestions.length?'（暫不可申報）':'（其中'+notEligible+'筆暫不可申報）'):''):'',
   left.length?'尚缺'+left.map(c=>({國:'國假',休:'休息日',例:'例假'}[c]||c)+remaining[c]+'天').join('／'):'',
   left.length?'請核對班表及8小時出勤紀錄':''
  ].filter(Boolean).join('，');
@@ -1757,7 +1772,7 @@ async function open(settings={}){
  // DOM-free so official calculation modules also run safely in Node tests.
  if(!g.P79MonthlyRestDashboard&&!document.getElementById('mrUxLoader')){
   const script=document.createElement('script');script.id='mrUxLoader';
-  script.src='../assets/port79-monthly-rest-dashboard.js?v=20261125-cloud-preplan-v44&reasonHelp=20261125-v2&localPreplan=20261125-v1&compactReason=20261126-v1&cutoffPicker=20261127-v1&savedPreplan=20261127-v1&jobFilter=20261127-v1&preplanReadback=20261127-v2&cutoffPersist=20261127-v1&singlePending=20261127-v1&sequentialPreplan=20261127-v1&electionGuard=20261127-v1&repairPreplan=20261127-v1&cutoffCloud=20261216-v171&residualAndShift=20261127-v138&leaveQuota=20261127-v139&compactCentered=20261223-v1';
+  script.src='../assets/port79-monthly-rest-dashboard.js?v=20261125-cloud-preplan-v44&reasonHelp=20261125-v2&localPreplan=20261125-v1&compactReason=20261126-v1&cutoffPicker=20261127-v1&savedPreplan=20261127-v1&jobFilter=20261127-v1&preplanReadback=20261127-v2&cutoffPersist=20261127-v1&singlePending=20261127-v1&sequentialPreplan=20261127-v1&electionGuard=20261127-v1&repairPreplan=20261127-v1&cutoffCloud=20261216-v171&residualAndShift=20261127-v138&leaveQuota=20261127-v139&compactCentered=20261223-v1&datedProposal=20261223-v1';
   script.onload=()=>{const active=document.getElementById('p79MonthlyRest');if(active)g.P79MonthlyRestDashboard?.mount(active);};
   script.onerror=()=>console.warn('未休假簡化介面未載入，保留原本正式申報視窗');
   document.head.appendChild(script);
