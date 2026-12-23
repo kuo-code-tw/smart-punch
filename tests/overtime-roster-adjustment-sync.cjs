@@ -17,7 +17,11 @@ assert.equal(r.report.id,'ORIGINAL');assert.equal(r.report.planned,false);assert
 assert.equal(JSON.stringify(r.rows[0]),JSON.stringify(x.rows[0]));assert.equal(JSON.stringify(r.rows[2]),JSON.stringify(x.rows[2]));assert.equal(x.rows[1].schedule[day],'中');
 x.rows=r.rows;x.attendance=null;assert.equal(plan(x).duplicate,true);
 x=make();delete x.request.adjustedRosterShift;assert.equal(plan(x).rows[1].schedule[day],'中','legacy manual filing must not change roster');
-for(const modify of [x=>x.request.adjustedRosterShift.to='晚',x=>x.request.adjustedRosterShift.from='晚',x=>x.rows[1].schedule['06']='晚',x=>x.attendance.start=Date.parse(day+'T12:00:00+08:00'),x=>x.attendance.end-=3600000,x=>x.rows[1].schedule.__meta[day].overtimeReport.approvedBy='ADMIN',x=>x.request.manualReviewCoverage=false,x=>x.request.replaceReportId='wrong',x=>x.leaves[0].status='已取消']){x=make();modify(x);assert.throws(()=>plan(x));assert.equal(x.rows[1].schedule[day],'中');}
+for(const modify of [x=>x.request.adjustedRosterShift.to='晚',x=>x.request.adjustedRosterShift.from='晚',x=>x.rows[1].schedule['06']='晚',x=>x.attendance.start=Date.parse(day+'T16:00:00+08:00'),x=>x.attendance.end-=3600000,x=>x.rows[1].schedule.__meta[day].overtimeReport.approvedBy='ADMIN',x=>x.request.manualReviewCoverage=false,x=>x.request.replaceReportId='wrong',x=>x.leaves[0].status='已取消']){x=make();modify(x);assert.throws(()=>plan(x));assert.equal(x.rows[1].schedule[day],'中');}
+// Floating vessel start must preserve the original ID, actual paid interval and adjusted roster.
+x=make();x.attendance.start=Date.parse(day+'T12:00:00+08:00');r=plan(x);
+assert.equal(r.rows[1].schedule[day],'早');assert.equal(r.report.id,'ORIGINAL');assert.equal(r.report.actualMinutes,240);
+x=make();x.attendance.start=Date.parse(day+'T10:49:00+08:00');x.attendance.end=Date.parse(day+'T19:45:00+08:00');assert.throws(()=>plan(x));
 // Match the actual reported 07:34–19:45 edge case. Keep raw actual minutes,
  // while the approved declaration uses the existing 45-minute cutoff.
 for(const [out,ok] of [['19:44:59',false],['19:45:00',true],['19:46:00',true]]){
