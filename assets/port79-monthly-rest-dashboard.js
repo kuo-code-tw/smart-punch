@@ -25,6 +25,16 @@ function periodLabel(value){
  const match=raw.match(/^(.*?)(\d{2})-(\d{2})$/);
  return match?match[1]+' '+match[2]+':00 – '+match[3]+':00':raw||'時段待核';
 }
+// Keep the original reason for the detail view and tooltip; shorten only the list.
+function compactEligibilityReason(value){
+ const reason=String(value||'尚未符合預排資格').trim();
+ if(/出勤已確認，原排正常班，待核假別後申報|已核對完整出勤；原排正常班/.test(reason))return '正常班，待核假別';
+ if(/已核對完整出勤；正式申報資格仍待核對/.test(reason))return '出勤已核，資格待核';
+ const missing=reason.match(/仍缺\s*([例休國]\d+天(?:[／/][例休國]\d+天)*)/);
+ if(missing)return '仍缺 '+missing[1]+'，待核日期';
+ if(/班表參考時段尚未取得申報資格/.test(reason))return '班表參考，待核資格';
+ return reason;
+}
 function suggestionStatus(x){
  if(x.referenceOnly)return x.eligible?'可預排':'待核對';
  return x.planned?'可預排':'可申報';
@@ -260,13 +270,13 @@ function mount(el){
  #p79MonthlyRest>header{flex:0 0 auto}
  #p79MonthlyRest>.body{flex:1 1 auto!important;min-height:0!important;max-height:none!important;padding:0!important;overflow:auto!important;overscroll-behavior:contain;display:block!important;background:#f8fbff}
  #p79MonthlyRest>.body>:not(#mrUxRoot){display:none!important}
- #p79MonthlyRest>header{padding:17px 24px!important;background:linear-gradient(108deg,#fff 65%,#e9f4ff)!important;min-height:77px;display:grid!important;grid-template-columns:minmax(0,1fr) auto;gap:2px 12px!important} #p79MonthlyRest>header [data-close]{grid-column:2;grid-row:1/span 2;align-self:center}
- #p79MonthlyRest>header>b{font-size:24px;color:#122b54}
+ #p79MonthlyRest>header{padding:11px 18px!important;background:#fff!important;min-height:60px;display:grid!important;grid-template-columns:1fr minmax(0,auto) 1fr;gap:2px 12px!important;text-align:center} #p79MonthlyRest>header [data-close]{grid-column:3;grid-row:1;align-self:center;justify-self:end}
+ #p79MonthlyRest>header>b{grid-column:2;grid-row:1;font-size:21px;color:#122b54;text-align:center;justify-self:center}
  #p79MonthlyRest>header [data-close]{background:#e4edf8!important;color:#315072!important;font-weight:700}
  #p79MonthlyRest>footer:not(#mrUxFooter){display:none!important}
  #p79MonthlyRest #mrUxRoot{display:flex;flex-direction:column;gap:10px;padding:10px 16px 10px;min-width:0;font-family:"Noto Sans TC","Microsoft JhengHei",system-ui,sans-serif}
  #p79MonthlyRest #mrUxRoot *{box-sizing:border-box}
- #p79MonthlyRest #mrUxSubtitle{font-size:12px;color:#527297;font-weight:600;margin-top:3px}
+ #p79MonthlyRest #mrUxSubtitle{display:none}
  #p79MonthlyRest .mr-ux-banner{border-radius:13px;background:linear-gradient(95deg,#e5f1ff,#dbeaff);color:#214a80;padding:11px 15px;font-size:13px;font-weight:650;display:flex;align-items:center;gap:10px;min-height:44px}
  #p79MonthlyRest .mr-ux-banner .mr-ux-info{display:inline-grid;place-items:center;width:25px;height:25px;flex:none;border-radius:50%;background:#4b9afb;color:white;font-weight:900}
  #p79MonthlyRest #mrUxProgress{flex:1;min-width:0;white-space:normal;overflow-wrap:anywhere}
@@ -294,15 +304,15 @@ function mount(el){
  #p79MonthlyRest .mr-ux-tools button{min-height:40px;white-space:nowrap;padding:7px 11px}
  #p79MonthlyRest .mr-ux-grid{display:grid;grid-template-columns:minmax(0,1fr);gap:13px;min-height:0;align-items:start}
  #p79MonthlyRest .mr-ux-card{min-width:0;background:white;border:1px solid #dce7f6;border-radius:16px;padding:14px;box-shadow:0 3px 11px #174f850d}
- #p79MonthlyRest .mr-ux-tabs{display:flex;border-bottom:1px solid #d9e6f6;gap:18px;padding:0 4px 10px}
+ #p79MonthlyRest .mr-ux-tabs{display:flex;justify-content:safe center;overflow-x:auto;border-bottom:1px solid #d9e6f6;gap:12px;padding:0 4px 5px}
  #p79MonthlyRest .mr-ux-tabs button{background:none!important;border:0!important;padding:6px 10px!important;font-size:15px!important;font-weight:800!important;color:#637894!important}
  #p79MonthlyRest .mr-ux-tabs button[aria-selected="true"]{color:#0864dc!important;border-bottom:3px solid #0d7cf7!important;border-radius:0!important}
  #p79MonthlyRest .mr-ux-table-scroll{overflow-x:auto;overflow-y:visible;max-height:none;min-height:0}
- #p79MonthlyRest .mr-ux-table{width:100%;border-collapse:collapse;white-space:nowrap;min-width:740px;font-size:13px}
- #p79MonthlyRest .mr-ux-table th{background:#e9f3ff;padding:8px 7px;color:#344d71;font-size:13px}
- #p79MonthlyRest .mr-ux-table td{padding:6px 7px;border-bottom:1px solid #e2eaf5;vertical-align:middle}
+ #p79MonthlyRest .mr-ux-table{width:100%;border-collapse:collapse;white-space:nowrap;min-width:850px;font-size:13px}
+ #p79MonthlyRest .mr-ux-table th{background:#e9f3ff;padding:8px 7px;color:#344d71;font-size:13px;text-align:center!important;vertical-align:middle}
+ #p79MonthlyRest .mr-ux-table td{padding:5px 7px;border-bottom:1px solid #e2eaf5;vertical-align:middle;text-align:center!important}
  #p79MonthlyRest .mr-ux-table td:first-child,#p79MonthlyRest .mr-ux-table th:first-child{width:36px}
- #p79MonthlyRest .mr-ux-table input[type=checkbox]{width:18px!important;height:18px!important;min-height:18px!important}
+ #p79MonthlyRest .mr-ux-table input[type=checkbox]{width:18px!important;height:18px!important;min-height:18px!important;margin:0 auto;vertical-align:middle}
  #p79MonthlyRest .mr-ux-pill{display:inline-flex;align-items:center;border-radius:99px;padding:5px 10px;font-size:12px;font-weight:800}
  #p79MonthlyRest .mr-ux-pill.ready{background:#daf6e4;color:#056b3d}
  #p79MonthlyRest .mr-ux-pill.review{background:#fff0ce;color:#b66b00}
@@ -330,7 +340,8 @@ function mount(el){
  #p79MonthlyRest #mrUxFooter button:disabled{opacity:.45;cursor:not-allowed}
  #p79MonthlyRest #mrUxHint{color:#334155;font-size:12px;white-space:nowrap;min-width:0;flex:1 1 auto;overflow:hidden;text-overflow:ellipsis}
  #p79MonthlyRest #mrUxProgress{max-height:100px;overflow:auto;overscroll-behavior:contain}
- #p79MonthlyRest .mr-ux-eligibility{display:block;white-space:normal;max-width:210px;font-size:11px;line-height:1.3;color:#92400e;margin-top:3px}
+ #p79MonthlyRest .mr-ux-status{display:flex;justify-content:center;align-items:center;gap:6px;white-space:nowrap}
+ #p79MonthlyRest .mr-ux-eligibility{display:inline-block;white-space:nowrap;max-width:18em;overflow:hidden;text-overflow:ellipsis;font-size:12px;line-height:1.4;color:#92400e;text-align:center;margin:0}
 
  @media(max-width:750px){#p79MonthlyRest #mrUxRoot{padding:10px;gap:10px}#p79MonthlyRest .mr-ux-stats{grid-template-columns:repeat(2,minmax(0,1fr))}#p79MonthlyRest .mr-ux-stat{padding:9px;min-height:76px}#p79MonthlyRest .mr-ux-stat strong{font-size:22px}#p79MonthlyRest .mr-ux-grid{grid-template-columns:1fr}#p79MonthlyRest .mr-ux-tools>label{flex:1 1 40%}#p79MonthlyRest .mr-ux-tools input,#p79MonthlyRest .mr-ux-tools select{min-width:0;max-width:100%}#p79MonthlyRest .mr-ux-tools .mr-ux-spacer{display:none}#p79MonthlyRest #mrUxFooter{flex-wrap:wrap}#p79MonthlyRest #mrUxHint{white-space:normal;overflow:visible;flex:1 1 140px}}
  `;
@@ -515,6 +526,7 @@ function mount(el){
     const quota=state.tab==='done'?r.quotaProgress:quotaSelectionPreview(r.quotaProgress,selectedQuota.get(norm(r.empId||r.id)));
     const type=kind(r),status=r.kind==='reference'&&!r.eligible?'僅參考':label(r),selectable=state.tab!=='done'&&selectionMode(r)!=='none';
     const id=esc(r.id),kindKey=esc(r.kind),key=esc(selectionKey(r));
+    const reason=r.eligibilityIssue||r.source||'尚未符合預排資格';
     const operations=r.kind==='roster'&&r.canPreplan&&!originalMonth.disabled?
      '<button type="button" data-action="preplan" data-key="'+key+'">設定預排</button><button type="button" data-action="view" data-key="'+key+'">◎ 檢視</button>':r.kind==='ready'?
      '<button type="button" data-action="edit" data-kind="ready" data-id="'+id+'" data-key="'+key+'">✎ 編輯</button><button type="button" data-action="view" data-kind="ready" data-id="'+id+'" data-key="'+key+'">◎ 檢視</button>':
@@ -522,7 +534,7 @@ function mount(el){
     return '<tr><td><input type="checkbox" data-action="pick" data-kind="'+kindKey+'" data-id="'+id+'" data-key="'+key+'" '+(isPicked(r)?'checked ':'')+(selectable?'':'disabled ')+
       'aria-label="勾選 '+esc(r.name)+' '+esc(r.date)+'"></td><td>'+filingDateMarkup(r,futureCutoff?'':cutoff.value,latestDates.get(norm(r.empId||r.id))||'')+'</td><td>'+esc(r.name)+(r.role?'<small style="display:block;color:#64748b">'+esc(r.role)+(r.kind==='roster'?'｜'+(r.reviewType==='deficit'?'未休缺額':'異常核對'):'')+'</small>':'')+'</td>'+
       '<td><span class="mr-ux-kind">'+esc(r.category)+'</span>'+quotaDisplayMarkup(quota,state.tab!=='done')+'</td><td>'+(r.suggestions?.length?r.suggestions.map(x=>'<div style="margin:3px 0"><b>'+esc((r.suggestions.length>1?x.date.slice(5)+'　':'')+suggestionPeriod(x))+'</b>'+'<small style="margin-left:6px;color:#64748b">'+esc(suggestionStatus(x))+'</small>'+'</div>').join(''):esc(periodLabel(r.period)))+'</td><td>'+esc(r.hours)+'</td>'+
-      '<td><span class="mr-ux-pill '+(type==='plan'?'review':type)+'">'+esc(status)+'</span>'+(r.kind==='reference'&&!r.eligible||r.residualOnly?'<small class="mr-ux-eligibility">'+esc(r.eligibilityIssue||r.source||'尚未符合預排資格')+'</small>':'')+''+'</td><td>'+operations+'</td></tr>';
+      '<td><div class="mr-ux-status"><span class="mr-ux-pill '+(type==='plan'?'review':type)+'">'+esc(status)+'</span>'+(r.kind==='reference'&&!r.eligible||r.residualOnly?'<small class="mr-ux-eligibility" title="'+esc(reason)+'">'+esc(compactEligibilityReason(reason))+'</small>':'')+'</div></td><td>'+operations+'</td></tr>';
    }).join('')||'<tr><td colspan="8" style="padding:24px;color:#64748b">'+(sourceFailed?'讀取失敗，請按上方 ↻ 重新讀取。':!sourceLoaded?'正在讀取雲端資料，完成後顯示名單。':'目前篩選沒有資料；請確認月份、部門或雲端核對狀態。')+'</td></tr>';
    q('#mrUxListHint').textContent='顯示 '+countLabel(shown)+(state.tab==='pending'&&shown.some(r=>r.residualOnly)?'｜尚缺日期者保留在待處理名單，請檢視原因或設定預排':'');
    q('#mrUxExport').disabled=!shown.length;
