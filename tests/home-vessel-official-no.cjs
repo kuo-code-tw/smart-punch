@@ -18,10 +18,15 @@ const ctx=vm.createContext({$:id=>id==='p79DashShipRanking'?table:null,esc:escap
 vm.runInContext(ref.slice(ref.indexOf('function vessels(v){'),ref.indexOf('function attendance(a,ym)')),ctx);
 ctx.vessels(report);
 function verify(markup){
- const rows=[...markup.matchAll(/<tr[^>]*><td[^>]*>([^<]*)<\/td>/g)].map(x=>x[1]);assert.deepEqual(rows,['0008123-A','0190123','X&lt;&amp;','—'],'official No. by completion time, no local rank, no fabricated missing ID');
+ const rows=[...markup.matchAll(/<tr[^>]*><td[^>]*>([^<]*)<\/td>/g)].map(x=>x[1]);assert.deepEqual(rows,['0190123','0008123-A','X&lt;&amp;','—'],'official No. descending, no local rank, no fabricated missing ID');
  assert(!markup.includes('rank-1'));assert(!markup.includes('DELETED'));assert(markup.includes('79L'));
 }
 verify(table.innerHTML);
-vm.runInContext(monthly.slice(monthly.indexOf('function vesselTable(v){'),monthly.indexOf('function peopleTable(v){')),ctx);ctx.latestCompletedVessels=model.latestCompletedVessels;ctx.vesselTable(report);verify(table.innerHTML);
+const serials=['5260315','5260314','5260312','5260313','5260311','5260309','5260310','9','10',''];
+const sample=serials.map((workingNo,i)=>({workingNo,name:'ship'+i,completedAt:'2026-12-'+String(23-i).padStart(2,'0')+'T12:00:00'}));
+assert.deepEqual(model.completedVesselsByNo(sample,99).map(s=>s.workingNo),['5260315','5260314','5260313','5260312','5260311','5260310','5260309','10','9','']);
+assert.deepEqual(model.completedVesselsByNo(sample,2).map(s=>s.workingNo),['5260315','5260314']);
+assert.deepEqual(sample.map(s=>s.workingNo),serials,'original data unchanged');
+vm.runInContext(monthly.slice(monthly.indexOf('function vesselTable(v){'),monthly.indexOf('function peopleTable(v){')),ctx);ctx.completedVesselsByNo=model.completedVesselsByNo;ctx.vesselTable(report);verify(table.innerHTML);
 assert(html.includes('<th>No.</th><th>船名（中文）</th>'));assert(css.includes('#p79RankingView table td:nth-child(1){width:15%!important;}'));
-console.log('PASS: exact vessel management workingNo, leading zero, suffix, missing/escaped ID, completion ordering, both renderers');
+console.log('PASS: exact vessel management workingNo, leading zero, suffix, missing/escaped ID, descending No. ordering, both renderers');
