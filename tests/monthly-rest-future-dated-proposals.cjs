@@ -29,9 +29,34 @@ const picked=new Set();ui.markForReview(picked,list[0],true);
 assert.equal(ui.selectedDatedReferences(list,picked,'plan',asOf).length,0);
 assert.equal(ui.selectedDatedReferences(list,picked,'formal',asOf).length,0);
 assert.equal(ui.selectedPlanPeople(list,picked).length,0);
+// Checked proposals affect only the displayed used/remaining pair, for each
+// holiday category, while official quota and submission eligibility remain unchanged.
+const preview=ui.quotaSelectionPreview(person.quotaProgress,ui.selectedQuotaByPerson(list,picked).get(emp.empId.toLowerCase()));
+assert.equal(ui.quotaProgressLabel(preview,true),'例4/0／休4/0／國1/0');
+assert.match(ui.quotaDisplayMarkup(preview),/試算/);
+ui.markForReview(picked,list[0],false);
+assert.equal(ui.quotaProgressLabel(ui.quotaSelectionPreview(person.quotaProgress,ui.selectedQuotaByPerson(list,picked).get(emp.empId.toLowerCase())),false),'例4/0／休4/0／國0/1');
+for(const category of ['例','休','國']){
+ const progress=Object.fromEntries(['例','休','國'].map(c=>[c,{used:0,remaining:1}]));
+ const row={...list[0],category,date:day(30)},another={...row,date:day(31)},duplicate={...row,id:'different-id'};
+ const picks=new Set();
+ for(const r of [row,another,duplicate])ui.markForReview(picks,r,true);
+ const counts=ui.selectedQuotaByPerson([row,duplicate,another],picks).get(emp.empId.toLowerCase());
+ assert.equal(counts[category],2,'duplicate date must not consume quota twice');
+ const p=ui.quotaSelectionPreview(progress,counts);
+ assert.equal(p[category].afterUsed,1);assert.equal(p[category].afterRemaining,0);
+ for(const c of ['例','休','國'].filter(c=>c!==category))assert.equal(p[c].afterRemaining,1);
+ assert.equal(ui.selectedDatedReferences([row,another],picks,'plan',asOf).length,0);
+ assert.equal(ui.selectedDatedReferences([row,another],picks,'formal',asOf).length,0);
+ assert.equal(progress[category].remaining,1);
+ ui.markForReview(picks,row,false);ui.markForReview(picks,duplicate,false);ui.markForReview(picks,another,false);
+ assert.equal(ui.selectedQuotaByPerson([row,another],picks).size,0);
+ const invalid={...row,proposalOnly:false,eligible:false};ui.markForReview(picks,invalid,true);
+ assert.equal(ui.selectedQuotaByPerson([invalid],picks).size,0);
+}
 assert.equal(person.quotaProgress.國.remaining,1);
 assert.equal(JSON.stringify(snapshot),before);
 const unresolved=ui.dailyPendingRows({roster:[{...person,suggestions:[]}],ready:[],planned:[]});
 assert.equal(unresolved[0].residualOnly,true);
 assert.equal(api.rosterPeriodReferences({...snapshot,attendanceEvidence:{complete:false}},emp,b,month,rules,asOf).length,0);
-console.log('PASS: cutoff after 21, automatic future dated national-holiday proposals, actual shifts, exclusions, no duplicate blank row, no write eligibility or quota change');
+console.log('PASS: cutoff after 21, automatic future dated national-holiday proposals, actual shifts, exclusions, no duplicate blank row, display-only selection quota preview for all categories, no write eligibility or official quota change');
