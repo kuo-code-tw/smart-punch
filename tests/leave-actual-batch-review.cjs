@@ -37,6 +37,17 @@ const prepare=(id,res,c)=>ctx.p79MakeAutomaticLeaveDraft(leaveId,entry(id),res,c
 const planned=prepare(second,{state:'planned',report:plan,date},cloud2);
 assert.equal(planned.id,'plan2');assert.equal(planned.rule.code,'延20-24');assert.equal(planned.coverPeriodMode,'same-day');
 assert.equal(planned.actualNormalShift,'晚');assert.equal(planned.plannedReview,true);
+// Regression: a legacy full-attendance alias may be archived while its identical
+// overtime-only interval remains enabled. Preserve the original plan ID and code
+// for compare-and-swap, but submit the enabled rule from fresh cloud metadata.
+const legacyNight=[...night];legacyNight[1]='延20-08';
+const legacyPlan={...plan,...api.report(legacyNight)};
+const archiveKey='named:平日延時加班|延20-08';
+const legacyCloud={...cloud2,config:{[api.CONFIG]:[early,night,legacyNight,wrong],overtimeReportTypesV1:[['平日延時加班','延']],overtimeArchivedRuleKeysV1:[archiveKey],overtimeManagerHiddenRuleKeysV1:[archiveKey],overtimeDeletedBuiltinTypesV1:[]},schedules:[employee(second,'晚',{overtimeReport:legacyPlan,forEmpId:target}),employee(target,'晚'),employee(worker,'早')]};
+const recovered=prepare(second,{state:'planned',report:legacyPlan,date},legacyCloud);
+assert.equal(recovered.id,legacyPlan.id);assert.equal(recovered.expectedOriginalCode,'延20-08');assert.equal(recovered.rule.code,'延20-24');assert.equal(recovered.rule.convertedHours,6.02);assert.equal(recovered.originalAutomaticSnapshot,JSON.stringify(legacyPlan));
+assert.equal(legacyPlan.code,'延20-08');
+assert.throws(()=>prepare(second,{state:'planned',report:legacyPlan,date},{...legacyCloud,config:{...legacyCloud.config,overtimeArchivedRuleKeysV1:[archiveKey,'named:平日延時加班|延20-24']}}),/正式加班規則已異動/);
 const badPlan={...plan,...api.report(wrong),id:'badPlan'};
 const corrected=prepare(worker,{state:'planned',report:badPlan,date},{...cloud1,schedules:[employee(worker,'中',{overtimeReport:badPlan,forEmpId:target}),employee(target,'晚')]});
 assert.equal(corrected.id,'badPlan');assert.equal(corrected.rule.code,'延16-20');assert.equal(corrected.adjustedRosterShift.to,'早');
