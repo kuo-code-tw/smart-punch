@@ -3322,7 +3322,7 @@ async function saveAdminCreateLeave(){
 <script src="../attendance/v6-engine.js?v=20261014.109&punchTime=20261126-v1"></script>
 <script src="../assets/port79-official-calendar.js?v=20261023-special-overtime"></script>
 <script src="../assets/port79-special-overtime.js?v=20261023-date-editor&pair=20261126-v1&election=20261129-v140b"></script>
-<script src="../assets/port79-overtime-report.js?v=20261119-overtime-safe-queue-date-names-v2&punchTime=20261126-v1&deletedLeave=20261126-v1&ruleAudit=v164&manualDateRange=20261130-v2&manualPreplanShift=20261130-v1&manualFormalDate=20261130-v1&roundedCoverage=20261207-v1&shortExtension=20261214-v1&coverOverride=20261214-v1&coverWorkDate=20261214-v1&coverCredit=20261214-v1&crossDateReceipt=20261214-v1&legacyReceipt=20261214-v2&manualSelection=20261214-v1&manualRelation=20261214-v2&compactDialog=20261215-v1&actualPunchCover=20261215-v1&coverIntegrity=20261215-v1&formalActualEdit=20261217-v174&plainMessages=20261215-v1&dialogFont=20261215-v1&directEdit=20261216-v1&continueVerified=20261217-v1&compactLeaveReview=20261222-v3"></script>
+<script src="../assets/port79-overtime-report.js?v=20261119-overtime-safe-queue-date-names-v2&punchTime=20261126-v1&deletedLeave=20261126-v1&ruleAudit=v164&manualDateRange=20261130-v2&manualPreplanShift=20261130-v1&manualFormalDate=20261130-v1&roundedCoverage=20261207-v1&shortExtension=20261214-v1&coverOverride=20261214-v1&coverWorkDate=20261214-v1&coverCredit=20261214-v1&crossDateReceipt=20261214-v1&legacyReceipt=20261214-v2&manualSelection=20261214-v1&manualRelation=20261214-v2&compactDialog=20261215-v1&actualPunchCover=20261215-v1&coverIntegrity=20261215-v1&formalActualEdit=20261217-v174&plainMessages=20261215-v1&dialogFont=20261215-v1&directEdit=20261216-v1&continueVerified=20261217-v1&compactLeaveReview=20261222-v3&rawRuleIdentity=20261223-v1"></script>
 <script src="../assets/port79-overtime-shift-match.js?v=20261124-planned-review-v3"></script>
 <script src="../assets/port79-rest-attendance.js?v=20261027-shift-priority&rev=20261027-workflow"></script>
 <script>
@@ -3473,7 +3473,7 @@ async function p79SaveWorkOvertimeDraft(draft){
  }
 
  const body={action:'saveOvertimeReportDirect',token,gcToken:token,id:draft.id,empId:draft.empId,
-  date:draft.date,workDate:draft.date,overtimeDate,...(formalActual||(actualCoverProof?{actualPunchCoverV1:true}:{})),category:draft.rule.category,code:draft.rule.code,typeName:draft.rule.typeName,
+  date:draft.date,workDate:draft.date,overtimeDate,...(formalActual||(actualCoverProof?{actualPunchCoverV1:true}:{})),category:draft.rule.category,code:draft.rule.code,typeName:P79Overtime.directRuleTypeName(cloud.config,draft.rule,previous),
   forEmpId:draft.forEmpId||'',leaveHandoffId:draft.leaveHandoffId||'',note:draft.note||'',coverDate:draft.coverDate||draft.date,
    coverPeriodMode:draft.coverPeriodMode||'',
   ...(draft.leaveAutomaticFiling&&draft.adjustedRosterShift?{adjustedRosterShift:draft.adjustedRosterShift}:{}),
