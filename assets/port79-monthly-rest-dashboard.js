@@ -66,7 +66,9 @@ function selectedQuotaByPerson(rows,reviewKeys){
  const counts=new Map(),seen=new Set();
  for(const row of rows){
   if(!['ready','plan','reference'].includes(row.kind)||!['例','休','國'].includes(row.category)||!/^\d{4}-\d{2}-\d{2}$/.test(row.date))continue;
-  if(row.kind==='reference'?(row.eligible!==true||!reviewSelected(reviewKeys,row)):selectionMode(row)!=='native'||!row.checked)continue;
+  // A dated proposal awaiting category confirmation is a selectable quota trial,
+  // not a writable candidate. Keep the formal/preplan eligibility gates separate.
+  if(row.kind==='reference'?((row.eligible!==true&&row.proposalOnly!==true)||!reviewSelected(reviewKeys,row)):selectionMode(row)!=='native'||!row.checked)continue;
   const emp=norm(row.empId||row.id),key=emp+'|'+row.date;
   if(!emp||seen.has(key))continue;
   seen.add(key);
@@ -498,7 +500,8 @@ function mount(el){
    q('#mrUxAll').checked=eligible.length>0&&eligible.every(isPicked);
    q('#mrUxAll').indeterminate=eligible.some(isPicked)&&!q('#mrUxAll').checked;
    const countLabel=list=>{const people=list.filter(r=>r.kind==='roster').length;return (list.length-people)+' 筆'+(people?'／'+people+' 人':'');};
-   q('#mrUxSelected').textContent='已配對 '+formalCount+' 筆可申報｜預排 '+planCount+' 筆';
+   const proposalCount=selectedPending.filter(r=>r.kind==='reference'&&r.proposalOnly===true).length;
+   q('#mrUxSelected').textContent='已配對 '+formalCount+' 筆可申報｜預排 '+planCount+' 筆'+(proposalCount?'｜待確認試算 '+proposalCount+' 筆':'');
    q('#mrUxReviewSummary').innerHTML=selectedPending.length?
      '<b>已選取 '+countLabel(selectedPending)+' 供核對（其中 '+countLabel(selectedReview)+' 僅供檢視）</b>'+
      selectedPending.slice(0,8).map(r=>'<div style="border-top:1px solid #dbe8f9;margin-top:7px;padding-top:7px">'+
@@ -523,7 +526,7 @@ function mount(el){
    q('#mrUxSubmit').textContent=canBatchFormal?'➤ 批次申報核對（'+(formalCount+datedFormal.length)+' 筆）':'➤ 正式申報（'+formalCount+' 筆）';
    if(state.tab!=='pending')q('#mrUxSubmit').disabled=true;
    if(state.tab==='done')q('#mrUxSavePlan').disabled=true;
-   q('#mrUxHint').textContent=state.submitting?(originalMonth.disabled?(info||'正在核對雲端資料…'):/未寫入資料|無符合|查無/.test(info)?'未寫入；詳細原因請看各筆狀態及上方核對結果。':'核對結果請看上方訊息。'):canBatchFormal||canBatchPlan?'優先原日期；不符時自動搜尋同人員同假別的合格日期及時段':canOpenPlan&&!hasNativePlans?'無日期項目可手動設定預排':state.tab==='audit'?'異常核對不代表尚有休假缺額':state.tab==='done'?'已完成項目唯讀，不會重複申報':planCount?'預排不等於正式申報':'正式申報需核實完整出勤';
+   q('#mrUxHint').textContent=state.submitting?(originalMonth.disabled?(info||'正在核對雲端資料…'):/未寫入資料|無符合|查無/.test(info)?'未寫入；詳細原因請看各筆狀態及上方核對結果。':'核對結果請看上方訊息。'):canBatchFormal||canBatchPlan?'優先原日期；不符時自動搜尋同人員同假別的合格日期及時段':canOpenPlan&&!hasNativePlans?'無日期項目可手動設定預排':state.tab==='audit'?'異常核對不代表尚有休假缺額':state.tab==='done'?'已完成項目唯讀，不會重複申報':proposalCount?'已勾選日期先試算額度；假別待確認，尚未儲存或申報':planCount?'預排不等於正式申報':'正式申報需核實完整出勤';
    const latestDates=latestConfirmedDates(data.prior);
    q('#mrUxRows').innerHTML=shown.map(r=>{
     const quota=state.tab==='done'?r.quotaProgress:quotaSelectionPreview(r.quotaProgress,selectedQuota.get(norm(r.empId||r.id)));
