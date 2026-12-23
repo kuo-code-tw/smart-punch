@@ -19634,6 +19634,20 @@ function p79DirectAttendanceTimestamp(record){
  if(m)return Date.parse(m[1]+'-'+m[2].padStart(2,'0')+'-'+m[3].padStart(2,'0')+'T'+m[4].padStart(2,'0')+':'+m[5]+':'+(m[6]||'00')+'+08:00');
  return getAttendanceTimestamp(record);
 }
+// Monthly roster/attendance snapshots may omit the official overtime configuration.
+// Only supplement missing settings using the authoritative endpoint; preserve
+// the authenticated roster revision, employee scope and audited attendance.
+async function p79EnsureDirectOvertimeConfig(cloud,read,assertScope,onProgress){
+ assertScope();
+ if(Array.isArray(cloud?.config?.[P79Overtime.CONFIG]))return cloud;
+ onProgress?.('補讀正式加班設定');
+ const fresh=await read('getOvertimeConfig','正式加班設定核對');
+ assertScope();
+ if(fresh?.ok!==true||!Array.isArray(fresh.config?.[P79Overtime.CONFIG]))
+  throw Error('雲端正式加班設定未完整讀回，未送出申報；請稍後重試');
+ P79Overtime.validate(fresh.config[P79Overtime.CONFIG]);
+ return {...cloud,config:fresh.config};
+}
 async function p79SaveWorkOvertimeDraft(draft,batch=null,lockRetry=0){
  p79AssertDirectReportActive(draft.directOperation);
  const hoursIssue=window.P79MonthlyRest?.monthlyRestDraftHoursIssue?.(draft);
@@ -19675,7 +19689,8 @@ async function p79SaveWorkOvertimeDraft(draft,batch=null,lockRetry=0){
  };
  const reuse=batch?.token===token&&batch.month===month&&batch.ready===true&&batch.cloud?.revision!=null;
  const prepared=!reuse&&lockRetry===0?window.P79Overtime?.takeSaveContext?.(draft):null;
- const cloud=reuse?batch.cloud:prepared||await read('getOvertimeReportContext','出勤與班表核對'),attendance=cloud;
+ let cloud=reuse?batch.cloud:prepared||await read('getOvertimeReportContext','出勤與班表核對');
+ const attendance=cloud;
  p79AssertDirectReportActive(draft.directOperation);
  const overtimeDate=String(draft.overtimeDate||draft.date);
  if(electionRule&&overtimeDate!==draft.date&&cloud?.capabilities?.electionOvertimeActualDateV140!==true)throw Error('正式 GAS 尚未更新選舉日跨日歸屬 V140，未送出錯日申報；原資料保留');
@@ -19825,6 +19840,11 @@ async function p79SaveWorkOvertimeDraft(draft,batch=null,lockRetry=0){
      matched?.suggested?.code!==draft.rule.code||matched?.suggested?.category!==draft.rule.category))
      throw Error('申報時段與最新完整打卡不符，請重新核對。');
  }
+ cloud=await p79EnsureDirectOvertimeConfig(cloud,read,()=>{
+  p79AssertDirectReportActive(draft.directOperation);
+  if(currentPort79SsoToken()!==token||getActiveGasUrl()!==url||!p79CanReportOvertime())
+   throw Error('登入、權限或資料來源已變更，未送出申報');
+ },draft.onProgress);
  const formalActual=P79Overtime.formalActualCoverEditRequest(draft,cloud,pairs,existingReport,officialRoster);
  if(!planned&&draft.manualAdjustedPeriod!==true){const issue=P79Overtime.ruleAttendanceIssue(pairs[0].start,pairs[0].end,draft.date,[draft.rule.category,draft.rule.code,draft.rule.declaredHours,draft.rule.convertedHours??'',draft.rule.normalStart||'',draft.rule.normalEnd||'',draft.rule.overtimeStart,draft.rule.overtimeEnd,draft.rule.position||'full',draft.rule.typeName||''],draft.manualMonthlyFormal===true||formalActual?null:cloud.schedules?.find(row=>String(row.empId).trim().toUpperCase()===employeeId)?.schedule);if(issue)throw Error(P79Overtime.reportAttendanceIssueDetail?.(issue,pairs[0].start,pairs[0].end,draft.date,draft.rule)||issue);}
  const previous=cloud.schedules?.find(row=>String(row.empId).trim().toUpperCase()===employeeId)?.schedule?.__meta?.[draft.date]?.overtimeReport;
