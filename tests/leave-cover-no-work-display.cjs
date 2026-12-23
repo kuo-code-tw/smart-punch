@@ -20,5 +20,5 @@ evidence.checkedAt=proof.shiftEnd-1;assert.deepEqual(check(),[]);evidence.checke
 assert.deepEqual(verifiedDates(coverage,months,date,verify),[]);
 evidence.calendarPairedDetails['A|'+date]=[{}];assert.deepEqual(check(),[]);delete evidence.calendarPairedDetails['A|'+date];
 delete b.schedule['2026-12-19'];assert.deepEqual(check(),[]);
-const html=fs.readFileSync('leave/index.html','utf8');assert.match(html,/coverNames=restOnly\?'無須代班人員'/);assert.match(html,/p79AuditLeaveNoWork\(records,token\)/);assert.match(html,/getAttendanceMainDirect/);assert.match(html,/getAttendanceMonthRaw/);
+const html=fs.readFileSync('leave/index.html','utf8');assert.match(html,/coverNames=restOnly\?'無須代班人員'/);assert.match(html,/row.noCoverDates/);assert.match(html,/getAttendanceMainDirect/);assert.match(html,/getAttendanceMonthRaw/);
 console.log('PASS: completed, verified no-punch days only; incomplete/actual/approved/unknown reports preserved; multi-worker and mixed day coverage; original assignment unchanged');
