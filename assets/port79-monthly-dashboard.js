@@ -232,7 +232,7 @@ function analyzeVessels(data){
   if(rate!==null&&rate>=0){rateSum+=rate;rateCount++;if(moves!==null&&moves>0){weight+=moves;weighted+=rate*moves}}
   return {name:String(first(m,['vesselName','shipName','vessel','name'])||'未填船名'),
    chineseName:String(first(m,['vesselChineseName','chineseName','localName','shipNameChinese'])||'').trim(),
-   workingNo:String(m.workingNo||''),voyage:String(first(m,['voyageE','voyageI','voyage'])||''),
+   workingNo:String(m.workingNo??''),voyage:String(first(m,['voyageE','voyageI','voyage'])||''),
    // 與正式船舶管理系統的「碼頭」欄位一致，不推測缺失的靠泊資料。
    wharf:String(first(m,['wharf','berth','berthNo','terminal','pier'])??first(m.workingSheetSource,['wharf','berth','berthNo','terminal','pier'])??'').trim(),
    moves,containers:boxes,rate,completedAt,completionDate,importedAt:importTimestamp(m),deleted:m.deleted===true||m.isDeleted===true||!!m.deletedAt,date:attendanceDate({date:first(m,['_cloudLastDate','lastDate','endDate','finishTime'])}),hours:null,status:String(m.status||''),...homeVesselWarning(m,recordsById,versionView,homeAnalytics?.vesselWorkingReportAudit?.(m,masters,details,String(data.month||completionDate||'').slice(0,7)))};
@@ -483,7 +483,8 @@ function vesselTrend(v){
 function vesselTable(v){
  const el=$('p79DashShipRanking');if(!el)return;
  if(!v.vessels.length){el.innerHTML='<tr><td colspan="6">本月沒有船舶資料</td></tr>';return}
- el.innerHTML=v.vessels.slice(0,6).map((s,i)=>'<tr><td>'+(i+1)+'</td><td>'+esc(s.name)+'</td><td>'+esc(s.workingNo)+'</td><td>'+fmt(s.moves)+'</td><td>'+fmt(s.rate,2)+'</td></tr>').join('');
+ const latest=latestCompletedVessels(v.vessels,Number.MAX_SAFE_INTEGER);
+ el.innerHTML=latest.length?latest.map(s=>{const no=String(s.workingNo??'').trim(),day=String(s.completionDate||'');const completed=s.completedAt?String(s.completedAt).slice(5,16).replace('T',' ').replace('-','/'):day?day.slice(5).replace('-','/')+'（時間未記錄）':'—';return '<tr><td title="'+esc(no||'船舶管理未提供 No.')+'">'+esc(no||'—')+'</td><td>'+esc(s.name)+(s.chineseName?'（'+esc(s.chineseName)+'）':'')+'</td><td>'+esc(s.wharf||'—')+'</td><td>'+fmt(s.moves)+'</td><td>'+esc(completed)+'</td><td>'+fmt(s.rate,2)+'</td></tr>';}).join(''):'<tr><td colspan="6">本月沒有船舶資料</td></tr>';
 }
 function peopleTable(v){
  const el=$('p79DashPeopleRanking');if(!el)return;

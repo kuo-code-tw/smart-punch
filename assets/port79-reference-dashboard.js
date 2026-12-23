@@ -90,14 +90,15 @@ function vessels(v){
   const day=String(s.completionDate||'').match(/^20\d{2}-(\d{2})-(\d{2})$/);
   return day?day[1]+'/'+day[2]+'（時間未記錄）':'—';
  };
- if(table)table.innerHTML=latest.length?latest.map((s,i)=>{
+ if(table)table.innerHTML=latest.length?latest.map(s=>{
   const chinese=p79ImportedChineseShipName(s)||'未提供';
   const warning=s.warningLevel==='error'?'error':'';
    const reason=warning&&Array.isArray(s.warningReasons)?s.warningReasons.join('；'):'';
    const review=[...(Array.isArray(s.reviewReasons)?s.reviewReasons:[]),...(s.warningLevel==='pending'&&Array.isArray(s.warningReasons)?s.warningReasons:[])].join('；');
    const marker=warning?'<span class="p79r-vessel-warning" title="'+esc(reason)+'" aria-label="'+esc('異常：'+reason)+'">⚠</span> ':'';
    const shipTitle=s.name+' / '+chinese+' / '+s.workingNo+(reason?'｜異常：'+reason:'')+(review?'｜首頁核對資訊（非已確認異常）：'+review:'');
-   return '<tr'+(warning?' data-vessel-warning="error" title="'+esc(reason)+'"':'')+'><td>'+badge(i+1)+'</td>'+
+   const vesselNo=String(s.workingNo??'').trim();
+   return '<tr'+(warning?' data-vessel-warning="error" title="'+esc(reason)+'"':'')+'><td title="'+esc(vesselNo||'船舶管理未提供 No.')+'">'+esc(vesselNo||'—')+'</td>'+
     '<td title="'+esc(shipTitle)+'"><span class="p79r-vessel-one-line">'+marker+esc(s.name)+'<span class="p79r-vessel-chinese-name">（'+esc(chinese)+'）</span></span></td>'+
     '<td title="'+esc(s.wharf||'—')+'">'+esc(s.wharf||'—')+'</td>'+
    '<td>'+fmt(s.moves)+'</td>'+
