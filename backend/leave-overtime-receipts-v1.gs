@@ -3,10 +3,39 @@
  * The ledger is derived only from active official records; never trust a
  * browser-supplied state, report ID, or employee scope. */
 function p79LeaveReceiptKeyV1_(leaveId,entry){return JSON.stringify([String(leaveId),normalizeEmpId_(entry.empId),String(entry.coverDate||entry.date),normalizeEmpId_(entry.forEmpId)]);}
-function p79LeaveReceiptVersionV1_(){return [getScheduleSyncRevision_(),getLeaveSyncRevision_(),getEmployeeAuthRevision_(),getSyncRevision_()].join(':');}
+function p79LeaveReceiptVersionV1_(){return [getScheduleSyncRevision_(),getLeaveSyncRevision_(),getEmployeeAuthRevision_(),getSyncRevision_(),getAttendanceDeltaSeq_()].join(':');}
 function p79LeaveReceiptHashV1_(value){
  const canonical=x=>x&&typeof x==='object'?(Array.isArray(x)?x.map(canonical):Object.fromEntries(Object.keys(x).sort().map(k=>[k,canonical(x[k])]))):x;
  return Utilities.base64EncodeWebSafe(Utilities.computeDigest(Utilities.DigestAlgorithm.SHA_256,JSON.stringify(canonical(value)),Utilities.Charset.UTF_8));
+}
+// Only elapsed days with complete official and pending attendance sources.
+function p79LeaveNoCoverProofV1_(ss,group,entry,days,cloud,now){
+ const worker=normalizeEmpId_(entry.empId),day=entry.date,base=Date.parse(day+'T00:00:00+08:00');
+ // Include cross-midnight 24-08 and a conservative boundary. Never infer
+ // rest merely from a missing pair or a planned overtime report.
+ if(!Number.isFinite(base)||now<base+36*3600000)return false;
+ for(const d of days){
+  const row=cloud.get(d.slice(0,7))?.schedules?.find(r=>normalizeEmpId_(r.empId)===worker);
+  if(!row?.schedule||!Object.prototype.hasOwnProperty.call(row.schedule,d))return false;
+  const meta=row.schedule.__meta?.[d]||{},revoked=new Set((meta.overtimeRevocations||[]).filter(r=>r?.confirmed).map(r=>String(r.reportId)));
+  for(const r of [meta.overtimeReport,...(meta.overtimeReports||[])]){
+   if(!r||r.deleted||r.revoked||revoked.has(String(r.id)))continue;
+   if(d!==day&&String(r.coverDate||r.overtimeDate||d)!==day&&String(r.leaveId||r.leaveHandoffId||'')!==entry.leaveId)continue;
+   if(!r.id||r.planned!==true||r.approvedAt||r.approvedBy||r.reviewedAt||r.reviewedBy||r.approvalStatus||/已核准|已審核/.test(String(r.status||'')))return false;
+  }
+ }
+ const end=base+36*3600000,hasPunch=rows=>rows.some(r=>{
+  if(normalizeEmpId_(r.empId)!==worker)return false;
+  const t=p79OvertimePunchEpochV1_(r);
+  return !Number.isFinite(t)||t>=base&&t<end;
+ });
+ const official=p79OfficialOvertimePunchesV1_(ss,worker,day,group);
+ if(!Array.isArray(official)||hasPunch(official))return false;
+ for(const month of new Set([day.slice(0,7),days[2].slice(0,7)])){
+  const data=p79GroupValue_(group,'noCoverAttendance:'+month,()=>getAttendanceMonthData_(month,{forceFresh:true,includePending:true}));
+  if(data?.ok!==true||data.month!==month||!Array.isArray(data.records)||!Array.isArray(data.availableMonths)||!data.availableMonths.includes(month)||hasPunch(data.records))return false;
+ }
+ return true;
 }
 function p79LeaveReceiptApiV1_(p){
  try{return jsonOutput(p79ReadLeaveReceiptsV1_(p));}catch(e){return jsonOutput({ok:false,retryable:true,error:String(e.message||e)});}
@@ -19,8 +48,10 @@ function p79ReadLeaveReceiptsV1_(p){
  if(!canSchedule&&!canOvertime)throw Error('沒有排班或加班核對權限');
  const raw=JSON.parse(String(p.leaveIds||'[]'));
  if(!Array.isArray(raw)||!raw.length||raw.length>20||raw.some(x=>typeof x!=='string'||!x||x.length>150))throw Error('核對清單格式無效');
+ const requestedDate=String(p.confirmNoCoverDate||'');
+ if(requestedDate&&(!/^\d{4}-\d{2}-\d{2}$/.test(requestedDate)||raw.length!==1||!hasSystemPermission_(session,'leave','manage')))throw Error('沒有變更代班權限或日期無效');
  const ids=new Set(raw),version=p79LeaveReceiptVersionV1_();
- if(String(p.knownRevision||'')===version)return {ok:true,capability:'leaveOvertimeReceiptsV1',revision:version,notModified:true};
+ if(!requestedDate&&String(p.knownRevision||'')===version)return {ok:true,capability:'leaveOvertimeReceiptsV1',revision:version,notModified:true};
  const engine=p79LeaveReceiptProofEngineV1_();
  const people=p79GetEmployeeMasterCached_(ss),byId=new Map(people.map(e=>[normalizeEmpId_(e.empId),e]));
  const allowed=(sys,id)=>{const e=byId.get(normalizeEmpId_(id));return !!e&&p79CanReadScopedEmployee_(session,sys,e);};
@@ -45,7 +76,7 @@ function p79ReadLeaveReceiptsV1_(p){
  };
  for(const leave of leaves){
   const coverage=engine.coverage(leave,covers,cancellations),id=String(leave.id);
-  const result={leaveId:id,signature:coverage.signature,states:{},receipts:{}};
+  const result={leaveId:id,signature:coverage.signature,states:{},receipts:{},noCoverDates:[]};
   for(const u of coverage.units){
    const worker=normalizeEmpId_(u.empId),key=p79LeaveReceiptKeyV1_(id,u),unit=worker+'|'+u.date;
    if(!allowed('leave',worker)||!(canSchedule&&allowed('schedule',worker)||canOvertime&&allowed('workhours',worker)))continue;
@@ -62,6 +93,19 @@ function p79ReadLeaveReceiptsV1_(p){
      const rs=cloud.get(d.slice(0,7)).schedules;
      return [d,...[worker,normalizeEmpId_(u.forEmpId)].map(e=>{const r=rs.find(x=>normalizeEmpId_(x.empId)===e)?.schedule;return r?[r[d],r.__meta?.[d]]:null;})];
     }),covers.filter(c=>String(c.leaveId)===id),cancellations.filter(c=>String(c.leaveId)===id)]);
+    // A no-cover receipt is a derived leave status; it never edits the
+    // underlying leave assignment or any personal/linked overtime report.
+    if(!['reported','independent'].includes(resolved.state)&&coverage.complete){
+     let noCover=before?.state==='no-cover'&&before.fingerprint===fingerprint&&before.version===version;
+     if(!noCover)try{noCover=p79LeaveNoCoverProofV1_(ss,group,entry,days,cloud,Date.now());}catch(ignore){/* unavailable evidence is not absence */}
+     if(noCover){
+      const event={key,state:'no-cover',fingerprint,version,reportId:'',date:day,at:new Date().toISOString()};
+      if(before?.state!=='no-cover'||before.fingerprint!==fingerprint||before.version!==version){
+       const m=day.slice(0,7);if(!writes.has(m))writes.set(m,[]);writes.get(m).push(event);
+      }
+      result.states[unit]='no-cover';continue;
+     }
+    }
     if(resolved.state==='unverified'&&resolved.other?.length&&canOvertime&&allowed('workhours',worker)&&allowed('workhours',u.forEmpId)){
      if(before?.legacy===true&&before.fingerprint===fingerprint&&before.version===version&&['reported','independent'].includes(before.state)){
       const candidate=resolved.other.find(x=>String(x.report?.id)===String(before.reportId)&&x.date===before.date);
@@ -78,12 +122,13 @@ function p79ReadLeaveReceiptsV1_(p){
     const event={key,state:confirmed?state:state==='pending'||state==='planned'?'pending':'unverified',fingerprint,legacy,version,reportId:confirmed?String(resolved.report.id):'',date:confirmed?resolved.date:'',at:new Date().toISOString()};
     // A receipt is written only for verified formal results or a definitive
     // invalidation of a previously confirmed receipt. No transient failures.
-    const shouldWrite=(confirmed||before&&['reported','independent'].includes(before.state)&&event.state==='pending')&&(!before||before.state!==event.state||before.fingerprint!==fingerprint||before.reportId!==event.reportId||legacy&&before.version!==version);
+    const shouldWrite=(confirmed||before&&(before.state==='no-cover'||['reported','independent'].includes(before.state)&&event.state==='pending'))&&(!before||before.state!==event.state||before.fingerprint!==fingerprint||before.reportId!==event.reportId||legacy&&before.version!==version);
     if(shouldWrite){const m=day.slice(0,7);if(!writes.has(m))writes.set(m,[]);writes.get(m).push(event);}
     result.states[unit]=confirmed?state:resolved.state;
     if(confirmed||state==='planned')result.receipts[unit]={state,report:resolved.report,date:resolved.date};
    }catch(e){result.states[unit]='unverified';}
   }
+  result.noCoverDates=[...new Set(coverage.units.map(u=>u.date))].filter(day=>coverage.units.filter(u=>u.date===day).every(u=>result.states[normalizeEmpId_(u.empId)+'|'+day]==='no-cover'));
   rows.push(result);
  }
  if(p79LeaveReceiptVersionV1_()!==version)throw Error('正式資料版本已變更，請自動重新核對');
@@ -102,7 +147,7 @@ function p79ReadLeaveReceiptsV1_(p){
   }finally{lock.releaseLock();}
  }
  if(p79LeaveReceiptVersionV1_()!==version)throw Error('核對期間正式資料已更新');
- return {ok:true,capability:'leaveOvertimeReceiptsV1',revision:version,rows};
+ return {ok:true,capability:'leaveOvertimeReceiptsV1',revision:version,rows,noCoverReceiptV1:true};
 }
 
 function p79LeaveReceiptProofEngineV1_(){
@@ -1056,6 +1101,31 @@ const window={};
 
  function report(row){
   const r=resolvedRule(validate([row])[0]);return {version:1,category:r[0],typeName:ruleType(r),code:r[1],declaredHours:Number(r[2]),convertedHours:r[3]===''?null:Number(r[3]),normalStart:r[4],normalEnd:r[5],overtimeStart:r[6],overtimeEnd:r[7],position:r[8]};
+ }
+ // Match the raw cloud row using the same selector as the deployed GAS.
+ // UI labels intentionally consolidate historical names; the wire selector
+ // must still identify exactly one active row with the same complete rule.
+ function directRuleTypeName(config,expected,previous=null){
+  const raw=config?.[CONFIG];
+  if(!Array.isArray(raw))throw Error('尚未取得正式加班設定，請重新整理');
+  const identity=row=>JSON.stringify(report(row)),wanted=JSON.stringify(expected);
+  const selected=raw.filter(row=>Array.isArray(row)&&row[0]===expected.category&&row[1]===expected.code&&
+   activeReportRows([row],config).some(active=>identity(active)===wanted));
+  if(!selected.length)throw Error('正式加班選項已變更，請重新核對');
+  // Preserve the original stored name when editing the same official period.
+  const preferred=previous?.category===expected.category&&previous?.code===expected.code?previous.typeName:null;
+  const labels=[...(preferred!=null?[preferred]:[]),expected.typeName,...selected.map(row=>row[9]||'')];
+  // Unnamed legacy rows accept a matching built-in alias in GAS; this can
+  // distinguish an unnamed row from a duplicate named canonical row.
+  if(selected.some(row=>!row[9])){
+   if(expected.typeName==='平日延時加班')labels.push('平日延長加班');
+   if(expected.typeName==='休假代班加班')labels.push('代班加班');
+  }
+  for(const typeName of new Set(labels)){
+   const hits=raw.filter(row=>Array.isArray(row)&&row[0]===expected.category&&row[1]===expected.code&&(!typeName||!row[9]||row[9]===typeName));
+   if(hits.length===1&&selected.includes(hits[0]))return typeName;
+  }
+  throw Error('加班設定有重複時段，請核對系統設定；原報單未變更');
  }
  // Recover only a fully matching, current official cross-date report. Never replace or create a report here.
  function findConfirmedCrossDateReport(draft,cloud){
@@ -2239,6 +2309,25 @@ const window={};
    #p79OvertimeDialog .p79-report-grid{grid-template-columns:minmax(0,1fr);gap:9px!important}
    #p79OvertimeDialog .p79-report-grid label>input,#p79OvertimeDialog .p79-report-grid label>select{min-height:40px!important;height:40px!important}
   }
+  /* Compact leave-linked formal review is the same authenticated form; only presentation changes. */
+  #p79OvertimeDialog[data-compact-leave-review="1"][open]{width:min(460px,calc(100vw - 24px))!important;max-width:calc(100vw - 24px)!important;padding:16px!important;gap:8px!important;max-height:calc(100dvh - 24px)!important}
+  #p79OvertimeDialog[data-compact-leave-review="1"] .p79-report-grid{grid-template-columns:repeat(2,minmax(0,1fr))!important;gap:8px!important;margin:0!important}
+  #p79OvertimeDialog[data-compact-leave-review="1"] .p79-report-grid label:has(#p79OtDate),
+  #p79OvertimeDialog[data-compact-leave-review="1"] .p79-report-grid label:has(#p79OtEmp),
+  #p79OvertimeDialog[data-compact-leave-review="1"] .p79-report-grid label:has(#p79OtRole),
+  #p79OvertimeDialog[data-compact-leave-review="1"] .p79-report-grid label:has(#p79OtNote),
+  #p79OvertimeDialog[data-compact-leave-review="1"] #p79OtForWrap,
+  #p79OvertimeDialog[data-compact-leave-review="1"] #p79OtLeaveDatesWrap,
+  #p79OvertimeDialog[data-compact-leave-review="1"] #p79OtRoleTypeHint,
+  #p79OvertimeDialog[data-compact-leave-review="1"] #p79OtRosterHint,
+  #p79OvertimeDialog[data-compact-leave-review="1"] #p79OtManageOptions,
+  #p79OvertimeDialog[data-compact-leave-review="1"] #p79OtReloadOptions,
+  #p79OvertimeDialog[data-compact-leave-review="1"] [data-p79-review-generic]{display:none!important}
+  #p79OvertimeDialog[data-compact-leave-review="1"] .p79-compact-review-summary{border:1px solid #dbe4ee;border-radius:8px;background:var(--card,#fff);padding:9px 11px;display:grid;gap:4px;font-size:13px;line-height:1.5}
+  #p79OvertimeDialog[data-compact-leave-review="1"] .p79-compact-review-summary strong{font-size:15px}
+  #p79OvertimeDialog[data-compact-leave-review="1"] .p79-compact-review-punch{color:#166534;background:#dcfce7;border-radius:5px;padding:4px 7px;font-weight:700;font-variant-numeric:tabular-nums}
+  #p79OvertimeDialog[data-compact-leave-review="1"] .p79-ot-dialog-header h2{font-size:18px}
+  @media(max-width:400px){#p79OvertimeDialog[data-compact-leave-review="1"] .p79-report-grid{grid-template-columns:minmax(0,1fr)!important}}
   </style><div class="p79-ot-dialog-header"><h2>`+esc(title)+'</h2><button type="button" id="p79OtClose">✕ 關閉</button></div>'+content;
   // A manual preplan launched from the planned-review dialog must remain in
   // that dialog and must never navigate to the homepage or touch login state.
@@ -2939,8 +3028,10 @@ const window={};
  }
  async function openReport(prefill={}){
   const editingOriginal=Boolean(prefill.lockOriginal&&prefill.savedReport&&prefill.reportId);
-  const title=prefill.editPlannedOnly===true?'修改加班預排':editingOriginal?'修改加班申報':prefill.manualPlan===true?'新增預排（未正式申報）':'申報加班';
+  const compactLeaveReview=!!(prefill.compactLeaveReview===true&&editingOriginal&&prefill.plannedReview===true&&(prefill.leaveHandoffId||prefill.leaveIndependentPlanReview===true&&prefill.independentOvertime===true)&&prefill.editPlannedOnly!==true);
+  const title=compactLeaveReview?'確認正式申報':prefill.editPlannedOnly===true?'修改加班預排':editingOriginal?'修改加班申報':prefill.manualPlan===true?'新增預排（未正式申報）':'申報加班';
   const loading=dialog(title,'<p id="p79OtStatus">正在核對權限及加班選項…</p>');
+  if(compactLeaveReview)loading.dataset.compactLeaveReview='1';
   loading.onclose=()=>loading.remove();
   try{
    if((!global.p79OvertimeContext?.canReport?.()||!global.p79OvertimeContext?.employees?.().length)&&global.p79OvertimeContext?.refreshAccess)await global.p79OvertimeContext.refreshAccess();
@@ -2990,7 +3081,7 @@ const window={};
       preferredType:ruleType(matched),requirePeriodSelection:false};
    }
    const people=global.p79OvertimeContext.employees();
-   el.insertAdjacentHTML('beforeend','<div class="p79-report-grid"><label>加班類型<select id="p79OtKind" style="'+inputStyle+'"></select></label><label>加班日期<input id="p79OtDate" type="date" style="'+inputStyle+'"></label><label id="p79OtLeaveDatesWrap" style="display:none">請假日期（依核准紀錄）<select id="p79OtLeaveDates" style="'+inputStyle+'"></select></label><label id="p79OtForWrap">請假人員<select id="p79OtForEmp" style="'+inputStyle+'"></select></label><label>職稱<select id="p79OtRole" style="'+inputStyle+'"></select></label><label>代班／加班人員<select id="p79OtEmp" style="'+inputStyle+'"></select></label><label>出勤時段<select id="p79OtCode" style="'+inputStyle+'"></select></label><label>備註<input id="p79OtNote" maxlength="200" style="'+inputStyle+'"></label></div><div id="p79OtPreview" style="padding:8px;border-radius:8px"></div><p style="font-size:12px;color:#64748b;margin:4px 0">每位人員分別儲存一筆；儲存後可切換下一位人員繼續申報。</p><button id="p79OtStage" type="button" style="background:#0369a1;color:white;padding:9px 16px;border-radius:8px">儲存加班申報</button>');
+   el.insertAdjacentHTML('beforeend','<div class="p79-report-grid"><label>加班類型<select id="p79OtKind" style="'+inputStyle+'"></select></label><label>加班日期<input id="p79OtDate" type="date" style="'+inputStyle+'"></label><label id="p79OtLeaveDatesWrap" style="display:none">請假日期（依核准紀錄）<select id="p79OtLeaveDates" style="'+inputStyle+'"></select></label><label id="p79OtForWrap">請假人員<select id="p79OtForEmp" style="'+inputStyle+'"></select></label><label>職稱<select id="p79OtRole" style="'+inputStyle+'"></select></label><label>代班／加班人員<select id="p79OtEmp" style="'+inputStyle+'"></select></label><label>出勤時段<select id="p79OtCode" style="'+inputStyle+'"></select></label><label>備註<input id="p79OtNote" maxlength="200" style="'+inputStyle+'"></label></div><div id="p79OtPreview" style="padding:8px;border-radius:8px"></div><p data-p79-review-generic style="font-size:12px;color:#64748b;margin:4px 0">每位人員分別儲存一筆；儲存後可切換下一位人員繼續申報。</p><button id="p79OtStage" type="button" style="background:#0369a1;color:white;padding:9px 16px;border-radius:8px">儲存加班申報</button>');
    el.querySelector('#p79OtDate').value=new Intl.DateTimeFormat('sv-SE',{timeZone:'Asia/Taipei'}).format(new Date());
     // Explicit hand-picked monthly plans require the operator to enter a date.
     // Never silently use today for an employee whose future day is undecided.
@@ -3264,7 +3355,7 @@ const window={};
      const approvedDate=String(prefill.coverDate||prefill.overtimeDate||date);
      const found=approvedLeaveDateChoices(leaveRecords,prefill.forEmpId||'').includes(approvedDate);
      if(source)source.textContent=(found?
-      (editingOriginal?'原請假及代班已帶入；修改原申報須重新核對實際出勤。':'原請假及代班已核對，尚未申報。'):
+      (compactLeaveReview?'':editingOriginal?'原請假及代班已帶入；修改原申報須重新核對實際出勤。':'原請假及代班已核對，尚未申報。'):
       '原代班已帶入，請假名單尚待核對。');
      leaveVerified=found;leaveVerifiedDate=found?date:'';
      return;
@@ -3611,7 +3702,17 @@ const window={};
     const actual=actualPunchExtensionRule(Number(prefill.attendance.start),Number(prefill.attendance.end),String(dateInput.value),rows);
     if(actual){const index=rows.indexOf(actual);kind.value=ruleType(actual);refresh();select.value=String(index);preview();}
    }
-   if(editingOriginal&&prefill.plannedReview===true){
+   if(compactLeaveReview){
+    const name=people.find(e=>String(e.empId)===String(prefill.empId))?.name||prefill.empId;
+    const date=String(prefill.date||''),credit=String(prefill.overtimeDate||prefill.coverDate||date);
+    const fmt=ms=>Number.isFinite(ms)?new Intl.DateTimeFormat('zh-TW',{timeZone:'Asia/Taipei',month:'2-digit',day:'2-digit',hour:'2-digit',minute:'2-digit',hourCycle:'h23'}).format(new Date(ms)):'未確認';
+    const summary=document.createElement('div');summary.className='p79-compact-review-summary';
+    const person=document.createElement('strong');person.textContent=name+'（'+String(prefill.empId)+'）';
+    const dates=document.createElement('div');dates.textContent='出勤日 '+date+(credit!==date?'｜加班歸屬日 '+credit:'');
+    const punch=document.createElement('div');punch.className='p79-compact-review-punch';punch.textContent='上班 '+fmt(prefill.attendance?.start)+'　下班 '+fmt(prefill.attendance?.end);
+    summary.append(person,dates,punch);el.querySelector('.p79-report-grid').before(summary);
+   }
+   if(editingOriginal&&prefill.plannedReview===true&&!compactLeaveReview){
     const time=ms=>Number.isFinite(ms)?new Intl.DateTimeFormat('zh-TW',{timeZone:'Asia/Taipei',month:'2-digit',day:'2-digit',hour:'2-digit',minute:'2-digit',hour12:false}).format(new Date(ms)):'不完整';
     const start=prefill.attendance?.start,end=prefill.attendance?.end;
     el.querySelector('#p79OtPreview').insertAdjacentHTML('afterend',
@@ -3622,7 +3723,7 @@ const window={};
    }
    if(editingOriginal){
     const evidence=prefill.originalReportEvidence;
-    if(evidence){
+    if(evidence&&!compactLeaveReview){
      const time=ms=>Number.isFinite(ms)?new Intl.DateTimeFormat('zh-TW',{timeZone:'Asia/Taipei',month:'2-digit',day:'2-digit',hour:'2-digit',minute:'2-digit',hour12:false}).format(new Date(ms)):'未確認';
      const originalText=['原申報 '+String(evidence.code||prefill.originalReportCode||''),evidence.declaredHours!=null?'申報 '+evidence.declaredHours+' 小時':'',evidence.convertedHours!=null&&evidence.convertedHours!==''?'換算 '+evidence.convertedHours+' 小時':'','實際打卡 '+time(prefill.attendance?.start)+' ～ '+time(prefill.attendance?.end)].filter(Boolean).join('｜');
      el.querySelector('#p79OtPreview').insertAdjacentHTML('afterend','<p style="font-size:13px;color:#334155">'+esc(originalText)+'</p>');
@@ -3631,7 +3732,7 @@ const window={};
     dateInput.readOnly=true;
     empSelect.disabled=true;
     roleSelect.disabled=true;
-    el.querySelector('#p79OtStatus').textContent=prefill.editPlannedOnly===true?'修改原預排；儲存後仍未正式申報，不需要完整打卡。':prefill.plannedReview===true?'原預排已有打卡，請確認實際工作、休息時間及原申報時段；送出後沿用原申報 ID，不建立第二筆。':'修改原正式申報：保留員工與日期，請選擇正確時段或修改備註後儲存。';
+    el.querySelector('#p79OtStatus').textContent=compactLeaveReview?(prefill.leaveIndependentPlanReview?'確認後正式申報本人加班，原代班仍待核對。':'確認後沿用原申報編號正式儲存。'):prefill.editPlannedOnly===true?'修改原預排；儲存後仍未正式申報，不需要完整打卡。':prefill.plannedReview===true?'原預排已有打卡，請確認實際工作、休息時間及原申報時段；送出後沿用原申報 ID，不建立第二筆。':'修改原正式申報：保留員工與日期，請選擇正確時段或修改備註後儲存。';
    }
    el.insertAdjacentHTML('beforeend',' <button id="p79OtManageOptions" type="button" style="margin-left:10px;padding:10px;border:1px solid #0369a1;border-radius:8px">＋新增／管理加班類型與時段</button>');el.querySelector('#p79OtManageOptions').onclick=openRules;el.querySelector('#p79OtManageOptions').style.display=global.p79OvertimeContext?.canEditRules?.()?'inline-block':'none';
    function applyReportRows(nextRows){
@@ -3769,6 +3870,8 @@ const window={};
     throw Error('實際打卡未完整涵蓋所選加班時段，請核對。');
    }
    let submissionBusy=false;
+   const leaveReviewClose=compactLeaveReview?el.querySelector('.p79-ot-dialog-header button'):null;
+   if(compactLeaveReview)el.addEventListener('cancel',event=>{if(submissionBusy)event.preventDefault();});
    // A temporarily blocked worker should not prevent filing for everyone else.
    // This only rearranges the pending handoff queue; NO overtime is saved,
    // approved, or marked completed by the skip action.
@@ -3797,6 +3900,7 @@ const window={};
     if(prefill.readonlyWrongDate===true)return;
     if(submissionBusy)return;
     submissionBusy=true;let completed=false;
+    if(leaveReviewClose)leaveReviewClose.disabled=true;
     const stageButton=el.querySelector('#p79OtStage');stageButton.disabled=true;
     el.querySelector('#p79OtStatus').textContent='正在核對最新出勤、班表與加班設定…';
     try{
@@ -3860,7 +3964,7 @@ const window={};
      // Existing independent planned-review edits can be durably staged
      // BEFORE network validation. Leave-linked, cross-date and manual monthly
      // plans keep their original synchronous validation/handoff workflow.
-     if(!isElectionRule(chosen)&&!manualCoverage&&global.P79OvertimeUploadQueue?.available?.()&&prefill.savedReport&&prefill.reportId&&prefill.plannedReview===true&&
+     if(!prefill.leaveIndependentPlanReview&&!isElectionRule(chosen)&&!manualCoverage&&global.P79OvertimeUploadQueue?.available?.()&&prefill.savedReport&&prefill.reportId&&prefill.plannedReview===true&&
         !prefill.leaveHandoffId&&!prefill.forEmpId&&(chosen[0]!=='延'||!forSelect.value)&&!prefill.monthlyRestPlanMonth&&prefill.manualPlan!==true&&
         String(prefill.empId)===String(empId)&&String(prefill.date)===date&&
         validationRequest.overtimeDate===date&&validationRequest.coverDate===date&&['休','例','國','延'].includes(chosen[0])){
@@ -3976,7 +4080,7 @@ const window={};
      const formalNote=manualMonthlyFormal?global.P79MonthlyRest?.backfillContext?.(date.slice(0,7),planToday())?.note:'';
      if(manualMonthlyFormal&&!formalNote)throw Error('缺少正式補報歸屬月份，未送出');
      const enteredNote=el.querySelector('#p79OtNote').value;
-     const draft=Object.assign(validationRequest,{monthlyRestEightHour:prefill.monthlyRestEightHour===true||!!prefill.monthlyRestPlanMonth||manualMonthlyFormal,id:editingExisting?String(prefill.reportId):crypto.randomUUID(),manualPlan:prefill.manualPlan===true&&!manualMonthlyFormal,manualMonthlyFormal,editPlannedOnly:prefill.editPlannedOnly===true,manualReviewCoverage:manualCoverage,preventReplace:editingExisting,plannedReview:editingExisting&&prefill.plannedReview===true,expectedOriginalCode:editingOriginal?String(prefill.originalReportCode||''):'',expectedOriginalCategory:editingOriginal?String(prefill.originalReportCategory||''):'',expectedPunchStart:editingOriginal?Number(prefill.attendance?.start):null,expectedPunchEnd:editingOriginal?Number(prefill.attendance?.end):null,empId,date,rule:report(chosen),...pair,note:manualMonthlyFormal?[formalNote,enteredNote&&enteredNote!==prefill.note?enteredNote:''].filter(Boolean).join('／'):enteredNote||(independentFiling&&prefill.leaveHandoffId?'本人加班（非代班）':''),createdAt:Date.now(),gasUrl:auth().url,autoSave:true,leaveHandoffId:validationRequest.leaveHandoffId});
+     const draft=Object.assign(validationRequest,{monthlyRestEightHour:prefill.monthlyRestEightHour===true||!!prefill.monthlyRestPlanMonth||manualMonthlyFormal,id:editingExisting?String(prefill.reportId):crypto.randomUUID(),manualPlan:prefill.manualPlan===true&&!manualMonthlyFormal,manualMonthlyFormal,editPlannedOnly:prefill.editPlannedOnly===true,manualReviewCoverage:manualCoverage,preventReplace:editingExisting,plannedReview:editingExisting&&prefill.plannedReview===true,leaveIndependentPlanReview:prefill.leaveIndependentPlanReview===true,expectedOriginalCode:editingOriginal?String(prefill.originalReportCode||''):'',expectedOriginalCategory:editingOriginal?String(prefill.originalReportCategory||''):'',expectedPunchStart:editingOriginal?Number(prefill.attendance?.start):null,expectedPunchEnd:editingOriginal?Number(prefill.attendance?.end):null,empId,date,rule:report(chosen),...pair,note:manualMonthlyFormal?[formalNote,enteredNote&&enteredNote!==prefill.note?enteredNote:''].filter(Boolean).join('／'):enteredNote||(independentFiling&&prefill.leaveHandoffId?'本人加班（非代班）':''),createdAt:Date.now(),gasUrl:auth().url,autoSave:true,leaveHandoffId:validationRequest.leaveHandoffId});
      try{
       const pending=editingExisting?null:JSON.parse(sessionStorage.getItem(KEY)||'null');
       const matches=prior=>prior&&(!prior.gasUrl||prior.gasUrl===draft.gasUrl)&&
@@ -4042,7 +4146,7 @@ const window={};
          if(!el.isConnected||selectionKey()!==selection)
           throw Error('申報視窗已關閉或內容已更動，停止自動重試；原申報內容已保留。');
          const waitMs=Math.min(6500,Math.max(1000,Number(error.retryAfterMs)||1200)*(attempt+1));
-         el.querySelector('#p79OtStatus').textContent='雲端正在處理其他資料（明確未寫入），自動重試 '+(attempt+1)+'/4…';
+         el.querySelector('#p79OtStatus').textContent='雲端忙碌，尚未寫入；自動重試 '+(attempt+1)+'/4…';
          await new Promise(resolve=>setTimeout(resolve,waitMs));
         }
        }
@@ -4086,7 +4190,7 @@ const window={};
       }finally{button.disabled=completed}
      }else throw Error('申報儲存模組尚未載入；內容已保留，請重新整理後接續申報。');
     }catch(e){el.querySelector('#p79OtStatus').textContent='❌ '+overtimeDialogErrorText(e.message,prefill,selectedRow())}
-    finally{submissionBusy=false;if(!completed)stageButton.disabled=false;}
+    finally{submissionBusy=false;if(leaveReviewClose)leaveReviewClose.disabled=false;if(!completed)stageButton.disabled=false;}
    };
   }catch(e){
    if(el.isConnected&&el.open){
@@ -4096,8 +4200,9 @@ const window={};
   }
   return el.isConnected&&el.open?el:null;
  }
- global.P79Overtime={actualPunchExtensionRule,formalActualCoverEditRequest,formalIndependentReceipt,overtimeFilingRelation,manualOvertimeRuleIndex,canChooseManualOvertime,manualOvertimePrefill,findConfirmedCrossDateReport,matchesActualLeaveCover,selectedLeaveWorkDate,directManualFiling,runQueuedReview,checkQueuedReview,chosenMatchesLeaveSplit,independentShiftOvertimeIssue,RECOVERY_STORAGE,overtimeRecoverySnapshot,rememberOvertimeOptions,recoverableOvertimeOptions,ruleGuide,prepareSaveValidation,takeSaveContext,ROLE_DEFAULTS_CONFIG,ARCHIVED_CONFIG,HIDDEN_MANAGER_RULES,reportPeriodDiagnostic,managerVisibleRules,normalizeRoleTypeDefaults,preferredOvertimeTypeForRole,DELETED_CONFIG,canonicalType,deletedBuiltins,activeReportRows,activeReportRules,activeSupportPeriods,officialOvertimeTypeHint,matchingReportPeriod,resolvedRule,verifySavedReport,specialRows,ensureSpecialRule,suggestRule,activeSavedOvertimeReport,formalSavedOvertimeReport,specialPartReportState,specialPriorityPart,specialRegularExtensions,specialSplit,specialExtensionKind,isElectionRule,electionWorkParts,electionRuleIssue,matchElectionRule,plannedElectionReview,mixedRestExtensionPreview,declarationEnd,declarationWindow,canonicalReportPunchEpoch,reportAttendancePairs,reportAttendanceIssueDetail,ruleAttendanceIssue,manualPlannedReviewCovers,manualAdjustedPeriodOverlaps,advanceLeaveHandoff,KEY,CONFIG,defaults,validate,excelRows,parseExcelRows,report,interval,overtimeMinutes,inferRule,matchReport,reportRules,showReportLoading,loadRules,resolveLeaveCoverReport,normalizeLeaveCoverHandoffEntry,matchesReportType,displayPeriodCode,filterReportEmployees,reportEmployeeRole,prefillReportRole,reportPair,approvedLeaveDateChoices,deletedLeaveExtensionEligible,validateLeaveLinkedOvertimeDate,typeOptions,ruleType,openRules,openReport,time};
+ global.P79Overtime={directRuleTypeName,actualPunchExtensionRule,formalActualCoverEditRequest,formalIndependentReceipt,overtimeFilingRelation,manualOvertimeRuleIndex,canChooseManualOvertime,manualOvertimePrefill,findConfirmedCrossDateReport,matchesActualLeaveCover,selectedLeaveWorkDate,directManualFiling,runQueuedReview,checkQueuedReview,chosenMatchesLeaveSplit,independentShiftOvertimeIssue,RECOVERY_STORAGE,overtimeRecoverySnapshot,rememberOvertimeOptions,recoverableOvertimeOptions,ruleGuide,prepareSaveValidation,takeSaveContext,ROLE_DEFAULTS_CONFIG,ARCHIVED_CONFIG,HIDDEN_MANAGER_RULES,reportPeriodDiagnostic,managerVisibleRules,normalizeRoleTypeDefaults,preferredOvertimeTypeForRole,DELETED_CONFIG,canonicalType,deletedBuiltins,activeReportRows,activeReportRules,activeSupportPeriods,officialOvertimeTypeHint,matchingReportPeriod,resolvedRule,verifySavedReport,specialRows,ensureSpecialRule,suggestRule,activeSavedOvertimeReport,formalSavedOvertimeReport,specialPartReportState,specialPriorityPart,specialRegularExtensions,specialSplit,specialExtensionKind,isElectionRule,electionWorkParts,electionRuleIssue,matchElectionRule,plannedElectionReview,mixedRestExtensionPreview,declarationEnd,declarationWindow,canonicalReportPunchEpoch,reportAttendancePairs,reportAttendanceIssueDetail,ruleAttendanceIssue,manualPlannedReviewCovers,manualAdjustedPeriodOverlaps,advanceLeaveHandoff,KEY,CONFIG,defaults,validate,excelRows,parseExcelRows,report,interval,overtimeMinutes,inferRule,matchReport,reportRules,showReportLoading,loadRules,resolveLeaveCoverReport,normalizeLeaveCoverHandoffEntry,matchesReportType,displayPeriodCode,filterReportEmployees,reportEmployeeRole,prefillReportRole,reportPair,approvedLeaveDateChoices,deletedLeaveExtensionEligible,validateLeaveLinkedOvertimeDate,typeOptions,ruleType,openRules,openReport,time};
 })(typeof window==='undefined'?globalThis:window);
+
 
 
 
@@ -4105,13 +4210,13 @@ function normalizeLeaveFilterDate(v){const s=String(v||'').trim().replace(/\//g,
 function p79LeaveCoverage(leave,covers=window.p79LeaveCoverAssignments||[],cancellations=window.p79LeaveCoverCancellations||[]){
  const start=normalizeLeaveFilterDate(leave.startTime||leave.startDate);
  const end=normalizeLeaveFilterDate(leave.endTime||leave.endDate||leave.startTime||leave.startDate);
- const empty={complete:false,units:[],signature:'',days:0};
+ const empty={complete:false,units:[],signature:'',days:0,restDates:[]};
  if(!start||!end||end<start)return empty;
  const days=Math.round((Date.parse(end+'T12:00:00Z')-Date.parse(start+'T12:00:00Z'))/86400000)+1;
  if(!Number.isFinite(days)||days<1||days>62)return empty;
  const records=(covers||[]).filter(c=>String(c.leaveId)===String(leave.id));
  const revoked=(cancellations||[]).filter(c=>String(c.leaveId)===String(leave.id));
- const units=[],parts=[];let complete=true;
+ const units=[],parts=[],restDates=[];let complete=true;
  for(let i=0;i<days;i++){
   const date=new Date(Date.parse(start+'T12:00:00Z')+i*86400000).toISOString().slice(0,10);
   const matches=records.flatMap(c=>{
@@ -4131,11 +4236,28 @@ function p79LeaveCoverage(leave,covers=window.p79LeaveCoverAssignments||[],cance
   const valid=!!record&&!cancelled&&ids.length===(mode==='two'?2:1)&&
    new Set(ids.map(x=>x.toUpperCase())).size===ids.length&&
    ids.every(id=>id.toUpperCase()!==String(leave.empId||'').trim().toUpperCase());
-  if(!valid)complete=false;
+  // Keep the original V178 signature and worker units for the cloud ledger.
+  // A confirmed cancellation with no current assignment needs no overtime.
+  const restConfirmed=!matches.length&&revoked.some(c=>p79LeaveConfirmedRestCancellation(c,leave,date));
+  if(restConfirmed)restDates.push(date);
+  if(!valid&&!restConfirmed)complete=false;
   parts.push(date+':'+(valid?mode+'/'+ids.join(','):'incomplete'));
   if(valid)ids.forEach(empId=>units.push({date,empId,forEmpId:leave.empId,leaveId:String(leave.id),mode}));
  }
- return {complete,units,signature:parts.join('|'),days};
+ return {complete,units,signature:parts.join('|'),days,restDates};
+}
+// V102 cloud cancellations are emitted only after the authoritative no-work
+// review has read attendance and saved the cancelled cover; ordinary missing
+// assignments and unverified attendance are not proof of rest.
+function p79LeaveConfirmedRestCancellation(c,leave,date){
+ const norm=v=>String(v||'').trim().toUpperCase();
+ const start=normalizeLeaveFilterDate(c?.startDate),end=normalizeLeaveFilterDate(c?.endDate||c?.startDate);
+ return String(leave?.status)==='已核准'&&String(c?.leaveId)===String(leave?.id)&&
+  !!norm(leave?.empId)&&norm(c?.leaveEmpId)===norm(leave.empId)&&
+  c?.reason==='原代班人員未出勤'&&!!String(c.at||'').trim()&&
+  Array.isArray(c.cancelledWorkerIds)&&c.cancelledWorkerIds.length>0&&
+  c.cancelledWorkerIds.every(id=>!!norm(id)&&norm(id)!==norm(leave.empId))&&
+  !!start&&!!end&&start<=date&&date<=end;
 }
 function p79OvertimeIsLinked(leaveId,entry,meta){
  const report=meta?.overtimeReport;

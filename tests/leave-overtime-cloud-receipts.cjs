@@ -10,7 +10,7 @@ function sheet(){const a=[];return{getLastRow:()=>a.length,getRange:(r,c,h=1)=>(
 const ss={getSheetByName:n=>db.get(n),insertSheet:n=>{const s=sheet();db.set(n,s);return s;}};
 const ctx=vm.createContext({console,getSpreadsheet_:()=>ss,userRequireToken_:(_s,t)=>{if(deny||!t)throw Error('invalid token');return{adminRole:'admin'};},
  hasSystemPermission_:()=>true,hasFinePermission_:()=>true,p79CanReadScopedEmployee_:(_s,_sys,e)=>scope==='all'||e.empId!=='W',
- getScheduleSyncRevision_:()=>version,getLeaveSyncRevision_:()=>version,getEmployeeAuthRevision_:()=>version,getSyncRevision_:()=>version,
+ getScheduleSyncRevision_:()=>version,getLeaveSyncRevision_:()=>version,getEmployeeAuthRevision_:()=>version,getSyncRevision_:()=>version,getAttendanceDeltaSeq_:()=>version,
  normalizeEmpId_:v=>String(v||'').trim().toUpperCase(),p79DateOnly_:v=>String(v||'').slice(0,10),
  p79GetEmployeeMasterCached_:()=>workers,getSheetFast_:()=>({}),SHEET_LEAVE:'leave',LEAVE_HEADERS:[],readLeaveRecords_:()=>[leave],
  p79ReadLeaveCoverAssignments_:()=>[cover],p79LinkedCancellationViewsV102_:()=>[],readScheduleMonthOnly_:()=>{sourceReads++;return[roster,{empId:'X',schedule:{}},{empId:'TARGET',schedule:{}}];},
@@ -27,3 +27,24 @@ roster.schedule.__meta[day].overtimeRevocations=[{confirmed:true,reportId:'R'}];
 scope='department';assert.equal(read().rows[0].states['W|'+day],undefined,'never disclose out-of-scope receipts');
 deny=true;assert.throws(()=>read(),/invalid token/);
 console.log('PASS receipt durable cloud write/readback, separate employees, refresh/relogin, revision, update, revocation, permissions');
+// The screenshot case: unrelated personal plan remains intact; no actual or
+// pending punch for any assigned worker, all day receipts become no-cover.
+deny=false;scope='all';version='4';
+const d0='2026-12-02',d2='2026-12-04';
+roster.schedule={ [d0]:'休',[day]:'休',[d2]:'休',__meta:{[day]:{overtimeReport:{id:'PERSONAL-PLAN',planned:true,code:'休24-08'}}}};
+const other={empId:'X',schedule:{[d0]:'休',[day]:'休',[d2]:'休',__meta:{}}};
+ctx.readScheduleMonthOnly_=()=>[roster,other,{empId:'TARGET',schedule:{}}];
+let pending=[];
+ctx.p79OfficialOvertimePunchesV1_=()=>[];
+ctx.p79OvertimePunchEpochV1_=r=>Date.parse(r.timeStr);
+ctx.getAttendanceMonthData_=month=>({ok:true,month,availableMonths:[month],records:pending});
+let noCover=read();
+assert.equal(noCover.noCoverReceiptV1,true);
+assert.deepEqual(Array.from(noCover.rows[0].noCoverDates),[day]);
+assert.equal(roster.schedule.__meta[day].overtimeReport.id,'PERSONAL-PLAN');
+const count=writes;assert.deepEqual(Array.from(read('new-session').rows[0].noCoverDates),[day]);assert.equal(writes,count);
+pending=[{empId:'X',timeStr:day+'T08:00:00+08:00'}];version='5';
+assert.deepEqual(Array.from(read().rows[0].noCoverDates),[]);
+pending=[];version='6';roster.schedule.__meta[day].overtimeReport.planned=false;
+assert.deepEqual(Array.from(read().rows[0].noCoverDates),[]);
+console.log('PASS no-cover personal plan preserved; multi-worker no-punch cloud receipt, relogin, pending and formal report invalidation');
