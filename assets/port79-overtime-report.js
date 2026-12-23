@@ -612,7 +612,7 @@
   }
   return Math.max(0,Math.floor((Math.min(end,b)-Math.max(start,a))/60000));
  }
- function inferRule(start,end,date,rows,category){
+ function inferRule(start,end,date,rows,category,allowFloating=true){
   const candidates=[];
   validate(rows).forEach((row,index)=>{
    if(specialExtensionKind(row)||category&&row[0]!==category)return;
@@ -624,7 +624,7 @@
      if(offset%86400000)return;ot=ot.map(t=>t+offset);
      a=row[8]==='after'?normal[0]:ot[0];b=row[8]==='after'?ot[1]:normal[1];
      // Vessel work can begin during the normal shift. Require a real normal-shift overlap and the full four overtime hours.
-     floating=row[8]==='after'&&Number(row[2])===4&&normal[1]-normal[0]===8*3600000&&
+     floating=allowFloating&&row[8]==='after'&&Number(row[2])===4&&normal[1]-normal[0]===8*3600000&&
       [[480,960],[960,0],[0,480]].some(v=>hour(row[4])%1440===v[0]&&hour(row[5])%1440===v[1])&&
       start>normal[0]+45*60000&&start<normal[1]&&ot[1]-ot[0]===4*3600000&&end>=ot[1];
     }
