@@ -48,3 +48,20 @@ assert.deepEqual(Array.from(read().rows[0].noCoverDates),[]);
 pending=[];version='6';roster.schedule.__meta[day].overtimeReport.planned=false;
 assert.deepEqual(Array.from(read().rows[0].noCoverDates),[]);
 console.log('PASS no-cover personal plan preserved; multi-worker no-punch cloud receipt, relogin, pending and formal report invalidation');
+// Actual regression: 23:31 prior roster day IN / 07:45 next calendar day OUT.
+// A previous night's complete pair must not block the no-show receipt.
+roster.schedule.__meta[day].overtimeReport.planned=true;
+roster.schedule[d0]='晚';roster.schedule[day]='晚';
+const prevIn={empId:'W',id:'P-IN',timeStr:d0+'T23:31:00+08:00',status:'IN'};
+const prevOut={empId:'W',id:'P-OUT',timeStr:day+'T07:45:00+08:00',status:'OUT'};
+ctx.attendanceRecordTypeCode_=r=>r.status;
+let official=[prevOut,prevIn];ctx.p79OfficialOvertimePunchesV1_=(_ss,w)=>w==='W'?official:[];
+pending=[prevIn,prevOut];version='7';
+assert.deepEqual(Array.from(read().rows[0].noCoverDates),[day]);
+assert.equal(roster.schedule.__meta[day].overtimeReport.id,'PERSONAL-PLAN');
+for(const [i,extra] of [[0,{empId:'W',id:'NEW',timeStr:day+'T23:31:00+08:00',status:'IN'}],[1,{...prevOut,id:'UNMATCHED'}],[2,{...prevIn,id:'EXTRA-IN'}]]){
+ pending=[prevIn,prevOut,extra];version='8-'+i;assert.deepEqual(Array.from(read().rows[0].noCoverDates),[]);
+}
+pending=[prevOut];official=[prevOut];version='9';assert.deepEqual(Array.from(read().rows[0].noCoverDates),[]);
+pending=[prevIn,prevOut];official=[prevIn,prevOut];roster.schedule[d0]='早';version='10';assert.deepEqual(Array.from(read().rows[0].noCoverDates),[]);
+console.log('PASS previous night exit attribution; real current attendance, unmatched punches and wrong roster remain blocked');

@@ -24,13 +24,33 @@ function p79LeaveNoCoverProofV1_(ss,group,entry,days,cloud,now){
    if(!r.id||r.planned!==true||r.approvedAt||r.approvedBy||r.reviewedAt||r.reviewedBy||r.approvalStatus||/已核准|已審核/.test(String(r.status||'')))return false;
   }
  }
- const end=base+36*3600000,hasPunch=rows=>rows.some(r=>{
+ const end=base+36*3600000;
+ const official=p79OfficialOvertimePunchesV1_(ss,worker,day,group);
+ if(!Array.isArray(official))return false;
+ // A previous night's verified sign-out is not work on this roster day.
+ // Require the previous night roster, unique consecutive official IN/OUT,
+ // and exact source identity. Any extra, unmatched or unknown punch blocks.
+ const previous=new Date(base-86400000+8*3600000).toISOString().slice(0,10);
+ const priorRoster=cloud.get(previous.slice(0,7))?.schedules?.find(r=>normalizeEmpId_(r.empId)===worker)?.schedule;
+ const scoped=official.filter(r=>normalizeEmpId_(r.empId)===worker).map(r=>({r,t:p79OvertimePunchEpochV1_(r)})).sort((a,b)=>a.t-b.t);
+ let previousEntry=null,previousExit=null;
+ if(priorRoster?.[previous]==='晚'&&scoped.every(x=>Number.isFinite(x.t))){
+  const near=scoped.filter(x=>x.t>=base-90*60000&&x.t<=base+8*3600000);
+  if(near.length===2&&near[0].t<base&&near[1].t>=base&&near[0].r.id&&near[1].r.id&&String(near[0].r.id)!==String(near[1].r.id)&&
+    attendanceRecordTypeCode_(near[0].r)==='IN'&&attendanceRecordTypeCode_(near[1].r)==='OUT'){previousEntry=near[0];previousExit=near[1];}
+ }
+ const hasPunch=rows=>rows.some(r=>{
   if(normalizeEmpId_(r.empId)!==worker)return false;
   const t=p79OvertimePunchEpochV1_(r);
-  return !Number.isFinite(t)||t>=base&&t<end;
+  if(!Number.isFinite(t))return true;
+  if(t<base){
+   if(priorRoster?.[previous]!=='晚'||t<base-90*60000)return false;
+   return !(previousEntry&&t===previousEntry.t&&String(r.id||'')===String(previousEntry.r.id)&&attendanceRecordTypeCode_(r)==='IN');
+  }
+  if(t>=end)return false;
+  return !(previousExit&&t===previousExit.t&&String(r.id||'')===String(previousExit.r.id)&&attendanceRecordTypeCode_(r)==='OUT');
  });
- const official=p79OfficialOvertimePunchesV1_(ss,worker,day,group);
- if(!Array.isArray(official)||hasPunch(official))return false;
+ if(hasPunch(official))return false;
  for(const month of new Set([day.slice(0,7),days[2].slice(0,7)])){
   const data=p79GroupValue_(group,'noCoverAttendance:'+month,()=>getAttendanceMonthData_(month,{forceFresh:true,includePending:true}));
   if(data?.ok!==true||data.month!==month||!Array.isArray(data.records)||!Array.isArray(data.availableMonths)||!data.availableMonths.includes(month)||hasPunch(data.records))return false;
