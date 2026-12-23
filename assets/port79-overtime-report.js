@@ -617,19 +617,23 @@
   validate(rows).forEach((row,index)=>{
    if(specialExtensionKind(row)||category&&row[0]!==category)return;
    try{
-    let ot=interval(date,row[6],row[7]),a=ot[0],b=ot[1];
+    let ot=interval(date,row[6],row[7]),a=ot[0],b=ot[1],floating=false;
     if(row[0]==='延'){
      const normal=interval(date,row[4],row[5]);
      const offset=row[8]==='after'?normal[1]-ot[0]:normal[0]-ot[1];
      if(offset%86400000)return;ot=ot.map(t=>t+offset);
      a=row[8]==='after'?normal[0]:ot[0];b=row[8]==='after'?ot[1]:normal[1];
+     // Vessel work can begin during the normal shift. Require a real normal-shift overlap and the full four overtime hours.
+     floating=row[8]==='after'&&Number(row[2])===4&&normal[1]-normal[0]===8*3600000&&
+      [[480,960],[960,0],[0,480]].some(v=>hour(row[4])%1440===v[0]&&hour(row[5])%1440===v[1])&&
+      start>normal[0]+45*60000&&start<normal[1]&&ot[1]-ot[0]===4*3600000&&end>=ot[1];
     }
-    if(Math.abs(start-a)>45*60000||Math.abs(end-b)>45*60000||b>declarationEnd(end))return;
+    if((Math.abs(start-a)>45*60000&&!floating)||Math.abs(end-b)>45*60000||b>declarationEnd(end))return;
     const minutes=Math.max(0,Math.floor((Math.min(end,ot[1])-Math.max(start,ot[0]))/60000));
-    if(minutes)candidates.push({row,index,minutes,distance:Math.abs(start-a)+Math.abs(end-b)});
+    if(minutes)candidates.push({row,index,minutes,floating,distance:Math.abs(start-a)+Math.abs(end-b)});
    }catch(ignore){}
   });
-  candidates.sort((a,b)=>a.distance-b.distance||a.index-b.index);return candidates[0]?.row||null;
+  candidates.sort((a,b)=>Number(a.floating)-Number(b.floating)||a.distance-b.distance||a.index-b.index);return candidates[0]?.row||null;
  }
  // Match the normal shift plus its extension as one attendance session.
  // Only the overtime interval, not the normal shift, must be within the special date.
