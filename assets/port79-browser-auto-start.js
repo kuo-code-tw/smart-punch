@@ -60,7 +60,7 @@
     if(!same(ctx)||!job)return;
     if(job.system!==sys){job.monthCompleted=0;job.monthTotal=0;}
     job.system=sys;
-    job.operation=/增量|逐筆|補核異動/.test(detail||'')?'incremental':/核對|版本|沿用|按需/.test(detail||'')||state==='reused'?'checking':state==='loading'?'download':job.operation||'checking';
+    job.operation=state==='reused'||/只核對|先核對|版本未變|沿用本機|按需/.test(detail||'')?'checking':/增量|逐筆|補核異動/.test(detail||'')?'incremental':/核對|版本/.test(detail||'')?'checking':state==='loading'?'download':job.operation||'checking';
     if(state!=='detail')job.states[sys]=state==='loading'&&job.operation!=='download'?'checking':state;
     if(month){job.monthCompleted=Number(month.monthCompleted)||0;job.monthTotal=Number(month.monthTotal)||0;}
     if(state==='reused'||state==='deferred'){job.monthCompleted=0;job.monthTotal=0;}
