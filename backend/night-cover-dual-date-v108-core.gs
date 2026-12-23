@@ -101,6 +101,15 @@ function p79DirectDeclarationEndV1_(end){
  const floor=Math.floor(end/3600000)*3600000;
  return floor+(end-floor>=45*60000?3600000:0);
 }
+// Vessel start times may float within the normal shift, never within the paid extension.
+function p79DirectFloatingNormalStartV1_(date,rule,attendance){
+ if(!attendance?.inId||!attendance?.outId||rule[0]!=='延'||rule[8]!=='after'||Number(rule[2])!==4||
+    !Number.isFinite(attendance.start)||!Number.isFinite(attendance.end)||!(attendance.end>attendance.start))return false;
+ const n=p79DirectInterval_(date,rule[4],rule[5]),env=p79DirectRuleEnvelope_(date,rule),tol=45*60000;
+ return [[480,960],[960,0],[0,480]].some(v=>p79DirectMinute_(rule[4])%1440===v[0]&&p79DirectMinute_(rule[5])%1440===v[1])&&
+  n[1]-n[0]===8*3600000&&attendance.start>n[0]+tol&&attendance.start<n[1]&&
+  env.overtime[1]-env.overtime[0]===4*3600000&&attendance.end>=env.overtime[1]&&attendance.end<=env.overtime[1]+tol;
+}
 function p79DirectManualAdjustedPeriodV1_(date,rule,attendance){
  if(!attendance||!attendance.inId||!attendance.outId||!(attendance.end>attendance.start)||attendance.end-attendance.start>24*3600000||rule[0]!=='延')return false;
  const env=p79DirectRuleEnvelope_(date,rule),n=p79DirectInterval_(date,rule[4],rule[5]);
@@ -156,7 +165,7 @@ function p79DirectRosterAdjustmentV1_(schedule,old,request,rule,attendance){
   throw Error('選定加班正常班與調整班別不符');
  const env=p79DirectRuleEnvelope_(date,rule),tol=45*60000;
  if(request.manualAdjustedPeriod===true?!p79DirectManualAdjustedPeriodV1_(date,rule,attendance):
-    (!(attendance.end>attendance.start)||Math.abs(attendance.start-env.start)>tol||
+    (!(attendance.end>attendance.start)||(Math.abs(attendance.start-env.start)>tol&&!p79DirectFloatingNormalStartV1_(date,rule,attendance))||
     Math.abs(attendance.end-env.end)>tol||attendance.start>env.overtime[0]||attendance.end<=env.overtime[0]||p79DirectDeclarationEndV1_(attendance.end)<env.overtime[1]||
     env.overtime[1]-env.overtime[0]!==Number(rule[2])*3600000))
   throw Error('實際打卡未完整符合調整後正常班及加班，未同步班別');
@@ -404,7 +413,7 @@ function p79DirectAdjustedShiftV1_(rows,request,rule,attendance){
  const env=p79DirectRuleEnvelope_(date,rule),hour=3600000,tol=45*60000;
  const endFloor=Math.floor(attendance.end/hour)*hour;
  const cutoff=endFloor+(attendance.end-endFloor>=tol?hour:0);
- if(Math.abs(attendance.start-env.start)>tol||Math.abs(attendance.end-env.end)>tol||cutoff<env.end||
+ if((Math.abs(attendance.start-env.start)>tol&&!p79DirectFloatingNormalStartV1_(date,rule,attendance))||Math.abs(attendance.end-env.end)>tol||cutoff<env.end||
     env.overtime[1]-env.overtime[0]!==Number(rule[2])*hour)
   throw Error('調班後實際上下班與所選加班時段不符，請重新核對');
  return {shift:shift,envelope:env};
@@ -484,7 +493,7 @@ function p79DirectActualPunchCoverV1_(rows,request,rule,cover,coverDate,review){
  const anchors={早:[480,960],中:[960,0],晚:[0,480]};
  const shift=Object.keys(anchors).find(k=>p79DirectMinute_(rule[4])%1440===anchors[k][0]&&p79DirectMinute_(rule[5])%1440===anchors[k][1]);
  const env=p79DirectRuleEnvelope_(date,rule),tol=45*60000;
- if(!shift||Math.abs(att.start-env.start)>tol||Math.abs(att.end-env.end)>tol||
+ if(!shift||(Math.abs(att.start-env.start)>tol&&!p79DirectFloatingNormalStartV1_(date,rule,att))||Math.abs(att.end-env.end)>tol||
     p79DirectDeclarationEndV1_(att.end)<env.end||env.overtime[1]-env.overtime[0]!==4*3600000)
   throw Error('完整打卡與所選正常班及加班時段不符');
  const targetRow=rows.find(x=>normalizeEmpId_(x.empId)===target&&p79DirectCoverShiftV107_(x,coverDate));
