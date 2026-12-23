@@ -67,6 +67,24 @@ const caseReq={id:assoc.id,replaceReportId:assoc.id,empId:worker,forEmpId:target
 const review={old:{overtimeReport:original},attendance:{start:assoc.expectedPunchStart,end:assoc.expectedPunchEnd,inId:original.attendanceInId,outId:original.attendanceOutId}};
 assert.equal(bctx.p79DirectActualPunchCoverV1_(cloud1.schedules,caseReq,early,cover,date,review).shift,'早');
 assert.throws(()=>bctx.p79DirectActualPunchCoverV1_(cloud1.schedules,{...caseReq,coverPeriodMode:''},early,cover,date,review),/原代班保留待核/);
+// Vessel 10:49–20:00: ordinary early shift with all four extension hours.
+const vesselDate='2026-12-21',vesselStart=Date.parse(vesselDate+'T10:49:00+08:00'),vesselEnd=Date.parse(vesselDate+'T20:00:00+08:00');
+assert.equal(api.actualPunchExtensionRule(vesselStart,vesselEnd,vesselDate,[early,night,wrong])?.[1],'延16-20');
+assert.equal(api.actualPunchExtensionRule(vesselStart,vesselEnd-15*60000,vesselDate,[early,night,wrong]),null);
+assert.equal(api.actualPunchExtensionRule(Date.parse(vesselDate+'T16:00:00+08:00'),vesselEnd,vesselDate,[early,night,wrong]),null);
+const floatingClock=records(worker,date+'T10:49:00+08:00',date+'T20:00:00+08:00');
+const floatingCloud={...cloud1,records:floatingClock};
+const floatingAssoc=ctx.p79MakeLeaveAssociationDraft(leaveId,entry(worker),{primary:true,date,report:original},floatingCloud,fresh,api);
+assert.equal(floatingAssoc.id,original.id);assert.equal(floatingAssoc.rule.code,'延16-20');
+const floatingPending=prepare(worker,{state:'pending',other:[]},{...pendingCloud,records:floatingClock});
+assert.equal(floatingPending.rule.code,'延16-20');
+const floatingReq={...caseReq,expectedPunchStart:floatingAssoc.expectedPunchStart,expectedPunchEnd:floatingAssoc.expectedPunchEnd};
+const floatingReview={...review,attendance:{...review.attendance,start:floatingAssoc.expectedPunchStart,end:floatingAssoc.expectedPunchEnd}};
+assert.equal(bctx.p79DirectActualPunchCoverV1_(floatingCloud.schedules,floatingReq,early,cover,date,floatingReview).shift,'早');
+for(const att of [{...floatingReview.attendance,end:floatingReview.attendance.end-15*60000},{...floatingReview.attendance,start:Date.parse(date+'T16:00:00+08:00')},{...floatingReview.attendance,inId:'wrong'}]){
+ assert.throws(()=>bctx.p79DirectActualPunchCoverV1_(floatingCloud.schedules,{...floatingReq,expectedPunchStart:att.start,expectedPunchEnd:att.end},early,cover,date,{...floatingReview,attendance:att}));
+}
+assert.throws(()=>bctx.p79DirectActualPunchCoverV1_(floatingCloud.schedules,floatingReq,early,{...cover,workerIds:[second,worker]},date,floatingReview),/原代班保留待核/);
 (async()=>{
  let running=0,max=0,seen=[];const items=[{draft:assoc,entry:entry(worker)},{draft:planned,entry:entry(second)},{draft:pending,entry:entry(worker)}];
  const outcome=await ctx.p79RunLeaveBatch(items,()=>true,async item=>{running++;max=Math.max(max,running);seen.push(item.draft.id);running--;if(item.draft.id==='plan2')throw Error('busy');return {id:item.draft.id};},()=>{});
