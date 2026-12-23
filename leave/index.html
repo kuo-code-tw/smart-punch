@@ -1182,7 +1182,7 @@ function p79ProveGeneralLeaveOvertime(leaveId,entry,resolved,contexts){
   if(pairs.length!==1)return null;
   const pair=pairs[0];
   if(String(pair.row?.clockIn?.id)!==String(report.attendanceInId)||String(pair.row?.clockOut?.id)!==String(report.attendanceOutId)||
-     (report.category==='延'&&!api.inferRule(pair.start,pair.end,work,[rule],'延'))||
+     (report.category==='延'&&!api.inferRule(pair.start,pair.end,work,[rule],'延',false))||
      api.ruleAttendanceIssue(pair.start,pair.end,work,rule,roster))return null;
  }catch(_){return null;}
  return {state:'reported',report,date:work,associationVerified:true};
@@ -1236,7 +1236,7 @@ function p79ProveUnlinkedLeaveOvertime(leaveId,entry,resolved,contexts){
   if(pairs.length!==1)return null;
   const pair=pairs[0];
   if(String(pair.row?.clockIn?.id)!==String(report.attendanceInId)||String(pair.row?.clockOut?.id)!==String(report.attendanceOutId)||
-     !api.inferRule(pair.start,pair.end,day,[rule],'延')||
+     !api.inferRule(pair.start,pair.end,day,[rule],'延',false)||
      api.ruleAttendanceIssue(pair.start,pair.end,day,rule,roster))return null;
  }catch(_){return null;}
  return {state:'reported',report,date:day,associationVerified:true};
