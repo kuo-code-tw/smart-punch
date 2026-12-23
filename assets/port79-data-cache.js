@@ -1428,6 +1428,14 @@ function localFirstCandidate(row,sys,ctx){
  if(sys==='leave')return Array.isArray(d.employees)&&Array.isArray(d.leaveRecords)&&Array.isArray(d.leaveCoverAssignments);
  return false;
 }
+// The version endpoint also reports the special-day revision. The roster snapshot
+// uses the schedule, leave and employee revisions, plus its month.
+function scheduleSnapshotRevision(meta,month){
+ if(meta?.ok!==true||meta.action!=='getScheduleSyncMeta'||meta.month!==month)return '';
+ const parts=[meta.scheduleRevision,meta.leaveRevision,meta.employeeRevision];
+ if(parts.some(v=>typeof v!=='string'||!/^\d+$/.test(v)))return '';
+ return [...parts,month].join(':');
+}
 async function reuseLocalFirstSystem(sys,readOptions,ctx,onCheck){
  if(!['leave','schedule','efficiency','hr'].includes(sys))return null;
  const assertContext=()=>{if(!ctx.same())throw Object.assign(Error('登入、權限或資料版本已變更，停止本機續用'),{code:'P79_SCOPE'});};
@@ -1445,9 +1453,22 @@ async function reuseLocalFirstSystem(sys,readOptions,ctx,onCheck){
   return null;
  }
  if(sys==='schedule'){
-  onCheck?.('核對當月排班逐筆異動，不重抓完整班表');
+  onCheck?.('只核對當月排班版本，不下載完整班表');
+  let revision='';
+  // Do not hash/upload the saved roster until the lightweight version has been checked.
+  try{
+   const meta=await fetchJson('getScheduleSyncMeta',{token:ctx.token,month:ctx.month},'',readOptions);assertContext();
+   revision=scheduleSnapshotRevision(meta,ctx.month);
+  }catch(e){
+   assertContext();
+   if(!/未知操作|未知 action|不支援/i.test(String(e?.message||'')))throw e;
+  }
+  if(revision&&revision===String(row.data.revision||'')&&clean)
+   return {reused:true,detail:'排班雲端版本未變，直接沿用本機（未下載）'};
+  onCheck?.(revision&&revision!==String(row.data.revision||'')?'排班版本已異動，增量同步變更項目':'逐筆核對排班內容');
   const data=await readMonthDelta('getScheduleDataSecure',ctx.month,row.data);assertContext();
-  if(!data)return pending();
+  // A known changed version must never be reported as reused if delta is unavailable.
+  if(!data)return revision&&revision!==String(row.data.revision||'')?null:pending();
   if(!localFirstCandidate({...row,data},sys,ctx))return null; // Revalidate this month via the established scoped read.
   await storeSchedulePreview(ctx.month,data,ctx.viewer,ctx.token,Date.now());assertContext();
   await saveSystemSnapshot(sys,data);assertContext();
@@ -1514,7 +1535,7 @@ async function downloadAll(onProgress,options={},settledRows=null){
    const allowed=role==='superadmin'||role==='admin'&&['workhours','attendance','schedule'].every(k=>['view','manage'].includes(String(session?.systemPermissions?.[k]||'')));
    if(allowed&&!session?.punchOnly){
     const guard=()=>batchViewer===viewerKey()&&batchToken===token()&&batchScope===displayScope()&&batchGas===gasUrl()&&batchStamp===mutationStamp()&&(typeof options.startupGuard!=='function'||options.startupGuard());
-    onProgress?.(sys,i,systems.length,'loading',null,'準備本月加班申報、班表與考勤');
+    onProgress?.(sys,i,systems.length,'loading',null,'先核對本月工時版本，有異動才讀取班表與考勤');
     try{const bundle=await window.P79WorkhoursCache.prepareForStartup({month:ymNow(),token:batchToken,url:batchGas,guard});
      if(!guard()||!bundle||bundle.preview!==false)throw Error('加班月份資料尚未確認');
      const reused=bundle.source==='本機有效快取';result.push({system:sys,ok:true,reused});onProgress?.(sys,i,systems.length,reused?'reused':'done',null,reused?'本月完整加班快取版本未變':'本月完整加班資料已保存本機');
