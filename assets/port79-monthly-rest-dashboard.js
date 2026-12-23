@@ -36,6 +36,7 @@ function compactEligibilityReason(value){
  return reason;
 }
 function suggestionStatus(x){
+ if(x.proposalOnly===true)return '預排待核';
  if(x.referenceOnly)return x.eligible?'可預排':'待核對';
  return x.planned?'可預排':'可申報';
 }
@@ -207,18 +208,20 @@ function dailyPendingRows(data){
    const item={kind:'reference',id:person.id,empId:person.id,date:hint.date,name:person.name,role:person.role,
     category:hint.category||String(hint.period||'').match(/^[休例國]/)?.[0]||'',period:suggestionPeriod(hint),
     quota:person.category,quotaProgress:person.quotaProgress||null,lastReported:person.lastReported,hours:'—',status:'待核對',source:hint.note||person.source,
-    checked:false,disabled:true,reviewType:'deficit',actualReference:hint.actualReference===true,eligible:hint.eligible===true||!hint.referenceOnly,eligibilityIssue:hint.issue||'',canPreplan:person.canPreplan===true};
+    checked:false,disabled:true,reviewType:'deficit',actualReference:hint.actualReference===true,proposalOnly:hint.proposalOnly===true,eligible:hint.proposalOnly!==true&&(hint.eligible===true||!hint.referenceOnly),eligibilityIssue:hint.issue||'',canPreplan:hint.proposalOnly!==true&&person.canPreplan===true};
    covered.add(hint.date);dated.set(k,item);result.push(item);
   }
-  // V138: only usable candidates cover a deficit; count by category.
+  // A dated proposal covers the display slot, not official quota or eligibility.
+  // Keep a residual row only for deficits that still have no assigned date.
   const usable=result.filter(r=>norm(r.empId)===norm(person.id)&&
    (r.kind==='plan'&&r.saved!==true&&!/失敗|未確認|讀回|儲存預排中/.test(r.status)||
     r.kind==='ready'&&r.status==='可申報'||
     r.kind==='reference'&&r.eligible===true));
+  const assigned=[...usable,...result.filter(r=>norm(r.empId)===norm(person.id)&&r.kind==='reference'&&r.proposalOnly===true)];
   const remainingByCategory=person.quotaProgress?Object.fromEntries(['例','休','國'].map(c=>[
-   c,Math.max(0,Number(person.quotaProgress[c]?.remaining||0)-new Set(usable.filter(r=>r.category===c).map(r=>r.date)).size)
+   c,Math.max(0,Number(person.quotaProgress[c]?.remaining||0)-new Set(assigned.filter(r=>r.category===c).map(r=>r.date)).size)
   ])):null;
-  const remaining=remainingByCategory?Object.values(remainingByCategory).reduce((a,b)=>a+b,0):Math.max(0,Number(person.due||0)-new Set(usable.map(r=>r.date)).size);
+  const remaining=remainingByCategory?Object.values(remainingByCategory).reduce((a,b)=>a+b,0):Math.max(0,Number(person.due||0)-new Set(assigned.map(r=>r.date)).size);
   if(remaining>0){
    const detail=remainingByCategory?['例','休','國'].filter(c=>remainingByCategory[c]>0).map(c=>c+remainingByCategory[c]+'天').join('／'):'尚缺 '+remaining+' 天';
    result.push({...person,suggestions:[],period:detail+'，尚無其他可用日期',due:remaining,
@@ -524,7 +527,7 @@ function mount(el){
    const latestDates=latestConfirmedDates(data.prior);
    q('#mrUxRows').innerHTML=shown.map(r=>{
     const quota=state.tab==='done'?r.quotaProgress:quotaSelectionPreview(r.quotaProgress,selectedQuota.get(norm(r.empId||r.id)));
-    const type=kind(r),status=r.kind==='reference'&&!r.eligible?'僅參考':label(r),selectable=state.tab!=='done'&&selectionMode(r)!=='none';
+    const type=kind(r),status=r.proposalOnly===true?'預排待核':r.kind==='reference'&&!r.eligible?'僅參考':label(r),selectable=state.tab!=='done'&&selectionMode(r)!=='none';
     const id=esc(r.id),kindKey=esc(r.kind),key=esc(selectionKey(r));
     const reason=r.eligibilityIssue||r.source||'尚未符合預排資格';
     const operations=r.kind==='roster'&&r.canPreplan&&!originalMonth.disabled?
