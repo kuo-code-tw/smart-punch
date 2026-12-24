@@ -4,7 +4,7 @@
  'use strict';
  if(g.P79OvertimeUploadQueue||g.P79HomeOvertimeCountOnly)return;
  const d=g.document,PREFIX='p79_overtime_review_outbox_v1:';
- let running=false,panel=null,notice='',scheduled=false;
+ let running=false,panel=null,notice='',scheduled=false,emergencyDb=null;
  const labels={queued:'等待上傳',checking:'核對正式資料',writing:'寫入雲端',confirming:'確認儲存結果',done:'正式儲存成功',failed:'尚未寫入／待處理',review:'寫入結果待核對'};
  const activeStates=new Set(['queued','checking','writing','confirming']);
  function identity(){
@@ -21,7 +21,72 @@
   const rows=[];for(let i=0;i<g.localStorage.length;i++){const k=g.localStorage.key(i);if(k?.startsWith(s.prefix)){const r=parse(k);if(r&&r.key===k)rows.push(r);}}
   return rows.sort((a,b)=>a.createdAt-b.createdAt);
  }
+ function quotaError(e){return e?.name==='QuotaExceededError'||e?.name==='NS_ERROR_DOM_QUOTA_REACHED'||e?.code===22||e?.code===1014;}
+ function safeError(e){return quotaError(e)?'本機暫存空間不足；原申報保留，請重新核對。':String(e?.message||e);}
  function put(row){g.localStorage.setItem(row.key,JSON.stringify(row));}
+ // Only confirmed receipts are disposable. Never evict queued, failed or uncertain writes.
+ function putNew(row,s){
+  try{put(row);return true;}catch(e){if(!quotaError(e))throw e;}
+  for(const done of list(s).filter(r=>r.state==='done'))g.localStorage.removeItem(done.key);
+  try{put(row);return true;}catch(e){if(!quotaError(e))throw e;return false;}
+ }
+ // A tiny separate IndexedDB stores the recovery record when localStorage is full.
+ // It is not a cache and is never purged on quota errors. The original ID and
+ // exact account/permission scope are shared with the existing outbox/locks.
+ function openEmergency(){
+  if(!g.indexedDB)return Promise.reject(Error('本機暫存及備援空間無法使用，尚未送出申報。'));
+  if(emergencyDb)return emergencyDb;
+  emergencyDb=new Promise((resolve,reject)=>{
+   const r=g.indexedDB.open('p79_overtime_review_recovery_v1',1);
+   r.onupgradeneeded=()=>{if(!r.result.objectStoreNames.contains('reviews'))r.result.createObjectStore('reviews',{keyPath:'key'});};
+   r.onsuccess=()=>{const db=r.result;db.onversionchange=()=>{db.close();emergencyDb=null;};resolve(db);};
+   r.onerror=()=>{emergencyDb=null;reject(Error('無法開啟本機申報備援，尚未送出。'));};
+   r.onblocked=()=>{emergencyDb=null;reject(Error('申報備援被其他分頁占用，尚未送出。'));};
+  });return emergencyDb;
+ }
+ async function emergency(kind,key,row){
+  const db=await openEmergency();
+  return new Promise((resolve,reject)=>{
+   const tx=db.transaction('reviews',kind==='get'?'readonly':'readwrite'),store=tx.objectStore('reviews');
+   const req=kind==='get'?store.get(key):kind==='put'?store.put(row):store.delete(key);
+   tx.oncomplete=()=>resolve(kind==='get'?req.result||null:true);
+   tx.onerror=tx.onabort=()=>reject(Error('本機申報備援保存失敗，請保留原報單核對。'));
+  });
+ }
+ // A full localStorage must not block a verified edit to an existing report.
+ // Keep the form open through cloud confirmation; use the same worker lock and
+ // original ID, and never auto-retry an unknown POST. The next explicit attempt
+ // reads the original cloud report before writing (runQueuedReview).
+ async function foregroundReview(row,s,onProgress){
+  if(!g.P79Overtime?.runQueuedReview)throw Error('正式核對模組尚未載入，請保留原申報視窗。');
+  return g.navigator.locks.request(s.prefix+'worker',{ifAvailable:true},async lock=>{
+   if(!lock||!same(s))throw Error('其他加班正在上傳或登入已變更，請稍後核對原報單。');
+   if(parse(row.key)&&parse(row.key).state!=='done')throw Error('此筆已在背景上傳清單，請先核對，避免重複送出。');
+   const stage=(phase,detail)=>{if(!same(s))throw Error('登入已變更，停止申報。');onProgress?.(phase,detail);};
+   stage('checking','本機暫存不足，改為直接核對正式雲端資料…');
+   const previous=await emergency('get',row.key);
+   // Persist before attempting the POST. If a browser dies at any point,
+   // only read-back is permitted for that exact original ID/scope.
+   if(!previous)await emergency('put',row.key,{...row,state:'review',posted:true});
+   let attempted=false,result;
+   try{
+    if(previous){
+     stage('confirming','上次儲存結果待核對；僅讀取原報單，不會重新送出…');
+     result=await g.P79Overtime.checkQueuedReview(JSON.parse(JSON.stringify(previous.draft)),()=>same(s));
+    }else{
+     result=await g.P79Overtime.runQueuedReview(JSON.parse(JSON.stringify(row.draft)),(phase,detail)=>{
+      stage(phase,detail);if(phase==='writing')attempted=true;
+     },()=>same(s));
+    }
+   }catch(e){
+    if(!previous&&!attempted){await emergency('delete',row.key);throw e;}
+    throw Error('正式儲存結果待核對，原報單已保留；再次確認只會讀取雲端，不會重送。');
+   }
+   if(!same(s)||result?.ok!==true||result.directOvertimeSaved!==true||result.id!==row.draft.id||result.report?.planned!==false)throw Error('尚未確認正式儲存；請核對原報單，勿重複申報。');
+   try{await emergency('delete',row.key);}catch(_){/* Cloud confirmation is authoritative; retain read-back marker if cleanup fails. */}
+   announce(previous||row,result,s);return true;
+  });
+ }
  function update(row,state,detail=''){
   row={...row,state,detail:String(detail).slice(0,240),updatedAt:Date.now(),posted:row.posted===true||state==='writing'||state==='confirming'};
   put(row);paint();return row;
@@ -75,7 +140,7 @@
   put(next);announce(row,result,s);cleanup(s);paint();
  }
  function wake(){if(scheduled)return;scheduled=true;g.setTimeout(()=>{scheduled=false;void drain();},50);}
- async function enqueue(draft){
+ async function enqueue(draft,onProgress){
   const s=identity();if(!s)throw Error('本機上傳佇列尚未取得登入權限，請保留申報視窗');
   const safe=JSON.parse(JSON.stringify(draft));
   if(!safe.id||safe.plannedReview!==true||safe.preventReplace!==true||safe.leaveHandoffId||safe.forEmpId||safe.gasUrl!==s.url||safe.date!==safe.overtimeDate||safe.date!==safe.coverDate)throw Error('此申報不支援本機背景上傳');
@@ -86,7 +151,10 @@
    if(prior&&prior.state!=='done')throw Error('此筆已在背景上傳清單，請查看右下角進度，避免重複送出');
    if(list(s).filter(r=>r.state!=='done').length>=50)throw Error('待處理清單已滿，請先核對現有申報');
    // Only after successful synchronous local persistence may the form close.
-   put({key,empId:String(safe.empId),date:safe.date,createdAt:Date.now(),state:'queued',posted:false,detail:'已保存電腦，等待雲端',draft:safe});
+   const row={key,empId:String(safe.empId),date:safe.date,createdAt:Date.now(),state:'queued',posted:false,detail:'已保存電腦，等待雲端',draft:safe};
+   // A prior recovery record always wins, even if localStorage now has room.
+   const previous=g.indexedDB?await emergency('get',key):null;
+   if(previous||!putNew(row,s))await foregroundReview(row,s,onProgress);
   });
   notice='';paint();wake();return true;
  }
@@ -114,10 +182,10 @@
      finish(row,result,s);
     }catch(e){
      const current=parse(row.key)||row;
-     update(current,current.posted?'review':'failed',String(e?.message||e));
+     update(current,current.posted?'review':'failed',safeError(e));
     }
    }
-  });}catch(e){notice=String(e?.message||e);paint();}
+  });}catch(e){notice=safeError(e);paint();}
   finally{running=false;}
  }
  async function action(key,kind){
@@ -131,10 +199,10 @@
    if(kind==='retry'&&row.state==='failed'&&!row.posted)update(row,'queued','重新排入核對');
    if(kind==='check'&&row.state==='review'){
     try{const result=await g.P79Overtime.checkQueuedReview(JSON.parse(JSON.stringify(row.draft)),()=>same(s));if(same(s))finish(row,result,s);}
-    catch(e){update(row,'review',String(e?.message||e));}
+    catch(e){update(row,'review',safeError(e));}
    }
    notice='';paint();
-  });}catch(e){notice=String(e?.message||e);paint();}
+  });}catch(e){notice=safeError(e);paint();}
   wake();
  }
  function boot(){paint();wake();g.addEventListener('online',wake);g.addEventListener('storage',e=>{if(!e.key||e.key.startsWith(PREFIX)){paint();if(e.key)wake();}});g.setInterval(()=>{paint();if(!running){const s=identity();try{if(s&&list(s).some(r=>activeStates.has(r.state)))wake();}catch(_){}}},4000);}
