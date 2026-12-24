@@ -270,43 +270,53 @@ function mount(el){
  if(!body||!originalMonth||!originalDept||!originalJob)return;
  const style=document.createElement('style');style.id='mrUxStyle';
  style.textContent=`
- #p79MonthlyRest{width:min(1560px,calc(100vw - 24px))!important;max-height:95dvh!important;border-radius:20px!important;overflow:hidden!important;background:#f8fbff!important;color:#172b4d!important}
- #p79MonthlyRest[open]{display:flex!important;flex-direction:column!important;max-height:95dvh!important;min-height:0!important}
+ /* This modal is centered in the viewport, never the sidebar-offset workspace. */
+ #p79MonthlyRest[open]{position:fixed!important;inset:0!important;margin:auto!important;transform:none!important;box-sizing:border-box!important;width:min(1640px,calc(100vw - 32px))!important;max-width:calc(100vw - 32px)!important;height:auto!important;min-height:min(540px,calc(100dvh - 32px))!important;max-height:calc(100dvh - 32px)!important;padding:0!important;border-radius:18px!important;overflow:hidden!important;background:#f8fbff!important;color:#172b4d!important;display:flex!important;flex-direction:column!important}
+ #p79MonthlyRest::backdrop{background:#10244470;backdrop-filter:blur(3px)}
  #p79MonthlyRest>header{flex:0 0 auto}
  #p79MonthlyRest>.body{flex:1 1 auto!important;min-height:0!important;max-height:none!important;padding:0!important;overflow:auto!important;overscroll-behavior:contain;display:block!important;background:#f8fbff}
  #p79MonthlyRest>.body>:not(#mrUxRoot){display:none!important}
- #p79MonthlyRest>header{padding:11px 18px!important;background:#fff!important;min-height:60px;display:grid!important;grid-template-columns:1fr minmax(0,auto) 1fr;gap:2px 12px!important;text-align:center} #p79MonthlyRest>header [data-close]{grid-column:3;grid-row:1;align-self:center;justify-self:end}
+ #p79MonthlyRest>header{padding:10px 16px!important;background:#fff!important;min-height:54px;display:grid!important;grid-template-columns:1fr minmax(0,auto) 1fr;gap:2px 12px!important;text-align:center} #p79MonthlyRest>header [data-close]{grid-column:3;grid-row:1;align-self:center;justify-self:end}
  #p79MonthlyRest>header>b{grid-column:2;grid-row:1;font-size:21px;color:#122b54;text-align:center;justify-self:center}
  #p79MonthlyRest>header [data-close]{background:#e4edf8!important;color:#315072!important;font-weight:700}
  #p79MonthlyRest>footer:not(#mrUxFooter){display:none!important}
- #p79MonthlyRest #mrUxRoot{display:flex;flex-direction:column;gap:10px;padding:10px 16px 10px;min-width:0;font-family:"Noto Sans TC","Microsoft JhengHei",system-ui,sans-serif}
+ #p79MonthlyRest #mrUxRoot{display:flex;flex-direction:column;gap:10px;padding:12px 14px;min-width:0;font-family:"Noto Sans TC","Microsoft JhengHei",system-ui,sans-serif}
  #p79MonthlyRest #mrUxRoot *{box-sizing:border-box}
  #p79MonthlyRest #mrUxSubtitle{display:none}
- #p79MonthlyRest .mr-ux-banner{border-radius:13px;background:linear-gradient(95deg,#e5f1ff,#dbeaff);color:#214a80;padding:11px 15px;font-size:13px;font-weight:650;display:flex;align-items:center;gap:10px;min-height:44px}
+ #p79MonthlyRest .mr-ux-banner{border-radius:10px;background:#e7f1ff;color:#214a80;padding:7px 10px;font-size:13px;font-weight:650;display:flex;align-items:center;gap:8px;min-height:42px}
+ #p79MonthlyRest #mrUxFrom{font-size:12px;font-weight:700;flex:0 1 auto;max-width:43%;line-height:1.4;overflow-wrap:anywhere;border-left:1px solid #bed5ef;padding-left:10px}
+ #p79MonthlyRest #mrUxReload{min-height:34px;min-width:36px;flex:none;padding:6px 9px}
  #p79MonthlyRest .mr-ux-banner .mr-ux-info{display:inline-grid;place-items:center;width:25px;height:25px;flex:none;border-radius:50%;background:#4b9afb;color:white;font-weight:900}
  #p79MonthlyRest #mrUxProgress{flex:1;min-width:0;white-space:normal;overflow-wrap:anywhere}
  #p79MonthlyRest .mr-ux-stats{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:12px}
- #p79MonthlyRest .mr-ux-stat{display:flex;align-items:center;gap:12px;border:1px solid #c7ddf8;border-radius:15px;padding:13px 17px;background:linear-gradient(145deg,#fff,#eff6ff);min-height:94px}
+ #p79MonthlyRest .mr-ux-stat{display:flex;align-items:center;gap:10px;border:1px solid #c7ddf8;border-radius:12px;padding:9px 13px;background:linear-gradient(145deg,#fff,#eff6ff);min-height:72px}
  #p79MonthlyRest .mr-ux-stat:nth-child(2){background:linear-gradient(145deg,#fff,#ecfbf4);border-color:#bbdfcf}
  #p79MonthlyRest .mr-ux-stat:nth-child(3){background:linear-gradient(145deg,#fff,#fff9ed);border-color:#e6dfc7}
  #p79MonthlyRest .mr-ux-stat:nth-child(4){background:linear-gradient(145deg,#fff,#f3f0ff);border-color:#d7d0f5}
- #p79MonthlyRest .mr-ux-symbol{display:grid;place-items:center;flex:none;width:48px;height:48px;border-radius:13px;background:#e4f1ff;font-size:26px;color:#1468d9}
+ #p79MonthlyRest .mr-ux-symbol{display:grid;place-items:center;flex:none;width:38px;height:38px;border-radius:10px;background:#e4f1ff;font-size:22px;color:#1468d9}
  #p79MonthlyRest .mr-ux-stat:nth-child(2) .mr-ux-symbol{background:#e4f8ec;color:#047857}
  #p79MonthlyRest .mr-ux-stat:nth-child(3) .mr-ux-symbol{background:#fff2d8;color:#b96900}
  #p79MonthlyRest .mr-ux-stat:nth-child(4) .mr-ux-symbol{background:#ebeaff;color:#5447c7}
  #p79MonthlyRest .mr-ux-stat span:not(.mr-ux-symbol){display:block;color:#253f66;font-size:14px;font-weight:800}
  #p79MonthlyRest .mr-ux-stat strong{display:block;color:#1554a4;font-size:28px;line-height:1.25}
- #p79MonthlyRest .mr-ux-tools{display:flex;align-items:center;gap:10px;flex-wrap:wrap;background:white;border:1px solid #dce7f6;border-radius:15px;padding:12px;box-shadow:0 3px 12px #174f8510}
- #p79MonthlyRest .mr-ux-tools>label{flex:0 1 auto;display:flex;flex-direction:row;align-items:center;gap:8px;font-weight:700;font-size:13px;white-space:nowrap}
- #p79MonthlyRest .mr-ux-tools input,#p79MonthlyRest .mr-ux-tools select{height:40px;min-width:145px;border:1px solid #d2ddef;border-radius:9px;padding:7px 10px;color:#1f3557;background:#fff;font-size:13px}
+ #p79MonthlyRest .mr-ux-tools{display:flex;align-items:center;gap:6px;flex-wrap:nowrap;background:white;border:1px solid #dce7f6;border-radius:12px;padding:9px 10px;box-shadow:0 2px 8px #174f850a}
+ #p79MonthlyRest .mr-ux-tools>label{flex:0 0 auto;display:flex;flex-direction:row;align-items:center;gap:4px;font-weight:700;font-size:12px;white-space:nowrap;min-width:0}
+ #p79MonthlyRest .mr-ux-tools input,#p79MonthlyRest .mr-ux-tools select{height:36px;min-width:0;max-width:100%;border:1px solid #cbd9eb;border-radius:7px;padding:5px 7px;color:#1f3557;background:#fff;font-size:13px}
+ #p79MonthlyRest #mrUxMonth{width:116px}
+ #p79MonthlyRest #mrUxCutoff{width:122px}
+ #p79MonthlyRest #mrUxDept,#p79MonthlyRest #mrUxJob{width:clamp(88px,6.5vw,108px)}
+ #p79MonthlyRest #mrUxState{width:clamp(90px,6.2vw,100px)}
+ #p79MonthlyRest #mrUxName{width:clamp(96px,6.8vw,120px)}
  #p79MonthlyRest #mrUxCutoff{cursor:pointer;position:relative;color-scheme:light}
  #p79MonthlyRest #mrUxCutoff:disabled{cursor:not-allowed}
  #p79MonthlyRest #mrUxCutoff::-webkit-calendar-picker-indicator{display:block!important;visibility:visible!important;opacity:1!important;cursor:pointer}
- #p79MonthlyRest .mr-ux-tools #mrUxName{width:150px;min-width:130px}
- #p79MonthlyRest .mr-ux-tools .mr-ux-spacer{flex:1}
+ #p79MonthlyRest .mr-ux-tools .mr-ux-spacer{flex:1 1 8px;min-width:6px}
+ #p79MonthlyRest .mr-ux-actions{display:flex;align-items:center;gap:6px;flex:0 0 auto;padding-left:8px;border-left:1px solid #dce7f6}
+ #p79MonthlyRest :is(button,input,select,summary):focus-visible{outline:2px solid #2563eb;outline-offset:2px}
+ #p79MonthlyRest .mr-ux-tools button:disabled{cursor:not-allowed;opacity:.5}
  #p79MonthlyRest .mr-ux-primary{background:linear-gradient(#2581ff,#055de5)!important;color:#fff!important;box-shadow:0 4px 8px #125de324;font-weight:800}
  #p79MonthlyRest .mr-ux-outline{background:#f8fbff!important;border:1px solid #bed1e9!important;color:#245077!important;font-weight:750}
- #p79MonthlyRest .mr-ux-tools button{min-height:40px;white-space:nowrap;padding:7px 11px}
+ #p79MonthlyRest .mr-ux-tools button{min-height:36px;white-space:nowrap;padding:6px 9px;font-size:12px;flex:none}
  #p79MonthlyRest .mr-ux-grid{display:grid;grid-template-columns:minmax(0,1fr);gap:13px;min-height:0;align-items:start}
  #p79MonthlyRest .mr-ux-card{min-width:0;background:white;border:1px solid #dce7f6;border-radius:16px;padding:14px;box-shadow:0 3px 11px #174f850d}
  #p79MonthlyRest .mr-ux-tabs{display:flex;justify-content:safe center;overflow-x:auto;border-bottom:1px solid #d9e6f6;gap:12px;padding:0 4px 5px}
@@ -315,7 +325,10 @@ function mount(el){
  #p79MonthlyRest .mr-ux-table-scroll{overflow-x:auto;overflow-y:visible;max-height:none;min-height:0}
  #p79MonthlyRest .mr-ux-table{width:100%;border-collapse:collapse;white-space:nowrap;min-width:850px;font-size:13px}
  #p79MonthlyRest .mr-ux-table th{background:#e9f3ff;padding:8px 7px;color:#344d71;font-size:13px;text-align:center!important;vertical-align:middle}
- #p79MonthlyRest .mr-ux-table td{padding:5px 7px;border-bottom:1px solid #e2eaf5;vertical-align:middle;text-align:center!important}
+ #p79MonthlyRest .mr-ux-table td{padding:9px 7px;border-bottom:1px solid #e2eaf5;vertical-align:middle;text-align:center!important}
+ #p79MonthlyRest .mr-ux-table tbody tr:nth-child(even){background:#f7faff}
+ #p79MonthlyRest .mr-ux-table tbody tr:has(input[type=checkbox]:checked){background:#eaf3ff}
+ @media(hover:hover){#p79MonthlyRest .mr-ux-table tbody tr:hover{background:#f0f6ff}}
  #p79MonthlyRest .mr-ux-table td:first-child,#p79MonthlyRest .mr-ux-table th:first-child{width:36px}
  #p79MonthlyRest .mr-ux-table input[type=checkbox]{width:18px!important;height:18px!important;min-height:18px!important;margin:0 auto;vertical-align:middle}
  #p79MonthlyRest .mr-ux-pill{display:inline-flex;align-items:center;border-radius:99px;padding:5px 10px;font-size:12px;font-weight:800}
@@ -328,7 +341,7 @@ function mount(el){
  #p79MonthlyRest .mr-ux-table button:disabled{opacity:.35}
  #p79MonthlyRest #mrUxReviewSummary{max-height:200px;overflow:auto;grid-column:1/-1}
  #p79MonthlyRest .mr-ux-reason-popup-title{font-size:14px;font-weight:800;color:#123359;margin:4px 3px 6px}
- #p79MonthlyRest .mr-ux-reason-help{position:relative;flex:0 0 auto;margin-left:auto}
+ #p79MonthlyRest .mr-ux-reason-help{position:relative;flex:0 0 auto;margin-left:0}
  #p79MonthlyRest .mr-ux-reason-help>summary{display:grid;place-items:center;list-style:none;width:26px;height:26px;box-sizing:border-box;cursor:help;font-size:17px;font-weight:700;line-height:1;color:#315986;background:#eaf3ff;border:1px solid #dce7f6;border-radius:50%;padding:0}
  #p79MonthlyRest .mr-ux-reason-help>summary::-webkit-details-marker{display:none}
  #p79MonthlyRest .mr-ux-reason-help>summary::marker{content:''}
@@ -348,14 +361,18 @@ function mount(el){
  #p79MonthlyRest .mr-ux-status{display:flex;justify-content:center;align-items:center;gap:6px;white-space:nowrap}
  #p79MonthlyRest .mr-ux-eligibility{display:inline-block;white-space:nowrap;max-width:18em;overflow:hidden;text-overflow:ellipsis;font-size:12px;line-height:1.4;color:#92400e;text-align:center;margin:0}
 
- @media(max-width:750px){#p79MonthlyRest #mrUxRoot{padding:10px;gap:10px}#p79MonthlyRest .mr-ux-stats{grid-template-columns:repeat(2,minmax(0,1fr))}#p79MonthlyRest .mr-ux-stat{padding:9px;min-height:76px}#p79MonthlyRest .mr-ux-stat strong{font-size:22px}#p79MonthlyRest .mr-ux-grid{grid-template-columns:1fr}#p79MonthlyRest .mr-ux-tools>label{flex:1 1 40%}#p79MonthlyRest .mr-ux-tools input,#p79MonthlyRest .mr-ux-tools select{min-width:0;max-width:100%}#p79MonthlyRest .mr-ux-tools .mr-ux-spacer{display:none}#p79MonthlyRest #mrUxFooter{flex-wrap:wrap}#p79MonthlyRest #mrUxHint{white-space:normal;overflow:visible;flex:1 1 140px}}
+ @media(max-width:1320px){#p79MonthlyRest .mr-ux-tools{flex-wrap:wrap}#p79MonthlyRest .mr-ux-actions{margin-left:auto}}
+ @media(max-width:750px){#p79MonthlyRest[open]{width:calc(100vw - 16px)!important;max-width:calc(100vw - 16px)!important;max-height:calc(100dvh - 16px)!important;min-height:min(500px,calc(100dvh - 16px))!important}
+ #p79MonthlyRest #mrUxRoot{padding:8px;gap:8px}#p79MonthlyRest .mr-ux-banner{flex-wrap:wrap}#p79MonthlyRest #mrUxFrom{max-width:none;flex:1 1 100%;order:3;border-left:0;padding:0 0 0 33px}#p79MonthlyRest .mr-ux-stats{grid-template-columns:repeat(2,minmax(0,1fr));gap:6px}#p79MonthlyRest .mr-ux-stat{padding:8px;min-height:62px}#p79MonthlyRest .mr-ux-stat strong{font-size:21px}#p79MonthlyRest .mr-ux-grid{grid-template-columns:1fr}#p79MonthlyRest .mr-ux-tools>label{flex:1 1 43%}#p79MonthlyRest .mr-ux-tools input,#p79MonthlyRest .mr-ux-tools select{flex:1;min-width:0;width:0}#p79MonthlyRest .mr-ux-tools .mr-ux-spacer{display:none}
+ #p79MonthlyRest .mr-ux-actions{flex:1 1 100%;flex-wrap:wrap;justify-content:flex-start;border-left:0;border-top:1px solid #dce7f6;padding:7px 0 0;margin:2px 0 0}
+ #p79MonthlyRest #mrUxFooter{flex-wrap:wrap}#p79MonthlyRest #mrUxHint{white-space:normal;overflow:visible;flex:1 1 140px}#p79MonthlyRest #mrUxSelected{white-space:normal;flex:1 1 100%}}
  `;
  el.appendChild(style);
  const subtitle=document.createElement('div');subtitle.id='mrUxSubtitle';subtitle.textContent='自動編排、快速核對、正式申報一頁完成';
  const header=$(el,'header');if(header){$(header,'b')?.after(subtitle);}
  const shell=document.createElement('section');shell.id='mrUxRoot';
  shell.innerHTML=`
- <div class="mr-ux-banner"><span class="mr-ux-info">i</span><span id="mrUxProgress">正在核對正式班表、出勤及申報資料…</span><button type="button" id="mrUxReload" class="mr-ux-outline" title="重新讀取雲端資料">↻</button></div>
+ <div class="mr-ux-banner"><span class="mr-ux-info">i</span><span id="mrUxProgress">正在核對正式班表、出勤及申報資料…</span><span id="mrUxFrom" aria-live="polite"></span><button type="button" id="mrUxReload" class="mr-ux-outline" title="重新讀取雲端資料">↻</button></div>
  <div class="mr-ux-stats">
  <div class="mr-ux-stat"><span class="mr-ux-symbol">⌛</span><div><span>待處理日期</span><strong id="mrUxPending">—</strong></div></div>
  <div class="mr-ux-stat"><span class="mr-ux-symbol">✓</span><div><span>可正式申報</span><strong id="mrUxReady">—</strong></div></div>
@@ -365,16 +382,16 @@ function mount(el){
  <div class="mr-ux-tools">
  <label>月份 <input type="month" id="mrUxMonth"></label>
  <label>已申報截止日 <input type="date" id="mrUxCutoff" aria-label="選擇已申報截止日" title="點擊日期欄位開啟日曆，留空核對整月"></label>
- <span id="mrUxFrom" style="font-size:12px;color:#245077;font-weight:700"></span>
  <label>部門 <select id="mrUxDept"></select></label>
  <label>職稱 <select id="mrUxJob"><option value="">全部職稱</option></select></label>
  <label>姓名 <input type="search" id="mrUxName" placeholder="搜尋姓名" autocomplete="off"></label>
  <label>狀態 <select id="mrUxState"><option value="">全部狀態</option><option value="ready">可申報</option><option value="review">待核對</option><option value="missing">缺資料</option><option value="plan">預排建議</option></select></label>
- <span class="mr-ux-spacer"></span>
- <button type="button" id="mrUxRepair" class="mr-ux-outline" style="color:#92400e;border-color:#f59e0b" title="掃描本月份全部授權人員，確認後取消選舉日／颱風日錯誤未休假預排">↻ 異常預排修正</button>
+ <span class="mr-ux-spacer" aria-hidden="true"></span>
+ <div class="mr-ux-actions" role="group" aria-label="預排與核對操作">
  <button type="button" id="mrUxAuto" class="mr-ux-primary">✦ 自動配對日期</button>
  <button type="button" id="mrUxBatch" class="mr-ux-outline">☑ 批次核對</button>
  <button type="button" id="mrUxExport" class="mr-ux-outline">⇧ 匯出</button>
+ <button type="button" id="mrUxRepair" class="mr-ux-outline" title="掃描本月份全部授權人員，確認後取消選舉日／颱風日錯誤未休假預排">↻ 異常預排修正</button>
  <details class="mr-ux-reason-help" id="mrUxReasonHelp"><summary aria-label="待核對原因說明，滑鼠移入查看或點擊展開">ⓘ</summary>
  <div class="mr-ux-reason-popup">
  <div class="mr-ux-reason-popup-title">待核對原因</div>
@@ -383,6 +400,7 @@ function mount(el){
  <div class="mr-ux-reason"><b>▧ 缺少必要資料</b><small>班表、出勤或人員資料缺漏時不允許直接申報。</small></div>
  <div class="mr-ux-reason"><b>♙ 人員異動</b><small>到職、離職、職稱或權限變更時依正式資料重新確認。</small></div>
  </div></details>
+ </div>
  </div>
  <div class="mr-ux-grid">
  <section class="mr-ux-card"><div class="mr-ux-tabs">
