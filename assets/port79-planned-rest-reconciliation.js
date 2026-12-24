@@ -5,9 +5,9 @@ const text=v=>String(v??'').trim(),id=v=>text(v).toUpperCase(),rest=v=>['例','�
 function originalCategory(schedule,date,meta){
  const explicit=rest(meta.plannedRestOriginalCategory);if(explicit)return explicit;
  const plan=meta.overtimeReport;
- if(plan?.planned===true&&plan.id&&plan.category==='休'&&meta.restCategory==='休'&&
+ if(plan?.planned===true&&plan.id&&['休','國'].includes(plan.category)&&meta.restCategory===plan.category&&
   meta.restQuotaOvertime===true&&meta.restAllocationSource==='manual'&&
-  text(plan.note)==='每月未休假加班預排（正式配休）')return '休';
+  text(plan.note)==='每月未休假加班預排（正式配休）')return plan.category;
  const savedOriginal=meta.reportOriginalShift??meta.overtimeOriginalShift;
  const original=rest(savedOriginal);
  // A report's category alone cannot prove an originally scheduled holiday.

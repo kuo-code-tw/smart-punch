@@ -17,7 +17,8 @@ function candidates(rows,{token='',today='',stateFor=()=>null,isVerified=()=>fal
   const state=stateFor(month);
   if(!isVerified(month)||!state||state.token!==token||state.pending||state.restEvidencePending||
    state.restEvidenceError||state.attendanceEvidence?.complete!==true||
-   state.attendanceEvidence.days?.[emp+'|'+date]?.state!=='rest')continue;
+   state.attendanceEvidence.days?.[emp+'|'+date]?.state!=='rest'||
+   state.attendanceEvidence.absenceAuditReady===true&&state.attendanceEvidence.absenceConfirmedDays?.[emp+'|'+date]!==true)continue;
   const rosterRow=(state.rows||[]).find(x=>id(x.empId)===emp);
   const schedule=rosterRow?.schedule||{},meta=schedule.__meta?.[date]||{},official=meta.overtimeReport;
   if(!official||text(official.id)!==text(r.id)||official.planned!==true||
@@ -140,9 +141,9 @@ function create(options){
       const readback=await read(item.month,token);
       const confirmed=matching.some(t=>{
        const meta=readback.schedules.find(r=>id(r.empId)===t.empId)?.schedule?.__meta?.[item.date];
-       return meta?.plannedRestResolution?.state==='cancelled'&&
-        text(meta.plannedRestResolution.reportId)===t.reportId&&
-        text(meta.overtimeReport?.id)!==t.reportId;
+       const cancelled=meta?.plannedRestResolution?.state==='cancelled'&&text(meta.plannedRestResolution.reportId)===t.reportId;
+       const revoked=text(meta?.overtimeAutoCancellation?.reportId)===t.reportId&&(meta?.overtimeRevocations||[]).some(r=>r?.confirmed===true&&text(r.reportId)===t.reportId);
+       return (cancelled||revoked)&&text(meta.overtimeReport?.id)!==t.reportId&&!(meta.overtimeReports||[]).some(r=>text(r?.id)===t.reportId&&!meta.overtimeRevocations?.some(v=>v?.confirmed===true&&text(v.reportId)===t.reportId));
       });
       if(!confirmed)throw Error('雲端回傳取消結果，但尚未讀到該預排已移除；不更新畫面');
       await options.onCommitted(item,receipt,readback,token);

@@ -497,6 +497,7 @@ function mount(el){
    const needs=deficits.length;
    const ready=pending.filter(r=>kind(r)==='ready').length;
    const sourceLoaded=!!text(el,'#mrAuditSummary');
+   if(sourceLoaded&&state.hint.startsWith('正式資料仍未讀取完成'))state.hint='';
    const pendingTotal=pending.filter(r=>r.kind!=='roster').length;
    q('#mrUxPending').textContent=sourceLoaded?pendingTotal+' 筆':'—';
    q('#mrUxReady').textContent=sourceLoaded?ready+' 筆':'—';

@@ -274,7 +274,7 @@ function p79PlanDirectReport_(rows,request,rule,attendance,leaveCovers,leaveReco
  }
  delete value.overtimeExcluded;delete value.overtimeDeletedAt;
  if(['休','國','例','颱','選'].includes(rule[0])){value.restCategory=rule[0];value.restQuotaOvertime=true;value.restAllocationSource='manual';}
- if(planned&&rule[0]==='休'&&String(request.note||'')==='每月未休假加班預排（正式配休）'&&['早','中','晚'].includes(String(original)))value.plannedRestOriginalCategory='休';
+ if(planned&&['休','國'].includes(rule[0])&&String(request.note||'')==='每月未休假加班預排（正式配休）'&&['早','中','晚'].includes(String(original)))value.plannedRestOriginalCategory=rule[0];
  // 同日兩位代班只記錄申報，不把原來的排班班別改掉。
  // Changing a pending plan must not rewrite the employee's actual normal roster.
  if(rosterAdjustment){
