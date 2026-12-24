@@ -802,6 +802,8 @@ function futureRestEligibilityIssue(roster,date,month,emp,category,snapshot){
  const m=roster?.__meta?.[date]||{};
  if(!['休','國'].includes(category))return '例假不得自動預排加班';
  if(!canDesignateFutureRest(roster,date,month,category))return '既有假別不符或無可配對班別，不能覆蓋原假別';
+ if(category==='國'&&!documentedFutureRestCategory(roster,date,month,category)&&
+    (snapshot?.attendanceEvidence?.complete!==true||snapshot.attendanceEvidence.month!==month||!snapshot?.saveContext?.ready||snapshot.saveContext.cloud?.revision==null))return '國假預排須先取得同月份正式班表、考勤與雲端版本';
  if(emp?.flexibleWorkHours===true||emp?.workTimeSystem&& !['standard','normal','一般','一般工時','固定'].includes(String(emp.workTimeSystem).trim()))return '特殊工時制度須另行核對';
  if(m.forEmpId||m.coverAssignmentId||m.overtimeReport||hasActiveExtraReport(m)||m.overtime||m.overtimeExcluded||(snapshot?.leaveCoverAssignments||[]).some(c=>date>=c.startDate&&date<=c.endDate&&(id(c.leaveEmpId)===id(emp.empId)||(c.workerIds||[]).some(w=>id(w)===id(emp.empId)))))return '已有申報、代班或排除紀錄';
  return '';
