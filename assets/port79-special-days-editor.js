@@ -117,16 +117,16 @@ async function open({month='',onSave}={}){
  };
  const close=()=>{dialog.close();dialog.remove();};
  $('p79-days-cancel').onclick=close;dialog.addEventListener('cancel',event=>{event.preventDefault();close();});
- $('p79-days-add').onclick=()=>{try{draft=normalize([...draft,...range($('p79-days-from').value,$('p79-days-to').value||$('p79-days-from').value,$('p79-days-kind').value)]);paint();error('已加入清單，按「儲存日期」才會生效。');}catch(e){error(e.message)}};
+ $('p79-days-add').onclick=()=>{try{draft=normalize([...draft,...range($('p79-days-from').value,$('p79-days-to').value||$('p79-days-from').value,$('p79-days-kind').value)]);$('p79-days-from').value='';$('p79-days-to').value='';updateAdd();paint();error('已加入清單，按「儲存日期」才會生效。');}catch(e){error(e.message)}};
  $('p79-days-save').onclick=async()=>{
   const button=$('p79-days-save');button.disabled=true;
   try{await save(draft,initial);close();onSave?.();g.showScheduleNotice?.('颱風假／選舉日已同步 GAS 雲端','success')}
   catch(e){error('雲端未確認，尚未儲存：'+e.message+'。請重新開啟核對雲端資料。')}
   finally{button.disabled=false}
  };
- const today=g.scheduleTaipeiTodayKey?.()||new Date().toISOString().slice(0,10),suggestion=today.startsWith(month+'-')?today:/^\d{4}-\d{2}$/.test(month)?month+'-01':today;
- $('p79-days-from').value=suggestion;$('p79-days-to').value=suggestion;
- $('p79-days-from').onchange=()=>{if($('p79-days-to').value<$('p79-days-from').value)$('p79-days-to').value=$('p79-days-from').value;};
+ $('p79-days-from').value='';$('p79-days-to').value='';
+ const updateAdd=()=>{$('p79-days-add').disabled=!valid($('p79-days-from').value);};
+ $('p79-days-from').oninput=updateAdd;$('p79-days-from').onchange=updateAdd;updateAdd();
  g.document.body.appendChild(dialog);paint();dialog.showModal();
 }
 g.P79SpecialDaysEditor={open,read,save,range,normalize,valid,signature,configure,refresh,pendingLegacy,state:()=>cloud};
