@@ -12,13 +12,13 @@ const plan=(shift,meta={},special=null,leave=[],times={})=>ctx.p79ReminderPlanPe
 const report=(position,normalStart,normalEnd,overtimeStart,overtimeEnd)=>({overtimeReport:{id:'TEST',position,normalStart,normalEnd,overtimeStart,overtimeEnd}});
 let passed=0;function test(name,fn){fn();passed++;console.log('PASS '+name);}
 test('before start',()=>assert.equal(check([base],[],base.start-1).length,0));
-test('IN grace',()=>assert.equal(check([base],[],base.start+599999).length,0));
-test('missing IN after configured grace',()=>assert.equal(check([base],[],base.start+600000)[0].missing.join(','),'上班簽到'));
+test('IN grace with only an OUT card',()=>assert.equal(check([base],[{channel:'REGULAR',out:base.start+300000,outId:'OUT'}],base.start+599999).length,0));
+test('missing IN after configured grace',()=>assert.equal(check([base],[{channel:'REGULAR',out:base.end,outId:'OUT'}],base.end+900000)[0].missing.join(','),'上班簽到'));
 test('OUT grace',()=>assert.equal(check([base],[row],base.end+899999).length,0));
 test('missing OUT after midnight grace',()=>assert.equal(check([base],[row],base.end+900000)[0].missing.join(','),'下班簽退'));
-test('both missing',()=>assert.equal(check([base],[],base.end+900000)[0].missing.length,2));
+test('both missing means rest for reminder, including while scheduled shift is active',()=>{assert.equal(check([base],[],base.start+600000).length,0);assert.equal(check([base],[],base.end+900000).length,0);});
 test('completed cross-day shift clears notice',()=>assert.equal(check([base],[{...row,out:base.end,outId:'OUT'}],base.end+900000).length,0));
-test('zero-minute threshold',()=>assert.equal(check([base],[],base.start,{...settings,inMinutes:0}).length,1));
+test('zero-minute threshold for single missing OUT',()=>assert.equal(check([base],[row],base.end,{...settings,outMinutes:0})[0].missing.join(','),'下班簽退'));
 test('switch off',()=>assert.equal(check([base],[],base.end+900000,{...settings,enabled:false}).length,0));
 test('incomplete official evidence',()=>assert.equal(check([base],[],base.end+900000,settings,false).length,0));
 test('normal middle',()=>assert.equal(plan('中')[0].end,d('2026-12-06T00:00')));
@@ -31,7 +31,7 @@ test('special shift uses official end instead of normal end',()=>{
 test('special shift without official end never guesses checkout',()=>assert.equal(plan('早',{},'10:00').length,0));
 test('special roster code uses explicit shift times',()=>assert.equal(plan('颱',{shiftStart:'20:00',shiftEnd:'04:00'})[0].end,d('2026-12-06T04:00')));
 test('configured night shift remains on next calendar day',()=>assert.equal(plan('晚',{},null,[],{晚:{start:'00:00',end:'09:00'}})[0].end,d('2026-12-06T09:00')));
-test('clock-out switch is independent',()=>assert.equal(check([base],[],base.end+900000,{...settings,outEnabled:false})[0].missing.join(','),'上班簽到'));
+test('clock-out switch is independent',()=>{assert.equal(check([base],[{channel:'REGULAR',out:base.end,outId:'OUT'}],base.end+900000,{...settings,outEnabled:false})[0].missing.join(','),'上班簽到');assert.equal(check([base],[row],base.end+900000,{...settings,outEnabled:false}).length,0);});
 test('night shift belongs to previous roster date',()=>assert.equal(plan('晚')[0].end,d('2026-12-06T08:00')));
 test('midnight overtime',()=>assert.equal(plan('中',report('after',16,24,0,4))[0].end,d('2026-12-06T04:00')));
 test('night overtime',()=>assert.equal(plan('晚',report('after',24,8,8,12))[0].end,d('2026-12-06T12:00')));
@@ -41,8 +41,23 @@ test('rest day no plan',()=>assert.equal(plan('休').length,0));
 test('rest day overtime',()=>assert.equal(plan('休',report('full','','',8,16))[0].end,d(date+'T16:00')));
 test('approved leave with only dates fails closed',()=>assert.equal(plan('早',{},null,[{startTime:date,endTime:date}]).length,0));
 test('overtime flag without times fails closed',()=>assert.equal(plan('中',{overtime:true}).length,0));
-test('cross year',()=>assert.equal(check([{...base,start:d('2026-12-31T16:00'),end:d('2027-01-01T00:00')}],[],d('2027-01-01T00:15')).length,1));
-test('overlapping plans suppress ambiguous notices',()=>assert.equal(check([base,{...base,id:'x',start:base.start+3600000}],[],base.end+900000).length,0));
+test('cross year single missing OUT',()=>assert.equal(check([{...base,start:d('2026-12-31T16:00'),end:d('2027-01-01T00:00')}],[{channel:'REGULAR',in:d('2026-12-31T15:45'),inId:'IN'}],d('2027-01-01T00:15'))[0].missing.join(','),'下班簽退'));
+test('overlapping plans suppress ambiguous notices',()=>assert.equal(check([base,{...base,id:'x',start:base.start+3600000}],[row],base.end+900000).length,0));
+test('three adjacent night shifts: cardless rest, next completed, upcoming cardless, no pop-up',()=>{
+ const periods=['2026-12-21','2026-12-22','2026-12-23'].flatMap(day=>ctx.p79ReminderPlanPeriodsV1_(day,'晚',{},null,[],{}));
+ const source={channel:'REGULAR',in:d('2026-12-22T23:32'),out:d('2026-12-23T07:46'),inId:'IN',outId:'OUT'};
+ const now=d('2026-12-23T23:38');
+ assert.equal(check(periods,[source],now).length,0);
+ const missingOut=check(periods,[{...source,out:null,outId:null}],now);
+ assert.equal(missingOut.length,1);assert.equal(missingOut[0].date,'2026-12-22');assert.equal(missingOut[0].missing.join(','),'下班簽退');
+ const missingIn=check(periods,[{...source,in:null,inId:null}],now);
+ assert.equal(missingIn.length,1);assert.equal(missingIn[0].date,'2026-12-22');assert.equal(missingIn[0].missing.join(','),'上班簽到');
+ for(const channel of ['REGULAR','OVERTIME','EITHER']){
+  const slot={...base,channel};
+  assert.equal(check([slot],[],base.end+900000).length,0);
+  assert.equal(check([slot],[{...row,channel:channel==='EITHER'?'OVERTIME':channel}],base.end+900000)[0].missing.join(','),'下班簽退');
+ }
+});
 
 test('50 distinct employees never materialize the full roster or leave table',()=>{
  let fullReads=0,ownReads=0,archive=null;
