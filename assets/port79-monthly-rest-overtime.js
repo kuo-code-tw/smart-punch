@@ -766,7 +766,11 @@ function weeklyPlanIssue(roster,date,anchor,snapshot,empId){
 function canDesignateFutureRest(roster,date,month,category){
  if(monthlyRestElectionPeriod(date,null,roster))return false;
  if(documentedFutureRestCategory(roster,date,month,category))return true;
- return category==='休'&&['早','中','晚'].includes(String(roster?.[date]||'').trim())&&!automaticRestCategory(roster,date,month)&&!originalRestDesignation(roster,date);
+ const m=roster?.__meta?.[date]||{};
+ return ['休','國'].includes(category)&&
+  (category!=='國'||g.p79RestQuota(month).slots.some(s=>s.category==='國'))&&
+  ['早','中','晚'].includes(String(roster?.[date]||'').trim())&&!automaticRestCategory(roster,date,month)&&!originalRestDesignation(roster,date)&&
+  !m.restCategoryLocked&&!m.restAllocationLocked&&!m.restSourceDate;
 }
 // Weekly roster audit is separate from eligibility to reserve a future plan.
 // V138: an unstarted working shift is a future preplan opportunity even on
@@ -782,13 +786,24 @@ function unstartedSameDayRestShift(roster,date,snapshot,emp,asOf=today(),now=Dat
  const period=g.P79RestAttendance?.period?.(date,roster);
  return period?.known===true&&Number.isFinite(period.start)&&Number.isFinite(now)&&now<period.start;
 }
+// Today may be reserved until the real shift ends, even if the ship starts
+// at a floating time. No completed pair or confirmed absence is a prerequisite.
+function openSameDayRestShift(roster,date,snapshot,emp,asOf=today(),now=Date.now()){
+ if(date!==asOf||!['早','中','晚'].includes(String(roster?.[date]||'').trim())||
+    snapshot?.provisional===true||snapshot?.readOnlyDueAttendance===true||snapshot?.attendanceEvidence?.complete!==true||
+    !['open','missing'].includes(g.P79RestAttendance?.state(snapshot,emp.empId,date))||
+    g.P79RestAttendance?.isLeaveDay(snapshot,emp.empId,date,roster)||
+    (snapshot?.pairs||[]).some(p=>id(p.empId)===id(emp.empId)&&p.date===date))return false;
+ const period=g.P79RestAttendance?.period?.(date,roster);
+ return period?.known===true&&Number.isFinite(period.end)&&Number.isFinite(now)&&now<period.end;
+}
 function futureRestEligibilityIssue(roster,date,month,emp,category,snapshot){
  if(monthlyRestElectionPeriod(date,null,roster))return '實際班別時段涉及選舉日，須走特殊加班流程，不得預排一般未休假加班';
  const m=roster?.__meta?.[date]||{};
  if(!['休','國'].includes(category))return '例假不得自動預排加班';
  if(!canDesignateFutureRest(roster,date,month,category))return '既有假別不符或無可配對班別，不能覆蓋原假別';
  if(emp?.flexibleWorkHours===true||emp?.workTimeSystem&& !['standard','normal','一般','一般工時','固定'].includes(String(emp.workTimeSystem).trim()))return '特殊工時制度須另行核對';
- if(m.forEmpId||m.coverAssignmentId||m.overtimeReport||m.overtime||m.overtimeExcluded)return '已有申報、代班或排除紀錄';
+ if(m.forEmpId||m.coverAssignmentId||m.overtimeReport||hasActiveExtraReport(m)||m.overtime||m.overtimeExcluded||(snapshot?.leaveCoverAssignments||[]).some(c=>date>=c.startDate&&date<=c.endDate&&(id(c.leaveEmpId)===id(emp.empId)||(c.workerIds||[]).some(w=>id(w)===id(emp.empId)))))return '已有申報、代班或排除紀錄';
  return '';
 }
 function futureRestPlanIssue(roster,date,month,emp,category,snapshot){
@@ -936,9 +951,9 @@ function plan(snapshot,people,month,rules,options={}){
    if(date<nextReportDate)continue; // Earlier unresolved attendance stays in the audit ledger.
    if(monthlyRestElectionPeriod(date,null,roster))continue; // Only the actual period, not the accounting-date label.
    if((b.typhoonDates||[]).includes(date)||!(['早','中','晚','國','休','例'].includes(roster[date])||/^[休國例]\s*\d/.test(String(roster[date]||'')))||m.overtimeReport||hasActiveExtraReport(m)||m.overtime||m.forEmpId||m.coverAssignmentId||m.overtimeExcluded||leaveDates.has(id(emp.empId)+'|'+date)||g.P79RestAttendance?.isLeaveDay(snapshot,emp.empId,date,roster))continue;
-   const originalCategory=automaticRestCategory(roster,date,month)||
-    (!historical&&(date>currentDate||unstartedSameDayRestShift(roster,date,snapshot,emp,currentDate))&&canDesignateFutureRest(roster,date,month,'休')?'休':'');
-   if(!originalCategory){
+   const originalCategory=automaticRestCategory(roster,date,month);
+   const categoryOptions=originalCategory?[originalCategory]:!historical&&(date>currentDate||openSameDayRestShift(roster,date,snapshot,emp,currentDate))?['休','國'].filter(cat=>b.remaining[cat]>0&&canDesignateFutureRest(roster,date,month,cat)):[];
+   if(!categoryOptions.length){
     if(date>=currentDate&&['早','中','晚'].includes(roster[date]))for(const category of ['休','國'])blocked(date,category,'原排'+roster[date]+'班，沒有已確認的'+category+'假別');
     continue;
    }
@@ -948,9 +963,9 @@ function plan(snapshot,people,month,rules,options={}){
    // 未來日期不要求先有打卡，否則全員只能看到「今天」而漏掉月底預排。
    const todayState=g.P79RestAttendance?.state(snapshot,emp.empId,date);
    const todayPending=!historical&&date===currentDate&&!verified&&
-     ['open','missing'].includes(todayState)&&canAutoSuggestFuture(weekRoster,date,month,emp,originalCategory,snapshot);
+     ['open','missing'].includes(todayState)&&categoryOptions.some(cat=>canAutoSuggestFuture(weekRoster,date,month,emp,cat,snapshot));
    const upcoming=!historical&&date>currentDate&&!pairs.length&&
-     (canAutoSuggestFuture(weekRoster,date,month,emp,originalCategory,snapshot)||!!manualRuleByDate.get(date));
+     (categoryOptions.some(cat=>canAutoSuggestFuture(weekRoster,date,month,emp,cat,snapshot))||!!manualRuleByDate.get(date));
    if(!verified&&!todayPending&&!upcoming){
     if(date<currentDate||historical)blocked(date,originalCategory,pairs.length>1?'出勤配對重複':pairs.length?'出勤未核實完整8小時':'無完整出勤配對');
     else if(date===currentDate&&!['open','missing'].includes(todayState))blocked(date,originalCategory,'當日出勤狀態未符合預排');
@@ -961,13 +976,12 @@ function plan(snapshot,people,month,rules,options={}){
    if(!verified&&date<currentDate)continue;
    const pair=verified?pairs[0]:null,byCategory=new Map();
    // 有正式班表的例／休／國只能保留原假別；未來預排不擅自把休假日轉成上班。
-   const categoryOptions=[originalCategory];
-   for(const category of categoryOptions){const manualRule=manualRuleByDate.get(date);
+   // A normal working shift may reserve an available休／國 slot, but never creates a formal filing.
+   for(const category of categoryOptions){if(!pair&&(b.quotaAudit?.quotaBlocked||b.quotaAudit?.absenceReviewPending||futureRestEligibilityIssue(weekRoster,date,month,emp,category,snapshot)))continue;const manualRule=manualRuleByDate.get(date);
     const rule=ruleFor(date,pair?roster:weekRoster,pair,category,rules)||(!pair&&manualRule?.[0]===category?manualRule:null);if(rule&&!monthlyRestElectionPeriod(date,rule,pair?roster:weekRoster))byCategory.set(category,rule);}
    if(!byCategory.size)blocked(date,originalCategory,'無相符的正式8小時加班時段');
    if(byCategory.size){
-    const restProtected=!!pair||!futureRestPlanIssue(weekRoster,date,month,emp,originalCategory,snapshot);
-    if(!pair&&futureRestEligibilityIssue(weekRoster,date,month,emp,originalCategory,snapshot))continue;
+    const restProtected=!!pair||[...byCategory.keys()].every(cat=>!futureRestPlanIssue(weekRoster,date,month,emp,cat,snapshot));
     candidates.push({date,pair,byCategory,restProtected,week:weeklyCycleWindow(date,cycleStart)?.start||''});
    }
   }
@@ -1223,7 +1237,7 @@ function manualRestPlanIssue(snapshot,emp,month,date,rule,asOf=today(),cutoff=''
  const category=rule[0],meta=roster.__meta?.[date]||{};
  if(date<forwardReportStart(month,cutoff,asOf))return '早於你設定的本次申報起日';
  if(!canDesignateFutureRest(roster,date,month,category))return '既有假別不符或不是可配休的未來班別';
- if(date===asOf&&!documentedFutureRestCategory(roster,date,month,category)&&!unstartedSameDayRestShift(roster,date,snapshot,emp,asOf))return '當日原工作班已開始或出勤尚待核對，不得新增配休預排';
+ if(date===asOf&&!documentedFutureRestCategory(roster,date,month,category)&&!openSameDayRestShift(roster,date,snapshot,emp,asOf))return '當日班次已結束或考勤尚待核對，不得新增配休預排';
  if(meta.overtimeReport||hasActiveExtraReport(meta)||meta.overtime||meta.forEmpId||meta.coverAssignmentId||meta.overtimeExcluded)return '已有加班、代班或排除紀錄，不得重複預排';
  if((snapshot.leaveDates||[]).includes(id(emp.empId)+'|'+date)||g.P79RestAttendance?.isLeaveDay(snapshot,emp.empId,date,roster))return '該日已有請假，不得重複預排';
  if((snapshot.pairs||[]).some(p=>id(p.empId)===id(emp.empId)&&p.date===date))return '該日已有打卡，請由實際出勤核對流程處理';
@@ -1233,6 +1247,7 @@ function manualRestPlanIssue(snapshot,emp,month,date,rule,asOf=today(),cutoff=''
  const eligibilityIssue=futureRestEligibilityIssue(weeklyRoster(snapshot,emp.empId,roster),date,month,person,category,snapshot);
  if(eligibilityIssue)return eligibilityIssue;
  let b;try{b=balance(person,roster,month,snapshot);}catch(e){return String(e.message||e);}
+ if(b.quotaAudit?.quotaBlocked||b.quotaAudit?.absenceReviewPending)return '本月額度或先前無卡紀錄尚待核對';
  if(!b.dates.includes(date)||b.typhoonDates.includes(date)||!(b.remaining[category]>0))return '該日不在可用額度或本月已無此假別缺額';
  return '';
 }
@@ -1258,14 +1273,14 @@ function rosterPeriodReferences(snapshot,emp,b,month,rules,asOf=today()){
  const explicitRange=from>month+'-01';
  const permitted=day=>{const m=roster.__meta?.[day]||{},pairs=pairsByDate.get(day)||[];
   const actual=day<=asOf&&explicitRange&&pairs.length===1&&fullDayEvidence(snapshot,emp.empId,day,pairs[0]);
-  const beforeStart=unstartedSameDayRestShift(roster,day,snapshot,emp,asOf);
+  const beforeStart=openSameDayRestShift(roster,day,snapshot,emp,asOf);
   return day>=from&&(actual||(day>asOf||beforeStart)&&!pairs.length)&&day.startsWith(month+'-')&&
   !monthlyRestElectionPeriod(day,null,weekRoster)&&!(b.typhoonDates||[]).includes(day)&&!m.overtimeReport&&!hasActiveExtraReport(m)&&!m.overtime&&!m.forEmpId&&!m.coverAssignmentId&&!m.overtimeExcluded&&
   !blocked.has(employee+'|'+day)&&!g.P79RestAttendance?.isLeaveDay(snapshot,emp.empId,day,roster);};
  for(const date of days.filter(permitted)){
   const original=String(roster[date]||'').trim(),m=roster.__meta?.[date]||{};
   const originalCategory=automaticRestCategory(roster,date,month);
-  if(date<=asOf&&!unstartedSameDayRestShift(roster,date,snapshot,emp,asOf)){
+  if(date<=asOf&&!openSameDayRestShift(roster,date,snapshot,emp,asOf)){
    const pair=pairsByDate.get(date)[0];
    // Reference only: a complete ordinary workday is not proof of rest-day
    // overtime. The formal model still requires original category and quota.
@@ -1772,7 +1787,7 @@ async function open(settings={}){
  // DOM-free so official calculation modules also run safely in Node tests.
  if(!g.P79MonthlyRestDashboard&&!document.getElementById('mrUxLoader')){
   const script=document.createElement('script');script.id='mrUxLoader';
-  script.src='../assets/port79-monthly-rest-dashboard.js?v=20261125-cloud-preplan-v44&reasonHelp=20261125-v2&localPreplan=20261125-v1&compactReason=20261126-v1&cutoffPicker=20261127-v1&savedPreplan=20261127-v1&jobFilter=20261127-v1&preplanReadback=20261127-v2&cutoffPersist=20261127-v1&singlePending=20261127-v1&sequentialPreplan=20261127-v1&electionGuard=20261127-v1&repairPreplan=20261127-v1&cutoffCloud=20261216-v171&residualAndShift=20261127-v138&leaveQuota=20261127-v139&compactCentered=20261223-v1&datedProposal=20261223-v1&checkedQuotaPreview=20261223-v2&centeredSingleToolbar=20261224-v1';
+  script.src='../assets/port79-monthly-rest-dashboard.js?v=20261125-cloud-preplan-v44&reasonHelp=20261125-v2&localPreplan=20261125-v1&compactReason=20261126-v1&cutoffPicker=20261127-v1&savedPreplan=20261127-v1&jobFilter=20261127-v1&preplanReadback=20261127-v2&cutoffPersist=20261127-v1&singlePending=20261127-v1&sequentialPreplan=20261127-v1&electionGuard=20261127-v1&repairPreplan=20261127-v1&cutoffCloud=20261216-v171&residualAndShift=20261127-v138&leaveQuota=20261127-v139&compactCentered=20261223-v1&datedProposal=20261223-v1&checkedQuotaPreview=20261223-v2&centeredSingleToolbar=20261224-v1&openNationalRestPreplan=20261224-v1';
   script.onload=()=>{const active=document.getElementById('p79MonthlyRest');if(active)g.P79MonthlyRestDashboard?.mount(active);};
   script.onerror=()=>console.warn('未休假簡化介面未載入，保留原本正式申報視窗');
   document.head.appendChild(script);
@@ -2478,7 +2493,7 @@ async function open(settings={}){
     if(r.date===today()&&!r.acknowledged){
      const roster=latest.schedules?.find(x=>id(x.empId)===id(r.empId))?.schedule;
      const emp=loadedPeople.find(x=>id(x.empId)===id(r.empId));
-     if(!roster||!emp||!documentedFutureRestCategory(roster,r.date,loadedMonth,r.category)&&!unstartedSameDayRestShift(roster,r.date,latest,emp))throw Error(r.name+'：班次已開始或考勤待核，不再建立當日配休預排');
+     if(!roster||!emp||!documentedFutureRestCategory(roster,r.date,loadedMonth,r.category)&&!openSameDayRestShift(roster,r.date,latest,emp))throw Error(r.name+'：班次已結束或考勤待核，不再建立當日配休預排');
     }
     const progress='預排 '+(selected.indexOf(r)+1)+'／'+selected.length+'：'+r.name+' '+r.date;
     let receiptRevision=null;
