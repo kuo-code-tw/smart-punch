@@ -2449,7 +2449,7 @@ async function open(settings={}){
   busy=true;stop=false;el.dataset.preplanLocked='true';controls(true);let failure='',latest=null,verified=null,activeRow=null;
   let progressWindow=null;
   const updatePreplanStatus=message=>{setStatus(message);progressWindow?.update(message,selected.filter(r=>r.saved).length);};
-  const readPreplan=(rosterOnly,label,prior=null)=>retryPreplanRead(()=>a.snapshot(loadedMonth,rosterOnly,false,true,false,false,{capture:true,prior:prior?.preplanEvidence||null}),
+  const readPreplan=(rosterOnly,label,prior=null,receiptRevision=null)=>retryPreplanRead(()=>a.snapshot(loadedMonth,rosterOnly,false,true,false,false,{capture:true,prior:prior?.preplanEvidence||null,receiptRevision}),
    (attempt,max,delay)=>updatePreplanStatus(label+'｜雲端讀取鎖忙碌，自動重試 '+attempt+'／'+max+'（'+delay/1000+' 秒後）'));
   let notifyBatch=false;const blocked=new Set(),blockedReasons=[];
   try{
@@ -2481,6 +2481,7 @@ async function open(settings={}){
      if(!roster||!emp||!documentedFutureRestCategory(roster,r.date,loadedMonth,r.category)&&!unstartedSameDayRestShift(roster,r.date,latest,emp))throw Error(r.name+'：班次已開始或考勤待核，不再建立當日配休預排');
     }
     const progress='預排 '+(selected.indexOf(r)+1)+'／'+selected.length+'：'+r.name+' '+r.date;
+    let receiptRevision=null;
     if(!r.acknowledged){
      const emp=loadedPeople.find(x=>id(x.empId)===id(r.empId));
      const quotaIssue=monthlyQuotaWriteIssue(latest,emp,loadedMonth,r.category,r.date,r.id);
@@ -2492,9 +2493,10 @@ async function open(settings={}){
      const result=await a.saveReport(draft,batch);
      if(result?.ok!==true||result.directOvertimeSaved!==true||result.id!==r.id||result.report?.planned!==true)throw Error('雲端未確認儲存為預排');
      r.acknowledged=true;
+     if(result.preplanBaseRevision!=null&&String(result.preplanBaseRevision)===String(latest.saveContext?.cloud?.revision))receiptRevision=result.revision??null;
     }
     r.status='雲端已接收／待雲端讀回';updatePreplanStatus(progress+'｜核對原申報編號');paint();controls(true);
-    const fresh=await readPreplan(false,progress+'｜核對原申報編號與下一筆額度',latest);
+    const fresh=await readPreplan(false,progress+'｜核對原申報編號與下一筆額度',latest,receiptRevision);
     if(fresh?.provisional===true||!Array.isArray(fresh?.schedules))throw Error('正式班表讀回未確認');
     const meta=fresh.schedules.find(x=>id(x.empId)===id(r.empId))?.schedule?.__meta?.[r.date];
     const report=meta?.overtimeReport;
