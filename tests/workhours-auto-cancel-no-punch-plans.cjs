@@ -51,7 +51,7 @@ assert.equal(list([row],st).length,0,'original workday is not silently converted
 assert.equal(auto.candidates([row],{token,today:date,canManage:true,stateFor:()=>makeState(),isVerified:()=>true,reconcile}).length,0,'current day 11/05 not auto cancelled');
 assert.equal(auto.candidates([row],{token,today:'2026-11-06',canManage:false,stateFor:()=>makeState(),isVerified:()=>true,reconcile}).length,0,'manager permission required');
 
-async function runScenario({version=true,canConfirm=true,replace=false,changeToken=false,approved=false}={}){
+async function runScenario({version=true,canConfirm=true,replace=false,changeToken=false,approved=false,revocationReceipt=false}={}){
  let cloud=[makeRoster()],revision='S:L:E:2026-11',posted=0,reads=0,commits=0,failures=[],activeToken=token;
  let state=makeState();
  if(approved){cloud[0].schedule.__meta[date].overtimeReport.approvedAt='2026-11-05';}
@@ -66,6 +66,7 @@ async function runScenario({version=true,canConfirm=true,replace=false,changeTok
    const plan=reconcile.plan({rows:cloud,date,today:'2026-11-06',
      now:'2026-11-06T11:00:00+08:00',confirmed:true,actor:'ADMIN',evidence:makeEvidence()});
    cloud=plan.rows;revision='S2:L:E:2026-11';
+   if(revocationReceipt&&plan.cancelled){const meta=cloud[0].schedule.__meta[date];delete meta.plannedRestResolution;meta.overtimeAutoCancellation={reportId};meta.overtimeRevocations=[{confirmed:true,reportId}];}
    return{ok:true,json:async()=>({ok:true,plannedRestAttendanceVersion:1,date,
     cancelled:plan.cancelled,results:plan.results,schedules:cloud})};
   }
@@ -98,6 +99,7 @@ async function runScenario({version=true,canConfirm=true,replace=false,changeTok
  assert.equal(a.cloud[0].schedule.__meta[date].overtimeReport,undefined,'removes live saved report');
  assert.equal(a.cloud[0].schedule.__meta[date].plannedRestResolution.report.id,reportId,'audit copy retained');
  assert.equal(a.failures.length,0);
+ a=await runScenario({revocationReceipt:true});assert.equal(a.commits,1,'production auto-cancellation audit and exact confirmed revocation also unlock the visible ledger');
  a=await runScenario({version:false});assert.equal(a.posted,0,'no server support, no risky fallback delete');assert.equal(a.commits,0);
  a=await runScenario({canConfirm:false});assert.equal(a.posted,0,'server denies permission safely');
  a=await runScenario({replace:true});assert.equal(a.posted,0,'replacement report ID is protected');
