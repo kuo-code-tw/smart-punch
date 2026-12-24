@@ -3077,7 +3077,7 @@
        expectedOriginalCode:String(prefill.originalReportCode||''),expectedOriginalCategory:String(prefill.originalReportCategory||''),
        expectedPunchStart:start,expectedPunchEnd:end,rule:report(chosen),forEmpId:'',forName:'',
        note:el.querySelector('#p79OtNote').value,createdAt:Date.now(),gasUrl:auth().url,autoSave:true};
-      await global.P79OvertimeUploadQueue.enqueue(draft);
+      await global.P79OvertimeUploadQueue.enqueue(draft,(_phase,detail)=>{if(el.isConnected)el.querySelector('#p79OtStatus').textContent=detail;});
       // Successful enqueue means LOCAL persistence only, never formal filing.
       completed=true;try{sessionStorage.removeItem(KEY);}catch(_){}
       closeConfirmedReportDialog(el);
