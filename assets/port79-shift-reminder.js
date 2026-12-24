@@ -31,7 +31,10 @@
    const a=p[i],b=p[j];
    if(a.start<b.end&&b.start<a.end&&(a.channel===b.channel||a.channel==='EITHER'||b.channel==='EITHER')){a.uncertain=true;b.uncertain=true;}
   }
-  return p.filter(x=>!x.uncertain).flatMap(x=>{
+  // Port operations may cancel a scheduled shift without any attendance.
+  // A wholly cardless period is treated as rest for this reminder only;
+  // retain the single missing-card warning and never alter official records.
+  return p.filter(x=>!x.uncertain&&(x.in||x.out)).flatMap(x=>{
    const missing=[];
    if(c.inEnabled&&!x.in&&now>=x.start+c.inMinutes*M)missing.push('上班簽到');
    if(c.outEnabled&&!x.out&&now>=x.end+c.outMinutes*M)missing.push('下班簽退');
