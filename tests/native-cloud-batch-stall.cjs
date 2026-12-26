@@ -6,7 +6,7 @@ const vm=require('node:vm');
 const js=fs.readFileSync('assets/port79-data-cache.js','utf8');
 const native=fs.readFileSync('desktop-lite/MainForm.cs','utf8');
 const compact=fs.readFileSync('assets/port79-home-compact-controls.js','utf8');
-const first=js.indexOf('let lastAllDownload=null;');
+const first=js.indexOf('const SYSTEM_REUSE_MAX_AGE_MS=');
 const end=js.indexOf('\nfunction ensureStyle()',first);
 assert(first>0&&end>first);
 const code=js.slice(first,end);
@@ -14,6 +14,7 @@ const systems=['attendance','workhours','leave','schedule','efficiency','hr','hi
 function suite({failure={}, attendanceMonths=10}={}){
  const calls=[], progress=[],writes=[],timeouts=[];
  const context={
+  window:{},
   token:()=> 'T',viewerKey:()=> 'ADMIN@admin',gasUrl:()=> 'https://script.google.com/macros/s/TEST/exec',
   displayScope:()=> 'ADMIN',mutationStamp:()=>0,
   currentSystem:()=> 'home',ymNow:()=> '2026-11',
@@ -110,7 +111,7 @@ test('Windows and homepage report real month counts and do not count failures as
  assert.match(js,/fetchJson\('historyGetMonthData',\{token:t,type,month:m\},'',readOptions\)/);
  assert.match(js,/if\(\['P79_AUTH','P79_SCOPE','P79_TRANSPORT'\]\.includes\(e\?\.code\)\)throw e/);
  assert.match(js,/done\.add\(sys\)/);
- assert.match(js,/if\(state==='done'\|\|state==='reused'\)done\.add\(sys\)/);
+ assert.match(js,/if\(state==='done'\|\|state==='reused'\|\|state==='deferred'\|\|state==='downloaded'\)done\.add\(sys\)/);
  assert.match(js,/status\('stalled',lastDetail/);
  assert.match(js,/monthCompleted:Math\.max\(0,Math\.min\(240,lastMonthCompleted\)\)/);
  assert.match(js,/\{quickFirst:true,resumeExisting:window\.__port79WorkerResumeOnly===true,historyOnDemand,prepareWorkhours:true,autoResume:true,localFirst:window\.__port79WorkerResumeOnly===true\}/);

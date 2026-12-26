@@ -13,6 +13,7 @@ function batchHarness(shared,scope='team-A'){
  const end=cacheSource.indexOf('\nfunction ensureStyle()',start);
  assert(start>0&&end>start,'batch and reusable local snapshot are available');
  const context={
+  window:{},
   Date,Array,Object,Number,String,Error,Set,JSON,console,
   viewerKey:()=> 'USER@admin',token:()=> 'TOKEN',
   gasUrl:()=> 'https://script.google.com/macros/s/TEST/exec',

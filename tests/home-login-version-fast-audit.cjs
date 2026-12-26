@@ -46,7 +46,7 @@ assert.equal(versionModule.compactStatus(true,'V261121.34805',null,'','20:41'),
 assert.match(dashboard,/previewHomeMonth\('attendance',ym,token\)/,'reuse verified IndexedDB snapshot only');
 assert.match(dashboard,/Port79DataCache\?\.getHistoryPreview/);
 assert.match(dashboard,/preview:true/);
-assert.match(dashboard,/const restEvidence=null/,'whole-month rest auditor cannot block KPI');
+assert.match(dashboard,/return \{attendance,schedule,leaveData,resolveRestEvidence:\(\)=>verifiedHomeRestEvidence\(schedule,ym,token\),month:ym\}/,'whole-month rest audit must be deferred, not awaited before returning the visible punch pairs');
 assert.match(audit,/punchIndex=new Map\(\)/,'large-company audit indexed by worker');
 assert.match(audit,/leaveIndex=new Map\(\)/);
 assert.match(audit,/renderDialog\(\);\s*status\('先顯示已載入的正式資料/,'show existing rows before cloud');

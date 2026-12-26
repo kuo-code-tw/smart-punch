@@ -24,6 +24,7 @@ function fixture({ageMinutes=70,missing=[],scope='all',changedScope='',savedMont
    month:sys==='efficiency'?savedMonth:undefined,data});
  }
  const context={
+  window:{},
   Date,Array,Object,Number,String,Set,JSON,console,
   token:()=> 'AUTH',viewerKey:()=> 'USER@admin',
   displayScope:()=>scope,mutationStamp:()=>0,gasUrl:()=> 'https://script.google.com/macros/s/TEST/exec',
