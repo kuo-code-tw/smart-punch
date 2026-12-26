@@ -29,11 +29,11 @@
 <!-- PORT79 2026-10-04 TOP-LAYOUT-FINAL：系統名左／七大置中／功能選單右／狀態列下方。 -->
 
 <script src="../assets/port79-rest-allocation.js?v=20261116-manual-example-v4&cycle=20261124-v21&reconcile=20261028-shared-v2&exempt=20261028-typhoon-v3&electionQuota=20261129-v141&approvedLeave=20261202-v1"></script>
-<script src="../assets/port79-rest-attendance.js?v=20261101-official-accounting-day-v1&noWork=20261106"></script>
+<script src="../assets/port79-rest-attendance.js?v=20261101-official-accounting-day-v1&noWork=20261106"></script><script src="../assets/port79-normal-shift-audit.js?v=20261227-1"></script>
 <script src="../assets/port79-overtime-reason.js?v=20261030-readonly-audit-v4"></script>
-<script src="../assets/port79-monthly-rest-overtime.js?v=20261123-true-simple-official-v2&fullRoster=20261124-v21&reconcile=20261028-shared-v2&exempt=20261028-typhoon-v3&tdz=20261030-options-v1&noWork=20261106&result=20261125-confirmed-popup-v1&electionGuard=20261127-v1&leaveQuota=20261127-v139&actualElection=20261129-v140b&electionQuota=20261129-v141&absenceAudit=20261129-v1&manualDateRange=20261130-v2&manualFormalDate=20261130-v1&approvedLeave=20261202-v1&coverSource=20261215-v1&openNationalRestPreplan=20261224-v2&specialRuleIsolation=20261226-v2"></script>
+<script src="../assets/port79-monthly-rest-overtime.js?v=20261123-true-simple-official-v2&fullRoster=20261124-v21&reconcile=20261028-shared-v2&exempt=20261028-typhoon-v3&tdz=20261030-options-v1&noWork=20261106&result=20261125-confirmed-popup-v1&electionGuard=20261127-v1&leaveQuota=20261127-v139&actualElection=20261129-v140b&electionQuota=20261129-v141&absenceAudit=20261129-v1&manualDateRange=20261130-v2&manualFormalDate=20261130-v1&approvedLeave=20261202-v1&coverSource=20261215-v1&openNationalRestPreplan=20261224-v2&specialRuleIsolation=20261226-v2&normalShiftAudit=20261227-v1"></script>
 <script src="../assets/port79-schedule-rest-summary.js?v=20261030-confirmed-rest-count&leaveQuota=20261127-v139"></script>
-<script src="../assets/port79-schedule-rest-evidence.js?v=20261206-responsive-sync-v2&memory=20261206-v1"></script>
+<script src="../assets/port79-schedule-rest-evidence.js?v=20261227-normal-shift-audit"></script>
 <script src="../assets/port79-schedule-transfer-roles.js?v=20261125-export-overtime-option-v1"></script>
 <script id="p79-default-light-v20261001">
 (function(){
@@ -6595,6 +6595,8 @@ document.documentElement.dataset.p79SchedulePage=new URLSearchParams(location.se
       if(day.specialAttendanceLabel)add('特殊日出勤：'+day.specialAttendanceLabel+(day.specialAttendanceNote?'｜'+day.specialAttendanceNote:day.specialAttendancePreview?'｜依出勤及加班設定建議，原正式申報未更動':''));
        if(day.earlyExtensionWithRegularShift)add('早08–16｜延04–08');
       if(day.nightSplitLabel)add('20–24加班｜00–08休假');
+      if(day.normalShiftAudit)add(day.normalShiftAudit.detail);
+      if(day.normalAbsence)add('原排正常班無上下班卡｜缺勤／補卡待核，不計休息');
       if(day.oldNationalLabel)add('國假額度0｜原紀錄待核');
       if(ownApprovedLeave)add((ownApprovedLeave.leaveType||'請假')+'已核准');
       if(!day.unworkedOvertime&&dayMeta?.overtimeReport?.code)add((dayMeta.overtimeReport.planned===true?'預排：':'申報：')+p79OvertimePeriodLabel(dayMeta.overtimeReport));
@@ -8003,7 +8005,8 @@ async function p79SaveScheduleOvertimeDraft(draft){
               ${'' /* 完整出勤已核實：不以無法推定早／中／晚班誤標「班別待核」；保留原始排班與真實缺卡提示。 */}
               ${typhoonCounted&&shownShift!=='颱'?'<span class="block text-[9px] leading-tight text-cyan-800 font-bold" title="颱風日｜保留原排">颱日</span>':''}
               ${'' /* 選舉日期只在表頭標示；個人休假格不再附加選日。 */}
-              ${selected.punchPending?'<span class="text-[9px] text-amber-700" title="缺卡／配對待核">打卡待核</span>':''}
+              ${selected.normalShiftAudit?`<span class="block text-[9px] leading-tight font-bold text-indigo-700" title="${scheduleEscapeHtml(selected.normalShiftAudit.detail)}">${scheduleEscapeHtml(selected.normalShiftAudit.label)}</span>`:''}
+              ${selected.normalAbsence||selected.punchPending?'<span class="text-[9px] text-amber-700" title="正常班無卡／配對待核">打卡待核</span>':''}
               ${'' /* 考勤讀取中／失敗於排班表頂部統一提示，勿每人每日反覆顯示考勤未核；唯真正單邊卡保留打卡待核。 */}
               ${metaBadge || leaveCoverBadge ? `<div class="mt-1 flex flex-wrap items-center justify-center gap-0.5">${metaBadge}${leaveCoverBadge}</div>` : ''}
               ${substituteLabel || coverHours ? '' : assignButton}
@@ -8687,8 +8690,10 @@ async function p79SaveScheduleOvertimeDraft(draft){
       return ''; // 選舉日無出勤：回到一般休假／考勤判斷，絕不覆寫為選。
     }
     function p79ScheduleNoPunchRest(empId,date,shift,meta,leave,knownState=null) {
-      // 全公司一套規則：只有跨月原始考勤全部讀齊、班次結束後確認無任何 IN/OUT，
-      // 才把「過去的排定工作日」顯示／統計為休假。
+      // A normal scheduled shift without punches is an attendance exception, not an authorized rest day.
+      if(!window.P79NormalShiftAudit?.restKind(shift,meta))return false;
+      // 全公司一套規則：正式原排休才可在跨月考勤核實後保留休假，
+      // 不以正常工作班無卡新增休假額度。
       // 不修改原班表、既有申報、人工核准假、颱風假及跨日夜班。
       if(leave||['離','離職','颱'].includes(String(shift||'').trim()))return false;
       const evidence=typeof p79ScheduleRestClient==='function'?p79ScheduleRestClient().status(date.slice(0,7)).evidence:null;
@@ -8725,10 +8730,8 @@ async function p79SaveScheduleOvertimeDraft(draft){
       const report=meta?.overtimeReport;
       if(ownApprovedLeave||!rawOvertimeLabel||!p79ConfirmedOvertimeReport(meta)||!proof||String(proof.reportId)!==String(report?.id))return '';
       const original=String(rosterShift||'').trim();
-      const fromRest=['例','休','國'].includes(original)||
-        ['例','休','國'].includes(String(meta?.overtimeOriginalShift||'').trim())||
-        ['例','休','國'].includes(String(meta?.restCategory||'').trim())||
-        ['例','休','國'].includes(String(allocatedMeta?.restCategory||'').trim());
+      const authorizedKind=window.P79NormalShiftAudit?.restKind(original,meta)||'';
+      const fromRest=!!authorizedKind;
       if(!fromRest)return '';
       const code=p79CompactOvertimeCode(report?.code);
       const period=code.replace(/^[代延例休國]/,'');
@@ -8739,10 +8742,7 @@ async function p79SaveScheduleOvertimeDraft(draft){
         ?/^20(?::00)?$/.test(start)&&/^(?:00|24)(?::00)?$/.test(end)
         :period==='20-24';
       if(!exactPeriod)return '';
-      const kind=['例','休','國'].includes(report?.category)?report.category:
-        ['例','休','國'].includes(allocatedMeta?.restCategory)?allocatedMeta.restCategory:
-        ['例','休','國'].includes(meta?.restCategory)?meta.restCategory:
-        ['例','休','國'].includes(original)?original:'';
+      const kind=authorizedKind;
       return kind?'20-24＋'+kind:'';
     }
     function p79VisibleRestKind(shift,substitute='',month='') {
@@ -9082,8 +9082,9 @@ async function p79SaveScheduleOvertimeDraft(draft){
         !ownApprovedLeave&&!originalMeta.overtimeReport&&!originalMeta.overtimeReports?.length&&
         !originalMeta.overtime&&!originalMeta.forEmpId&&!p79LeaveCoverOnDay(emp.id,dayStr).length;
       // Incomplete punch evidence cannot cancel a saved, non-revoked declaration.
+      const normalAbsence=verifiedNoWork&&['早','中','晚'].includes(rosterShift)&&!ownApprovedLeave&&!window.P79NormalShiftAudit?.restKind(rosterShift,originalMeta);
       const noPunchRest=(!hasOfficialOvertimeReport||verifiedNoWork)&&
-        p79ScheduleNoPunchRest(emp.id,dayStr,rosterShift,automaticRestMeta[dayStr],ownApprovedLeave,attendanceState);
+        p79ScheduleNoPunchRest(emp.id,dayStr,rosterShift,originalMeta,ownApprovedLeave,attendanceState);
       const manualNoPunch=false; // 已核實整班無卡，由 noPunchRest 直接同步畫面及匯出。
       // A page/navigation reload starts with attendanceEvidence.complete=false.
       // It is NOT a confirmed single-sided punch. Never repaint every past
@@ -9097,7 +9098,7 @@ async function p79SaveScheduleOvertimeDraft(draft){
         dayStr<scheduleTaipeiTodayKey()&&!ownApprovedLeave;
       const attendanceUnverified=!scheduledRest&&!evidenceReady&&
         dayStr<scheduleTaipeiTodayKey()&&!ownApprovedLeave;
-      const shiftVal=noPunchRest?'休':actualShift||
+      const shiftVal=normalAbsence?'打卡待核':noPunchRest?'休':actualShift||
         (verifiedRestAttendance||pairedWork&&rosterShift==='待排班'||pairedWork&&['休','例','國'].includes(rosterShift)?'已出勤':
         punchPending?'打卡待核':rosterShift);
       // Prefer the checked monthly ledger; if it is not ready yet, retain the
@@ -9109,7 +9110,7 @@ async function p79SaveScheduleOvertimeDraft(draft){
       // No IN and OUT on an originally scheduled workday means 休, NOT
       // an invented 例/國 from automatic quota metadata. Original saved
       // statutory 例/國 rows are already excluded from noPunchRest.
-      const noPunchRestKind=noPunchRest?'休':verifiedOffKind||originalRestKind||
+      const noPunchRestKind=noPunchRest?(window.P79NormalShiftAudit?.restKind(rosterShift,originalMeta)||'休'):verifiedOffKind||originalRestKind||
         (['例','休','國'].includes(allocatedOffKind)?allocatedOffKind:'休');
       let dayMeta=noPunchRest?{...(automaticRestMeta[dayStr]||{}),
         restCategory:noPunchRestKind,
@@ -9174,6 +9175,9 @@ async function p79SaveScheduleOvertimeDraft(draft){
       const overtimeLabel=typhoonScheduledRest||specialNoPunch||noPunchRest||
         (punchPending&&!hasOfficialOvertimeReport)?'':substituteLabel;
       const proof=ctx.attendanceEvidence?.nightSplitRestConfirmed?.[String(emp.id).trim().toUpperCase()+'|'+dayStr];
+      const normalShiftAudit=window.P79NormalShiftAudit?.classify({date:dayStr,shift:rosterShift,meta:originalMeta,
+        pairs:ctx.attendanceEvidence?.normalShiftPairs?.[String(emp.id).trim().toUpperCase()]||[],
+        complete:!!proof,pending:attendanceState==='missing',approvedLeave:!!ownApprovedLeave});
       const nightSplitLabel=typeof p79NightSplitRestLabel==='function'
         ?p79NightSplitRestLabel(originalMeta,rosterShift,automaticRestMeta[dayStr],ownApprovedLeave,overtimeLabel,proof):'';
       const creditedOvertime=Object.entries(monthlyScheduleMeta[emp.id]||{}).some(([workDate,m])=>
@@ -9237,7 +9241,7 @@ async function p79SaveScheduleOvertimeDraft(draft){
         earlyExtensionWithRegularShift:earlyExtensionWithRegularShift&&!creditOnlyDisplay,creditOnlyDisplay,overtimeRuleAudit,mixedRestPreview,
         // Count the category visibly selected in each cell, including timed labels.
         // Cloud-confirmed overtime remains a separate quota deduction.
-        oldNationalLabel,
+        oldNationalLabel,normalShiftAudit,normalAbsence,
         visibleRestKind:(ctx.typhoonDays.has(dayStr)||rosterShift==='颱')?''
           :p79VisibleRestKind(shownShift,overtimeRuleAudit?visibleSubstituteLabel:officialDisplayLabel,dayStr.slice(0,7))};
     }
@@ -9430,13 +9434,21 @@ async function p79SaveScheduleOvertimeDraft(draft){
         if(invalidNationalCount)auditNotes.push('本月國定假日額度0；仍有'+invalidNationalCount+'筆歷史國假標記或正式申報須管理員核對。原始報單未修改。');
         if(extraReportedDates.length)auditNotes.push('雲端已確認'+category+'加班：'+extraReportedDates.join('、'));
         if(verified&&officialRemaining!==rest)auditNotes.push('班格與正式帳本差異須核對（畫面剩餘 '+rest+'；帳本剩餘 '+officialRemaining+'）');
+        const evidence=reportSnapshot.attendanceEvidence;
+        const actualAudit=window.P79NormalShiftAudit?.monthly(invalidNationalCount?[]:categoryDates,day=>{
+          const key=String(emp.id).trim().toUpperCase()+'|'+day;
+          const snapshot={attendanceEvidence:evidence};
+          if(evidence?.complete===true&&(evidence.workCalendarDays?.[key]===true||window.P79RestAttendance.state(snapshot,emp.id,day)==='worked'))return 'worked';
+          return window.P79RestAttendance.verifiedNoWork(snapshot,emp.id,day)?'rest':'pending';
+        });
+        if(actualAudit)auditNotes.push('出勤 '+actualAudit.worked+' 日；無出勤已核 '+actualAudit.noWork+' 日；待核 '+actualAudit.pending+' 日。無出勤不等於法定休足。');
         const invalidNote=auditNotes.length?' title="'+scheduleEscapeHtml(auditNotes.join('；'))+'"':'';
         // Keep each quota cell at the original one-line height. Genuine
         // over-quota days stay in the numeric count and manager audit, without
         // a second-row "超休" label or a taller calendar row.
         return '<td data-rest-category="'+category+'"'+invalidNote+
           ' class="p79-rest-count-compact text-center font-bold border-r text-xs '+color+
-          '"><span>'+count+'/'+rest+'</span></td>';
+          '"><span>'+count+'/'+rest+'</span>'+(actualAudit?'<span class="block text-[9px] font-normal">勤'+actualAudit.worked+' 無'+actualAudit.noWork+' 待'+actualAudit.pending+'</span>':'')+'</td>';
       }).join('');
       const days=[...typhoonSet].sort().map(date=>date.slice(-2)).join('、')||'無';
       const typhoonCell=special.typhoon?'<td data-rest-category="颱" class="p79-rest-count-compact p79-rest-typhoon text-center font-bold border-r text-xs" title="'+

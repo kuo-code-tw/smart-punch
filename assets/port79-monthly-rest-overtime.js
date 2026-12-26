@@ -245,17 +245,8 @@ function balance(emp,roster,month,snapshot=null,employmentStart=null){
  // A verified no-punch ordinary workday is the same rest day shown by the
  // schedule grid. Election overtime on the preceding work date does not
  // make an unworked middle shift on the election date a second worked day.
- const verifiedOrdinaryOff=new Set(dates.filter(d=>{
-  const meta=roster.__meta?.[d]||{};
-  return ['早','中','晚'].includes(String(roster[d]||'').trim())&&
-    !confirmedReport(meta,meta.overtimeReport)&&!hasActiveExtraReport(meta)&&
-    !meta.forEmpId&&!meta.coverAssignmentId&&meta.type!=='substitute'&&
-    !g.P79RestAttendance?.isLeaveDay(snapshot,emp.empId,d,roster)&&
-    !(snapshot?.leaveDates||[]).includes(id(emp.empId)+'|'+d)&&
-    !(snapshot?.leaveCoverAssignments||[]).some(a=>d>=a.startDate&&d<=a.endDate&&
-      (id(a.leaveEmpId)===id(emp.empId)||(a.workerIds||[]).some(x=>id(x)===id(emp.empId))))&&
-    g.P79RestAttendance?.verifiedNoWork?.(snapshot,emp.empId,d)===true;
- }));
+ // No-punch ordinary shifts are not a statutory day off. Do not change saved payroll.
+ const verifiedOrdinaryOff=new Set();
  const electionProtected=new Set(dates.filter(d=>!verifiedOrdinaryOff.has(d)&&g.p79RestElectionQuotaExcluded?.(d,roster,roster.__meta?.[d]||{})===true));
  const nonQuotaDates=new Set([...typhoonProtected,...exemptReportDates,...electionProtected]);
  const leaveBlockedReports=dates.filter(d=>leaveOverlapQuotaState(snapshot,emp.empId,d,roster)==='excluded');
@@ -263,7 +254,8 @@ function balance(emp,roster,month,snapshot=null,employmentStart=null){
  // A short pair counts as attendance without inventing a full shift or approved overtime.
  // 只改統計歸屬，不將打卡直接視為已核准的加班；正式申報仍須人工確認。
  const partialNightDates=dates.filter(d=>
-   snapshot?.attendanceEvidence?.nightSplitRestConfirmed?.[id(emp.empId)+'|'+d]);
+   snapshot?.attendanceEvidence?.nightSplitRestConfirmed?.[id(emp.empId)+'|'+d]&&
+   (cats.includes(String(roster[d]||'').trim())||cats.includes(String(roster.__meta?.[d]?.reportOriginalShift||roster.__meta?.[d]?.overtimeOriginalShift||'').trim())));
  const partialNightSet=new Set(partialNightDates);
  const workedRestEvidence=new Set(dates.filter(d=>{
    if(partialNightSet.has(d)||!cats.includes(String(roster[d]||'').trim())||
@@ -281,16 +273,15 @@ function balance(emp,roster,month,snapshot=null,employmentStart=null){
        (a.workerIds||[]).some(x=>id(x)===id(emp.empId))&&!ownRestCoverReport(roster.__meta?.[d],roster,d)));
  });
  // Only scheduled rest belongs in the holiday ledger; absence is not rest.
- const observedOffDates=partialNightDates;
+ const observedOffDates=[]; // Partial normal-shift rest is not a newly allocated statutory holiday.
  const allocated=g.p79AllocateRestMonth(roster,roster.__meta||{},month,excluded,start,end,
    [...nonQuotaDates],[...nonQuotaDates],observedOffDates,[...new Set([...exemptReportDates,...leaveBlockedReports,...electionProtected])],weeklyCycleAnchor(emp),approvedLeaveDates).meta;
  const ledger=[],extraRestDates=[];
  for(const d of dates){const m=roster.__meta?.[d]||{},r=m.overtimeReport,allocation=allocated[d];
   const actual=g.P79RestAttendance?.state(snapshot,emp.empId,d)||'unknown';
   if(typhoonProtected.has(d)){ledger.push({date:d,kind:'typhoon',category:'',actual});continue;}
-  if(verifiedOrdinaryOff.has(d)){
-   off.休++;
-   ledger.push({date:d,kind:'off',category:'休',actual,verifiedNoWorkRest:true,statusNote:'正式考勤已核實原排工作班整班無卡，依排班畫面判休，計入休息日額度'});
+  if(['早','中','晚'].includes(String(roster[d]||'').trim())&&g.P79RestAttendance?.verifiedNoWork?.(snapshot,emp.empId,d)===true&&!confirmedReport(m,r)&&!approvedLeaveSet.has(d)&&!g.P79RestAttendance?.isLeaveDay(snapshot,emp.empId,d,roster)){
+   ledger.push({date:d,kind:'attendancePending',category:'',actual,statusNote:'原排正常班無卡；缺勤／補卡待核，不計休息日'});
    continue;
   }
   // Verified no-work on an originally scheduled rest day remains rest,
@@ -349,7 +340,7 @@ function balance(emp,roster,month,snapshot=null,employmentStart=null){
   // A confirmed, cross-source absence audit overrides even an old cloud report.
   // Account as a rest day and exclude this report's quota/time WITHOUT erasing
   // the historical report. Formal cancellation remains an authorized action.
-  if(confirmedNoWork){
+  if(confirmedNoWork&&r.planned===true&&cats.includes(String(roster[d]||'').trim())){
    const original=String(roster[d]||'').trim();
    // Match the actual calendar: only an originally saved bare 例/休/國
    // retains that category; a night/overtime code without work shows 休.

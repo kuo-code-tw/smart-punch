@@ -44,7 +44,8 @@ const id=x=>String(x||'').trim().toUpperCase(),att=x=>String(x||'').trim().repla
      for(const date of Object.keys(roster)){
        if(!/^\d{4}-\d{2}-\d{2}$/.test(date)||!date.startsWith(month+'-'))continue;
        const meta=roster.__meta?.[date]||{},report=meta.overtimeReport;
-       if(!(roster[date]==='晚'||meta.reportOriginalShift==='晚'||meta.overtimeOriginalShift==='晚')||
+       if(!g.P79NormalShiftAudit?.restKind(roster[date],meta)||
+         !(roster[date]==='晚'||meta.reportOriginalShift==='晚'||meta.overtimeOriginalShift==='晚')||
          !report?.id||meta.overtimeExcluded===true||
          (meta.overtimeRevocations||[]).some(x=>x?.confirmed===true&&String(x.reportId)===String(report.id)))continue;
        const startText=String(report.overtimeStart||meta.overtimeStart||'').trim();
@@ -220,6 +221,11 @@ function create(ctx){
      });
    });
    state.evidence.pendingPunchDetails=pendingPunchDetails;
+   // Same authenticated feeds, including adjacent month: retain physical intervals by employee.
+   state.evidence.normalShiftPairs={};
+   for(const s of sessions){if(!Number.isFinite(s.start)||!Number.isFinite(s.end)||s.end<=s.start)continue;
+     (state.evidence.normalShiftPairs[id(s.empId)] ||= []).push({start:s.start,end:s.end,workDate:s.workDate});
+   }
    // A checked absence is based on either two authenticated feeds or a
    // high-coverage authenticated official feed if the raw endpoint is missing.
    // Never treat a partially loaded/empty month as a blanket rest day.
