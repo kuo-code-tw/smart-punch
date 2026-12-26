@@ -51,16 +51,32 @@ function forShift(startMs,endMs,clockInText=''){
  return overlap(start,end).map(item=>({...item,pending,hours:pending?null:item.hours}));
 }
 // V140: return only a fully covered single election-day interval.
-function electionDateForRule(date,rule){
+function specialDateForRule(date,rule,kind){
  const minutes=x=>{const m=String(x??'').trim().match(/^(\d{1,2})(?::(\d{2}))?$/);if(!m)return NaN;const h=+m[1],n=+(m[2]||0);return h<=24&&n<60&&(h!==24||n===0)?h*60+n:NaN;};
  let a=minutes(rule?.overtimeStart),b=minutes(rule?.overtimeEnd);
  if(a===0&&/24(?::00)?\s*[-–—～]\s*0?8/.test(String(rule?.code||'')))a=1440;
  const duration=(b-a+1440)%1440,base=Date.parse(normalizeDate(date)+'T00:00:00+08:00');
  if(!Number.isFinite(base)||!Number.isFinite(duration)||duration<=0)return '';
- const parts=overlap(base+a*60000,base+(a+duration)*60000).filter(p=>p.kinds.some(k=>k.kind==='election'));
+ const parts=overlap(base+a*60000,base+(a+duration)*60000).filter(p=>p.kinds.some(k=>k.kind===kind));
  return parts.length===1&&parts[0].minutes===duration?parts[0].date:'';
 }
-g.P79SpecialOvertime={electionDates,normalizeDate,kindsForDate,overlap,forShift,electionDateForRule,signature:()=>JSON.stringify([[...OFFICIAL_ELECTION_DATES],g.localStorage?.getItem(TYPHOON_KEY)||'',g.localStorage?.getItem(ELECTION_KEY)||'',g.localStorage?.getItem('p79-election-days-configured-v1')||'',g.localStorage?.getItem('p79_official_calendar_annotations_v1')||''])};
+function electionDateForRule(date,rule){return specialDateForRule(date,rule,'election');}
+async function refreshCloudDates(url,token,guard=()=>true){
+ const query=new URL(url);query.searchParams.set('action','getScheduleSpecialDays');query.searchParams.set('gcToken',token);query.searchParams.set('token',token);query.searchParams.set('_',Date.now());
+ const controller=new AbortController(),timer=setTimeout(()=>controller.abort(),18000);
+ try{
+  const res=await g.fetch(query.toString(),{cache:'no-store',signal:controller.signal}),data=await res.json();
+  if(!res.ok||data?.ok!==true||data.source!=='cloud'||data.schemaVersion!==1||!Array.isArray(data.rows)||!data.revision||!guard())throw Error('雲端特殊日期未確認，未使用舊日期送出');
+  const valid=data.rows.every(r=>['election','typhoon'].includes(r.kind)&&/^\d{4}-\d{2}-\d{2}$/.test(r.date)&&Number.isFinite(Date.parse(r.date+'T00:00:00Z'))&&new Date(r.date+'T00:00:00Z').toISOString().slice(0,10)===r.date);
+  if(!valid)throw Error('雲端特殊日期資料格式不符');
+  g.localStorage.setItem(TYPHOON_KEY,JSON.stringify(data.rows.filter(r=>r.kind==='typhoon').map(r=>r.date)));
+  g.localStorage.setItem(ELECTION_KEY,JSON.stringify(data.rows.filter(r=>r.kind==='election').map(r=>r.date)));
+  g.localStorage.setItem('p79-election-days-configured-v1','1');
+  g.localStorage.setItem('p79-special-days-cloud-mirror-v1',String(data.revision));
+  return data;
+ }finally{clearTimeout(timer)}
+}
+g.P79SpecialOvertime={electionDates,normalizeDate,kindsForDate,overlap,forShift,electionDateForRule,specialDateForRule,refreshCloudDates,signature:()=>JSON.stringify([[...OFFICIAL_ELECTION_DATES],g.localStorage?.getItem(TYPHOON_KEY)||'',g.localStorage?.getItem(ELECTION_KEY)||'',g.localStorage?.getItem('p79-election-days-configured-v1')||'',g.localStorage?.getItem('p79_official_calendar_annotations_v1')||''])};
 
 function installWorkhoursAttendanceBridge(){
  const doc=g.document;

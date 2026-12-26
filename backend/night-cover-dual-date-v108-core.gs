@@ -287,6 +287,12 @@ function p79PlanDirectReport_(rows,request,rule,attendance,leaveCovers,leaveReco
  return {rows:next,duplicate:false,report};
 }
 
+// Ordinary monthly rest requests must never be committed with special-only conversion rows.
+function p79AssertOrdinaryRestRuleV1_(data,rule,meta){
+ const note=String(data?.note||'')+' '+String(meta?.overtimeReport?.id&&meta.overtimeReport.id===data?.id?meta.overtimeReport.note||'':'');
+ const monthly=/每月未休假加班|每月未休假預排|未休假加班預排|跨月補報（.*原加班歸屬/.test(note);
+ if(monthly&&(/^[選颱]/.test(String(rule[1]||''))||/選舉|投票|颱風|颱假/.test(String(rule[9]||''))))throw Error('每月未休假加班不得使用選舉日或颱風日專用規則');
+}
 function p79SaveDirectOvertimeReport_(ss,data,writeLock){
  const session=gcRequireActionPermission_(ss,data.gcToken||data.token||'','workhours','overtime.report');
  const empId=normalizeEmpId_(data.empId),date=p79DateOnly_(data.date),month=date.slice(0,7);
@@ -304,6 +310,7 @@ function p79SaveDirectOvertimeReport_(ss,data,writeLock){
  if(!Array.isArray(rules))throw Error('請先儲存雲端加班選項');
  const rule=p79DirectResolvedRule_(p79SelectDirectRuleV180_(rules,data));p79DirectRuleEnvelope_(date,rule);
  retry=!!(meta&&meta.overtimeReport&&meta.overtimeReport.id===data.id&&p79DirectReportSameRequest_(meta,data,rule));
+ if(!retry)p79AssertOrdinaryRestRuleV1_(data,rule,meta);
  if(!retry&&(!data.expectedRevision||data.expectedRevision!==revision))throw Error('班表或請假資料已更新，請重新讀取再申報');
  if(data.adjustedRosterShift!=null&&
     (normalizeSystemPermissionLevel_(session.systemPermissions?.schedule,'none')!=='manage'||

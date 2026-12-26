@@ -554,6 +554,7 @@ function balance(emp,roster,month,snapshot=null,employmentStart=null){
 
  // 未休假加班只接受申報時數與時段均為 8 小時的正式規則。
 function monthlyRestHoursIssue(rule){
+ if(!ordinaryMonthlyRestRule(rule))return '每月未休假加班不得使用選舉日或颱風日專用規則';
  const array=Array.isArray(rule),declared=array?rule[2]:rule?.declaredHours,start=array?rule[6]:rule?.overtimeStart,end=array?rule[7]:rule?.overtimeEnd;
  const minute=x=>{const m=String(x??'').trim().match(/^(\d{1,2})(?::(\d{2}))?$/);if(!m)return NaN;const h=Number(m[1]),n=Number(m[2]||0);return h<=24&&n<60&&(h!==24||n===0)?h*60+n:NaN;};
  const a=minute(start),b=minute(end),duration=Number.isFinite(a)&&Number.isFinite(b)?(b-a+1440)%1440:NaN;
@@ -565,7 +566,11 @@ function monthlyRestHoursIssue(rule){
  parts.push('申報時數 '+(declared==null||declared===''?'未設定':declared+' 小時'));
  return parts.join('｜')+'；每月未休假加班必須為完整 8 小時';
 }
-function fullDayRule(r){return !!r&&!monthlyRestHoursIssue(r);}
+function ordinaryMonthlyRestRule(r){
+ const code=String(Array.isArray(r)?r[1]:r?.code||''),type=String(Array.isArray(r)?r[9]:r?.typeName||'');
+ return !!r&&!/^[選颱]/.test(code)&&!/選舉|投票|颱風|颱假/.test(type);
+}
+function fullDayRule(r){return ordinaryMonthlyRestRule(r)&&!monthlyRestHoursIssue(r);}
 function monthlyRestReportApplies(report,meta={}){
  return !!report&&cats.includes(report.category)&&!/^[選颱]/.test(String(report.code||''))&&
   !report.leaveId&&!report.forEmpId&&!meta.forEmpId&&!meta.coverAssignmentId&&
@@ -2462,7 +2467,7 @@ async function open(settings={}){
   if(resume&&(!el.open||resume.month!==loadedMonth||!resume.rows.every(r=>r.saved||model.plannedRows.includes(r)))){g.alert?.('原預排清單已變更，請重新讀取核對。');return;}
   const selected=resume?resume.rows:visiblePlannedRows().filter(r=>r.checked&&!r.saved),pending=selected.filter(r=>!r.saved);if(!pending.length)return;
   const hoursWarning=selectedHoursWarning(pending);if(hoursWarning){setStatus(hoursWarning);g.alert?.(hoursWarning);return;}
-  if(!resume&&!confirm('將勾選的 '+selected.length+' 筆建議儲存為預排？尚未確認出勤，不會列為正式加班；例休週期待核項目仍需核對。'+(typeof batchSummary==='string'?batchSummary:'')))return;
+  // Clicking the selected-preplan save action is the operator's intent. Continue directly to official validation; never promote a preplan to a formal report.
   busy=true;stop=false;el.dataset.preplanLocked='true';controls(true);let failure='',latest=null,verified=null,activeRow=null;
   let progressWindow=null;
   const updatePreplanStatus=message=>{setStatus(message);progressWindow?.update(message,selected.filter(r=>r.saved).length);};
@@ -2482,8 +2487,8 @@ async function open(settings={}){
     const saved=meta?.overtimeReport;
     const exact=saved?.id===r.id&&saved.planned===true&&saved.category===r.category&&saved.code===g.P79Overtime.report(r.rule).code;
     if(exact&&confirmedReport(meta,saved)){r.attempted=true;r.acknowledged=true;r.saved=true;r.checked=false;r.status='預排已儲存（未正式申報）';verified=latest;continue;}
-    let issue=monthlyRestElectionPeriod(r.date,r.rule)?'為選舉日，不得建立一般未休假加班預排':r.date<today()?'預排日期已過':exact||r.acknowledged?'原申報尚未完整讀回，保留原編號':saved||!valid.has(key(r))?'班表、出勤或額度已變更，須重新核對建議':'';
-    if(issue){const message=r.name+' '+r.date+'：'+issue;if(!resume)throw Error(message);blocked.add(r);blockedReasons.push(message);r.status='預排待核：'+issue;continue;}
+    let issue=!ordinaryMonthlyRestRule(r.rule)?'原建議為特殊日規則，請重新讀取一般未休假時段':monthlyRestElectionPeriod(r.date,r.rule)?'為選舉日，不得建立一般未休假加班預排':r.date<today()?'預排日期已過':exact||r.acknowledged?'原申報尚未完整讀回，保留原編號':saved||!valid.has(key(r))?'班表、出勤或額度已變更，須重新核對建議':'';
+    if(issue){const message=r.name+' '+r.date+'：'+issue;blocked.add(r);blockedReasons.push(message);r.status='預排待核：'+issue;continue;}
     r.acknowledged=false;
    }
    for(const r of pending){
@@ -2567,7 +2572,7 @@ async function open(settings={}){
   if(!workflowStage(loadedMonth).canSubmit){setStatus('尚未到該申報月份，不能送出正式加班。');return;}
   const selected=visibleRows().map(({r})=>r).filter(r=>r.checked&&!r.saved&&!r.planned);if(!selected.length)return;
   const hoursWarning=selectedHoursWarning(selected);if(hoursWarning){setStatus(hoursWarning);g.alert?.(hoursWarning);return;}
-  if(!backfillContext(loadedMonth).historical&&!confirm('正式申報目前篩選內 '+selected.length+' 筆已配對日期及時段？'+(typeof batchSummary==='string'?batchSummary:'')))return;
+  // The explicit selected-report action starts current-month validation directly. Historical and exceptional filings still require their separate confirmation.
   const context=backfillContext(loadedMonth);
   if(context.historical&&!confirm('跨月補報 '+selected.length+' 筆：實際加班及額度仍歸 '+context.sourceMonth+'，只在 '+context.handlingMonth+' 辦理補報。系統將重新驗證原月份的完整出勤、既有加班與時數；確認繼續嗎？'+(typeof batchSummary==='string'?batchSummary:'')))return;
   if(selected.some(r=>r.planned||r.date>today())){setStatus('含尚未完成出勤的預排日期，不得作為已發生的正式加班。');return;}
