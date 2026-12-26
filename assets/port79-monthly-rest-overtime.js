@@ -2462,7 +2462,7 @@ async function open(settings={}){
   if(resume&&(!el.open||resume.month!==loadedMonth||!resume.rows.every(r=>r.saved||model.plannedRows.includes(r)))){g.alert?.('原預排清單已變更，請重新讀取核對。');return;}
   const selected=resume?resume.rows:visiblePlannedRows().filter(r=>r.checked&&!r.saved),pending=selected.filter(r=>!r.saved);if(!pending.length)return;
   const hoursWarning=selectedHoursWarning(pending);if(hoursWarning){setStatus(hoursWarning);g.alert?.(hoursWarning);return;}
-  if(!resume&&!confirm('將勾選的 '+selected.length+' 筆建議儲存為預排？尚未確認出勤，不會列為正式加班；例休週期待核項目仍需核對。'+(typeof batchSummary==='string'?batchSummary:'')))return;
+  // Clicking the selected-preplan save action is the operator's intent. Continue directly to official validation; never promote a preplan to a formal report.
   busy=true;stop=false;el.dataset.preplanLocked='true';controls(true);let failure='',latest=null,verified=null,activeRow=null;
   let progressWindow=null;
   const updatePreplanStatus=message=>{setStatus(message);progressWindow?.update(message,selected.filter(r=>r.saved).length);};
@@ -2567,7 +2567,7 @@ async function open(settings={}){
   if(!workflowStage(loadedMonth).canSubmit){setStatus('尚未到該申報月份，不能送出正式加班。');return;}
   const selected=visibleRows().map(({r})=>r).filter(r=>r.checked&&!r.saved&&!r.planned);if(!selected.length)return;
   const hoursWarning=selectedHoursWarning(selected);if(hoursWarning){setStatus(hoursWarning);g.alert?.(hoursWarning);return;}
-  if(!backfillContext(loadedMonth).historical&&!confirm('正式申報目前篩選內 '+selected.length+' 筆已配對日期及時段？'+(typeof batchSummary==='string'?batchSummary:'')))return;
+  // The explicit selected-report action starts current-month validation directly. Historical and exceptional filings still require their separate confirmation.
   const context=backfillContext(loadedMonth);
   if(context.historical&&!confirm('跨月補報 '+selected.length+' 筆：實際加班及額度仍歸 '+context.sourceMonth+'，只在 '+context.handlingMonth+' 辦理補報。系統將重新驗證原月份的完整出勤、既有加班與時數；確認繼續嗎？'+(typeof batchSummary==='string'?batchSummary:'')))return;
   if(selected.some(r=>r.planned||r.date>today())){setStatus('含尚未完成出勤的預排日期，不得作為已發生的正式加班。');return;}
