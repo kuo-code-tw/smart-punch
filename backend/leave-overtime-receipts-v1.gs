@@ -3,12 +3,28 @@
  * The ledger is derived only from active official records; never trust a
  * browser-supplied state, report ID, or employee scope. */
 function p79LeaveReceiptKeyV1_(leaveId,entry){return JSON.stringify([String(leaveId),normalizeEmpId_(entry.empId),String(entry.coverDate||entry.date),normalizeEmpId_(entry.forEmpId)]);}
-function p79LeaveReceiptVersionV1_(){return [getScheduleSyncRevision_(),getLeaveSyncRevision_(),getEmployeeAuthRevision_(),getSyncRevision_(),getAttendanceDeltaSeq_()].join(':');}
+function p79LeaveReceiptVersionV1_(){return ['coverage-v2',getScheduleSyncRevision_(),getLeaveSyncRevision_(),getEmployeeAuthRevision_(),getSyncRevision_(),getAttendanceDeltaSeq_()].join(':');}
 function p79LeaveReceiptHashV1_(value){
  const canonical=x=>x&&typeof x==='object'?(Array.isArray(x)?x.map(canonical):Object.fromEntries(Object.keys(x).sort().map(k=>[k,canonical(x[k])]))):x;
  return Utilities.base64EncodeWebSafe(Utilities.computeDigest(Utilities.DigestAlgorithm.SHA_256,JSON.stringify(canonical(value)),Utilities.Charset.UTF_8));
 }
 // Only elapsed days with complete official and pending attendance sources.
+// A missing punch is not proof of rest. Require an explicit rest roster
+// or a full-day approved leave for the worker, not the person being covered.
+function p79LeaveWorkerRestV2_(entry,cloud,approvedLeaves){
+ const worker=normalizeEmpId_(entry.empId),day=entry.date;
+ const schedule=cloud.get(day.slice(0,7))?.schedules?.find(r=>normalizeEmpId_(r.empId)===worker)?.schedule;
+ if(!schedule||!Object.prototype.hasOwnProperty.call(schedule,day))return false;
+ const shift=String(schedule[day]||'').trim();
+ if(['休','休息','休息日','例','例假','例假日','國','國定假日','排休','休假'].includes(shift))return true;
+ return (approvedLeaves||[]).some(l=>{
+  if(normalizeEmpId_(l.empId)!==worker||String(l.status)!=='已核准')return false;
+  const start=p79DateOnly_(l.startTime||l.startDate),end=p79DateOnly_(l.endTime||l.endDate||l.startTime||l.startDate);
+  if(!start||!end||day<start||day>end)return false;
+  const days=(Date.parse(end+'T12:00:00Z')-Date.parse(start+'T12:00:00Z'))/86400000+1;
+  return Number.isFinite(days)&&days>0&&(Number(l.days)>=days||Number(l.hours)>=days*8);
+ });
+}
 function p79LeaveNoCoverProofV1_(ss,group,entry,days,cloud,now){
  const worker=normalizeEmpId_(entry.empId),day=entry.date,base=Date.parse(day+'T00:00:00+08:00');
  // Include cross-midnight 24-08 and a conservative boundary. Never infer
@@ -75,7 +91,8 @@ function p79ReadLeaveReceiptsV1_(p){
  const engine=p79LeaveReceiptProofEngineV1_();
  const people=p79GetEmployeeMasterCached_(ss),byId=new Map(people.map(e=>[normalizeEmpId_(e.empId),e]));
  const allowed=(sys,id)=>{const e=byId.get(normalizeEmpId_(id));return !!e&&p79CanReadScopedEmployee_(session,sys,e);};
- const leaves=readLeaveRecords_(getSheetFast_(ss,SHEET_LEAVE,LEAVE_HEADERS)).filter(l=>ids.has(String(l.id))&&String(l.status)==='已核准'&&allowed('leave',l.empId));
+ const allLeaves=readLeaveRecords_(getSheetFast_(ss,SHEET_LEAVE,LEAVE_HEADERS));
+ const leaves=allLeaves.filter(l=>ids.has(String(l.id))&&String(l.status)==='已核准'&&allowed('leave',l.empId));
  const covers=p79ReadLeaveCoverAssignments_(ss)||[],cancellations=p79LinkedCancellationViewsV102_(ss)||[];
  const group={ss,session,cache:new Map()},months=new Map(),ledgers=new Map(),writes=new Map(),rows=[];
  const getMonth=month=>{
@@ -96,7 +113,7 @@ function p79ReadLeaveReceiptsV1_(p){
  };
  for(const leave of leaves){
   const coverage=engine.coverage(leave,covers,cancellations),id=String(leave.id);
-  const result={leaveId:id,signature:coverage.signature,states:{},receipts:{},noCoverDates:[]};
+  const result={leaveId:id,signature:coverage.signature,states:{},receipts:{},noCoverDates:[],noCoverRosterGuardV2:true};
   for(const u of coverage.units){
    const worker=normalizeEmpId_(u.empId),key=p79LeaveReceiptKeyV1_(id,u),unit=worker+'|'+u.date;
    if(!allowed('leave',worker)||!(canSchedule&&allowed('schedule',worker)||canOvertime&&allowed('workhours',worker)))continue;
@@ -115,7 +132,7 @@ function p79ReadLeaveReceiptsV1_(p){
     }),covers.filter(c=>String(c.leaveId)===id),cancellations.filter(c=>String(c.leaveId)===id)]);
     // A no-cover receipt is a derived leave status; it never edits the
     // underlying leave assignment or any personal/linked overtime report.
-    if(!['reported','independent'].includes(resolved.state)&&coverage.complete){
+    if(!['reported','independent'].includes(resolved.state)&&coverage.complete&&p79LeaveWorkerRestV2_(entry,cloud,allLeaves)){
      let noCover=before?.state==='no-cover'&&before.fingerprint===fingerprint&&before.version===version;
      if(!noCover)try{noCover=p79LeaveNoCoverProofV1_(ss,group,entry,days,cloud,Date.now());}catch(ignore){/* unavailable evidence is not absence */}
      if(noCover){
@@ -127,7 +144,7 @@ function p79ReadLeaveReceiptsV1_(p){
      }
     }
     if(resolved.state==='unverified'&&resolved.other?.length&&canOvertime&&allowed('workhours',worker)&&allowed('workhours',u.forEmpId)){
-     if(before?.legacy===true&&before.fingerprint===fingerprint&&before.version===version&&['reported','independent'].includes(before.state)){
+     if(before?.legacy===true&&before.fingerprint===fingerprint&&before.version===version&&['reported','independent','outside-cover'].includes(before.state)){
       const candidate=resolved.other.find(x=>String(x.report?.id)===String(before.reportId)&&x.date===before.date);
       if(candidate){resolved={...candidate,state:before.state};legacy=true;}
      }
@@ -135,14 +152,14 @@ function p79ReadLeaveReceiptsV1_(p){
       const contexts=new Map();
       for(const d of days){const context=p79GetOvertimeReportContext_({empId:worker,date:d,coverDate:day,leaveHandoffId:id},group);if(!context?.ok)throw Error('正式加班資料尚未讀齊');contexts.set(d,context);}
       const proof=engine.prove(id,entry,resolved,contexts);
-      if(proof&&['reported','independent'].includes(proof.state)){resolved=proof;legacy=true;}
+      if(proof&&['reported','independent','outside-cover'].includes(proof.state)){resolved=proof;legacy=true;}
      }
     }
-    const state=resolved.state,confirmed=['reported','independent'].includes(state)&&!!resolved.report?.id;
+    const state=resolved.state,confirmed=['reported','independent','outside-cover'].includes(state)&&!!resolved.report?.id;
     const event={key,state:confirmed?state:state==='pending'||state==='planned'?'pending':'unverified',fingerprint,legacy,version,reportId:confirmed?String(resolved.report.id):'',date:confirmed?resolved.date:'',at:new Date().toISOString()};
     // A receipt is written only for verified formal results or a definitive
     // invalidation of a previously confirmed receipt. No transient failures.
-    const shouldWrite=(confirmed||before&&(before.state==='no-cover'||['reported','independent'].includes(before.state)&&event.state==='pending'))&&(!before||before.state!==event.state||before.fingerprint!==fingerprint||before.reportId!==event.reportId||legacy&&before.version!==version);
+    const shouldWrite=(confirmed||before&&(before.state==='no-cover'||['reported','independent','outside-cover'].includes(before.state)&&event.state==='pending'))&&(!before||before.state!==event.state||before.fingerprint!==fingerprint||before.reportId!==event.reportId||legacy&&before.version!==version);
     if(shouldWrite){const m=day.slice(0,7);if(!writes.has(m))writes.set(m,[]);writes.get(m).push(event);}
     result.states[unit]=confirmed?state:resolved.state;
     if(confirmed||state==='planned')result.receipts[unit]={state,report:resolved.report,date:resolved.date};
@@ -4429,6 +4446,60 @@ function p79ProveLegacyIndependentLeaveOvertime(leaveId,entry,resolved,contexts)
  }catch(_){return null;}
  return {...candidate,state:'independent',other:resolved.other};
 }
+// A formal personal report may be completely outside the assigned leave
+// interval. Prove the original punch pair and both intervals, but do not
+// mark the leave covered, change its assignment or mutate the paid report.
+function p79ProveActualOutsideCover(leaveId,entry,resolved,contexts){
+ const norm=v=>String(v||'').trim().toUpperCase(),str=v=>String(v??'').trim();
+ const day=str(entry.coverDate||entry.overtimeDate||entry.date),worker=norm(entry.empId),target=norm(entry.forEmpId);
+ const candidate=p79IdenticalIndependentCandidate(resolved?.other),r=candidate?.report,work=candidate?.date;
+ const api=window.P79Overtime,cloud=contexts.get(work),credit=contexts.get(day);
+ if(resolved?.state!=='unverified'||!candidate||!api||!worker||!target||worker===target||
+  !entry.approvedLeave||day<entry.approvedLeave.start||day>entry.approvedLeave.end||
+  !r?.id||r.planned!==false||r.deleted||r.revoked||r.adjustedIndependentFrom||r.independentOvertime||
+  r.workDate!==work||r.overtimeDate!==day||!r.attendanceInId||!r.attendanceOutId||
+  !cloud?.ok||!credit?.ok||!Array.isArray(credit.leaveCoverAssignments))return null;
+ const roster=cloud.schedules?.find(x=>norm(x.empId)===worker)?.schedule,meta=roster?.__meta?.[work];
+ if(!meta||meta.overtimeExcluded||(meta.overtimeRevocations||[]).some(x=>x?.confirmed&&str(x.reportId)===str(r.id)))return null;
+ const primary=meta.overtimeReport?.id===r.id;
+ if(!primary||[r.leaveId,r.leaveHandoffId,r.forEmpId,r.coverDate,meta.leaveId,meta.leaveHandoffId,meta.forEmpId,meta.coverDate].some(str))return null;
+ const covers=credit.leaveCoverAssignments.flatMap(c=>Array.isArray(c.dailyAssignments)&&c.dailyAssignments.length?
+  c.dailyAssignments.filter(a=>a.date===day).map(a=>({...c,...a})):c.startDate<=day&&day<=c.endDate?[c]:[])
+  .filter(c=>(c.workerIds||[]).map(norm).includes(worker));
+ if(covers.length!==1||str(covers[0].leaveId)!==str(leaveId)||norm(covers[0].leaveEmpId)!==target)return null;
+ const cover=covers[0],workers=(cover.workerIds||[]).map(norm),slot=workers.indexOf(worker);
+ if(!['one','two'].includes(cover.mode)||workers.length!==(cover.mode==='two'?2:1)||new Set(workers).size!==workers.length||workers.includes(target)||
+  (credit.leaveCoverCancellations||[]).some(c=>str(c.leaveId)===str(leaveId)&&str(c.startDate)<=day&&day<=str(c.endDate||c.startDate)))return null;
+ const tr=credit.schedules?.find(x=>norm(x.empId)===target)?.schedule,tm=tr?.__meta?.[day]||{};
+ const shifts=[tr?.[day],tm.leaveOriginalShift,tm.reportOriginalShift].filter(v=>['早','中','晚'].includes(v));
+ const sameDay=cover.mode==='two'&&(cover.periodMode==='same-day'||cover.coverPeriodMode==='same-day');
+ if(!sameDay&&new Set(shifts).size!==1)return null;
+ const bounds=sameDay?['16','24']:{早:['08','16'],中:['16','24'],晚:['24','08']}[shifts[0]];
+ if(!bounds)return null;
+ const rule=[r.category,r.code,r.declaredHours,r.convertedHours,r.normalStart,r.normalEnd,r.overtimeStart,r.overtimeEnd,r.position,r.typeName];
+ try{
+  api.validate([rule]);
+  const full=api.interval(day,...bounds),mid=(full[0]+full[1])/2,expected=cover.mode==='one'?full:slot===0?[full[0],mid]:[mid,full[1]];
+  let actual=api.interval(work,r.overtimeStart,r.overtimeEnd);
+  if(r.category==='延'){
+   const normal=api.interval(work,r.normalStart,r.normalEnd),offset=r.position==='after'?normal[1]-actual[0]:normal[0]-actual[1];
+   if(offset%86400000!==0)return null;
+   actual=actual.map(t=>t+offset);
+  }
+  if(!(actual[1]<=expected[0]||actual[0]>=expected[1])||actual[1]-actual[0]!==Number(r.declaredHours)*3600000)return null;
+  const pairs=api.reportAttendancePairs(cloud.records,worker,work,r);
+  if(pairs.length!==1)return null;
+  const pair=pairs[0];
+  if(str(pair.row?.clockIn?.id)!==str(r.attendanceInId)||str(pair.row?.clockOut?.id)!==str(r.attendanceOutId)||
+    pair.row?.overlapIssue||pair.row?.pairingIssue||pair.row?.timePrecisionIssue||
+    !api.inferRule(pair.start,pair.end,work,[rule],r.category,false)||
+    api.ruleAttendanceIssue(pair.start,pair.end,work,rule,null))return null;
+  // If the worker actually attended any part of the expected interval,
+  // the case is ambiguous (e.g. a separate uncovered shift), not outside.
+  if(pair.start<expected[1]&&expected[0]<pair.end)return null;
+  return {...candidate,state:'outside-cover',expected,actual,reason:'原本人加班已依正式出勤核對；與請假代班時段不重疊，保留原報單，不計入代班。'};
+ }catch(_){return null;}
+}
 function p79ProveGeneralLeaveOvertime(leaveId,entry,resolved,contexts){
  const norm=v=>String(v||'').trim().toUpperCase(),str=v=>String(v??'').trim();
  const day=str(entry.coverDate||entry.overtimeDate||entry.date),id=norm(entry.empId),target=norm(entry.forEmpId);
@@ -4447,7 +4518,9 @@ function p79ProveGeneralLeaveOvertime(leaveId,entry,resolved,contexts){
     [report.coverDate,...(primary?[meta.coverDate]:[])].map(str).filter(Boolean).some(v=>v!==day))return null;
  const note=[report.note,primary?meta.note:''].map(str).join(' ');
  if(/本人加班|自行加班|非代班|不沿用原代班|不關聯原請假|不關聯請假/.test(note))return null;
- if(!links.length&&!people.length&&report.category!=='代'&&!/請假.{0,12}(代班|支援)|代班.{0,12}請假/.test(note))return null;
+ // Exact actual attendance plus a unique approved assignment can establish a read-only relation; explicit personal notes above still block association.
+ const neutralFullShift=!links.length&&!people.length&&report.category==='休';
+ if(!links.length&&!people.length&&report.category!=='代'&&!neutralFullShift&&!/請假.{0,12}(代班|支援)|代班.{0,12}請假/.test(note))return null;
  const assignments=creditCloud?.leaveCoverAssignments;
  if(!Array.isArray(assignments))return null;
  const covers=assignments.flatMap(c=>Array.isArray(c.dailyAssignments)&&c.dailyAssignments.length?
@@ -4484,8 +4557,9 @@ function p79ProveGeneralLeaveOvertime(leaveId,entry,resolved,contexts){
   if(pairs.length!==1)return null;
   const pair=pairs[0];
   if(String(pair.row?.clockIn?.id)!==String(report.attendanceInId)||String(pair.row?.clockOut?.id)!==String(report.attendanceOutId)||
-     (report.category==='延'&&!api.inferRule(pair.start,pair.end,work,[rule],'延'))||
-     api.ruleAttendanceIssue(pair.start,pair.end,work,rule,roster))return null;
+     pair.row?.overlapIssue||pair.row?.pairingIssue||pair.row?.timePrecisionIssue||
+     ((report.category==='延'||neutralFullShift)&&!api.inferRule(pair.start,pair.end,work,[rule],report.category,false))||
+     api.ruleAttendanceIssue(pair.start,pair.end,work,rule,api.inferRule(pair.start,pair.end,work,[rule],report.category,false)?null:roster))return null;
  }catch(_){return null;}
  return {state:'reported',report,date:work,associationVerified:true};
 }
@@ -4544,5 +4618,5 @@ function p79ProveUnlinkedLeaveOvertime(leaveId,entry,resolved,contexts){
  return {state:'reported',report,date:day,associationVerified:true};
 }
 
-return {coverage:p79LeaveCoverage,dates:p79LeaveReportDates,resolve:p79ResolveLeaveOvertime,prove:(id,e,r,contexts)=>p79ProveLegacyIndependentLeaveOvertime(id,e,r,contexts)||p79ProveGeneralLeaveOvertime(id,e,r,contexts)||p79ProveUnlinkedLeaveOvertime(id,e,r,contexts)||r};
+return {coverage:p79LeaveCoverage,dates:p79LeaveReportDates,resolve:p79ResolveLeaveOvertime,prove:(id,e,r,contexts)=>p79ProveLegacyIndependentLeaveOvertime(id,e,r,contexts)||p79ProveGeneralLeaveOvertime(id,e,r,contexts)||p79ProveUnlinkedLeaveOvertime(id,e,r,contexts)||p79ProveActualOutsideCover(id,e,r,contexts)||r};
 }
