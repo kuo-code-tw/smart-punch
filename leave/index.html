@@ -1150,7 +1150,7 @@ function p79ProveActualOutsideCover(leaveId,entry,resolved,contexts){
  const norm=v=>String(v||'').trim().toUpperCase(),str=v=>String(v??'').trim();
  const day=str(entry.coverDate||entry.overtimeDate||entry.date),worker=norm(entry.empId),target=norm(entry.forEmpId);
  const candidate=p79IdenticalIndependentCandidate(resolved?.other),r=candidate?.report,work=candidate?.date;
- const api=window.P79Overtime,cloud=contexts.get(work),credit=contexts.get(day);
+ const api=typeof window!=='undefined'&&window.P79Overtime,cloud=contexts.get(work),credit=contexts.get(day);
  if(resolved?.state!=='unverified'||!candidate||!api||!worker||!target||worker===target||
   !entry.approvedLeave||day<entry.approvedLeave.start||day>entry.approvedLeave.end||
   !r?.id||r.planned!==false||r.deleted||r.revoked||r.adjustedIndependentFrom||r.independentOvertime||

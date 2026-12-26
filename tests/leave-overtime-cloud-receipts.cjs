@@ -57,6 +57,8 @@ const prevOut={empId:'W',id:'P-OUT',timeStr:day+'T07:45:00+08:00',status:'OUT'};
 ctx.attendanceRecordTypeCode_=r=>r.status;
 let official=[prevOut,prevIn];ctx.p79OfficialOvertimePunchesV1_=(_ss,w)=>w==='W'?official:[];
 pending=[prevIn,prevOut];version='7';
+assert.deepEqual(Array.from(read().rows[0].noCoverDates),[],'normal night roster without a punch is not a rest day');
+roster.schedule[day]='休';version='7-rest';
 assert.deepEqual(Array.from(read().rows[0].noCoverDates),[day]);
 assert.equal(roster.schedule.__meta[day].overtimeReport.id,'PERSONAL-PLAN');
 for(const [i,extra] of [[0,{empId:'W',id:'NEW',timeStr:day+'T23:31:00+08:00',status:'IN'}],[1,{...prevOut,id:'UNMATCHED'}],[2,{...prevIn,id:'EXTRA-IN'}]]){

@@ -39,6 +39,7 @@ assert.throws(()=>check(draft,cloud,original,{...meta,overtimeReports:[{id:'anot
 assert.throws(()=>check(draft,{...cloud,config:{[api.CONFIG]:[]}}),/規則已異動/);
 assert.match(html,/delete formalActual\.actualPunchFormalIndependentV1/);
 assert.match(html,/確認連結請假單/);
-assert.match(html,/if\(issues.length===1\)nextAction/);
+assert.doesNotMatch(html,/if\(issues.length===1\)nextAction/,'do not automatically open review modal');
+assert.match(html,/association&&!autoDraft\)edit.dataset.coverEditAuto='0'/);
 assert.match(html,/正式請假單連結未確認/);
 console.log('PASS: original report association, exact slot, attendance, authorization guards, conflict and automatic review routing');
