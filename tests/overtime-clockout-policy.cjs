@@ -1,6 +1,6 @@
 const fs=require('fs'),vm=require('vm'),a=require('assert/strict');
-const context={};context.window=context;vm.createContext(context);
-for(const p of ['assets/port79-rest-attendance.js','assets/port79-overtime-report.js'])vm.runInContext(fs.readFileSync(p,'utf8'),context);
+const context={localStorage:{getItem:k=>k==='p79-manual-typhoon-days-v1'?'["2026-10-23"]':null}};context.window=context;vm.createContext(context);
+for(const p of ['assets/port79-rest-attendance.js','assets/port79-special-overtime.js','assets/port79-overtime-report.js'])vm.runInContext(fs.readFileSync(p,'utf8'),context);
 const api=context.P79Overtime,date='2026-10-23',ts=t=>Date.parse(date+'T'+t+':00+08:00'),roster={[date]:'早'};
 const three=['國','颱08-11',3,3,'','','08','11','full','颱風日加班'],four=['國','颱08-12',4,4,'','','08','12','full','颱風日加班'];
 for(const [out,hours] of [['11:23',3],['11:44',3],['11:45',4],['11:46',4],['12:05',4]]){

@@ -1,8 +1,8 @@
 'use strict';
 const fs=require('node:fs'),vm=require('node:vm'),a=require('node:assert/strict');
 const source=fs.readFileSync('assets/port79-overtime-report.js','utf8');
-const ctx={window:null,Date,Intl,Set,Map};ctx.window=ctx;vm.createContext(ctx);
-for(const f of ['assets/port79-rest-attendance.js','assets/port79-overtime-report.js'])vm.runInContext(fs.readFileSync(f,'utf8'),ctx);
+const ctx={window:null,Date,Intl,Set,Map,localStorage:{getItem:k=>k==='p79-manual-typhoon-days-v1'?'["2026-10-29"]':null}};ctx.window=ctx;vm.createContext(ctx);
+for(const f of ['assets/port79-rest-attendance.js','assets/port79-special-overtime.js','assets/port79-overtime-report.js'])vm.runInContext(fs.readFileSync(f,'utf8'),ctx);
 const api=ctx.P79Overtime,date='2026-10-28';
 const time=(day,h)=>Date.parse(day+'T'+h+':00+08:00'),start=time(date,'23:35'),out=h=>time('2026-10-29',h);
 const rows=[...api.defaults(),['例','例24-08',8,8,'','','24','08','full']];
@@ -24,6 +24,8 @@ for(const [shift,begin,end,endDate,code] of [
 const custom=[['國','颱24-08',8,8,'','','24','08','full','颱風日加班'],...rows];
 a.equal(choose('颱風日加班',out('07:48'),{[date]:'晚'},custom)?.[1],'颱24-08');
 a.equal(choose('國定假日加班',out('07:48'),{[date]:'晚'},custom)?.[1],'國24-08');
+ctx.localStorage.getItem=()=>null;
+a.equal(choose('颱風日加班',out('07:48'),{[date]:'晚'},custom),null,'no typhoon on the physical next day must reject the special rule');
 a.equal(choose('國定假日加班',null),null);
 a.equal(api.matchingReportPeriod(date,{[date]:'晚'},{start,end:undefined},rows,'國定假日加班'),null);
 a.equal(choose('國定假日加班',out('07:48'),{[date]:'晚'},[]),null);

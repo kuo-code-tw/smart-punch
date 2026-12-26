@@ -32,7 +32,7 @@ ctx.model.rows=[
 ctx.autoSelectVerifiedHistory();
 assert.deepEqual(ctx.model.rows.map(r=>!!r.checked),[true,true,false,true,false,false]);
 assert(code.includes('const selected=visibleRows().map(({r})=>r).filter'),'only current visible scope is submitted');
-assert(code.includes("!backfillContext(loadedMonth).historical&&!confirm("),'explicit current-month confirmation before writing');
+assert(!code.includes("!backfillContext(loadedMonth).historical&&!confirm("),'current-month submission must not ask for a second confirmation; direct-submit regression checks the actual handler');
 assert(code.includes("if(!hasFormal&&autoPlan&&!autoHistoricalReady())return q('#mrSavePlans').onclick();"),
  'historical automatic selection must enter the existing formal verification flow');
 assert(code.includes("if(selected.some(r=>r.category==='例')&&!confirm("),'regular-day legal exception still requires explicit confirmation');
