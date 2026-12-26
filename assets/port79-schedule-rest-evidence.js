@@ -33,7 +33,7 @@ const id=x=>String(x||'').trim().toUpperCase(),att=x=>String(x||'').trim().repla
        if(id(s.empId)!==who||!Number.isFinite(s.start)||!Number.isFinite(s.end)||s.end<=s.start)return false;
        if(new Date(s.start+28800000).toISOString().slice(0,10)!==date||
          s.workDate&&s.workDate!==date)return false;
-       return Math.abs(s.start-start)<=900000&&Math.abs(s.end-end)<=900000&&
+       return s.start>=start-60*60000&&s.start<=start+15*60000&&Math.abs(s.end-end)<=900000&&
          s.end-s.start>=210*60000&&s.end-s.start<=270*60000;
      });
      return matches.length===1?matches[0].end:NaN;

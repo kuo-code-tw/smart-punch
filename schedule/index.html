@@ -9520,7 +9520,7 @@ async function p79SaveScheduleOvertimeDraft(draft){
       // Absence on an ordinary workday must not consume any holiday quota.
       const evidence=p79ScheduleRestClient().status(month).evidence;
       const existing=metadata||monthlyScheduleMeta[emp.id]||{};
-      const observedOffDates=Object.keys(evidence?.nightSplitRestConfirmed||{}).filter(key=>key.startsWith(String(emp.id).trim().toUpperCase()+'|')).map(key=>key.split('|')[1]).filter(date=>date.startsWith(month+'-'));
+      const observedOffDates=[]; // Normal-shift time off does not create a statutory rest day.
       const reportRoster={...schedule,__meta:existing};
       const reportSnapshot={attendanceEvidence:evidence,leaveDates:p79ScheduleRestLeaveDates(month,emp.id),leaveCoverAssignments:typeof leaveCoverAssignments==='undefined'?[]:leaveCoverAssignments};
       const reportDates=Object.keys(schedule).filter(date=>date.startsWith(month+'-'));
