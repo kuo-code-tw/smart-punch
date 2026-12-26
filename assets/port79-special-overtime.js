@@ -2,6 +2,7 @@
 'use strict';
 const TYPHOON_KEY='p79-manual-typhoon-days-v1';
 const ELECTION_KEY='p79-manual-election-days-v1';
+const MIRROR_KEY='p79-special-days-cloud-mirror-v1';
 const SCHEDULE_OVERTIME_CHANGED_KEY='p79_schedule_overtime_changed_v1';
 const OFFICIAL_ELECTION_DATES=new Set(['2026-11-28']);
 const DAY_MS=86400000;
@@ -14,7 +15,9 @@ const normalizeDate=value=>{
  const raw=String(value||'').trim().replace(/\//g,'-'),m=raw.match(/^(\d{3,4})-(\d{1,2})-(\d{1,2})$/);
  if(!m)return '';
  let year=Number(m[1]);if(year<1911)year+=1911;
- return String(year).padStart(4,'0')+'-'+String(m[2]).padStart(2,'0')+'-'+String(m[3]).padStart(2,'0');
+ const date=String(year).padStart(4,'0')+'-'+String(m[2]).padStart(2,'0')+'-'+String(m[3]).padStart(2,'0');
+ const parsed=new Date(date+'T00:00:00Z');
+ return Number.isFinite(parsed.getTime())&&parsed.toISOString().slice(0,10)===date?date:'';
 };
 const readDays=key=>{try{const v=JSON.parse(g.localStorage?.getItem(key)||'[]');return new Set(Array.isArray(v)?v.map(normalizeDate).filter(Boolean):[])}catch(_){return new Set()}};
 function electionDates(){
@@ -29,7 +32,7 @@ function kindsForDate(value){
  if(readDays(TYPHOON_KEY).has(date))out.push({code:'颱',kind:'typhoon',category:'國',name:'颱風停班日'});
  const official=g.P79OfficialCalendar?.get?.(date);
  const officialName=String(official?.name||'');
- if(electionDates().includes(date)||/選舉|投票/.test(officialName))out.push({code:'選',kind:'election',category:'國',name:officialName||'選舉日'});
+ if(electionDates().includes(date)||(!g.localStorage?.getItem(MIRROR_KEY)&&/選舉|投票/.test(officialName)))out.push({code:'選',kind:'election',category:'國',name:/選舉|投票/.test(officialName)?officialName:'選舉日'});
  return out;
 }
 function overlap(startMs,endMs){
@@ -62,7 +65,7 @@ function specialDateForRule(date,rule,kind){
 }
 function electionDateForRule(date,rule){return specialDateForRule(date,rule,'election');}
 async function refreshCloudDates(url,token,guard=()=>true){
- const query=new URL(url);query.searchParams.set('action','getScheduleSpecialDays');query.searchParams.set('gcToken',token);query.searchParams.set('token',token);query.searchParams.set('_',Date.now());
+ const query=new URL(url);query.searchParams.set('action','getScheduleSpecialDays');query.searchParams.set('purpose','overtimeReport');query.searchParams.set('gcToken',token);query.searchParams.set('token',token);query.searchParams.set('_',Date.now());
  const controller=new AbortController(),timer=setTimeout(()=>controller.abort(),18000);
  try{
   const res=await g.fetch(query.toString(),{cache:'no-store',signal:controller.signal}),data=await res.json();
@@ -72,7 +75,7 @@ async function refreshCloudDates(url,token,guard=()=>true){
   g.localStorage.setItem(TYPHOON_KEY,JSON.stringify(data.rows.filter(r=>r.kind==='typhoon').map(r=>r.date)));
   g.localStorage.setItem(ELECTION_KEY,JSON.stringify(data.rows.filter(r=>r.kind==='election').map(r=>r.date)));
   g.localStorage.setItem('p79-election-days-configured-v1','1');
-  g.localStorage.setItem('p79-special-days-cloud-mirror-v1',String(data.revision));
+  g.localStorage.setItem(MIRROR_KEY,String(data.revision));
   return data;
  }finally{clearTimeout(timer)}
 }

@@ -117,7 +117,7 @@ function monthlyRestElectionDay(date){
  const special=g.P79SpecialOvertime;
  return special?.kindsForDate?.(date)?.some(x=>x.kind==='election')===true||
   special?.electionDates?.().includes(date)===true||
-  /選舉|投票/.test(String(g.P79OfficialCalendar?.get?.(date)?.name||''));
+  (!g.localStorage?.getItem('p79-special-days-cloud-mirror-v1')&&/選舉|投票/.test(String(g.P79OfficialCalendar?.get?.(date)?.name||'')));
 }
 // Only unequivocal, standalone monthly-rest preplans on special dates can
 // be batch revoked. Never infer invalidity from attendance or quota alone.
@@ -579,6 +579,10 @@ function monthlyRestReportApplies(report,meta={}){
 function monthlyRestDraftHoursIssue(draft,meta={}){
  const rule=draft?.rule;if(!rule)return '';
  const existing=meta.overtimeReport;
+ // An explicit same-ID formal review of a saved plan can correct a genuinely
+ // special-day period; ordinary allocation must never create that rule.
+ if(draft.plannedReview===true&&draft.manualPlan!==true&&!ordinaryMonthlyRestRule(rule)&&
+    (!existing||existing.planned===true&&String(existing.id)===String(draft.id)))return '';
  return (draft.monthlyRestEightHour===true||!!draft.monthlyRestPlanMonth||monthlyRestReportApplies({...rule,note:draft.note},meta)||(existing?.id===draft.id&&monthlyRestReportApplies(existing,meta)))?monthlyRestHoursIssue(rule):'';
 }
 function selectedHoursWarning(rows){

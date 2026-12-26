@@ -30,6 +30,11 @@ async function requestContext(params){
   if(token!==getAttendanceEmployeeMasterToken())throw Error('登入狀態已變更');return data;
  }finally{clearTimeout(timer)}
 }
+async function refreshSpecialDates(){
+ const token=getAttendanceEmployeeMasterToken(),url=getActiveGasUrl();
+ if(!token||!p79CanReportOvertime()||typeof g.P79SpecialOvertime?.refreshCloudDates!=='function')throw Error('正式特殊日期未確認');
+ return g.P79SpecialOvertime.refreshCloudDates(url,token,()=>getAttendanceEmployeeMasterToken()===token&&getActiveGasUrl()===url&&p79CanReportOvertime());
+}
 function ruleRow(r){return [r.category,r.code,r.declaredHours,r.convertedHours??'',r.normalStart||'',r.normalEnd||'',r.overtimeStart,r.overtimeEnd,r.position||'full',r.typeName||''];}
 function buildOfficialOvertimeRows(cloud,empId){
  const employeeId=id(empId);
@@ -47,6 +52,7 @@ async function save(draft){
  const pairs=officialRows.filter(r=>r.clockIn&&r.clockOut).map(row=>({row,start:getAttendanceTimestamp(row.clockIn),end:getAttendanceTimestamp(row.clockOut)})).filter(p=>P79Overtime.overtimeMinutes(p.start,p.end,draft.date,{overtimeReport:draft.rule})>0);
  if(pairs.length!==1)throw Error(pairs.length?'有多組出勤配對，請先核對考勤':'尚無包含所選時段的完整出勤，請先核對考勤');
  const pair=pairs[0];if(pair.row.pairingIssue||pair.end-pair.start>18*3600000)throw Error('出勤配對待核對，未送出申報');
+ if(P79Overtime.specialFullRuleKind(draft.rule)||P79Overtime.specialExtensionKind(ruleRow(draft.rule)))await refreshSpecialDates();
  const issue=P79Overtime.ruleAttendanceIssue(pair.start,pair.end,draft.date,ruleRow(draft.rule),roster);if(issue)throw Error(issue);
  const result=await request('saveOvertimeReportDirect',{id:draft.id,empId:draft.empId,date:draft.date,category:draft.rule.category,code:draft.rule.code,typeName:draft.rule.typeName,forEmpId:draft.forEmpId||'',leaveHandoffId:draft.leaveHandoffId||'',note:draft.note||'',expectedRevision:cloud.revision,replaceReportId:previous?.id||'',planned:false,attendanceInId:pair.row.clockIn.id||'',attendanceOutId:pair.row.clockOut.id||''});
  if(result.directOvertimeSaved!==true||result.id!==draft.id||!result.report)throw Error('加班儲存尚未確認，請重新讀取核對');
@@ -102,7 +108,7 @@ async function open({row,employee,date}){
   g.p79OvertimeContext=context();
   const loading=P79Overtime.showReportLoading();
   let cloud,options;
-  try{[cloud,options]=await Promise.all([readContext(employee.empId,date),P79Overtime.loadRules()]);}
+  try{[cloud,options]=await Promise.all([readContext(employee.empId,date),P79Overtime.loadRules(),refreshSpecialDates()]);}
   finally{loading.close?.();loading.remove?.();}
   Object.assign(sysConfig,options.config);
   const roster=cloud.schedules?.find(r=>id(r.empId)===id(employee.empId))?.schedule||{},saved=roster.__meta?.[date]?.overtimeReport;
