@@ -573,8 +573,8 @@ async function loadCloud(show=false,requireFresh=false,identityReady=null,entryR
   cloudFinished=true;p79LeaveCloudDataReady=true;p79LeaveLastSync=Date.now();p79LeaveSyncState='ready';p79LeaveHasPreview=true;
   p79LeaveListAudit=null;
   p79LeaveNoWorkResults.clear();
-  // Retain recent verified results for the same authenticated session and coverage.
-  if(p79LeaveVerifiedToken!==token)p79LeaveOvertimeVerified.clear();
+  // A fresh source read invalidates displayed authority until revision verification.
+  p79LeaveOvertimeVerified.clear();
   p79LeaveVerifiedToken=token;
   employees=Array.isArray(d.employees)?d.employees:[];
   leaveRecords=adminSession&&Array.isArray(d.leaveRecords)?d.leaveRecords:[];
@@ -1311,6 +1311,7 @@ function p79LeaveWorkerState(coverage,states,empId){
 }
 function p79LeaveFilingComplete(state){return state==='reported'||state==='independent';}
 function p79LeaveProgressText(verified,done){
+ if(verified?.source==='receipt-preview')return '加班：上次已核對（版本核對中）';
  const personal=Number(verified?.independent||0);
  const suffix=personal?'（本人 '+personal+' 筆）':'';
  if(done)return '加班：已申報完成'+suffix;
@@ -1382,39 +1383,132 @@ function p79ApplyCloudLeaveReceipt(leave,coverage,row){
  const states={};for(const entry of coverage.units){const key=p79LeaveUnitKey(entry),state=row.states?.[key];if(['reported','independent','planned','pending','unverified'].includes(state))states[key]=state;}
  return p79RememberLeaveOvertime(leave.id,coverage,states,'cloud-authoritative');
 }
-let p79LeaveReceiptTimer=0,p79LeaveReceiptInFlight=null;
+// Only terminal, GAS-authenticated receipts are eligible for local reuse.
+// The persistent record contains hashed scope/row keys and positional states,
+// not employee names, raw login credentials, report IDs, hours or payroll.
+const P79_RECEIPT_MAX_AGE=24*60*60*1000,P79_RECEIPT_CACHE_LIMIT=500;
+let p79LeaveReceiptMemory={scope:'',items:{}};
+async function p79ReceiptHash(value){
+ if(!globalThis.crypto?.subtle||typeof TextEncoder==='undefined')return '';
+ const bytes=await crypto.subtle.digest('SHA-256',new TextEncoder().encode(value));
+ return Array.from(new Uint8Array(bytes),x=>x.toString(16).padStart(2,'0')).join('');
+}
+function p79ReceiptTerminal(coverage,row){
+ if(!coverage.complete||!coverage.units.length||row?.signature!==coverage.signature)return null;
+ const states=coverage.units.map(u=>row.states?.[p79LeaveUnitKey(u)]);
+ if(states.some(s=>!['reported','independent','no-cover'].includes(s)))return null;
+ const noCover=Array.isArray(row.noCoverDates)?row.noCoverDates:[];
+ if(coverage.units.some((u,i)=>states[i]==='no-cover'&&!noCover.includes(u.date)))return null;
+ return states;
+}
+function p79ReceiptEntryValid(entry,coverage,now=Date.now()){
+ return !!entry&&typeof entry.revision==='string'&&!!entry.revision&&Number.isFinite(entry.at)&&entry.at<=now&&now-entry.at<P79_RECEIPT_MAX_AGE&&coverage.complete&&Array.isArray(entry.states)&&entry.states.length===coverage.units.length&&entry.states.every(s=>['reported','independent','no-cover'].includes(s));
+}
+function p79ReceiptRestore(leave,coverage,entry){
+ const states=Object.fromEntries(coverage.units.map((u,i)=>[p79LeaveUnitKey(u),entry.states[i]]));
+ const noCoverDates=[...new Set(coverage.units.map(u=>u.date))].filter(d=>coverage.units.filter(u=>u.date===d).every(u=>states[p79LeaveUnitKey(u)]==='no-cover'));
+ p79ApplyCloudLeaveReceipt(leave,coverage,{signature:coverage.signature,states,noCoverDates});
+}
+function p79ReceiptBatches(records){
+ const groups=new Map(),missing=[];
+ for(const item of records){
+  if(!item.cached)missing.push(item);
+  else{const rev=item.cached.revision;if(!groups.has(rev))groups.set(rev,[]);groups.get(rev).push(item);}
+ }
+ const jobs=[];
+ // Validate prior formal receipts first; the server permits up to 20 IDs.
+ for(const [revision,items] of groups)for(let i=0;i<items.length;i+=20)jobs.push({revision,items:items.slice(i,i+20)});
+ for(let i=0;i<missing.length;i+=10)jobs.push({revision:'',items:missing.slice(i,i+10)});
+ return jobs;
+}
+let p79LeaveReceiptTimer=0,p79LeaveReceiptInFlight=null,p79LeaveReceiptQueued=false;
 function p79AuditVisibleLeaveOvertime(visible){
- if(p79LeaveReceiptInFlight||!p79LeaveCloudDataReady||!adminSession||!visible.length||document.visibilityState==='hidden'||(typeof p79SavedCoverReportBusy!=='undefined'&&p79SavedCoverReportBusy))return;
+ if(!p79LeaveCloudDataReady||!adminSession||currentMode!=='admin'||!visible.length||document.visibilityState==='hidden'||(typeof p79SavedCoverReportBusy!=='undefined'&&p79SavedCoverReportBusy))return;
  const records=visible.filter(l=>String(l.status)==='已核准').map(leave=>({leave,coverage:p79LeaveCoverage(leave)})).filter(x=>x.coverage.units.length);
  if(!records.length)return;
- const token=leaveRequestToken();if(!token)return;
- const key=JSON.stringify([token,records.map(x=>[x.leave.id,x.coverage.signature])]);
- if(p79LeaveListAudit?.key===key&&Date.now()-p79LeaveListAudit.at<60000)return;
- const previous=p79LeaveListAudit?.key===key?p79LeaveListAudit:null;
- const request={key,at:Date.now(),revisions:new Map(previous?.revisions||[])};p79LeaveListAudit=request;
- const current=()=>p79LeaveListAudit===request&&leaveRequestToken()===token&&document.visibilityState!=='hidden';
+ const token=leaveRequestToken(),endpoint=GAS_URL,session=adminSession;if(!token)return;
+ const scope=JSON.stringify([endpoint,token,session.empId,session.adminRole,session.systemPermissions,session.finePermissions,session.overtimePermissions]);
+ const key=JSON.stringify([scope,records.map(x=>[String(x.leave.id),x.coverage.signature]).sort((a,b)=>a[0].localeCompare(b[0]))]);
+ if(p79LeaveReceiptInFlight){
+  if(p79LeaveListAudit?.key!==key){p79LeaveListAudit=null;p79LeaveReceiptQueued=true;}
+  return;
+ }
+ if(p79LeaveListAudit?.key===key&&Date.now()-p79LeaveListAudit.at<110000)return;
+ const request={key,at:Date.now()};p79LeaveListAudit=request;
+ const current=()=>p79LeaveListAudit===request&&adminSession===session&&leaveRequestToken()===token&&GAS_URL===endpoint&&currentMode==='admin'&&document.visibilityState!=='hidden'&&!p79SavedCoverReportBusy;
  clearTimeout(p79LeaveReceiptTimer);
+ let changed=false,failed=false;
  const audit=(async()=>{
-  for(let i=0;i<records.length;i+=10){
-   if(!current())return;
-   const batch=records.slice(i,i+10),ids=batch.map(x=>String(x.leave.id));
-   // Unconfirmed rows are retried; known complete batches use a lightweight
-   // revision comparison so unrelated refreshes never repeat their full audit.
-   const allConfirmed=batch.every(x=>{const display=p79LeaveNoWorkDisplay(x.leave,x.coverage),verified=p79LeaveOvertimeVerified.get(String(x.leave.id));return display.complete&&display.units.every(u=>p79LeaveFilingComplete(verified?.states?.[p79LeaveUnitKey(u)]));});
-   const result=await p79FetchCloudLeaveReceipts(ids,token,allConfirmed?request.revisions.get(i)||'':'');
-   if(!current())return;
-   request.revisions.set(i,result.revision||'');
-   if(result.notModified)continue;
-   for(const {leave,coverage} of batch)p79ApplyCloudLeaveReceipt(leave,coverage,result.rows.find(r=>String(r.leaveId)===String(leave.id)));
-   if(current()&&currentMode==='admin')renderAdmin();
+  const digest=await p79ReceiptHash(scope).catch(()=>'');
+  if(!current())return;
+  const storageKey=digest?'p79.leave.receipts.v2.'+digest:'';
+  if(p79LeaveReceiptMemory.scope!==scope){
+   let items={};
+   if(storageKey)try{const saved=JSON.parse(localStorage.getItem(storageKey)||'{}');if(saved&&typeof saved==='object'&&!Array.isArray(saved))items=saved;}catch(ignore){}
+   p79LeaveReceiptMemory={scope,items};
   }
- })().catch(async error=>{console.warn('[PORT79] 雲端核對未完成，保留同帳號最後正式結果',error);}).finally(()=>{
+  const items=p79LeaveReceiptMemory.items;
+  for(const k of Object.keys(items)){const at=items[k]?.at;if(!Number.isFinite(at)||at>Date.now()||Date.now()-at>=P79_RECEIPT_MAX_AGE)delete items[k];}
+  await Promise.all(records.map(async item=>{
+   const raw=JSON.stringify([String(item.leave.id),item.coverage.signature,item.coverage.units.map(p79LeaveUnitKey)]);
+   item.cacheKey=storageKey?await p79ReceiptHash(raw):raw;
+   const entry=items[item.cacheKey];
+   if(p79ReceiptEntryValid(entry,item.coverage))item.cached=entry;
+  }));
+  if(!current())return;
+  for(const item of records){
+   if(!item.cached)continue;
+   const id=String(item.leave.id);
+   if(!p79LeaveOvertimeVerified.has(id)){
+    p79RememberLeaveOvertime(id,item.coverage,{},'receipt-preview');
+   }
+  }
+  const jobs=p79ReceiptBatches(records);
+  let cursor=0;
+  const worker=async()=>{
+   while(current()&&cursor<jobs.length){
+    const job=jobs[cursor++],batch=job.items,ids=batch.map(x=>String(x.leave.id));
+    try{
+     const result=await p79FetchCloudLeaveReceipts(ids,token,job.revision);
+     if(!current())return;
+     if(result.notModified){
+      if(!job.revision||result.revision!==job.revision||batch.some(x=>!p79ReceiptEntryValid(x.cached,x.coverage)))throw Error('核對版本不一致');
+      for(const item of batch){p79ReceiptRestore(item.leave,item.coverage,item.cached);changed=true;}
+      continue;
+     }
+     const byId=new Map(result.rows.map(r=>[String(r.leaveId),r]));
+     for(const item of batch){
+      const {leave,coverage,cacheKey}=item,row=byId.get(String(leave.id));
+      p79ApplyCloudLeaveReceipt(leave,coverage,row);
+      const states=p79ReceiptTerminal(coverage,row);
+      if(states&&typeof result.revision==='string'&&result.revision)items[cacheKey]={revision:result.revision,states,at:Date.now()};
+      else delete items[cacheKey];
+      changed=true;
+     }
+    }catch(error){failed=true;console.warn('[PORT79] 雲端核對稍後自動重試',error);}
+   }
+  };
+  // Two bounded read lanes, not one blocking serial queue. Never invoke a
+  // filing endpoint, and stop launching work when detail/action takes priority.
+  await Promise.all([worker(),worker()]);
+  if(storageKey&&current()){
+   const retained=Object.entries(items).sort((a,b)=>b[1].at-a[1].at).slice(0,P79_RECEIPT_CACHE_LIMIT);
+   try{localStorage.setItem(storageKey,JSON.stringify(Object.fromEntries(retained)));}catch(ignore){}
+   p79LeaveReceiptMemory.items=Object.fromEntries(retained);
+  }
+ })().catch(error=>{failed=true;console.warn('[PORT79] 核對背景讀取未完成',error);}).finally(()=>{
   if(p79LeaveReceiptInFlight===audit)p79LeaveReceiptInFlight=null;
-  if(!p79SavedCoverReportBusy&&adminSession)p79LeaveReceiptTimer=setTimeout(()=>p79AuditVisibleLeaveOvertime(p79LeaveComparisonRows||[]),65000);
+  const queued=p79LeaveReceiptQueued;p79LeaveReceiptQueued=false;
+  if(!current()&&p79LeaveListAudit===request)p79LeaveListAudit=null;
+  if(current()&&changed)renderAdmin();
+  if(!p79LeaveReceiptInFlight&&!p79SavedCoverReportBusy&&adminSession&&currentMode==='admin'){
+   if(failed&&p79LeaveListAudit===request)p79LeaveListAudit=null;
+   p79LeaveReceiptTimer=setTimeout(()=>p79AuditVisibleLeaveOvertime(p79LeaveComparisonRows||[]),queued?0:failed?30000:120000);
+  }
  });
  p79LeaveReceiptInFlight=audit;
 }
-document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='visible'&&p79LeaveCloudDataReady&&adminSession){p79LeaveListAudit=null;p79AuditVisibleLeaveOvertime(p79LeaveComparisonRows||[]);}});
+document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='visible'&&p79LeaveCloudDataReady&&adminSession)p79AuditVisibleLeaveOvertime(p79LeaveComparisonRows||[]);});
 
 function renderAdmin(){
  if($('p79CleanupDeletedLeaveButton'))$('p79CleanupDeletedLeaveButton').hidden=leaveAccess!=='manage';
@@ -2966,6 +3060,7 @@ function gasUrl(){
  return '';
 }
 function logoutHome(){
+ try{for(let i=localStorage.length-1;i>=0;i--){const k=localStorage.key(i);if(k?.startsWith('p79.leave.receipts.v2.'))localStorage.removeItem(k);}}catch(ignore){}
  try{
   ['admin_session','aqc_admin_logged_in','aqc_admin_id','aqc_admin_role','aqc_admin_name',
    'port79_admin_token','port79_user_token','port79_gc_token','port79_gc_superadmin_token','port79_sso_verified']
