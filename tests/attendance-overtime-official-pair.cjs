@@ -7,17 +7,18 @@ const output={id:'OUT1',empId:employee.empId,at:at(next,'07:48'),timeStr:next+' 
 const stale={...output,at:at(next,'07:30'),timeStr:next+' 07:30:00'};
 const rule=['國','國24-08',8,8,'','','24','08','full'];
 function setup({out=output,complete=true}={}){
- const notices=[],shown=[],writes=[],cloud={ok:true,revision:'R1',schedules:[{empId:employee.empId,schedule:{[date]:'晚',__meta:{}}}],records:complete?[input,out]:[input]};
- const c={Date,Intl,Map,Set,JSON,URLSearchParams,AbortController,setTimeout,clearTimeout,console,sysConfig:{},getActiveGasUrl:()=> 'https://test.invalid',getAttendanceEmployeeMasterToken:()=> 'T',p79CanReportOvertime:()=>true,p79CanManageOvertime:()=>true,getAdminVisibleEmployees:()=>[employee],saveConfig(){},getAttendanceTimestamp:r=>r.at,buildDailyAttendanceRows:()=>complete?[{clockIn:input,clockOut:out}]:[{clockIn:input,clockOut:null}],P79SpecialOvertime:{forShift:()=>[]},showToast:m=>notices.push(m),p79AttendanceOvertimeMonths:new Map(),localStorage:{setItem(){}},renderAdminRecordsTable(){},document:{getElementById:()=>null},
+ const store=new Map(),notices=[],shown=[],writes=[],cloud={ok:true,revision:'R1',schedules:[{empId:employee.empId,schedule:{[date]:'晚',__meta:{}}}],records:complete?[input,out]:[input]};
+ const c={Date,Intl,Map,Set,JSON,URL,URLSearchParams,AbortController,setTimeout,clearTimeout,console,sysConfig:{},getActiveGasUrl:()=> 'https://test.invalid',getAttendanceEmployeeMasterToken:()=> 'T',p79CanReportOvertime:()=>true,p79CanManageOvertime:()=>true,getAdminVisibleEmployees:()=>[employee],saveConfig(){},getAttendanceTimestamp:r=>r.at,buildDailyAttendanceRows:()=>complete?[{clockIn:input,clockOut:out}]:[{clockIn:input,clockOut:null}],showToast:m=>notices.push(m),p79AttendanceOvertimeMonths:new Map(),localStorage:{getItem:k=>store.get(k)||null,setItem:(k,v)=>store.set(k,v)},renderAdminRecordsTable(){},document:{getElementById:()=>null},
  fetch:async(url,opts)=>{
   const body=opts?.body?JSON.parse(opts.body):null,action=body?.action||new URL(url).searchParams.get('action');
+  if(action==='getScheduleSpecialDays'){a.equal(new URL(url).searchParams.get('purpose'),'overtimeReport');return {ok:true,json:async()=>({ok:true,source:'cloud',schemaVersion:1,revision:'DATES1',rows:[]})};}
   if(action==='getOvertimeConfig')return{ok:true,json:async()=>({ok:true,config:{overtimeConversionRowsV1:[rule]}})};
   if(action==='getOvertimeReportContext')return{ok:true,json:async()=>cloud};
   if(action==='saveOvertimeReportDirect'){writes.push(body);return{ok:true,json:async()=>({ok:true,directOvertimeSaved:true,id:body.id,report:{...c.P79Overtime.report(rule),id:body.id}})};}
   throw Error('unexpected '+action);
  }};
  c.window=c;vm.createContext(c);
- for(const path of ['assets/port79-rest-attendance.js','assets/port79-overtime-report.js','assets/port79-attendance-overtime.js'])vm.runInContext(fs.readFileSync(path,'utf8'),c);
+ for(const path of ['assets/port79-rest-attendance.js','assets/port79-special-overtime.js','assets/port79-overtime-report.js','assets/port79-attendance-overtime.js'])vm.runInContext(fs.readFileSync(path,'utf8'),c);
  c.P79Overtime.showReportLoading=()=>({close(){},remove(){}});
  c.P79Overtime.openReport=async x=>shown.push(x);
  return {c,shown,notices,writes};
