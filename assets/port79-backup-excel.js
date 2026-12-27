@@ -280,6 +280,18 @@ function writeMonthlyWorkbooks(X,zip,months){
   zip.file(month+'.xlsx',X.write(book,{bookType:'xlsx',type:'array',compression:true}));
  }
 }
+// Source-specific invalidation: keep verified unrelated cloud exports, remove only
+// tables and download buffers belonging to a superseded yard or local snapshot.
+function invalidateSources(batch,{yard=false,local=false}={}){
+ const data=batch.excelState;if(!data)return;
+ if(data.months)for(const [month,tables] of data.months){
+  for(const [key] of tables){const owner=JSON.parse(key)[0];if((local&&owner==='本機')||(yard&&owner===labels.yard))tables.delete(key);}
+  if(!tables.size)data.months.delete(month);
+ }
+ if(yard){delete data.completed?.yard;for(const key of Object.keys(data.downloaded||{}))if(key.startsWith('yard|'))delete data.downloaded[key];}
+ if(local){data.local=false;delete data.localBytes;delete data.localParts;delete data.localUploaded;}
+ data.cloud=false;data.zip=new g.JSZip();
+}
 async function run(batch,c){
  clearDownload();
  if(!allowed()||!c.same())throw Error('僅超級管理員可取得Excel備份');
@@ -353,5 +365,5 @@ async function run(batch,c){
   batch.excelComplete=true;g.Port79SharedBackupStatus?.refresh?.();
  }catch(e){if(readyDownload)clearDownload();state((stateData.cloud?'雲端Excel：已保存':'雲端Excel：尚未全部完成')+'｜電腦端：尚未完成；'+(e.backupScope?e.backupScope+'｜':'')+rawError(e)+'。已完成項目保留，可按原按鈕繼續。');throw e;}
 }
-g.Port79BackupExcel={prepare,run,workbook,localWorkbookParts,addCategoryMonths,writeMonthlyWorkbooks,clean,allowed,localData,validateArchive,refreshDownload,clearDownload};
+g.Port79BackupExcel={prepare,run,invalidateSources,reportBlocked:state,workbook,localWorkbookParts,addCategoryMonths,writeMonthlyWorkbooks,clean,allowed,localData,validateArchive,refreshDownload,clearDownload};
 })(window);
