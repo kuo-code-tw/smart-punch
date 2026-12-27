@@ -48,3 +48,6 @@ node tests/monthly-rest-preplan-verified-fast-read.cjs
 | 50 | 100 → 100 → 50 | 550 → 450 → 400 | 350 → 250 → 200 |
 
 這是請求計數的模型，不是正式環境實測秒數；POST 與 Sheet 讀寫、鎖等仍可能是瓶頸。真正批次仍未實作，需隔離環境驗收，不應冒險取代寫入器。
+
+## 發布保護補正
+#663 合併後 Pages 比對出唯一新失敗 `tests/overtime-status-read-lane.cjs`：原本靜態檢查兩個參數，V194 加入可選第三參數。保留現有單一讀取佇列與鎖重試規則，更新檢查且合成 snapshot 測試執行真實 createReadLane，確認並發讀取峰值為 1。新增錯誤 viewer / revision 的獨立 metadata 回退測試及 GAS helper fixtures。快取版本掛在實際有變更的 monthly-rest-overtime.js（而非未修改的 rest-attendance.js），確保網站發布後載入新前端。
