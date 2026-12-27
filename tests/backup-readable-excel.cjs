@@ -34,6 +34,14 @@ function setup(options={}){
  assert(!JSON.stringify([...aggregate.values()].flatMap(x=>[...x.values()])).includes('過期表'));
  const data=await api.localData({actor:'A',endpoint:'https://example.invalid/exec',same:()=>true});
  assert(!JSON.stringify(data).includes('其他帳號'));assert(!JSON.stringify(data).includes('never-export'));assert(!JSON.stringify(data).includes('secret'));
+ const nativeGet=x.w.localStorage.getItem;
+ x.w.localStorage.getItem=k=>({'p79_yard_private_v1_A':JSON.stringify({rows:[{date:'2026-10-01',marker:'legacy-yard'}]}),gc_queue_v1:JSON.stringify([{id:'legacy-pending'}]),gc_queue_storage_v2:'indexeddb'}[k]||nativeGet(k));
+ x.w.Port79YardAccountSync={read:async account=>{assert.equal(account,'A');return {rows:[{date:'2026-11-01',marker:'durable-yard'}]};}};
+ x.w.indexedDB={databases:async()=>[{name:'port79_efficiency_durable_v1'}],open(){const req={};queueMicrotask(()=>{req.result={close(){},transaction(){return {objectStore(){return {get(){const q={};queueMicrotask(()=>{q.result=[{id:'durable-pending'}];q.onsuccess();});return q;}};}};}};req.onsuccess();});return req;}};
+ const durableData=await api.localData({actor:'A',endpoint:'https://example.invalid/exec',same:()=>true});
+ assert.equal(durableData.碼頭儲量.rows[0].marker,'durable-yard');assert.equal(durableData.碼頭儲量舊快取.rows[0].marker,'legacy-yard');
+ assert.equal(durableData.船舶待同步資料[0].id,'durable-pending');assert.equal(durableData.船舶待同步資料舊快取[0].id,'legacy-pending');
+ x.w.localStorage.getItem=nativeGet;delete x.w.Port79YardAccountSync;delete x.w.indexedDB;
  api.workbook({...data,長文:[{內容:'甲'.repeat(40000)}]});const book=x.captured();assert(book.sheets.some(s=>s.name.includes('長文字明細')),'long cells preserve full data in readable segments');assert(JSON.stringify(book).includes('工號'));assert(!JSON.stringify(book).includes('secret'));
  const batch={excelDestination:await api.prepare(),items:[{type:'vessel',result:{verified:true,backupId:'backup',backupAt:'20261115-100000'}}]};
  await api.run(batch,{actor:'A',endpoint:'https://example.invalid/exec',token:'fixture',same:()=>true});
