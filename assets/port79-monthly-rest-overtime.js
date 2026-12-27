@@ -2481,8 +2481,13 @@ async function open(settings={}){
   busy=true;stop=false;el.dataset.preplanLocked='true';controls(true);let failure='',latest=null,verified=null,activeRow=null;
   let progressWindow=null;
   const updatePreplanStatus=message=>{setStatus(message);progressWindow?.update(message,selected.filter(r=>r.saved).length);};
-  const readPreplan=(rosterOnly,label,prior=null,receiptRevision=null)=>retryPreplanRead(()=>a.snapshot(loadedMonth,rosterOnly,false,true,false,false,{capture:true,prior:prior?.preplanEvidence||null,receiptRevision}),
-   (attempt,max,delay)=>updatePreplanStatus(label+'｜雲端讀取鎖忙碌，自動重試 '+attempt+'／'+max+'（'+delay/1000+' 秒後）'));
+  const readPreplan=async(rosterOnly,label,prior=null,receiptRevision=null)=>{
+   const started=Date.now(),timings=[];
+   try{return await retryPreplanRead(()=>a.snapshot(loadedMonth,rosterOnly,false,true,false,false,{capture:true,prior:prior?.preplanEvidence||null,receiptRevision,
+    onProgress:stage=>updatePreplanStatus(label+'｜'+stage),onReadTiming:timing=>timings.push(timing)}),
+    (attempt,max,delay)=>updatePreplanStatus(label+'｜雲端讀取鎖忙碌，自動重試 '+attempt+'／'+max+'（'+delay/1000+' 秒後）'));}
+   finally{g.console?.info?.('[P79 preplan readback]',{elapsedMs:Date.now()-started,requests:timings});}
+  };
   let notifyBatch=false;const blocked=new Set(),blockedReasons=[];
   try{
    progressWindow=showPreplanProgress(el,selected.length);
