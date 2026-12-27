@@ -61,7 +61,7 @@ async function persistProgress(c,record){
 }
 async function checkpoint(c){
  if(!batch||!same(c))return;
- const record={version:2,actor:batch.actor,endpoint:batch.endpoint,fingerprint:batch.fingerprint,items:batch.items.map(i=>({type:i.type,label:i.label,id:i.id,originalId:i.original?.id||i.originalId,attempted:!!i.attempted,confirmed:!!i.result}))};
+ const record={version:2,actor:batch.actor,endpoint:batch.endpoint,fingerprint:batch.fingerprint,items:batch.items.map(i=>({type:i.type,label:i.label,id:i.id,originalId:i.original?.id||i.originalId,attempted:!!i.attempted,confirmed:!!(i.result||i.confirmed)})),yardHistory:batch.yardHistory||[]};
  await persistProgress(c,record);
 }
 async function restore(c){
@@ -81,11 +81,13 @@ async function restore(c){
  progressTime=Math.max(progressTime,Date.parse(saved.updatedAt)||0);
  if(saved.complete===true)return;
  if(!Array.isArray(saved.items)||TYPES.some(([type])=>saved.items.filter(i=>i.type===type).length!==1)||saved.items.some(i=>!i.id||!['yardFile',...TYPES.map(x=>x[0])].includes(i.type)||(i.type==='yardFile'&&!i.originalId))||new Set(saved.items.map(i=>i.id)).size!==saved.items.length)throw Error('備份進度無法核對，未重新開始備份');
- batch={actor:c.actor,endpoint:c.endpoint,fingerprint:saved.fingerprint,items:saved.items.map(i=>({...i,result:null,resume:!!(i.attempted||i.confirmed)})),restored:true};
+ const yardHistory=saved.yardHistory||[];
+ if(!Array.isArray(yardHistory)||yardHistory.some(i=>!i||typeof i.id!=='string'||!i.id||!['unsettled','complete','pending','failed'].includes(i.state))||new Set([...yardHistory.map(i=>i.id),...saved.items.map(i=>i.id)]).size!==yardHistory.length+saved.items.length)throw Error('儲量接續紀錄無法核對，未重新開始備份');
+ batch={actor:c.actor,endpoint:c.endpoint,fingerprint:saved.fingerprint,yardHistory,items:saved.items.map(i=>({...i,result:null,resume:!!(i.attempted||i.confirmed)})),restored:true};
 }
 async function clearCheckpoint(c){
  // A durable completion tombstone shadows any older fallback journal.
- await persistProgress(c,{version:2,actor:c.actor,endpoint:c.endpoint,complete:true});
+ await persistProgress(c,{version:2,actor:c.actor,endpoint:c.endpoint,complete:true,yardHistory:batch?.yardHistory||[]});
 }
 function message(text){for(const id of ['p79AllBackupStatus','p79BackupDialogStatus']){const node=$(id);if(node)node.textContent=text;}}
 function link(value){const u=new URL(value);if(u.protocol!=='https:'||!['docs.google.com','drive.google.com'].includes(u.hostname)||!/^\/(spreadsheets\/d|file\/d)\/[A-Za-z0-9_-]+(?:\/|$)/.test(u.pathname))throw Error('備份回傳的檔案連結無法核對');return u.href;}
@@ -143,13 +145,14 @@ async function backupWithRetry(c,item,payload){
  }
 }
 async function digest(bytes){const hash=await g.crypto.subtle.digest('SHA-256',bytes);return Array.from(new Uint8Array(hash),n=>n.toString(16).padStart(2,'0')).join('');}
+async function boundedRead(read,label){let timer;try{return await Promise.race([Promise.resolve().then(read),new Promise((_,reject)=>{timer=g.setTimeout(()=>reject(Error(label+'讀取逾時，原資料保留，請稍後接續備份')),10000);})]);}finally{g.clearTimeout(timer);}}
 async function yardSnapshot(actor){
  const suffix=encodeURIComponent(String(actor).slice(0,120));let data=null,capacity={},allowance={};
- try{data=g.Port79YardAccountSync?.read?await g.Port79YardAccountSync.read(suffix):JSON.parse(g.localStorage.getItem('p79_yard_private_v1_'+suffix)||'null');capacity=JSON.parse(g.localStorage.getItem('p79_yard_capacity_overrides_v1_'+suffix)||'{}');allowance=JSON.parse(g.localStorage.getItem('p79_yard_allowed_container_counts_v1_'+suffix)||'{}');}catch(_){throw Error('本機儲量資料無法讀取，請先重新匯入並核對');}
+ try{data=g.Port79YardAccountSync?.read?await boundedRead(()=>g.Port79YardAccountSync.read(suffix),'本機儲量'):JSON.parse(g.localStorage.getItem('p79_yard_private_v1_'+suffix)||'null');capacity=JSON.parse(g.localStorage.getItem('p79_yard_capacity_overrides_v1_'+suffix)||'{}');allowance=JSON.parse(g.localStorage.getItem('p79_yard_allowed_container_counts_v1_'+suffix)||'{}');}catch(e){throw Error('本機儲量資料無法讀取，原資料保留，請稍後接續備份：'+String(e.message||e));}
  if(!data)return null;if(!Array.isArray(data.rows)||data.rows.length>3000)throw Error('本機儲量格式不正確，尚未備份');return {rows:data.rows,fileName:String(data.fileName||''),updatedAt:String(data.updatedAt||''),capacity,allowance};
 }
-function db(){return new Promise((resolve,reject)=>{if(!g.indexedDB)return reject(Error('此瀏覽器不支援原始Excel保存'));const r=g.indexedDB.open('P79YardOriginals',1);r.onupgradeneeded=()=>{if(!r.result.objectStoreNames.contains('imports'))r.result.createObjectStore('imports',{keyPath:'id'});};r.onerror=()=>reject(r.error);r.onsuccess=()=>resolve(r.result);});}
-async function records(){if(!g.indexedDB)return [];const conn=await db();try{return await new Promise((resolve,reject)=>{const r=conn.transaction('imports','readonly').objectStore('imports').getAll();r.onsuccess=()=>resolve(r.result);r.onerror=()=>reject(r.error);});}finally{conn.close();}}
+function db(){return new Promise((resolve,reject)=>{if(!g.indexedDB)return reject(Error('此瀏覽器不支援原始Excel保存'));const r=g.indexedDB.open('P79YardOriginals',1);let abandoned=false;const timer=g.setTimeout(()=>{abandoned=true;reject(Error('原始Excel資料庫開啟逾時'));},5000);r.onupgradeneeded=()=>{if(!r.result.objectStoreNames.contains('imports'))r.result.createObjectStore('imports',{keyPath:'id'});};r.onerror=r.onblocked=()=>{abandoned=true;g.clearTimeout(timer);reject(r.error||Error('原始Excel資料庫無法開啟'));};r.onsuccess=()=>{g.clearTimeout(timer);if(abandoned)r.result.close();else resolve(r.result);};});}
+async function records(){if(!g.indexedDB)return [];const conn=await db();try{return await boundedRead(()=>new Promise((resolve,reject)=>{const r=conn.transaction('imports','readonly').objectStore('imports').getAll();r.onsuccess=()=>resolve(r.result);r.onerror=()=>reject(r.error);}), '原始Excel');}finally{conn.close();}}
 async function put(record){const conn=await db();try{await new Promise((resolve,reject)=>{const t=conn.transaction('imports','readwrite');t.objectStore('imports').put(record);t.oncomplete=resolve;t.onerror=()=>reject(t.error);t.onabort=()=>reject(t.error||Error('Excel保存中斷'));});}finally{conn.close();}}
 async function rememberYardImport(file){const s=session();if(!s?.empId||s.punchOnly)throw Error('登入身分未驗證，未保存Excel原檔');const actor=s.empId,bytes=await file.arrayBuffer(),hash=await digest(bytes);if(session()?.empId!==actor)throw Error('登入身分已變更，未保存Excel原檔');const existing=(await records()).find(r=>r.id===actor+'|'+hash);if(existing)return;await put({id:actor+'|'+hash,actor,name:file.name,bytes,hash,importedAt:new Date().toISOString(),receipt:null});}
 function base64(bytes){const u=new Uint8Array(bytes);let s='';for(let i=0;i<u.length;i+=16384)s+=String.fromCharCode(...u.subarray(i,i+16384));return g.btoa(s);}
@@ -284,6 +287,52 @@ function show(){
  }
  return true;
 }
+// A yard change is a new version of ONE source, not a new backup batch.
+// Preserve every other request identity; never submit changed contents under an old request ID.
+function reconcileSources(c,fingerprint,originals,onlyId){
+ const changed=batch.fingerprint!==fingerprint;
+ let added=false;
+ if(changed){
+  const old=batch.items.find(i=>i.type==='yard');
+  if(old.attempted||old.confirmed||old.resume||old.result){
+   const history={id:old.id,fingerprint:batch.fingerprint,state:old.result?'complete':'unsettled'};
+   if(old.result)history.backupId=old.result.backupId;
+   (batch.yardHistory||(batch.yardHistory=[])).push(history);
+   const next={type:'yard',label:old.label,id:g.crypto.randomUUID()};
+   batch.items[batch.items.indexOf(old)]=next;
+   if(onlyId===old.id)onlyId=next.id;
+  }
+  batch.fingerprint=fingerprint;
+ }
+ const known=new Set(batch.items.filter(i=>i.type==='yardFile').map(i=>i.original?.id||i.originalId));
+ for(const original of originals){if(known.has(original.id))continue;known.add(original.id);batch.items.unshift({type:'yardFile',label:'儲量Excel原檔：'+original.name,id:g.crypto.randomUUID(),original});added=true;}
+ if(changed||added){
+  batch.excelComplete=false;
+  if(g.Port79BackupExcel?.invalidateSources)g.Port79BackupExcel.invalidateSources(batch,{yard:changed,local:true});
+  else delete batch.excelState;
+  g.Port79BackupExcel?.clearDownload?.();
+ }
+ return onlyId;
+}
+async function settlePreviousYard(c){
+ for(const prior of batch.yardHistory||[]){
+  if(prior.state!=='unsettled')continue;
+  if(!c.receiptLookup)throw Error('正式雲端尚未支援原儲量備份回條核對，已保留原紀錄');
+  const status=await request(c,{action:'historyBackupReceipt',type:'yard',requestId:prior.id},true);
+  // A running old version must finish before a new version is sent. Other categories
+  // have already continued independently; never replay that old request with new rows.
+  if(status.state==='running')throw Error('上一版本儲量仍在雲端備份，其他分類已保留；稍後按接續備份核對');
+  if(status.state==='complete'){
+   const r=status.receipt;
+   if(r?.verified!==true||r.sourceUnchanged!==true||r.type!=='yard'||r.requestId!==prior.id||!r.backupId)throw Error('原儲量備份回條不完整，未送出新版本');
+   link(r.backupUrl);prior.backupId=r.backupId;
+  }else if(!['pending','failed'].includes(status.state))throw Error('原儲量備份狀態無法核對，未送出新版本');
+  // Pending/failed old versions have no verified receipt; keep the ID and status,
+  // never claim completion, and let the server's existing source hash/lock protect the new version.
+  prior.state=status.state;
+  try{await checkpoint(c);}catch(e){prior.state='unsettled';throw e;}
+ }
+}
 async function start(onlyId=null){
  if(busy||!allowed(session()))return;if(!batch?.excelComplete)g.Port79BackupExcel?.clearDownload?.();const feedback=$('p79AllBackupFeedback');if(feedback)feedback.hidden=false;let c;try{c={actor:session().empId,token:token(),endpoint:endpoint()};}catch(e){message(e.message);return;}busy=true;g.Port79BackupExcel?.refreshDownload?.();const btn=$('p79AllBackupRunButton');if(btn)btn.disabled=true;message('正在核對備份服務與各分類資料來源…');
  let failure='';
@@ -295,20 +344,19 @@ async function start(onlyId=null){
   phase='驗證雲端備份服務';message('正在'+phase+'…');
   const caps=await request(c,null,true);if(caps.allSystemsBackupVersion!==1||!Array.isArray(caps.groups)||TYPES.some(([t])=>!caps.groups.some(x=>x.type===t)))throw Error('正式雲端尚未啟用全部系統備份，沒有執行任何備份');c.receiptLookup=caps.backupReceiptLookupVersion===1;if(g.Port79BackupExcel&&caps.excelBackupVersion!==1)throw Error('正式雲端尚未啟用Excel雙端備份，未開始備份');
   phase='讀取本機儲量及接續紀錄';message('正在'+phase+'…');
-  const yard=await yardSnapshot(c.actor),fingerprint=await digest(new TextEncoder().encode(JSON.stringify(yard))),originals=(await records()).filter(r=>r.actor===c.actor&&!r.receipt);
+  const yard=await yardSnapshot(c.actor),fingerprint=await digest(new TextEncoder().encode(JSON.stringify(yard))),allOriginals=(await records()).filter(r=>r.actor===c.actor),originals=allOriginals.filter(r=>!r.receipt);
   if(!same(c))throw Error('登入身分已變更，已停止備份');
-  if(batch&&batch.actor===c.actor&&batch.endpoint===c.endpoint&&batch.fingerprint!==fingerprint)throw Error('本機儲量已變更，原備份進度已保留；請先核對備份來源，未從頭重跑');
   if(!batch||batch.actor!==c.actor||batch.endpoint!==c.endpoint){
    if(onlyId)throw Error('備份資料來源已變更，請使用「備份資料庫」重新核對清單');
-   batch={actor:c.actor,endpoint:c.endpoint,fingerprint,excelDestination:destination,items:[...originals.map(r=>({type:'yardFile',label:'儲量Excel原檔：'+r.name,id:g.crypto.randomUUID(),original:r})),...TYPES.map(([type,label])=>({type,label,id:g.crypto.randomUUID()}))]};
-  }
+   batch={actor:c.actor,endpoint:c.endpoint,fingerprint,yardHistory:[],excelDestination:destination,items:[...originals.map(r=>({type:'yardFile',label:'儲量Excel原檔：'+r.name,id:g.crypto.randomUUID(),original:r})),...TYPES.map(([type,label])=>({type,label,id:g.crypto.randomUUID()}))]};
+  }else{onlyId=reconcileSources(c,fingerprint,originals,onlyId);}
   batch.excelDestination=destination;
-  if(batch.restored){const allOriginals=(await records()).filter(r=>r.actor===c.actor);for(const item of batch.items)if(item.originalId){item.original=allOriginals.find(r=>r.id===item.originalId);if(!item.original)throw Error('原始Excel已不存在，已保留備份進度，未略過此檔案');}if(batch.items.some(i=>i.resume)&&!c.receiptLookup)throw Error('正式雲端尚未支援備份回條核對，已保留進度，未重複送出備份');batch.restored=false;}
+  if(batch.restored){for(const item of batch.items)if(item.originalId){item.original=allOriginals.find(r=>r.id===item.originalId);if(!item.original)throw Error('原始Excel已不存在，已保留備份進度，未略過此檔案');}if(batch.items.some(i=>i.resume)&&!c.receiptLookup)throw Error('正式雲端尚未支援備份回條核對，已保留進度，未重複送出備份');batch.restored=false;}
   await checkpoint(c);
   if(onlyId&&!batch.items.some(item=>item.id===onlyId&&!item.result))throw Error('此分類不在待重試清單，請重新執行備份');
   phase='執行分類備份';
   for(const item of batch.items){if(item.result||(onlyId&&item.id!==onlyId))continue;if(!same(c))throw Error('登入身分已變更，已停止後續備份');item.error='';item.running=true;render();
-   try{const payload={type:item.type,requestId:item.id};if(item.type==='yard')payload.yard=yard;if(item.original)payload.original={name:item.original.name,hash:item.original.hash,base64:base64(item.original.bytes)};
+   try{const payload={type:item.type,requestId:item.id};if(item.type==='yard'){await settlePreviousYard(c);payload.yard=yard;}if(item.original)payload.original={name:item.original.name,hash:item.original.hash,base64:base64(item.original.bytes)};
     let result;
     if((item.resume||item.attempted)&&c.receiptLookup){const prior=await request(c,{action:'historyBackupReceipt',type:item.type,requestId:item.id},true);if(prior.state==='complete')result=prior.receipt;else if(prior.state==='running')result=await recoverReceipt(c,item);}
     if(!result){item.attempted=true;await checkpoint(c);result=await backupWithRetry(c,item,payload);}if(result?.verified!==true||result.sourceUnchanged!==true||result.type!==item.type||result.requestId!==item.id||!result.backupId)throw Error('未取得此分類的完整備份確認');result.backupUrl=link(result.backupUrl);
@@ -320,8 +368,8 @@ async function start(onlyId=null){
   if(batch.items.every(i=>i.result)&&g.Port79BackupExcel&&!batch.excelComplete){phase='產生並核對 Excel 備份';message('正在'+phase+'…');await g.Port79BackupExcel.run(batch,{...c,same:()=>same(c)});}
  }catch(e){if(same(c))failure=phase+'未完成：'+String(e.message||e).slice(0,240);}
  finally{
-  if(c&&same(c)&&batch&&batch.items.some(i=>!i.result)){const excel=$('p79BackupExcelStatus');if(excel)excel.textContent='雲端分類備份尚未全部核對完成；電腦端Excel尚未產生。已完成項目保留，可重試未完成項目。';}
-  if(c&&same(c)&&batch?.items.every(i=>i.result)&&(!g.Port79BackupExcel||batch.excelComplete)){
+  if(c&&same(c)&&(failure&&phase!=='產生並核對 Excel 備份'||batch&&batch.items.some(i=>!i.result))){const detail='雲端分類備份尚未全部核對完成；電腦端Excel尚未產生。'+(failure||'已完成項目保留，可重試未完成項目。');if(g.Port79BackupExcel?.reportBlocked)g.Port79BackupExcel.reportBlocked(detail);else for(const id of ['p79BackupExcelStatus','p79BackupDialogExcelStatus']){const excel=$(id);if(excel){excel.hidden=false;excel.textContent=detail;}}}
+  if(!failure&&c&&same(c)&&batch?.items.every(i=>i.result)&&(!g.Port79BackupExcel||batch.excelComplete)){
    try{await clearCheckpoint(c);}catch(e){failure='備份已核對完成；進度結束紀錄尚未保存，請保留此頁後重試。';}
   }
   busy=false;g.Port79BackupExcel?.refreshDownload?.();if(c&&same(c)){render();if(failure)message(failure);if(btn){btn.disabled=false;if(!batch)btn.textContent='備份資料庫';}if(!failure&&batch?.items.every(i=>i.result)&&(!g.Port79BackupExcel||batch.excelComplete))batch=null;}else refresh();}
