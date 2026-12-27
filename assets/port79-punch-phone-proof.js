@@ -50,6 +50,13 @@ function create(io){
    else active=null;
    return false;
   }
+  if(active?.signature===signature(p)&&generation(active.record)>Math.max(0,...records.map(generation))){
+   // This tab just completed a fresh verification but one or both durable
+   // writes failed. An older persisted proof must not force another prompt
+   // in this same tab; an equally new or newer revocation still wins.
+   await write(p,active.record);
+   return true;
+  }
   if(records.length){
    // Explicit re-verification supersedes a stale copy which might not have
    // been writable earlier. Equal-generation conflicts never grant access.
