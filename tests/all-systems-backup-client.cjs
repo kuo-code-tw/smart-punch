@@ -1,14 +1,14 @@
 'use strict';
 const fs=require('fs'),vm=require('vm'),a=require('assert/strict'),crypto=require('crypto');
 const code=fs.readFileSync('assets/port79-all-backup.js','utf8');
-function progressIDB(saved,failWrites=false){
+function progressIDB(saved,failWrites=false,originals=new Map()){
  const later=fn=>queueMicrotask(fn);
  return {open(name){const req={};later(()=>{
   req.result={objectStoreNames:{contains:()=>true},close(){},transaction(store){
    const tx={abort(){tx.onabort?.();},objectStore(){return {
     get(key){const r={};later(()=>{r.result=saved.get(key);r.onsuccess?.();tx.oncomplete?.();});return r;},
-    getAll(){const r={};later(()=>{r.result=[];r.onsuccess?.();tx.oncomplete?.();});return r;},
-    put(value,key){const r={};later(()=>{if(failWrites){tx.error=Error('QuotaExceededError');tx.onerror?.();return;}saved.set(key,structuredClone(value));r.onsuccess?.();tx.oncomplete?.();});return r;}
+    getAll(){const r={};later(()=>{r.result=store==='imports'?[...originals.values()].map(v=>structuredClone(v)):[];r.onsuccess?.();tx.oncomplete?.();});return r;},
+    put(value,key){const r={};later(()=>{if(failWrites){tx.error=Error('QuotaExceededError');tx.onerror?.();return;}if(store==='imports')originals.set(value.id,structuredClone(value));else saved.set(key,structuredClone(value));r.onsuccess?.();tx.oncomplete?.();});return r;}
    };}};return tx;
   }};req.onsuccess?.();
  });return req;}};
@@ -18,6 +18,7 @@ function setup(options={}){
  const node=(tag='')=>({tag,setAttribute(){},querySelector(t){let found=this.children.find(x=>x.tag===t);if(!found){found=node(t);this.children.push(found);}return found;},hidden:false,disabled:false,textContent:'',children:[],append(...v){this.children.push(...v.flatMap(x=>x.tag==='fragment'?x.children:[x]));},appendChild(v){this.children.push(v);},replaceChildren(...v){this.children=[];this.append(...v);},addEventListener(){}});
  const window={document:{readyState:'loading',addEventListener(){},getElementById(id){if(!nodes.has(id))nodes.set(id,node());return nodes.get(id);},createElement:node,createDocumentFragment:()=>node('fragment')},sessionStorage:{getItem:k=>store.get(k)||null,setItem:(k,v)=>{if(options.sessionQuota&&k.startsWith('p79_backup_progress'))throw Error('QuotaExceededError');store.set(k,v);},removeItem:k=>store.delete(k)},localStorage:{getItem:k=>local.get(k)||null,setItem:(k,v)=>{if(options.quota)throw Error('QuotaExceededError');local.set(k,v);},removeItem:k=>local.delete(k)},indexedDB:options.idb,crypto:{subtle:crypto.webcrypto.subtle,randomUUID:crypto.randomUUID},setTimeout:(fn,ms)=>options.busy&&ms<=15000?(Promise.resolve().then(()=>{if(options.changeDuringWait)store.set('port79_user_token','changed-during-wait');fn();}),0):setTimeout(fn,ms),clearTimeout,btoa:s=>Buffer.from(s,'binary').toString('base64'),fetch:async(url,init)=>{
   const u=new URL(url);const payload=init.body?JSON.parse(init.body):{action:u.searchParams.get('action'),type:u.searchParams.get('type'),requestId:u.searchParams.get('requestId')};requests.push(payload);if(hold)await hold;
+  if(payload.action==='historyBackupReceipt'&&payload.requestId===options.yardPriorId&&receiptState!=='complete')return {ok:true,json:async()=>({ok:true,state:receiptState})};
   if(payload.action==='historyBackupReceipt'&&options.serverErrorType===payload.type&&receiptState!=='complete')return {ok:true,json:async()=>({ok:true,state:receiptState})};
   if(payload.action==='historyBackupReceipt'&&options.lookupPendingType===payload.type)return {ok:true,json:async()=>({ok:true,state:'pending'})};
   if(payload.action==='historyBackupReceipt')return {ok:true,json:async()=>({ok:true,state:'complete',receipt:{ok:true,verified:true,sourceUnchanged:true,type:payload.type,requestId:options.wrongReceipt?'different-request':payload.requestId,backupId:'fixture-file',backupUrl:'https://docs.google.com/spreadsheets/d/fixture-file/edit',rows:2}})};
@@ -127,6 +128,40 @@ function setup(options={}){
  const legacy=new Map();q=setup({local:legacy,fail:'leave'});await q.window.Port79AllBackup.start();
  const migrated=new Map();q=setup({local:legacy,quota:true,idb:progressIDB(migrated),lookup:true,lookupPendingType:'leave'});
  await q.window.Port79AllBackup.start();a.equal(q.requests.filter(r=>r.action==='historyBackupMonth').length,1);a.equal(legacy.size,0);a.equal([...migrated.values()][0].complete,true);
+ // Reproduce the production 0% freeze after local yard changes between sessions.
+ const yardKey='p79_yard_private_v1_FIXTURE';
+ const setYard=(map,n)=>map.set(yardKey,JSON.stringify({rows:[{date:'2026-12-20',heavyTotal:n}],updatedAt:'fixture-'+n}));
+ const changedLocal=new Map();setYard(changedLocal,1);
+ const oldBatch=setup({local:changedLocal,fail:'leave'});await oldBatch.window.Port79AllBackup.start();
+ const oldJournal=[...changedLocal].find(([k])=>k.startsWith('p79_backup_progress'))[0];
+ const savedOld=JSON.parse(changedLocal.get(oldJournal));const oldYard=savedOld.items.find(i=>i.type==='yard').id;
+ const oldLeave=savedOld.items.find(i=>i.type==='leave').id;
+ setYard(changedLocal,2);
+ const changed=setup({local:changedLocal,lookup:true,lookupPendingType:'leave',excel:true});await changed.window.Port79AllBackup.start();
+ const posts=changed.requests.filter(r=>r.action==='historyBackupMonth');
+ a.deepEqual(posts.map(x=>x.type),['leave','yard'],'only unfinished leave and changed yard receive POST');
+ a.equal(posts[0].requestId,oldLeave);a.notEqual(posts[1].requestId,oldYard);a.equal(posts[1].yard.rows[0].heavyTotal,2);
+ a(changed.requests.some(r=>r.action==='historyBackupReceipt'&&r.requestId===oldYard));a.equal(changed.excelRuns(),1);a.equal(changed.nodes.get('p79BackupDialogPercent').textContent,'100%');
+ a.equal(JSON.parse(changedLocal.get(oldJournal)).yardHistory[0].id,oldYard);
+ a.equal(JSON.parse(changedLocal.get(oldJournal)).yardHistory[0].state,'complete');
+ // An in-flight prior yard version must not block unrelated categories or be replayed.
+ const runningLocal=new Map([[oldJournal,JSON.stringify(savedOld)]]);setYard(runningLocal,3);
+ const running=setup({local:runningLocal,lookup:true,lookupPendingType:'leave',yardPriorId:oldYard,receiptState:'running',excel:true});await running.window.Port79AllBackup.start();
+ a.deepEqual(running.requests.filter(r=>r.action==='historyBackupMonth').map(x=>x.type),['leave']);a.equal(running.excelRuns(),0);
+ a.match(running.nodes.get('p79BackupDialogCategories').children.at(-1).children[1].textContent,/上一版本儲量仍在雲端備份/);
+ a.match(running.nodes.get('p79BackupDialogExcelStatus').textContent,/尚未產生/);
+ const runningJournal=JSON.parse(runningLocal.get(oldJournal));const nextId=runningJournal.items.find(i=>i.type==='yard').id;
+ running.receiptState('complete');await running.window.Port79AllBackup.start();
+ a.equal(running.requests.filter(r=>r.action==='historyBackupMonth'&&r.type==='yard').length,1);a.equal(running.requests.find(r=>r.action==='historyBackupMonth'&&r.type==='yard').requestId,nextId);a.equal(running.excelRuns(),1);
+ // Previously pending/failed yard IDs are retained as unverified, never reused.
+ for(const priorState of ['pending','failed']){const l=new Map([[oldJournal,JSON.stringify(savedOld)]]);setYard(l,4);const t=setup({local:l,lookup:true,yardPriorId:oldYard,receiptState:priorState});await t.window.Port79AllBackup.start();a.equal(t.requests.filter(r=>r.action==='historyBackupMonth').length,1);a.notEqual(t.requests.find(r=>r.action==='historyBackupMonth').requestId,oldYard);a.equal(JSON.parse(l.get(oldJournal)).yardHistory[0].state,priorState);}
+ // New original files are appended by identity, even without a yard fingerprint change.
+ const originalStore=new Map(),progressStore=new Map([[oldJournal,savedOld]]),l=new Map();setYard(l,1);
+ originalStore.set('FIXTURE|new',{id:'FIXTURE|new',actor:'FIXTURE',name:'new.xlsx',hash:'fixture',bytes:new Uint8Array([1,2,3]).buffer});
+ originalStore.set('OTHER|private',{id:'OTHER|private',actor:'OTHER',name:'other.xlsx',hash:'fixture',bytes:new Uint8Array([4]).buffer});
+ const newOriginal=setup({local:l,idb:progressIDB(progressStore,false,originalStore),lookup:true,lookupPendingType:'leave'});await newOriginal.window.Port79AllBackup.start();
+ a.deepEqual(newOriginal.requests.filter(r=>r.action==='historyBackupMonth').map(x=>x.type),['yardFile','leave']);a.equal(newOriginal.requests.find(r=>r.type==='yardFile').original.name,'new.xlsx');a(originalStore.get('FIXTURE|new').receipt);a(!originalStore.get('OTHER|private').receipt);
+ console.log('PASS changed-yard resume preserves other request IDs, waits for old running version, appends newly imported files, and resumes Excel');
  const navCode=homepage.slice(homepage.indexOf('function p79NavigateWhileBackingUp('),homepage.indexOf('function launchSystem('));
  let navClick,opened=0,stopped=false;
  const loc={href:'https://fixture.invalid/',origin:'https://fixture.invalid',pathname:'/',search:''};
