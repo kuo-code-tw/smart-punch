@@ -579,7 +579,11 @@ function setHomeOvertimeReportCount(state,data){
   error:['讀取失敗','統計待更新，查看清單 ›'],
   denied:['無申報權限','查看清單 ›']
  };
- const values=state==='ready'?[data.eligibleCount+' 筆','可申報，查看清單 ›']:labels[state]||labels.unverified;
+ const previous=Number.isSafeInteger(data?.previousCount)&&data.previousCount>=0;
+ const values=state==='ready'?[data.eligibleCount+' 筆','可申報，查看清單 ›']:state!=='denied'&&previous
+  ?[data.previousCount+' 筆（待更新）',(data?.reason||'上次核對筆數，非最新統計')+'，查看清單 ›']
+  :['error','updating'].includes(state)&&data?.reason?[state==='error'?'讀取失敗':'更新中',data.reason+'，查看清單 ›']
+  :labels[state]||labels.unverified;
  statusText('p79HomeOvertimeReportCount',values[0]);
  statusText('p79HomeOvertimeReportHint',values[1]);
 }
@@ -1028,43 +1032,80 @@ function homeOvertimeToken(){return root.sessionStorage.getItem('port79_user_tok
 function homeOvertimeAllowed(){const s=session(),role=String(s?.adminRole||s?.role||'').toLowerCase();return !!s&&!s.punchOnly&&$('systems')?.classList.contains('show')&&(role==='superadmin'||role==='admin'&&['view','manage'].includes(s.systemPermissions?.workhours)&&s.finePermissions?.workhours?.['overtime.view']!==false)}
 function homeOvertimeFrame(){return $('p79HomeOvertimeListFrame')}
 let homeCountFrame=null,homeCountKey='',homeCountTimer=0,homeCountStartTimer=0;
+let homeCountRetryTimer=0,homeCountAttempt=0,homeCountCycleKey='',homeCountBackoffUntil=0,homeCountLast=null;
+const HOME_COUNT_MAX_ATTEMPTS=3,HOME_COUNT_TIMEOUT=180000;
 function homeCountIdentity(){
  const s=session();
- return [String(s?.empId||''),homeOvertimeToken(),month(),JSON.stringify(s?.dataScope||{}),JSON.stringify(s?.dataScopeJobs||{}),JSON.stringify(s?.finePermissions?.workhours||{})].join('|');
+ return JSON.stringify([String(s?.empId||''),homeOvertimeToken(),month(),s?.adminRole||s?.role||'',s?.systemPermissions||{},s?.finePermissions?.workhours||{},s?.dataScope||{},s?.dataScopeJobs||{},root.sessionStorage?.getItem('port79_gas_url')||'']);
 }
 function stopHomeOvertimeCount(clearKey=false){
  if(homeCountStartTimer)root.clearTimeout(homeCountStartTimer);homeCountStartTimer=0;
  if(homeCountTimer)root.clearTimeout(homeCountTimer);homeCountTimer=0;
+ if(homeCountRetryTimer)root.clearTimeout(homeCountRetryTimer);homeCountRetryTimer=0;
  if(homeCountFrame){homeCountFrame.remove();homeCountFrame=null;}
- if(clearKey)homeCountKey='';
+ if(clearKey){homeCountKey='';homeCountCycleKey='';homeCountAttempt=0;homeCountBackoffUntil=0;}
+}
+function displayHomeCount(state,data={}){
+ const key=homeCountIdentity();
+ if(homeCountLast?.key!==key)homeCountLast=null;
+ if(state==='denied'||data.permissionFailure===true)homeCountLast=null;
+ if(state==='ready'&&!data.sourceWarning&&Number.isSafeInteger(data.eligibleCount)&&data.eligibleCount>=0)
+  homeCountLast={key,count:data.eligibleCount};
+ setHomeOvertimeReportCount(state,{...data,previousCount:homeCountLast?.count});
+}
+function homeCountReason(stage){
+ return ({timeout:'雲端核對逾時',attendance:'考勤來源尚未核對',roster:'正式班表尚未核對',quota:'整月假別額度尚未核對',config:'加班規則尚未核對',revision:'資料版本尚未核對',auth:'登入或權限待核對',format:'雲端資料格式待核對',network:'雲端暫時無法連線'})[stage]||'正式資料尚未核對';
+}
+function failHomeOvertimeCount(key,data={}){
+ if(homeCountIdentity()!==key||!homeOvertimeAllowed())return;
+ stopHomeOvertimeCount();
+ const permissionFailure=data.stage==='auth';
+ const reason=homeCountReason(data.stage);
+ displayHomeCount('error',{reason,permissionFailure});
+ if(data.retryable===false||permissionFailure){homeCountBackoffUntil=Infinity;return;}
+ homeCountKey=''; // terminal failure must not poison the same month/key
+ if(homeCountAttempt<HOME_COUNT_MAX_ATTEMPTS){
+  const delay=homeCountAttempt===1?5000:15000;
+  homeCountRetryTimer=root.setTimeout(()=>{
+   homeCountRetryTimer=0;
+   if(homeCountIdentity()===key&&homeOvertimeAllowed()&&root.document.visibilityState!=='hidden'&&!$('p79HomeOvertimeListDialog')?.open)startHomeOvertimeCount(false,true);
+  },delay);
+  displayHomeCount('updating',{reason:reason+'，將自動重試 '+(homeCountAttempt+1)+'/'+HOME_COUNT_MAX_ATTEMPTS});
+ }else homeCountBackoffUntil=Date.now()+60000;
 }
 function homeOvertimeListUrl(countOnly){
- const url='./work-hours/?p79HomeOvertimeList=1&p79HomeOvertimeMonth='+encodeURIComponent(month())+'&homeCount=20261210-v2&deviceIsolation=20261210-v1'+(countOnly?'&p79HomeOvertimeCountOnly=1':'');
+ const url='./work-hours/?p79HomeOvertimeList=1&p79HomeOvertimeMonth='+encodeURIComponent(month())+'&homeCount=20261210-v2&deviceIsolation=20261210-v1&countRecovery=20261227-v1'+(countOnly?'&p79HomeOvertimeCountOnly=1':'');
  return typeof root.buildSsoHref==='function'?root.buildSsoHref(url):url;
 }
-function startHomeOvertimeCount(force=false){
+function startHomeOvertimeCount(force=false,retry=false){
  if(!homeOvertimeAllowed()||!homeOvertimeToken()){
-  stopHomeOvertimeCount(true);setHomeOvertimeReportCount('denied');return;
+  stopHomeOvertimeCount(true);homeCountLast=null;setHomeOvertimeReportCount('denied');return;
  }
  if(root.document.visibilityState==='hidden'||$('p79HomeOvertimeListDialog')?.open)return;
- const key=homeCountIdentity();if(!force&&homeCountKey===key)return;
- stopHomeOvertimeCount();homeCountKey=key;setHomeOvertimeReportCount(force?'updating':'loading');
- // Delay the full read-only child app until foreground dashboard work has settled.
+ const key=homeCountIdentity();
+ if(homeCountCycleKey!==key){stopHomeOvertimeCount(true);homeCountCycleKey=key;if(homeCountLast?.key!==key)homeCountLast=null;}
+ // One reader per account/month. A manual refresh joins a running reader.
+ if(homeCountKey===key&&(homeCountFrame||homeCountStartTimer))return;
+ if(!force&&!retry&&(homeCountKey===key||homeCountRetryTimer||Date.now()<homeCountBackoffUntil))return;
+ stopHomeOvertimeCount();
+ if(!retry){homeCountAttempt=0;homeCountBackoffUntil=0;}
+ homeCountCycleKey=key;homeCountKey=key;displayHomeCount(force||retry?'updating':'loading');
  const launch=()=>{
- homeCountStartTimer=0;
- if(root.document.visibilityState==='hidden'||!homeOvertimeAllowed()||homeCountIdentity()!==key||$('p79HomeOvertimeListDialog')?.open){if(homeCountKey===key)homeCountKey='';return;}
- const frame=root.document.createElement('iframe');
- frame.hidden=true;frame.style.display='none';frame.setAttribute('aria-hidden','true');
- frame.setAttribute('sandbox','allow-same-origin allow-scripts');
- frame.referrerPolicy='same-origin';frame.title='唯讀核對可申報筆數';
- homeCountFrame=frame;frame.src=homeOvertimeListUrl(true);
- root.document.body.appendChild(frame);
- homeCountTimer=root.setTimeout(()=>{
-  if(homeCountFrame!==frame)return;
-  stopHomeOvertimeCount();if(homeCountIdentity()===key)setHomeOvertimeReportCount('error');
- },120000);
+  homeCountStartTimer=0;
+  if(root.document.visibilityState==='hidden'||!homeOvertimeAllowed()||homeCountIdentity()!==key||$('p79HomeOvertimeListDialog')?.open){if(homeCountKey===key)homeCountKey='';return;}
+  homeCountAttempt++;
+  const frame=root.document.createElement('iframe');
+  frame.hidden=true;frame.style.display='none';frame.setAttribute('aria-hidden','true');
+  frame.setAttribute('sandbox','allow-same-origin allow-scripts');
+  frame.referrerPolicy='same-origin';frame.title='唯讀核對可申報筆數';
+  homeCountFrame=frame;frame.src=homeOvertimeListUrl(true);
+  root.document.body.appendChild(frame);
+  homeCountTimer=root.setTimeout(()=>{
+   if(homeCountFrame!==frame)return;
+   failHomeOvertimeCount(key,{stage:'timeout'});
+  },HOME_COUNT_TIMEOUT);
  };
- if(force)launch();else{
+ if(force||retry)launch();else{
   const deadline=Date.now()+15000;
   const waitForDashboard=()=>{if(loading&&Date.now()<deadline&&root.document.visibilityState!=='hidden'){homeCountStartTimer=root.setTimeout(waitForDashboard,1000);return;}launch();};
   homeCountStartTimer=root.setTimeout(waitForDashboard,2500);
@@ -1075,8 +1116,17 @@ function receiveHomeOvertimeCount(event,frame){
  if(data?.type!=='p79-home-overtime-count'||data.month!==month()||!homeOvertimeAllowed())return false;
  if(event.origin!==root.location.origin||event.source!==frame?.contentWindow)return false;
  if(!['ready','denied','error','loading'].includes(data.state))return false;
- setHomeOvertimeReportCount(data.state,data);
- return data.state!=='loading';
+ if(data.state==='ready'&&(data.sourceWarning||!Number.isSafeInteger(data.eligibleCount)||data.eligibleCount<0)){
+  if(frame===homeCountFrame)failHomeOvertimeCount(homeCountIdentity(),{stage:'format',retryable:false});
+  else displayHomeCount('unverified');
+  return true;
+ }
+ if(data.state==='error'){
+  if(frame===homeCountFrame)failHomeOvertimeCount(homeCountIdentity(),data);
+  else displayHomeCount('error',{reason:homeCountReason(data.stage),permissionFailure:data.stage==='auth'});
+  return true;
+ }
+ displayHomeCount(data.state,data);return data.state!=='loading';
 }
 function openHomeOvertime(){
  const dialog=$('p79HomeOvertimeListDialog'),frame=homeOvertimeFrame();
@@ -1119,7 +1169,7 @@ function bindHomeOvertimeList(){
  });
  root.addEventListener('message',event=>{
   if(homeCountFrame&&homeCountKey===homeCountIdentity()&&event.source===homeCountFrame.contentWindow){
-   if(receiveHomeOvertimeCount(event,homeCountFrame))stopHomeOvertimeCount();return;
+   const active=homeCountFrame;if(receiveHomeOvertimeCount(event,active)&&homeCountFrame===active)stopHomeOvertimeCount();return;
   }
   if(event.origin!==root.location.origin||event.source!==frame?.contentWindow||!dialog?.open||homeOvertimeIdentity!==String(session()?.empId||'')+'|'+homeOvertimeToken()||!homeOvertimeAllowed())return;
   if(event.data?.type==='p79-home-overtime-count'){receiveHomeOvertimeCount(event,frame);return;}
@@ -1132,7 +1182,7 @@ function bindHomeOvertimeList(){
    }catch(_){}
    return;
   }
-  if(event.data?.type==='p79-home-overtime-saved'){setHomeOvertimeReportCount('updating');void refreshHomeOvertimeAfterSave();}
+  if(event.data?.type==='p79-home-overtime-saved'){displayHomeCount('updating');void refreshHomeOvertimeAfterSave();}
  });
 }
 
@@ -1459,7 +1509,7 @@ function showWhenAdmin(){
  const reportButton=$('p79HomeOvertimeReport');if(reportButton){reportButton.disabled=!homeOvertimeAllowed()||homeOvertimeOpening;reportButton.title=homeOvertimeAllowed()?'在首頁開啟原工時加班申報清單':'需要工時加班查看權限';}
  const el=$('systems'),s=session(),role=String(s?.adminRole||s?.role||'').toLowerCase();
  const allow=el?.classList.contains('show')&&['admin','superadmin'].includes(role)&&!s?.punchOnly;
- if(!allow){stopHomeOvertimeCount(true);setHomeOvertimeReportCount('denied');if(sessionStamp||loadedKey){sessionStamp='';loadedKey='';reset();}return;}
+ if(!allow){stopHomeOvertimeCount(true);homeCountLast=null;setHomeOvertimeReportCount('denied');if(sessionStamp||loadedKey){sessionStamp='';loadedKey='';reset();}return;}
  if(root.document.visibilityState==='hidden')return;
  startHomeOvertimeCount();
  const can=permissions();
@@ -1507,11 +1557,12 @@ function init(){
   root.addEventListener?.('pagehide',event=>{if(!event.persisted)channel.close();});
  }}catch(_){}
  root.document.addEventListener('visibilitychange',()=>{
-  if(root.document.visibilityState==='hidden'){if(homeCountStartTimer)stopHomeOvertimeCount(true); // A read already in flight may finish once; no duplicate restart.
+  if(root.document.visibilityState==='hidden'){if(homeCountStartTimer||homeCountRetryTimer)stopHomeOvertimeCount(true); // A read already in flight may finish once; no duplicate restart.
   }
   else{showWhenAdmin();scheduleHomeOvertimeOrgRefresh();}
  });
- root.addEventListener?.('pagehide',()=>{if(homeCountFrame||homeCountStartTimer)stopHomeOvertimeCount(true);});
+ root.addEventListener?.('pagehide',()=>{if(homeCountFrame||homeCountStartTimer||homeCountRetryTimer)stopHomeOvertimeCount(true);});
+ root.addEventListener?.('online',()=>{if(homeCountBackoffUntil!==Infinity&&!homeCountFrame&&homeCountKey!==homeCountIdentity())startHomeOvertimeCount(true);});
  root.addEventListener?.('pageshow',event=>{if(event.persisted){startHomeOvertimeCount(true);void refreshImportedVessels();scheduleHomeOvertimeOrgRefresh();}});
  ensurePendingReview();
  statusText('p79DashMonthLabel',selectedMonthTitle());statusText('p79DashMonthLabel2',selectedMonthTitle());
