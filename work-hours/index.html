@@ -13606,7 +13606,7 @@ async function loadAttendanceCoreSyncData(showMessage = false) {
             });
         }
         function p79ReconcileOfficialReports(month,state){
-            if(!window.P79OtGroup||state.cachePreview||state.pending||!state.ready||p79PlannedBulkBusy)return;
+            if(window.P79HomeOvertimeCountOnly||!window.P79OtGroup||state.cachePreview||state.pending||!state.ready||p79PlannedBulkBusy)return;
             const url=getActiveGasUrl(),guard=()=>state.token===currentPort79SsoToken()&&url===getActiveGasUrl()&&p79CanReportOvertime()&&!p79PlannedBulkBusy&&state===p79WorkOvertimeMonths.get(month);
             if(!guard())return;
             window.P79OtGroup.reconcile(month,state.rows,url,guard).then(result=>{
@@ -13618,10 +13618,20 @@ async function loadAttendanceCoreSyncData(showMessage = false) {
             if(p79OvertimeWritePriority>0)return;
             const token=currentPort79SsoToken();if(!token)return;
             const monthFilter=document.getElementById('overtimeMonthFilter');
-            const selectedMonth=requestedMonth||(monthFilter?.dataset.p79MonthInitialized==='1'?monthFilter.value:new Intl.DateTimeFormat('sv-SE',{timeZone:'Asia/Taipei',year:'numeric',month:'2-digit'}).format(new Date()));
+            const countMonth=typeof window!=='undefined'&&window.P79HomeOvertimeCountOnly?new URLSearchParams(location.search).get('p79HomeOvertimeMonth'):'';
+            const selectedMonth=/^\d{4}-(0[1-9]|1[0-2])$/.test(countMonth||'')?countMonth:requestedMonth||(monthFilter?.dataset.p79MonthInitialized==='1'?monthFilter.value:new Intl.DateTimeFormat('sv-SE',{timeZone:'Asia/Taipei',year:'numeric',month:'2-digit'}).format(new Date()));
             const months=selectedMonth&&selectedMonth!=='ALL'?[selectedMonth]:[...new Set(sourceRecords.map(r=>normalizeScheduleDateKey(getAttendanceDateKey(r.timeStr)).slice(0,7)).filter(m=>/^\d{4}-\d{2}$/.test(m)))].sort().reverse();
             const accountingMonths=[...months];
-            for(const m of accountingMonths){const next=new Date(Date.UTC(Number(m.slice(0,4)),Number(m.slice(5,7)),1)).toISOString().slice(0,7);if(!months.includes(next))months.push(next);}
+            for(const m of accountingMonths){const next=new Date(Date.UTC(Number(m.slice(0,4)),Number(m.slice(5,7)),1)).toISOString().slice(0,7);
+                // A current-month count before month-end cannot file any future
+                // next-month punch. Keep ALL/historical and month-end evidence.
+                if(typeof window!=='undefined'&&window.P79HomeOvertimeCountOnly){
+                    const today=new Intl.DateTimeFormat('sv-SE',{timeZone:'Asia/Taipei'}).format(new Date());
+                    const last=m+'-'+String(new Date(Number(m.slice(0,4)),Number(m.slice(5)),0).getDate()).padStart(2,'0');
+                    if(m===today.slice(0,7)&&today<last)continue;
+                }
+                if(!months.includes(next))months.push(next);
+            }
             // Retain the selected and following month (cross-midnight), plus two
             // recently used snapshots. An explicit ALL query still needs every month.
             if(selectedMonth!=='ALL'&&monthFilter?.value===selectedMonth){
@@ -13642,7 +13652,7 @@ async function loadAttendanceCoreSyncData(showMessage = false) {
                     if(!force&&previous.ready&&!previous.error&&!previous.cachePreview&&previous.at>0&&(!lastAttendanceCloudRevision||previous.loadedCloudRevision===lastAttendanceCloudRevision))return;
                     if(!force&&(!previous.ready||previous.error||previous.cachePreview)&&Date.now()-previous.at<10000)return;
                 }
-                const state={...(previous?.token===token&&previous.ready?previous:{}),token,at:Date.now(),pending:true,ready:previous?.token===token&&previous.ready===true,revision:previous?.revision||null,rows:previous?.token===token?previous.rows||[]:[],covers:previous?.token===token?previous.covers||[]:[],leaveRecords:previous?.token===token?previous.leaveRecords||[]:[],attendanceEvidence:previous?.token===token?previous.attendanceEvidence:null,error:'',restEvidenceError:'',officialPayload:null,coverHintRosterReady:false,cacheMutationStamp:typeof sessionStorage==='undefined'?'':String(sessionStorage.getItem('port79_cache_mutated_at')||'')};p79WorkOvertimeMonths.set(month,state);
+                const state={...(previous?.token===token&&previous.ready?previous:{}),token,at:Date.now(),pending:true,ready:previous?.token===token&&previous.ready===true,revision:previous?.revision||null,rows:previous?.token===token?previous.rows||[]:[],covers:previous?.token===token?previous.covers||[]:[],leaveRecords:previous?.token===token?previous.leaveRecords||[]:[],attendanceEvidence:previous?.token===token?previous.attendanceEvidence:null,error:'',errorCode:'',errorRetryable:undefined,restEvidenceError:'',officialPayload:null,coverHintRosterReady:false,cacheMutationStamp:typeof sessionStorage==='undefined'?'':String(sessionStorage.getItem('port79_cache_mutated_at')||'')};p79WorkOvertimeMonths.set(month,state);
                 const load=async()=>{
                     if(p79OvertimeWritePriority>0){state.pending=false;state.at=0;return;}
                     if(currentPort79SsoToken()!==token){state.pending=false;return;}
@@ -14570,16 +14580,35 @@ async function p79ExportOvertimeComparison(printMode){
             if(month!==requested||!/^\d{4}-(0[1-9]|1[0-2])$/.test(month))return;
             if(!hasValidHomepageAdminSession())return;
             const state=p79WorkOvertimeMonths.get(month),token=currentPort79SsoToken();
-            let status='loading',eligibleCount;
+            let status='loading',eligibleCount,stage,retryable;
+            // Only fixed diagnostic categories cross the iframe boundary; never
+            // expose raw response URLs, tokens or employee information.
+            const classify=(error,fallback)=>{
+                const text=String(error||'');
+                if(/登入|無權|未授權|沒有.*權限|permission denied|HTTP (401|403)/i.test(text))return ['auth',false];
+                if(/格式|月份不符|帳號尚未核對|範圍不符/i.test(text))return ['format',false];
+                if(/getAttendance|historyGetMonthData|考勤|無卡/i.test(text))return ['attendance',true];
+                if(/getScheduleDataSecure|班表/i.test(text))return ['roster',true];
+                if(/getOvertimeConfig|加班規則/i.test(text))return ['config',true];
+                if(/getOvertimeReportCacheMeta|版本|revision/i.test(text))return ['revision',true];
+                return [fallback,true];
+            };
             if(!p79CanReportOvertime())status='denied';
-            else if(state?.token===token&&(state.error||state.restEvidenceError))status='error';
-            else if(state?.token===token&&state.ready&&!state.pending&&!state.cachePreview&&state.restEvidenceLoaded===true&&state.attendanceEvidence?.complete===true){
+            else if(state?.token===token&&(state.error||state.restEvidenceError)){
+                status='error';[stage,retryable]=classify(state.error||state.restEvidenceError,state.restEvidenceError?'attendance':'network');
+                if(['P79_AUTH','P79_PERMISSION','P79_SCOPE'].includes(state.errorCode)){stage='auth';retryable=false;}
+                else if(state.errorCode==='P79_FORMAT'){stage='format';retryable=false;}
+                else if(state.errorRetryable===false)retryable=false;
+            }else if(state?.token===token&&state.ready&&!state.pending&&!state.cachePreview&&state.restEvidenceLoaded===true&&state.attendanceEvidence?.complete===true){
                 const today=new Intl.DateTimeFormat('sv-SE',{timeZone:'Asia/Taipei'}).format(new Date());
                 const selection=p79MainBulkReportSelection(rows,today);
-                if([...selection.reasons.values()].includes('正在核對整月例／休／國額度'))status='loading';
-                else{eligibleCount=selection.items.length;status='ready';}
+                const reasons=[...selection.reasons.values()];
+                if(reasons.includes('正在核對整月例／休／國額度'))status='loading';
+                else if(reasons.some(reason=>/整月假別額度核對未完成|整月假別額度尚未核對|最新正式班表或整月考勤額度尚未核對/.test(reason))){
+                    status='error';stage='quota';retryable=true;
+                }else{eligibleCount=selection.items.length;status='ready';}
             }
-            window.parent.postMessage({type:'p79-home-overtime-count',month,state:status,eligibleCount},location.origin);
+            window.parent.postMessage({type:'p79-home-overtime-count',month,state:status,eligibleCount,stage,retryable},location.origin);
         }
         function p79MainBulkReviewRows(rows,statuses,scope=rows){
             const keyOf=row=>String(row?.empId||'').trim().toUpperCase()+'|'+normalizeScheduleDateKey(row?.rosterDate||row?.dateKey);
@@ -16995,6 +17024,11 @@ function p79OvertimePeriodLabel(report){
             const formalRows=buildOvertimeStatisticsRows();
             const plannedRows=p79OvertimeCalculationCache?.plannedRows||[];
             const allOvertimeRows=p79OvertimeMainLedgerRows(formalRows,plannedRows);
+            if(window.P79HomeOvertimeCountOnly){
+                const requested=new URLSearchParams(location.search).get('p79HomeOvertimeMonth');
+                p79PublishHomeEligibleCount(requested,p79OvertimeVisibleMainRows(allOvertimeRows).filter(row=>p79WorkOvertimeLedgerMonth(row)===requested));
+                return;
+            }
             if(!window.P79HomeOvertimeCountOnly)p79WorkNoPunchAutoCancel?.offer(allOvertimeRows);
             initOvertimeFilters(allOvertimeRows);
             p79UpdateOvertimeChangeAlert();
@@ -20078,7 +20112,7 @@ document.addEventListener('DOMContentLoaded',()=>{
 <script src="../assets/port79-schedule-punch-restore.js?v=20261129-shared-rest-audit"></script>
 <script src="../assets/port79-schedule-rest-evidence.js?v=20261129-shared-rest-audit&inferredRest=20261227-v1"></script>
 
-<script src="../assets/port79-workhours-cache.js?v=20261116-attendance-preview-v1&reuse=20261117-local-first-v2&prewarm=20261125-v1&componentSync=20261127-v1&rowDelta=20261127-v1&attendanceUnified=20261201-v3&fullMonthEvidence=20261215-v4"></script>
+<script src="../assets/port79-workhours-cache.js?v=20261116-attendance-preview-v1&reuse=20261117-local-first-v2&prewarm=20261125-v1&componentSync=20261127-v1&rowDelta=20261127-v1&attendanceUnified=20261201-v3&fullMonthEvidence=20261215-v4&countRecovery=20261227-v1"></script>
 <script>
 // One read service for main table, monthly report and amendment/accounting views.
 window.P79WorkhoursCacheContext={
@@ -20096,7 +20130,7 @@ window.P79WorkhoursCacheContext={
   const payload=state.officialPayload;
   return payload?.ok===true&&payload.month===month&&Array.isArray(payload.schedules)&&Array.isArray(payload.employees)?payload:null;
  },
- month:()=>{const m=document.getElementById('overtimeMonthFilter')?.value;return /^\d{4}-\d{2}$/.test(m)?m:new Intl.DateTimeFormat('sv-SE',{timeZone:'Asia/Taipei',year:'numeric',month:'2-digit'}).format(new Date());},
+ month:()=>{const embedded=window.P79HomeOvertimeCountOnly?new URLSearchParams(location.search).get('p79HomeOvertimeMonth'):'';const m=/^\d{4}-(0[1-9]|1[0-2])$/.test(embedded||'')?embedded:document.getElementById('overtimeMonthFilter')?.value;return /^\d{4}-\d{2}$/.test(m)?m:new Intl.DateTimeFormat('sv-SE',{timeZone:'Asia/Taipei',year:'numeric',month:'2-digit'}).format(new Date());},
  applyFull:snapshot=>{
   if(!hasValidHomepageAdminSession()||!currentPort79SsoToken()||p79WorkhoursIsEditing()||Number(lastCloudLoadSuccessAt||0)>0||!Array.isArray(snapshot?.records))return {ok:false,skipped:true};
   // Preserve current scope and all pending local edits; never update currentEmp's
@@ -20185,7 +20219,7 @@ window.P79WorkhoursCacheContext={
  },
  invalidatePreview:month=>{const state=p79WorkOvertimeMonths.get(month);if(state){state.ready=false;state.rows=[];state.covers=[];state.leaveRecords=[];state.cachePreview=false;state.previewInvalidated=true;state.coverHintRosterReady=false;state.canDelete=false;state.appliedCacheBundle=null;}p79OvertimeCalculationCache=null;
  try{window.dispatchEvent(new CustomEvent('p79-workhours-data-changed',{detail:{month,invalidated:true}}));}catch(_){}},
- failed:(month,error)=>{const state=p79WorkOvertimeMonths.get(month)||{token:currentPort79SsoToken(),rows:[]};state.at=Date.now();state.pending=false;state.error=String(error?.message||error);state.canDelete=false;p79WorkOvertimeMonths.set(month,state);renderOvertimeStats();
+ failed:(month,error)=>{const state=p79WorkOvertimeMonths.get(month)||{token:currentPort79SsoToken(),rows:[]};state.at=Date.now();state.pending=false;state.error=String(error?.message||error);state.errorCode=String(error?.code||'');state.errorRetryable=error?.retryable;state.canDelete=false;p79WorkOvertimeMonths.set(month,state);renderOvertimeStats();
  try{window.dispatchEvent(new CustomEvent('p79-workhours-data-changed',{detail:{month,preview:true,error:true}}));}catch(_){} }
 };
 window.p79ApplyAttendanceFullCache=async function(snapshot,options={}){
