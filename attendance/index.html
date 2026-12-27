@@ -3,7 +3,14 @@
 <!-- PORT79 2026.12.01 CROSS-MONTH-BOUNDARY: explicit center, two-day boundary, fallback sources, bounded automatic retries. -->
 <html data-p79-design="vessel" lang="zh-TW" class="light">
 <head>
-<script src="../assets/port79-attendance-review-navigation.js?v=20261030-v5"></script><script src="../assets/port79-rest-attendance.js?v=20261021-no-punch-roster&rev=20261022-workflow"></script><script src="../assets/port79-normal-shift-audit.js?v=20261227-1"></script><script src="../assets/port79-overtime-report.js?v=20261109-confirmed-auto-close-v1&electionPunch=20261129-v142&ruleAudit=v164&mixedDisplay=v172&manualDateRange=20261130-v2&manualPreplanShift=20261130-v1&manualFormalDate=20261130-v1&sharedSpecialState=20261130-v2&roundedCoverage=20261207-v1&shortExtension=20261214-v1&coverOverride=20261214-v1&coverWorkDate=20261214-v1&coverCredit=20261214-v1&crossDateReceipt=20261214-v1&legacyReceipt=20261214-v2&manualSelection=20261214-v1&manualRelation=20261214-v2&coverIntegrity=20261215-v1&plainMessages=20261215-v1&dialogFont=20261215-v1&specialRuleIsolation=20261226-v2"></script>
+<script src="../assets/port79-attendance-review-navigation.js?v=20261030-v5"></script><script src="../assets/port79-rest-attendance.js?v=20261021-no-punch-roster&rev=20261022-workflow"></script><script src="../assets/port79-normal-shift-audit.js?v=20261227-1"></script><script src="../assets/port79-compact-audit-ui.js?v=20261227-1"></script><style id="p79-compact-audit-display-v1">
+/* Status markers must never participate in table width or row height. */
+.p79-audit-marker{position:absolute!important;left:2px;bottom:1px;z-index:3;display:inline-block!important;max-width:calc(100% - 4px);height:11px;line-height:11px!important;font-size:9px!important;font-weight:800;white-space:nowrap!important;overflow:hidden;text-overflow:clip;cursor:help;margin:0!important;padding:0 1px!important;border-radius:2px;background:#fff;color:#92400e}
+.p79-audit-marker[data-tone="worked"]{color:#166534}
+.p79-audit-marker[data-tone="rest"]{color:#be123c}
+.p79-audit-marker:focus-visible,[data-p79-compact-tip]:focus-visible{outline:2px solid #2563eb;outline-offset:0}
+@media print{.p79-audit-marker,#p79CompactAuditTooltip{display:none!important}}
+</style><style id="p79-attendance-compact-audit-position">.p79-attendance-audit-status{position:relative!important}.p79-attendance-audit-status .p79-audit-marker{left:auto;right:4px;bottom:1px}</style><script src="../assets/port79-overtime-report.js?v=20261109-confirmed-auto-close-v1&electionPunch=20261129-v142&ruleAudit=v164&mixedDisplay=v172&manualDateRange=20261130-v2&manualPreplanShift=20261130-v1&manualFormalDate=20261130-v1&sharedSpecialState=20261130-v2&roundedCoverage=20261207-v1&shortExtension=20261214-v1&coverOverride=20261214-v1&coverWorkDate=20261214-v1&coverCredit=20261214-v1&crossDateReceipt=20261214-v1&legacyReceipt=20261214-v2&manualSelection=20261214-v1&manualRelation=20261214-v2&coverIntegrity=20261215-v1&plainMessages=20261215-v1&dialogFont=20261215-v1&specialRuleIsolation=20261226-v2"></script>
 <script src="../assets/port79-overtime-shift-match.js?v=20261027-attendance-report-display"></script>
 <script src="../assets/port79-attendance-overtime.js?v=20261127-active-reports-only&formalOnly=20261201-review-busy-retry&noteSync=20261209-v1&specialRuleIsolation=20261226-v2"></script><script src="../assets/port79-official-calendar.js?v=20261023-special-overtime"></script><script src="../assets/port79-special-overtime.js?v=20261023-date-editor&election=20261129-v140b&specialRuleIsolation=20261226-v2"></script><script>window.P79ManagementOptimizationMode=true;</script><script src="../assets/port79-attendance-edit-compare.js?v=20261021-shared-conflict"></script>
 <style id="p79-employee-management-chrome-guard">html:not(.p79-attendance-management-chrome) #p79SevenTop{display:none!important}</style>
@@ -17161,15 +17168,17 @@ async function p79TimingPrepare(shifts){const c=await p79LoadTimingConfig();if(!
                 ).trim();
                 const rosterRest=p79AttendanceOfficialRestCategory(row,displayEmp,overtimeView);
                 const normalShiftAudit=p79AttendanceNormalShiftAudit(row,displayEmp,overtimeView);
-                const normalShiftBadge=normalShiftAudit?`<span class="block text-[10px] font-bold text-indigo-700" title="${escapeHtml(normalShiftAudit.detail)}">${escapeHtml(normalShiftAudit.label)}</span>`:'';
+                const compactAudit=window.P79CompactAuditUI?.marker(normalShiftAudit);
+                const normalShiftBadge=compactAudit?`<span class="p79-audit-marker" data-tone="${compactAudit.tone}" data-p79-compact-tip tabindex="0" title="${escapeHtml(normalShiftAudit.detail)}" aria-label="${escapeHtml(normalShiftAudit.detail)}">${compactAudit.text}</span>`:'';
                 const rosterRestTitle=rosterRest.state==='ready'
-                    ? rosterRest.month+' 正式排班月統計；例／休／國＝已分配／剩餘，選＝選舉日事件；只供核對，不是加班申報或核准'
+                    ? rosterRest.month+' 正式排班月統計；例／休／國＝已分配／剩餘，選＝選舉日事件；只供核對，不是加班申報或核准'+
+                      ['例','休','國'].map(kind=>{const x=rosterRest.actualAudit?.[kind];return x?'\n'+kind+'：出勤 '+x.worked+' 日；無出勤已核 '+x.noWork+' 日；待核 '+x.pending+' 日':'';}).join('')+'\n未見資料不等於休息。'
                     : (rosterRest.detail||rosterRest.label);
                 const rosterRestHtml=rosterRest.state==='ready'
                     ? '<div data-p79-rest-month="'+escapeHtml(rosterRest.month)+'" class="inline-flex items-center justify-center gap-2 text-[11px] font-bold whitespace-nowrap">'+
                       ['例','休','國'].map((kind,i)=>'<span data-rest-category="'+kind+'" class="'+
                         ['text-rose-700','text-blue-700','text-emerald-700'][i]+'">'+kind+
-                        ' '+rosterRest.counts[kind][0]+'/'+rosterRest.counts[kind][1]+(rosterRest.actualAudit?.[kind]?'<span class="block font-normal text-[9px]" title="本表已讀取考勤；未見資料不等於休息">勤'+rosterRest.actualAudit[kind].worked+' 待'+rosterRest.actualAudit[kind].pending+'</span>':'')+'</span>').join('')+
+                        ' '+rosterRest.counts[kind][0]+'/'+rosterRest.counts[kind][1]+'</span>').join('')+
                       (rosterRest.typhoon?'<span data-rest-category="颱" class="text-cyan-700">颱 '+rosterRest.typhoon+'</span>':'')+
                       (rosterRest.election?'<span data-rest-category="選" class="text-indigo-700">選 '+rosterRest.election+'</span>':'')+
                       '</div>'
@@ -17247,8 +17256,8 @@ async function p79TimingPrepare(shifts){const c=await p79LoadTimingConfig();if(!
                         <td data-p79-attendance-hours data-p79-short-reported="${shortReportedAttendance ? '1' : '0'}" class="px-2 py-3 text-center font-semibold whitespace-nowrap ${shortReportedAttendance ? shortAttendanceClass : 'text-teal-700 dark:text-teal-300'}" ${shortReportedAttendance ? 'title="'+escapeHtml(shortAttendanceTitle)+'"' : ''}>${attendanceRowAttendanceText(row)}</td>
                         <td data-p79-overtime-hours data-p79-short-reported="${shortReportedAttendance ? '1' : '0'}" tabindex="0" onclick="this.focus()" title="${shortReportedAttendance ? escapeHtml(shortAttendanceTitle)+'；' : ''}滑鼠移入或點選顯示其他加班資訊" class="px-2 py-3 text-center font-black whitespace-nowrap ${shortReportedAttendance ? shortAttendanceClass : 'text-indigo-700 dark:text-indigo-300'}">${overtimeHoursHtml}</td>
                         <td class="px-2 py-3 text-center whitespace-nowrap">${overtimeSubmissionState === 'none' ? `<button type="button" onclick="p79OpenAdminAttendanceOvertime(${rowIndex})" ${canReportThisRow ? '' : 'disabled'} class="inline-flex items-center justify-center rounded-lg border border-sky-300 bg-sky-50 px-2.5 py-1.5 text-xs font-bold text-sky-800 hover:bg-sky-100 hover:border-sky-500 disabled:opacity-50 disabled:cursor-not-allowed" title="${canReportThisRow ? '帶入員工與班次日期，開啟正式加班申報' : !p79CanReportOvertime() ? '目前帳號沒有申報加班權限' : !row.clockIn || !row.clockOut ? '尚未完成上下班打卡' : '無法核對員工或日期'}">＋ 申報加班</button>` : ''}</td>
-                        <td class="px-2 py-3 text-center whitespace-nowrap" ${nightWorkdayNote ? `title="${nightWorkdayTooltip}" aria-label="${nightWorkdayTooltip}"` : ''}>${nightWorkdayBadge}<span data-p79-effective-status>${statusBadge}</span>${normalShiftBadge}${crossMonthBadge}${extraChecks}</td>
-                        <td data-p79-schedule-rest class="px-2 py-3 text-center whitespace-nowrap min-w-[260px]" title="${escapeHtml(rosterRestTitle)}">${rosterRestHtml}</td>
+                        <td class="px-2 py-3 text-center whitespace-nowrap p79-attendance-audit-status" ${nightWorkdayNote ? `title="${nightWorkdayTooltip}" aria-label="${nightWorkdayTooltip}"` : ''}>${nightWorkdayBadge}<span data-p79-effective-status>${statusBadge}</span>${normalShiftBadge}${crossMonthBadge}${extraChecks}</td>
+                        <td data-p79-schedule-rest data-p79-compact-tip tabindex="0" class="px-2 py-3 text-center whitespace-nowrap min-w-[260px]" title="${escapeHtml(rosterRestTitle)}">${rosterRestHtml}</td>
                         <td class="px-2 py-3 text-center">
                             <div class="flex justify-center min-w-[42px]">
                             ${allowAttendanceDelete ? `<button onclick='deleteDailyAttendance(${JSON.stringify(recordIds)})' class="inline-flex w-7 h-7 items-center justify-center rounded-full bg-rose-50 dark:bg-rose-950/50 text-rose-600 dark:text-rose-400 hover:ring-2 hover:ring-rose-300" title="刪除整筆考勤" aria-label="刪除整筆考勤">🗑</button>` : '<span class="text-[10px] text-slate-400">—</span>'}

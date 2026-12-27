@@ -1,0 +1,31 @@
+'use strict';
+const assert=require('node:assert/strict'),fs=require('node:fs'),path=require('node:path');
+const read=p=>fs.readFileSync(path.join(__dirname,'..',p),'utf8');
+const w={};Function('window',read('assets/port79-compact-audit-ui.js'))(w);
+const mark=w.P79CompactAuditUI.marker;
+assert.equal(mark({state:'worked'}).text,'勤');
+assert.equal(mark({state:'exempt',restKind:'例'}).text,'例');
+assert.equal(mark({state:'exempt',restKind:'休'}).text,'休');
+assert.equal(mark({state:'exempt',restKind:'國'}).text,'國');
+assert.equal(mark({state:'scheduledExempt'}).text,'休待');
+assert.equal(mark({state:'unverified'}).text,'待');
+assert.equal(mark({state:'open'}).text,'未');
+assert.equal(mark(null,true).text,'待');
+assert.equal(mark(null,false,true).text,'待');
+assert.equal(mark(null),null);
+const s=read('schedule/index.html'),a=read('attendance/index.html');
+for(const x of [s,a]){
+ assert.match(x,/port79-compact-audit-ui\.js/);
+ assert.match(x,/\.p79-audit-marker\{position:absolute!important/);
+ assert.match(x,/data-p79-compact-tip tabindex="0"/);
+ assert.doesNotMatch(x,/\$\{(?:selected\.)?normalShiftAudit\.label\}/);
+ assert.match(x,/P79NormalShiftAudit\?\.classify/);
+ assert.match(x,/P79NormalShiftAudit\?\.monthly/);
+}
+assert.match(s,/'"><span>'\+count\+'\/'\+rest\+'<\/span><\/td>'/);
+assert.match(s,/auditNotes\.push\('出勤 '\+actualAudit\.worked/);
+assert.match(a,/rosterRest\.counts\[kind\]\[0\]\+'\/'\+rosterRest\.counts\[kind\]\[1\]\+'<\/span>'/);
+assert.match(a,/無出勤已核 '\+x\.noWork/);
+assert.match(s,/p79-combined-dot no-print/);
+assert.match(s,/onchange="updateDailyShift/);
+console.log('PASS compact audit marker, numeric summary, existing red dot and editor, calculation calls retained');
