@@ -28,6 +28,15 @@ function assert(s){const n=identity();if(n.token!==s.token||n.viewer!==s.viewer|
 function key(s,month){return s.viewer+'|system|workhours|verified-v1|'+encodeURIComponent(s.url)+'|'+month;}
 function monthsFor(month){if(!/^\d{4}-(0[1-9]|1[0-2])$/.test(month))throw Error('月份格式不正確');const d=new Date(month+'-01T00:00:00Z'),current=new Intl.DateTimeFormat('sv-SE',{timeZone:'Asia/Taipei',year:'numeric',month:'2-digit'}).format(new Date()),offset=n=>new Date(Date.UTC(d.getUTCFullYear(),d.getUTCMonth()+n,1)).toISOString().slice(0,7);return [offset(-1),month,...(offset(1)<=current?[offset(1)]:[])];}
 async function request(s,action,month,prior,params={}){
+ // A hidden homepage reader must not restart every completed source on a
+ // transient failure. Retry just the failed authenticated GET once.
+ try{return await requestOnce(s,action,month,prior,params);}catch(error){
+  if(!g.P79HomeOvertimeCountOnly||error?.retryable!==true||['P79_AUTH','P79_PERMISSION','P79_SCOPE','P79_FORMAT'].includes(error.code))throw error;
+  assert(s);await new Promise(resolve=>setTimeout(resolve,2000));assert(s);
+  return requestOnce(s,action,month,prior,params);
+ }
+}
+async function requestOnce(s,action,month,prior,params={}){
  assert(s);
  if(prior&&g.Port79DataCache?.readMonthDelta){
   const delta=await g.Port79DataCache.readMonthDelta(action,month,prior,{url:s.url,credential:s.token});
@@ -221,7 +230,7 @@ function startup(){
   // The existing full download is a read-only preview, never a verified raw
   // month or a write source. The versioned bundle supplies authoritative data.
   let finished=false;
-  void Promise.resolve((g.Port79DataCache?.getDisplaySnapshot||g.Port79DataCache?.getSystemSnapshot)?.('workhours',{timeoutMs:10000})).then(row=>{assert(s);if(!finished&&row?.data?.fullDatabase)context().applyFull?.(row.data);}).catch(()=>{});
+  if(!g.P79HomeOvertimeCountOnly)void Promise.resolve((g.Port79DataCache?.getDisplaySnapshot||g.Port79DataCache?.getSystemSnapshot)?.('workhours',{timeoutMs:10000})).then(row=>{assert(s);if(!finished&&row?.data?.fullDatabase)context().applyFull?.(row.data);}).catch(()=>{});
   try{const b=await load(month,{onPreview:b=>context().applyBundle(b),onRoster:b=>context().applyRoster?.(b),onAttendance:b=>context().applyBundle(b),onInvalidate:()=>context().invalidatePreview?.(month)});assert(s);finished=true;context().applyBundle(b);return true;}catch(e){finished=true;context().failed?.(month,e);return false;}
  })().finally(()=>{if(startupFlight===flight)startupFlight=null;});return flight.promise;
 }
