@@ -120,6 +120,7 @@
 <!-- PORT79 2026-10-04 ATTENDANCE-DIRECT-SUPERADMIN：只有超級管理員直接進考勤後台；一般管理員維持打卡頁。 -->
 
 <script src="../assets/port79-punch-device-identity.js?v=20261210-binding-persist&legacyProof=20261210-v1"></script>
+<script src="../assets/port79-punch-phone-proof.js?v=20261227-exempt-proof-v3"></script>
 <script id="p79-v51029-cross-system-admin-entry">
 (function(){
 'use strict';
@@ -4876,6 +4877,7 @@ html.dark body[data-p79-system="attendance"] #adminRecordsTableBody tr td[data-p
         }
 
         function clearPersistentEmployeeSession() {
+            window.P79PunchPhoneProof?.clearMemory();
             try { localStorage.removeItem(PORT79_PERSISTENT_EMPLOYEE_SESSION_KEY); } catch (e) {}
             try {
                 sessionStorage.removeItem('port79_user_session');
@@ -10009,6 +10011,12 @@ async function loadAttendanceCoreSyncData(showMessage = false) {
             return `sp_first_punch_verified_v1_${empId}_${getDeviceId()}`;
         }
 
+        function p79ExemptPhoneProofProfile(emp) {
+            return {empId:String(emp?.empId||'').trim().toUpperCase(),
+                endpoint:getActiveGasUrl(),phone:normalizeVerificationPhone(emp?.phone||''),
+                deviceId:String(emp?.deviceId||'').trim(),exempt:emp?.allowPunchWithoutDeviceBinding===true};
+        }
+
         function isFirstPunchVerified(emp) {
             if (!emp) return false;
             if (normalizeAdminRole(emp.adminRole, emp) === 'superadmin') return true;
@@ -10016,6 +10024,7 @@ async function loadAttendanceCoreSyncData(showMessage = false) {
             // HR device exemption does not require a persistent device binding.
             // Keep the first phone check; clearing/changing the master phone invalidates this proof.
             if(emp.allowPunchWithoutDeviceBinding===true){
+                if(window.P79PunchPhoneProof?.has(p79ExemptPhoneProofProfile(emp)))return true;
                 try{
                     const key=getFirstPunchVerificationKey(emp),phone=normalizeVerificationPhone(emp.phone||'');
                     if(!phone)return false; // Cached absence is not authoritative revocation.
@@ -10146,7 +10155,7 @@ async function loadAttendanceCoreSyncData(showMessage = false) {
                 String(currentEmp?.empId || '').trim().toUpperCase() === empId &&
                 getDeviceId() === currentDeviceId && pendingFirstPunchStatus === statusText;
 
-            const finish = (master) => {
+            const finish = async (master) => {
                 if (!stillCurrent()) return;
                 currentEmp = normalizeEmployeeIdentifiers({...currentEmp, ...master,
                     sessionFallback:false, masterTemporarilyUnavailable:false});
@@ -10156,6 +10165,12 @@ async function loadAttendanceCoreSyncData(showMessage = false) {
                 if (localEmp) Object.assign(localEmp, currentEmp);
                 saveEmployees();
                 markFirstPunchVerifiedLocally(currentEmp);
+                if(sysConfig.gasUrl&&currentEmp.allowPunchWithoutDeviceBinding===true&&window.P79PunchPhoneProof){
+                    const proofProfile=p79ExemptPhoneProofProfile(currentEmp);
+                    const retained=await window.P79PunchPhoneProof.remember(proofProfile);
+                    if(!stillCurrent())return;
+                    if(!retained)showToast('本次電話已驗證，但此瀏覽器無法持久保存，關閉後可能需要重新驗證。','warning');
+                }
                 savePersistentEmployeeSession(currentEmp);
                 closeFirstPunchVerifyModal();
                 loginEmployee();
@@ -10164,7 +10179,7 @@ async function loadAttendanceCoreSyncData(showMessage = false) {
 
             try {
                 if (!sysConfig.gasUrl) {
-                    finish({phone,deviceId:currentDeviceId});
+                    await finish({phone,deviceId:currentDeviceId});
                     return;
                 }
                 // HR-exempt employees with an existing phone need identity confirmation,
@@ -10183,7 +10198,7 @@ async function loadAttendanceCoreSyncData(showMessage = false) {
                     if(!normalizeVerificationPhone(confirmed.phone)||
                         normalizeVerificationPhone(confirmed.phone)!==phone)
                         throw Error('電話號碼與最新人資主檔不符，請重新核對');
-                    finish(confirmed);
+                    await finish(confirmed);
                     return;
                 }
                 const ack = pendingFirstPunchBindingAck;
@@ -10225,7 +10240,7 @@ async function loadAttendanceCoreSyncData(showMessage = false) {
                     const retained=await window.P79PunchDeviceIdentity.confirm(confirmed.deviceId);
                     if(!retained)throw Error('雲端已完成綁定，但目前瀏覽器無法保存裝置資料；請允許網站資料儲存後直接按確認重試');
                 }
-                if(stillCurrent())finish(confirmed);
+                if(stillCurrent())await finish(confirmed);
             } catch (error) {
                 if (!stillCurrent()) return;
                 errorBox.textContent = pendingFirstPunchBindingAck
@@ -10942,6 +10957,10 @@ async function loadAttendanceCoreSyncData(showMessage = false) {
             if(result?.error && !tokenChanged)throw result.error;
             const master=(!tokenChanged && result?.master) || await window.P79PunchDeviceState.read(employee);
             if(String(currentEmp?.empId||'').trim().toUpperCase()!==empId)throw Error('登入身分已變更，請重試');
+            const exemptValue=String(master?.allowPunchWithoutDeviceBinding??'').toLowerCase();
+            if((employee?.allowPunchWithoutDeviceBinding===true||exemptValue==='true'||exemptValue==='1')&&
+                (!Object.prototype.hasOwnProperty.call(master,'allowPunchWithoutDeviceBinding')||
+                 !Object.prototype.hasOwnProperty.call(master,'phone')))throw Error('雲端未回傳完整電話與免綁設定，請重新核對');
             currentEmp=normalizeEmployeeIdentifiers({...employee,...master,sessionFallback:false,masterTemporarilyUnavailable:false});
             // Match only a device ID already held in this browser. Never adopt the cloud ID itself.
             if(window.P79PunchDeviceIdentity && currentEmp.deviceId && currentEmp.allowPunchWithoutDeviceBinding!==true){
@@ -10977,6 +10996,37 @@ async function loadAttendanceCoreSyncData(showMessage = false) {
                     return false;
                 }
                 if(String(currentEmp?.empId||'').trim().toUpperCase()!==empId)return false;
+            }
+            if(sysConfig.gasUrl&&window.P79PunchPhoneProof){
+                try{
+                    const profile=p79ExemptPhoneProofProfile(currentEmp),key='sp_first_punch_exempt_v2_'+empId;
+                    let legacyInvalidated=false,legacyValid=false,legacyPresent=false;
+                    try{
+                        legacyPresent=localStorage.getItem(key)!==null;
+                        legacyInvalidated=localStorage.getItem(key)==='0';
+                        // Only the existing localStorage proof (not in-memory V3 proof)
+                        // may be migrated once. HR-invalidation markers take precedence.
+                        legacyValid=profile.exempt&&!legacyInvalidated&&
+                            localStorage.getItem(key)==='1'&&localStorage.getItem(key+'_phone')===profile.phone;
+                        if(profile.exempt&&!legacyValid&&!legacyInvalidated&&!window.P79PunchPhoneProof.has(profile)){
+                            legacyValid=isFirstPunchVerified(currentEmp);
+                        }
+                    }catch(e){}
+                    const legacyInvalidate=()=>{try{localStorage.setItem(key,'0');localStorage.removeItem(key+'_phone');}catch(e){}};
+                    const valid=await window.P79PunchPhoneProof.restore(profile,{legacyValid,legacyInvalidated,legacyPresent,legacyInvalidate});
+                    if(String(currentEmp?.empId||'').trim().toUpperCase()!==empId||
+                        JSON.stringify(p79ExemptPhoneProofProfile(currentEmp))!==JSON.stringify(profile))return false;
+                    if(profile.exempt){
+                        if(valid)return true;
+                        openFirstPunchVerifyModal(statusText,{deviceRebind:false});
+                        return false;
+                    }
+                }catch(error){
+                    if(currentEmp?.allowPunchWithoutDeviceBinding===true){
+                        showToast('手機電話驗證紀錄尚未核對完成：'+String(error?.message||error)+'。請保留此頁並重試打卡。','warning');
+                        return false;
+                    }
+                }
             }
             if(isFirstPunchVerified(currentEmp))return true;
             const rebind=currentEmp.allowPunchWithoutDeviceBinding!==true && !!currentEmp?.deviceId && !isSamePhysicalDeviceId(currentEmp.deviceId,getDeviceId());
