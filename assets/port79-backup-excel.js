@@ -110,12 +110,16 @@ async function localData(c){
  }}
  const keys={gc_groups_v1:'船舶組別',gc_assign_v1:'船舶人員分組',gc_records_v1:'船舶作業明細',gc_ship_masters_v1:'船舶主檔',gc_system_employees_v2:'船舶系統人員',gc_ship_manual_overrides_v3:'船舶手動設定',gc_monthly_manual_corrections_v1:'船舶月報修正',gc_queue_v1:'船舶待同步資料',sp_config_v5:'系統設定'};
  for(const [key,label] of Object.entries(keys)){const raw=g.localStorage.getItem(key);if(raw){try{out[label]=clean(JSON.parse(raw));}catch(_){throw Error(label+'無法解析，未標記電腦端完整備份');}}}
- const suffix=encodeURIComponent(String(c.actor).slice(0,120));for(const [prefix,label] of [['p79_yard_private_v1_','碼頭儲量'],['p79_yard_capacity_overrides_v1_','碼頭容量'],['p79_yard_allowed_container_counts_v1_','碼頭容許櫃量']]){
-  const raw=g.localStorage.getItem(prefix+suffix);if(raw){try{out[label]=clean(JSON.parse(raw));}catch(_){throw Error(label+'本機資料無法解析');}}
+ const suffix=encodeURIComponent(String(c.actor).slice(0,120));
+ if(g.Port79YardAccountSync?.read){const yard=await g.Port79YardAccountSync.read(suffix);if(yard)out.碼頭儲量=clean(yard);}
+ for(const [prefix,label] of [['p79_yard_private_v1_','碼頭儲量'],['p79_yard_capacity_overrides_v1_','碼頭容量'],['p79_yard_allowed_container_counts_v1_','碼頭容許櫃量']]){
+  const raw=g.localStorage.getItem(prefix+suffix);if(raw){try{const data=clean(JSON.parse(raw));if(label==='碼頭儲量'&&out[label]){if(JSON.stringify(out[label])!==JSON.stringify(data))out.碼頭儲量舊快取=data;}else out[label]=data;}catch(_){throw Error(label+'本機資料無法解析');}}
  }
  if(g.localStorage.getItem('gc_queue_storage_v2')==='indexeddb'&&!g.indexedDB?.databases)throw Error('此瀏覽器無法完整核對待同步資料，未標記電腦端完成');
  if(g.indexedDB?.databases){const dbs=await g.indexedDB.databases();if(dbs.some(x=>x.name==='port79_efficiency_durable_v1')){
-  out.船舶待同步資料=await new Promise((resolve,reject)=>{const r=g.indexedDB.open('port79_efficiency_durable_v1');r.onerror=()=>reject(r.error);r.onsuccess=()=>{const db=r.result;try{const tx=db.transaction('state','readonly'),q=tx.objectStore('state').get('pending-queue');q.onerror=()=>{db.close();reject(q.error);};q.onsuccess=()=>{db.close();resolve(clean(q.result||[]));};}catch(e){db.close();reject(e);}};});
+  const queue=await new Promise((resolve,reject)=>{const r=g.indexedDB.open('port79_efficiency_durable_v1');r.onerror=()=>reject(r.error);r.onsuccess=()=>{const db=r.result;try{const tx=db.transaction('state','readonly'),q=tx.objectStore('state').get('pending-queue');q.onerror=()=>{db.close();reject(q.error);};q.onsuccess=()=>{db.close();resolve(clean(q.result||[]));};}catch(e){db.close();reject(e);}};});
+  if(out.船舶待同步資料&&JSON.stringify(out.船舶待同步資料)!==JSON.stringify(queue))out.船舶待同步資料舊快取=out.船舶待同步資料;
+  out.船舶待同步資料=queue;
  }}
  if(!c.same())throw Error('登入已變更，未匯出本機資料');return out;
 }

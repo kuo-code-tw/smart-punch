@@ -1,10 +1,22 @@
 'use strict';
 const fs=require('fs'),vm=require('vm'),a=require('assert/strict'),crypto=require('crypto');
 const code=fs.readFileSync('assets/port79-all-backup.js','utf8');
+function progressIDB(saved,failWrites=false){
+ const later=fn=>queueMicrotask(fn);
+ return {open(name){const req={};later(()=>{
+  req.result={objectStoreNames:{contains:()=>true},close(){},transaction(store){
+   const tx={abort(){tx.onabort?.();},objectStore(){return {
+    get(key){const r={};later(()=>{r.result=saved.get(key);r.onsuccess?.();tx.oncomplete?.();});return r;},
+    getAll(){const r={};later(()=>{r.result=[];r.onsuccess?.();tx.oncomplete?.();});return r;},
+    put(value,key){const r={};later(()=>{if(failWrites){tx.error=Error('QuotaExceededError');tx.onerror?.();return;}saved.set(key,structuredClone(value));r.onsuccess?.();tx.oncomplete?.();});return r;}
+   };}};return tx;
+  }};req.onsuccess?.();
+ });return req;}};
+}
 function setup(options={}){
- const store=new Map([['port79_user_session',JSON.stringify({empId:'FIXTURE',adminRole:'superadmin',systemPermissions:{history:'manage'}})],['port79_user_token','fixture-token'],['port79_gas_url','https://script.google.com/macros/s/fixture/exec']]);const local=options.local||new Map(),nodes=new Map(),requests=[];let fail=options.fail,hold=null,excelRuns=0,serverErrorType=options.serverErrorType||'',receiptState=options.receiptState||'complete';const attempts=new Map();
+ const store=options.session||new Map([['port79_user_session',JSON.stringify({empId:'FIXTURE',adminRole:'superadmin',systemPermissions:{history:'manage'}})],['port79_user_token','fixture-token'],['port79_gas_url','https://script.google.com/macros/s/fixture/exec']]);const local=options.local||new Map(),nodes=new Map(),requests=[];let fail=options.fail,hold=null,excelRuns=0,serverErrorType=options.serverErrorType||'',receiptState=options.receiptState||'complete';const attempts=new Map();
  const node=(tag='')=>({tag,setAttribute(){},querySelector(t){let found=this.children.find(x=>x.tag===t);if(!found){found=node(t);this.children.push(found);}return found;},hidden:false,disabled:false,textContent:'',children:[],append(...v){this.children.push(...v.flatMap(x=>x.tag==='fragment'?x.children:[x]));},appendChild(v){this.children.push(v);},replaceChildren(...v){this.children=[];this.append(...v);},addEventListener(){}});
- const window={document:{readyState:'loading',addEventListener(){},getElementById(id){if(!nodes.has(id))nodes.set(id,node());return nodes.get(id);},createElement:node,createDocumentFragment:()=>node('fragment')},sessionStorage:{getItem:k=>store.get(k)||null,setItem:(k,v)=>store.set(k,v)},localStorage:{getItem:k=>local.get(k)||null,setItem:(k,v)=>local.set(k,v)},crypto:{subtle:crypto.webcrypto.subtle,randomUUID:crypto.randomUUID},setTimeout:(fn,ms)=>options.busy&&ms<=15000?(Promise.resolve().then(()=>{if(options.changeDuringWait)store.set('port79_user_token','changed-during-wait');fn();}),0):setTimeout(fn,ms),clearTimeout,btoa:s=>Buffer.from(s,'binary').toString('base64'),fetch:async(url,init)=>{
+ const window={document:{readyState:'loading',addEventListener(){},getElementById(id){if(!nodes.has(id))nodes.set(id,node());return nodes.get(id);},createElement:node,createDocumentFragment:()=>node('fragment')},sessionStorage:{getItem:k=>store.get(k)||null,setItem:(k,v)=>{if(options.sessionQuota&&k.startsWith('p79_backup_progress'))throw Error('QuotaExceededError');store.set(k,v);},removeItem:k=>store.delete(k)},localStorage:{getItem:k=>local.get(k)||null,setItem:(k,v)=>{if(options.quota)throw Error('QuotaExceededError');local.set(k,v);},removeItem:k=>local.delete(k)},indexedDB:options.idb,crypto:{subtle:crypto.webcrypto.subtle,randomUUID:crypto.randomUUID},setTimeout:(fn,ms)=>options.busy&&ms<=15000?(Promise.resolve().then(()=>{if(options.changeDuringWait)store.set('port79_user_token','changed-during-wait');fn();}),0):setTimeout(fn,ms),clearTimeout,btoa:s=>Buffer.from(s,'binary').toString('base64'),fetch:async(url,init)=>{
   const u=new URL(url);const payload=init.body?JSON.parse(init.body):{action:u.searchParams.get('action'),type:u.searchParams.get('type'),requestId:u.searchParams.get('requestId')};requests.push(payload);if(hold)await hold;
   if(payload.action==='historyBackupReceipt'&&options.serverErrorType===payload.type&&receiptState!=='complete')return {ok:true,json:async()=>({ok:true,state:receiptState})};
   if(payload.action==='historyBackupReceipt'&&options.lookupPendingType===payload.type)return {ok:true,json:async()=>({ok:true,state:'pending'})};
@@ -89,7 +101,32 @@ function setup(options={}){
  a.equal(resumed.requests.filter(r=>r.action==='historyBackupMonth').length,1,'reload does not repeat twelve confirmed writes');
  a.equal(resumed.requests.find(r=>r.action==='historyBackupMonth').requestId,originalIds.get('leave'),'remaining category retains its original request ID');
  a.equal(resumed.requests.filter(r=>r.action==='historyBackupReceipt').length,13,'all saved categories are revalidated by the authenticated server');
- a([...savedProgress.values()].every(v=>v===''),'successful completed batch clears checkpoint');
+ a([...savedProgress.values()].every(v=>JSON.parse(v).complete===true),'successful completed batch records a completion tombstone');
+ const full=new Map([['gc_queue_v1','unsynced-fixture'],['unrelated_cache','keep-me']]),durable=new Map();
+ let q=setup({local:full,quota:true,idb:progressIDB(durable),fail:'leave'});
+ await q.window.Port79AllBackup.start();
+ a.equal(q.requests.filter(r=>r.action==='historyBackupMonth').length,13,'localStorage quota does not prevent cloud backups with IndexedDB');
+ a.equal(full.get('gc_queue_v1'),'unsynced-fixture');a.equal(full.get('unrelated_cache'),'keep-me');
+ const journal=[...durable.values()][0];a.equal(journal.items.length,13);a(!JSON.stringify(journal).includes('fixture-token'));
+ const leaveId=journal.items.find(i=>i.type==='leave').id;
+ q=setup({local:full,quota:true,idb:progressIDB(durable),lookup:true,lookupPendingType:'leave'});
+ await q.window.Port79AllBackup.start();
+ a.equal(q.requests.filter(r=>r.action==='historyBackupMonth').length,1);
+ a.equal(q.requests.find(r=>r.action==='historyBackupMonth').requestId,leaveId);
+ a.equal([...durable.values()][0].complete,true);
+ // Fallback survives reload in the same tab when both durable storage writes and Web Storage quota fail.
+ const broken=new Map();q=setup({local:full,quota:true,idb:progressIDB(broken,true),fail:'leave'});
+ await q.window.Port79AllBackup.start();a.equal(q.requests.filter(r=>r.action==='historyBackupMonth').length,13);
+ const session=q.store;
+ q=setup({session,local:full,quota:true,idb:progressIDB(broken,true),lookup:true,lookupPendingType:'leave'});
+ await q.window.Port79AllBackup.start();a.equal(q.requests.filter(r=>r.action==='historyBackupMonth').length,1);
+ q=setup({local:full,quota:true,sessionQuota:true,idb:progressIDB(new Map(),true)});
+ await q.window.Port79AllBackup.start();a.equal(q.requests.filter(r=>r.action==='historyBackupMonth').length,0,'no unjournaled server writes when storage is entirely unavailable');
+ a.match(q.nodes.get('p79BackupDialogStatus').textContent,/本機備份進度儲存空間不足/);
+ // Migrate a legacy journal, then resume without replaying confirmed POSTs.
+ const legacy=new Map();q=setup({local:legacy,fail:'leave'});await q.window.Port79AllBackup.start();
+ const migrated=new Map();q=setup({local:legacy,quota:true,idb:progressIDB(migrated),lookup:true,lookupPendingType:'leave'});
+ await q.window.Port79AllBackup.start();a.equal(q.requests.filter(r=>r.action==='historyBackupMonth').length,1);a.equal(legacy.size,0);a.equal([...migrated.values()][0].complete,true);
  const navCode=homepage.slice(homepage.indexOf('function p79NavigateWhileBackingUp('),homepage.indexOf('function launchSystem('));
  let navClick,opened=0,stopped=false;
  const loc={href:'https://fixture.invalid/',origin:'https://fixture.invalid',pathname:'/',search:''};
