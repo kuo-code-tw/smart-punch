@@ -28,8 +28,8 @@
 <!-- PORT79 2026-10-04 SCHEDULE-COLOR-RESTORE：恢復原班別顏色＋放大字體/格子＋交錯列辨識。 -->
 <!-- PORT79 2026-10-04 TOP-LAYOUT-FINAL：系統名左／七大置中／功能選單右／狀態列下方。 -->
 
-<script src="../assets/port79-rest-allocation.js?v=20261116-manual-example-v4&cycle=20261124-v21&reconcile=20261028-shared-v2&exempt=20261028-typhoon-v3&electionQuota=20261129-v141&approvedLeave=20261202-v1"></script>
-<script src="../assets/port79-rest-attendance.js?v=20261101-official-accounting-day-v1&noWork=20261106"></script><script src="../assets/port79-normal-shift-audit.js?v=20261227-1"></script><script src="../assets/port79-compact-audit-ui.js?v=20261227-1"></script><style id="p79-compact-audit-display-v1">
+<script src="../assets/port79-rest-allocation.js?v=20261116-manual-example-v4&cycle=20261124-v21&reconcile=20261028-shared-v2&exempt=20261028-typhoon-v3&electionQuota=20261129-v141&approvedLeave=20261202-v1&inferredRest=20261227-v1"></script>
+<script src="../assets/port79-rest-attendance.js?v=20261101-official-accounting-day-v1&noWork=20261106&inferredRest=20261227-v1"></script><script src="../assets/port79-normal-shift-audit.js?v=20261227-1"></script><script src="../assets/port79-compact-audit-ui.js?v=20261227-1"></script><style id="p79-compact-audit-display-v1">
 /* Status markers must never participate in table width or row height. */
 .p79-audit-marker{position:absolute!important;left:2px;bottom:1px;z-index:3;display:inline-block!important;max-width:calc(100% - 4px);height:11px;line-height:11px!important;font-size:9px!important;font-weight:800;white-space:nowrap!important;overflow:hidden;text-overflow:clip;cursor:help;margin:0!important;padding:0 1px!important;border-radius:2px;background:#fff;color:#92400e}
 .p79-audit-marker[data-tone="worked"]{color:#166534}
@@ -38,9 +38,9 @@
 @media print{.p79-audit-marker,#p79CompactAuditTooltip{display:none!important}}
 </style>
 <script src="../assets/port79-overtime-reason.js?v=20261030-readonly-audit-v4"></script>
-<script src="../assets/port79-monthly-rest-overtime.js?v=20261123-true-simple-official-v2&fullRoster=20261124-v21&reconcile=20261028-shared-v2&exempt=20261028-typhoon-v3&tdz=20261030-options-v1&noWork=20261106&result=20261125-confirmed-popup-v1&electionGuard=20261127-v1&leaveQuota=20261127-v139&actualElection=20261129-v140b&electionQuota=20261129-v141&absenceAudit=20261129-v1&manualDateRange=20261130-v2&manualFormalDate=20261130-v1&approvedLeave=20261202-v1&coverSource=20261215-v1&openNationalRestPreplan=20261224-v2&specialRuleIsolation=20261226-v2&normalShiftAudit=20261227-v1"></script>
+<script src="../assets/port79-monthly-rest-overtime.js?v=20261123-true-simple-official-v2&fullRoster=20261124-v21&reconcile=20261028-shared-v2&exempt=20261028-typhoon-v3&tdz=20261030-options-v1&noWork=20261106&result=20261125-confirmed-popup-v1&electionGuard=20261127-v1&leaveQuota=20261127-v139&actualElection=20261129-v140b&electionQuota=20261129-v141&absenceAudit=20261129-v1&manualDateRange=20261130-v2&manualFormalDate=20261130-v1&approvedLeave=20261202-v1&coverSource=20261215-v1&openNationalRestPreplan=20261224-v2&specialRuleIsolation=20261226-v2&normalShiftAudit=20261227-v1&inferredRest=20261227-v1"></script>
 <script src="../assets/port79-schedule-rest-summary.js?v=20261030-confirmed-rest-count&leaveQuota=20261127-v139"></script>
-<script src="../assets/port79-schedule-rest-evidence.js?v=20261227-normal-shift-audit"></script>
+<script src="../assets/port79-schedule-rest-evidence.js?v=20261227-normal-shift-audit&inferredRest=20261227-v1"></script>
 <script src="../assets/port79-schedule-transfer-roles.js?v=20261125-export-overtime-option-v1"></script>
 <script id="p79-default-light-v20261001">
 (function(){
@@ -6593,6 +6593,7 @@ document.documentElement.dataset.p79SchedulePage=new URLSearchParams(location.se
       else if(day.manualNoPunch)add('休假班別待同步');
       else if(day.punchPending)add('打卡待核｜'+(pendingDetails.length?pendingDetails.length+' 筆待核':'缺卡／配對異常'));
       else if(day.attendanceUnverified)add('考勤同步中｜暫顯原排');
+      else if(day.inferredRest)add(day.inferredRest.statusNote);
       else if(day.noPunchRest)add('無出勤｜按休息計');
       else if(day.attendanceRosterConflict)add('考勤差異｜實際：'+(actualShift||'待核'));
       else if(day.verifiedRestAttendance)add('休假日有出勤｜'+(actualShift?'實際：'+actualShift:'班別待核'));
@@ -6610,7 +6611,7 @@ document.documentElement.dataset.p79SchedulePage=new URLSearchParams(location.se
       else if(!day.unworkedOvertime&&dayMeta?.overtime)add('加班');
       if(dayMeta?.forName)add('代班：'+dayMeta.forName);
       else if(coverHours)add('代班 '+coverHours+' 小時');
-      if(dayMeta?.restCategory)add(dayMeta.restCategory+'額度'+(dayMeta.restSourceDate?'：'+dayMeta.restSourceDate:'')+(dayMeta.restQuotaOvertime&&!day.unworkedOvertime?'｜未休加班':''));
+      if(dayMeta?.restCategory&&day.inferredRest?.kind!=='inferredRest')add(dayMeta.restCategory+'額度'+(dayMeta.restSourceDate?'：'+dayMeta.restSourceDate:'')+(dayMeta.restQuotaOvertime&&!day.unworkedOvertime?'｜未休加班':''));
       if(subRec){const candidates=subRec.match(/\([^)]*\) - 當日休假/g)||[];add(candidates.length?'可代班 '+candidates.length+' 人':'需跨單位支援');}
       return lines.join('\n');
     }
@@ -9091,8 +9092,9 @@ async function p79SaveScheduleOvertimeDraft(draft){
         !ownApprovedLeave&&!originalMeta.overtimeReport&&!originalMeta.overtimeReports?.length&&
         !originalMeta.overtime&&!originalMeta.forEmpId&&!p79LeaveCoverOnDay(emp.id,dayStr).length;
       // Incomplete punch evidence cannot cancel a saved, non-revoked declaration.
-      const normalAbsence=verifiedNoWork&&['早','中','晚'].includes(rosterShift)&&!ownApprovedLeave&&!window.P79NormalShiftAudit?.restKind(rosterShift,originalMeta);
-      const noPunchRest=(!hasOfficialOvertimeReport||verifiedNoWork)&&
+      const inferredRest=ctx.restBalance.remaining!==null&&ctx.restBalance.ledger?.find(x=>x.date===dayStr&&x.verifiedNoWorkRest===true);
+      const normalAbsence=!inferredRest&&verifiedNoWork&&['早','中','晚'].includes(rosterShift)&&!ownApprovedLeave&&!window.P79NormalShiftAudit?.restKind(rosterShift,originalMeta);
+      const noPunchRest=!!inferredRest||(!hasOfficialOvertimeReport||verifiedNoWork)&&
         p79ScheduleNoPunchRest(emp.id,dayStr,rosterShift,originalMeta,ownApprovedLeave,attendanceState);
       const manualNoPunch=false; // 已核實整班無卡，由 noPunchRest 直接同步畫面及匯出。
       // A page/navigation reload starts with attendanceEvidence.complete=false.
@@ -9119,7 +9121,7 @@ async function p79SaveScheduleOvertimeDraft(draft){
       // No IN and OUT on an originally scheduled workday means 休, NOT
       // an invented 例/國 from automatic quota metadata. Original saved
       // statutory 例/國 rows are already excluded from noPunchRest.
-      const noPunchRestKind=noPunchRest?(window.P79NormalShiftAudit?.restKind(rosterShift,originalMeta)||'休'):verifiedOffKind||originalRestKind||
+      const noPunchRestKind=noPunchRest?(inferredRest?.category||window.P79NormalShiftAudit?.restKind(rosterShift,originalMeta)||'休'):verifiedOffKind||originalRestKind||
         (['例','休','國'].includes(allocatedOffKind)?allocatedOffKind:'休');
       let dayMeta=noPunchRest?{...(automaticRestMeta[dayStr]||{}),
         restCategory:noPunchRestKind,
@@ -9250,8 +9252,8 @@ async function p79SaveScheduleOvertimeDraft(draft){
         earlyExtensionWithRegularShift:earlyExtensionWithRegularShift&&!creditOnlyDisplay,creditOnlyDisplay,overtimeRuleAudit,mixedRestPreview,
         // Count the category visibly selected in each cell, including timed labels.
         // Cloud-confirmed overtime remains a separate quota deduction.
-        oldNationalLabel,normalShiftAudit,normalAbsence,
-        visibleRestKind:(ctx.typhoonDays.has(dayStr)||rosterShift==='颱')?''
+        oldNationalLabel,normalShiftAudit,normalAbsence,inferredRest,
+        visibleRestKind:inferredRest?.kind==='inferredRest'?'':(ctx.typhoonDays.has(dayStr)||rosterShift==='颱')?''
           :p79VisibleRestKind(shownShift,overtimeRuleAudit?visibleSubstituteLabel:officialDisplayLabel,dayStr.slice(0,7))};
     }
     // On-demand full staff check uses the same precedence as the month grid.

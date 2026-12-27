@@ -352,3 +352,31 @@ function p79RestActualOvertimeMinutes(totalMinutes,meta) {
   if(meta?.restQuotaOvertime===true&&['例','休','國'].includes(meta.restCategory))return totalMinutes;
   return totalMinutes>510 ? totalMinutes-480 : 0;
 }
+
+/* Read-only second pass: existing rest and reports always reserve quota first.
+ * Inferred days never move an existing assignment or create a national holiday
+ * unless the candidate is itself the official source date. */
+function p79AllocateInferredRest(month,candidates,occupied,quota,cycleStart=''){
+  const remaining=new Set(candidates),assigned={};
+  const rows=occupied.slice(),slots=p79RestQuota(month).slots;
+  const gap=category=>Math.max(0,Number(quota[category]||0)-rows.filter(x=>x.category===category).length);
+  const add=(date,category)=>{assigned[date]=category;remaining.delete(date);rows.push({date,category});};
+  // A real national date has priority over generic weekly slots.
+  for(const slot of slots.filter(s=>s.category==='國')){
+    if(gap('國')&&remaining.has(slot.sourceDate))add(slot.sourceDate,'國');
+  }
+  for(const category of ['例','休']){
+    while(gap(category)&&remaining.size){
+      const sameCycle=date=>rows.filter(x=>x.category===category&&
+        p79RestWeekStart(x.date,cycleStart)===p79RestWeekStart(date,cycleStart)).length;
+      const pool=[...remaining].filter(date=>sameCycle(date)===0);
+      // Do not force excess 例 or 休 into a cycle already containing one.
+      if(!pool.length)break;
+      const distance=date=>Math.min(...slots.filter(s=>s.category===category)
+        .map(s=>Math.abs(Date.parse(date)-Date.parse(s.sourceDate))));
+      pool.sort((a,b)=>distance(a)-distance(b)||a.localeCompare(b));
+      add(pool[0],category);
+    }
+  }
+  return {assigned,excess:[...remaining].sort()};
+}

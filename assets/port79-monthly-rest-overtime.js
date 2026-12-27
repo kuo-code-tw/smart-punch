@@ -247,7 +247,7 @@ function balance(emp,roster,month,snapshot=null,employmentStart=null){
  // make an unworked middle shift on the election date a second worked day.
  // No-punch ordinary shifts are not a statutory day off. Do not change saved payroll.
  const verifiedOrdinaryOff=new Set();
- const electionProtected=new Set(dates.filter(d=>!verifiedOrdinaryOff.has(d)&&g.p79RestElectionQuotaExcluded?.(d,roster,roster.__meta?.[d]||{})===true));
+ const electionProtected=new Set(dates.filter(d=>g.p79RestElectionQuotaExcluded?.(d,roster,roster.__meta?.[d]||{})===true));
  const nonQuotaDates=new Set([...typhoonProtected,...exemptReportDates,...electionProtected]);
  const leaveBlockedReports=dates.filter(d=>leaveOverlapQuotaState(snapshot,emp.empId,d,roster)==='excluded');
  // Any 休/例/國 roster day with one complete IN/OUT pair is an actual attended day.
@@ -272,7 +272,13 @@ function balance(emp,roster,month,snapshot=null,employmentStart=null){
       (id(a.leaveEmpId)===id(emp.empId)||
        (a.workerIds||[]).some(x=>id(x)===id(emp.empId))&&!ownRestCoverReport(roster.__meta?.[d],roster,d)));
  });
- // Only scheduled rest belongs in the holiday ledger; absence is not rest.
+ // Only confirmed dual-source zero-punch ordinary shifts can fill remaining quota.
+ for(const d of dates){
+  if(excluded.includes(d)||nonQuotaDates.has(d)||monthlyRestElectionDay(d)||
+     !g.P79RestAttendance?.inferredRestCandidate?.(snapshot,emp.empId,d,roster))continue;
+  verifiedOrdinaryOff.add(d);
+ }
+ // Original allocations and formal reports always take precedence.
  const observedOffDates=[]; // Partial normal-shift rest is not a newly allocated statutory holiday.
  const allocated=g.p79AllocateRestMonth(roster,roster.__meta||{},month,excluded,start,end,
    [...nonQuotaDates],[...nonQuotaDates],observedOffDates,[...new Set([...exemptReportDates,...leaveBlockedReports,...electionProtected])],weeklyCycleAnchor(emp),approvedLeaveDates).meta;
@@ -280,6 +286,7 @@ function balance(emp,roster,month,snapshot=null,employmentStart=null){
  for(const d of dates){const m=roster.__meta?.[d]||{},r=m.overtimeReport,allocation=allocated[d];
   const actual=g.P79RestAttendance?.state(snapshot,emp.empId,d)||'unknown';
   if(typhoonProtected.has(d)){ledger.push({date:d,kind:'typhoon',category:'',actual});continue;}
+  if(verifiedOrdinaryOff.has(d))continue;
   if(['早','中','晚'].includes(String(roster[d]||'').trim())&&g.P79RestAttendance?.verifiedNoWork?.(snapshot,emp.empId,d)===true&&!confirmedReport(m,r)&&!approvedLeaveSet.has(d)&&!g.P79RestAttendance?.isLeaveDay(snapshot,emp.empId,d,roster)){
    ledger.push({date:d,kind:'attendancePending',category:'',actual,statusNote:'原排正常班無卡；缺勤／補卡待核，不計休息日'});
    continue;
@@ -435,6 +442,14 @@ function balance(emp,roster,month,snapshot=null,employmentStart=null){
   ledger.push({date:d,kind,category,actual,statusNote:'原排休且考勤已讀取；補列原額度帳本漏計日期'});
   missingRest.push(d);occupiedDates.add(d);
  }
+ // Fill only unoccupied slots after the original roster and reports are accounted for.
+ const inference=verifiedOrdinaryOff.size?g.p79AllocateInferredRest(month,[...verifiedOrdinaryOff],
+   ledger.filter(x=>['off','reserved','reported','reportedPendingAttendance'].includes(x.kind)),counts,weeklyCycleAnchor(emp)):{assigned:{},excess:[]};
+ for(const [date,category] of Object.entries(inference.assigned)){
+  off[category]++;
+  ledger.push({date,kind:'off',category,actual:'rest',verifiedNoWorkRest:true,statusNote:'雙來源核對整班無卡；推定休息配對，非正式核准假別'});
+ }
+ for(const date of inference.excess)ledger.push({date,kind:'inferredRest',category:'',actual:'rest',verifiedNoWorkRest:true,statusNote:'雙來源核對整班無卡；推定休息，無可配對額度'});
  // Supplement the shared schedule allocation with actual, non-leave no-card days.
  for(const c of ['例','休','國']){const n=Math.min(extraRestDates.length,Math.max(0,counts[c]-off[c]-reserved[c]-reported[c]));for(const date of extraRestDates.splice(0,n)){off[c]++;ledger.push({date,kind:'off',category:c,actual:'rest'});}}
  for(const date of extraRestDates)ledger.push({date,kind:'excessRest',category:'',actual:'rest'});

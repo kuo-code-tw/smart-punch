@@ -3,7 +3,7 @@
 <!-- PORT79 2026.12.01 CROSS-MONTH-BOUNDARY: explicit center, two-day boundary, fallback sources, bounded automatic retries. -->
 <html data-p79-design="vessel" lang="zh-TW" class="light">
 <head>
-<script src="../assets/port79-attendance-review-navigation.js?v=20261030-v5"></script><script src="../assets/port79-rest-attendance.js?v=20261021-no-punch-roster&rev=20261022-workflow"></script><script src="../assets/port79-normal-shift-audit.js?v=20261227-1"></script><script src="../assets/port79-compact-audit-ui.js?v=20261227-1"></script><style id="p79-compact-audit-display-v1">
+<script src="../assets/port79-attendance-review-navigation.js?v=20261030-v5"></script><script src="../assets/port79-rest-attendance.js?v=20261021-no-punch-roster&rev=20261022-workflow&inferredRest=20261227-v1"></script><script src="../assets/port79-normal-shift-audit.js?v=20261227-1"></script><script src="../assets/port79-compact-audit-ui.js?v=20261227-1"></script><style id="p79-compact-audit-display-v1">
 /* Status markers must never participate in table width or row height. */
 .p79-audit-marker{position:absolute!important;left:2px;bottom:1px;z-index:3;display:inline-block!important;max-width:calc(100% - 4px);height:11px;line-height:11px!important;font-size:9px!important;font-weight:800;white-space:nowrap!important;overflow:hidden;text-overflow:clip;cursor:help;margin:0!important;padding:0 1px!important;border-radius:2px;background:#fff;color:#92400e}
 .p79-audit-marker[data-tone="worked"]{color:#166534}
@@ -15804,6 +15804,60 @@ async function p79TimingPrepare(shifts){const c=await p79LoadTimingConfig();if(!
             if(typeof requestAnimationFrame==='function')requestAnimationFrame(repaint);
             else setTimeout(repaint,0);
         }
+
+        // Read-only monthly audit, once per loaded roster snapshot and login.
+        // Never derive absence from the visible (possibly filtered) attendance table.
+        function p79AttendanceAuditRestMonth(month,state,current,url){
+            if(!Array.isArray(state.leaveRecords)||!window.P79ScheduleRestEvidence?.create||
+               !window.P79SchedulePunchRestore?.buildAttendanceShifts)return;
+            const people=state.people.map(p=>({...p,id:p.empId||p.id}));
+            const keyDate=v=>normalizeScheduleDateKey(v)||'';
+            const audit=window.P79ScheduleRestEvidence.create({
+                token:()=>current()?state.token:'',
+                employees:()=>people,schedules:()=>state.rows,
+                dateEligible:(emp,date)=>{
+                    const start=keyDate(emp.employmentStartDate||emp.hireDate||emp.startDate);
+                    const end=keyDate(emp.lastWorkDate||emp.terminationDate);
+                    return (!start||date>=start)&&(!end||date<end);
+                },
+                leaveDates:target=>{
+                    const days=Array.from({length:new Date(Number(target.slice(0,4)),Number(target.slice(5,7)),0).getDate()},
+                        (_,i)=>target+'-'+String(i+1).padStart(2,'0'));
+                    return people.flatMap(p=>[...(p79AttendanceApprovedLeaveDates(state,{...p,empId:p.id},days)||[])]
+                        .map(d=>String(p.id).trim().toUpperCase()+'|'+d));
+                },
+                buildShifts:rows=>window.P79SchedulePunchRestore.buildAttendanceShifts(rows,people),
+                timestamp:record=>{
+                    const raw=String(record?.timeStr||'').trim();
+                    if(/[zZ]$|[+-]\d{2}:?\d{2}$/.test(raw))return Date.parse(raw);
+                    const m=raw.match(/^(\d{4})[\/-](\d{1,2})[\/-](\d{1,2})[ T](\d{1,2}):(\d{2})(?::(\d{2}))?$/);
+                    return m?Date.parse(m[1]+'-'+m[2].padStart(2,'0')+'-'+m[3].padStart(2,'0')+'T'+m[4].padStart(2,'0')+':'+m[5]+':'+(m[6]||'00')+'+08:00'):NaN;
+                },
+                shiftForSession:row=>window.P79SchedulePunchRestore.displayShiftFromClockIn(row.clockIn,row.clockOut),
+                read:async(target,token)=>{
+                    const controller=new AbortController(),timer=setTimeout(()=>controller.abort(),45000);
+                    try{
+                        const read=async action=>{
+                            const u=new URL(url);
+                            for(const [k,v] of Object.entries({action,month:target,token,gcToken:token,_:Date.now()}))u.searchParams.set(k,v);
+                            const response=await fetch(u,{cache:'no-store',signal:controller.signal});
+                            if(!response.ok)throw Error('考勤來源未讀齊');
+                            const data=await response.json();
+                            if(!data?.ok||!Array.isArray(data.records)||data.month!=null&&String(data.month)!==target)throw Error('考勤月份不符');
+                            return data;
+                        };
+                        const [official,reference]=await Promise.all([read('getAttendanceMainDirect'),read('getAttendanceMonthRaw')]);
+                        return {...official,absenceReferenceRecords:reference.records};
+                    }finally{clearTimeout(timer);}
+                }
+            });
+            audit.refresh(month).then(evidence=>{
+                if(current()&&evidence?.complete===true){
+                    state.attendanceEvidence=evidence;
+                    p79QueueAttendanceOvertimeRepaint();
+                }
+            }).catch(()=>{}); // Unavailable data remains unclassified.
+        }
         function p79LoadAttendanceOvertimeMonth(month, knownToken) {
             if(!/^\d{4}-\d{2}$/.test(month))return;
             const token=knownToken||getAttendanceEmployeeMasterToken();
@@ -15858,6 +15912,7 @@ async function p79TimingPrepare(shifts){const c=await p79LoadTimingConfig();if(!
                         state.pending=false;state.ready=true;state.at=Date.now();
                         state.failures=0;state.errorLabel='';
                         p79QueueAttendanceOvertimeRepaint();
+                        p79AttendanceAuditRestMonth(month,state,current,url);
                         return;
                     }catch(err){
                         error=err;
@@ -16068,6 +16123,21 @@ async function p79TimingPrepare(shifts){const c=await p79LoadTimingConfig();if(!
                         (!onLeave||window.P79Overtime?.formalSavedOvertimeReport?.(report,initial)===true)&&
                         !(report.category==='國'&&quota.counts.國===0))
                         dates[report.category].add(d);
+                }
+                // Same read-only monthly ledger as schedule and overtime. Do not
+                // overwrite the official labels or submit any report.
+                if(state.attendanceEvidence?.complete&&window.P79MonthlyRest?.balance){
+                    const snapshot={attendanceEvidence:state.attendanceEvidence,
+                        leaveDates:[...approvedLeaveDates].map(d=>id+'|'+d),
+                        leaveCoverAssignments:state.covers};
+                    const ledger=window.P79MonthlyRest.balance({...official,empId:id},saved,month,snapshot,hire);
+                    for(const k of ['例','休','國']){
+                        dates[k].clear();
+                        for(const entry of ledger.ledger||[]){
+                            if(entry.category===k&&['off','reserved','reported','reportedPendingAttendance'].includes(entry.kind))
+                                dates[k].add(entry.date);
+                        }
+                    }
                 }
                 const counts={};
                 for(const k of ['例','休','國']){
@@ -26464,7 +26534,9 @@ setInterval(draw,4000);draw();
 })();
 </script>
 <script src="./v6-engine.js?v=20261101-ship-workday-tooltip&overlap=20261102&correctionLineage=20261201-v3"></script>
-<script src="../assets/port79-rest-allocation.js?v=20261029-attendance-export-parity&electionQuota=20261129-v141"></script>
+<script src="../assets/port79-rest-allocation.js?v=20261029-attendance-export-parity&electionQuota=20261129-v141&inferredRest=20261227-v1"></script>
+<script src="../assets/port79-schedule-rest-evidence.js?v=20261227-inferred-rest-v1"></script>
+<script src="../assets/port79-monthly-rest-overtime.js?v=20261227-inferred-rest-v1"></script>
 <script src="../assets/port79-schedule-punch-restore.js?v=20261029-attendance-export-parity"></script>
 <script id="p79-v14-cloud-ack-reconciliation">
 (function(){

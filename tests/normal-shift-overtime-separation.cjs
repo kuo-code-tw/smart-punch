@@ -39,9 +39,10 @@ test('cross year late shift, another workdate and revoked report',()=>{
 test('monthly evidence deduplicates dates and never treats unknown as rest',()=>{
  assert.deepEqual(api.monthly(['a','a','b','c'],d=>d==='a'?'worked':d==='b'?'rest':'unknown'),{worked:1,noWork:1,pending:1});
 });
-test('both pages use common audit and schedule ledger does not count ordinary absence as rest',()=>{
+test('both pages use common audit and only verified no-work candidates can count as inferred rest',()=>{
  const schedule=fs.readFileSync(path.join(root,'schedule/index.html'),'utf8'),attendance=fs.readFileSync(path.join(root,'attendance/index.html'),'utf8'),ledger=fs.readFileSync(path.join(root,'assets/port79-monthly-rest-overtime.js'),'utf8');
  for(const s of [schedule,attendance]){assert.match(s,/port79-normal-shift-audit\.js/);assert.match(s,/P79NormalShiftAudit\?\.classify/);assert.match(s,/P79NormalShiftAudit\?\.monthly/);}
  assert.match(ledger,/kind:'attendancePending'/);
- assert.doesNotMatch(ledger,/verifiedNoWorkRest:true/);
+ assert.match(ledger,/verifiedNoWorkRest:true/);
+ assert.match(ledger,/inferredRestCandidate/);
 });

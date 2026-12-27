@@ -283,6 +283,11 @@ function create(ctx){
      distinctMonthIds.size>=Math.min(employeeCount,Math.max(3,Math.ceil(employeeCount*0.20)));
    const dayThreshold=Math.min(employeeCount,Math.max(2,Math.ceil(employeeCount*0.08)));
    const dayCovered=date=>(activeDateIds.get(date)?.size||0)>=dayThreshold;
+   const populatedMonths=rows=>new Set([...rows.values()].map(r=>{
+     const m=String(r.timeStr||r.time||'').match(/^(\d{4})[/-](\d{1,2})[/-]/);
+     return m?m[1]+'-'+m[2].padStart(2,'0'):'';
+   }));
+   const populatedOfficial=populatedMonths(records),populatedReference=populatedMonths(referenceRecords);
    let fallbackCount=0,dualCount=0;
    for(const [key,day] of Object.entries(state.evidence.days||{})){
      if(day.state!=='rest')continue;
@@ -294,7 +299,8 @@ function create(ctx){
      const endDay=Number.isFinite(day.shiftEnd)?
        new Date(day.shiftEnd+8*3600000-1).toISOString().slice(0,10):date;
      const endMonth=endDay.slice(0,7);
-     const canUseDual=referenceAvailable&&officialByMonth[endMonth]===true&&referenceByMonth[endMonth]===true;
+     const endMonthPopulated=populatedOfficial.has(endMonth)&&populatedReference.has(endMonth);
+     const canUseDual=referenceAvailable&&endMonthPopulated&&officialByMonth[endMonth]===true&&referenceByMonth[endMonth]===true;
      if(canUseDual&&referenceEvidence?.days?.[key]?.state==='rest'){
        confirmed[key]=true;confirmationModes[key]='dual';dualCount++;
      }else if(!canUseDual&&monthCoverage&&dayCovered(date)&&

@@ -89,5 +89,21 @@ function verifiedNoWork(snapshot,emp,date){
 }
 function reportIssue(snapshot,emp,date){const s=state(snapshot,emp,date);return verifiedNoWork(snapshot,emp,date)?'已核實整班無上下班卡，當日不計加班；原正式申報待取消':s==='missing'?'只有單邊打卡或配對不明，保留原申報待補卡核對':s==='rest'?'整班無上下班卡的初步判斷，等待正式考勤核實後再判定':'';
 }
-g.P79RestAttendance={build,state,verifiedNoWork,reportIssue,period,isLeaveDay};
+
+ // Read-only inferred rest requires two independently read sources and elapsed
+ // roster window. A coverage heuristic, missing card, approved leave, existing
+ // assignment/report or unknown shift is never sufficient.
+ function inferredRestCandidate(snapshot,emp,date,roster){
+  const evidence=snapshot?.attendanceEvidence,key=id(emp)+'|'+date,meta=roster?.__meta?.[date]||{};
+  if(!['早','中','晚'].includes(String(roster?.[date]||'').trim())||
+     evidence?.month!==date.slice(0,7)||evidence.absenceConfirmationModes?.[key]!=='dual'||
+     !verifiedNoWork(snapshot,emp,date)||isLeaveDay(snapshot,emp,date,roster)||
+     meta.overtimeReport||meta.overtimeReports?.length||meta.overtime||meta.forEmpId||
+     meta.coverAssignmentId||meta.type==='substitute'||meta.restQuotaOvertime||
+     meta.restCategoryLocked||meta.restAllocationLocked)return false;
+  const p=period(date,roster),day=evidence.days?.[key];
+  return p.known===true&&Number.isFinite(p.end)&&Number(evidence.checkedAt)>=p.end&&
+    Number(day?.shiftEnd)===p.end&&!evidence.actualShifts?.[key]&&!evidence.ambiguousShifts?.[key];
+ }
+g.P79RestAttendance={build,state,verifiedNoWork,inferredRestCandidate,reportIssue,period,isLeaveDay};
 })(window);
