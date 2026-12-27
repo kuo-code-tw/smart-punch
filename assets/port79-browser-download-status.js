@@ -76,7 +76,7 @@
   const active=['downloading','starting'].includes(record.phase),stalled=active&&Date.now()-record.updatedAt>90000;
   const operation=record.operation||(/增量|逐筆|補核異動/.test(record.detail||'')?'incremental':/核對|版本|沿用/.test(record.detail||'')?'checking':'download');
   const state=active?(stalled?'進度暫未更新':record.phase==='starting'?'檢查本機':operation==='incremental'?'增量同步中':operation==='checking'?'版本核對中':'下載中'):
-    ({complete:'已完成',verificationPending:'版本待核對',partial:'部分完成',failed:'失敗',interrupted:'已中斷'})[record.phase]||'待確認';
+    ({complete:operation==='local'?'沿用本機':'已完成',verificationPending:'版本待核對',partial:'部分完成',failed:'失敗',interrupted:'已中斷'})[record.phase]||'待確認';
   const completed=Math.max(0,Number(record.completed)||0),total=Math.max(0,Number(record.total)||0);
   // Completion time belongs to the shared job, not to the page displaying it.
   if(record.phase==='complete'){
