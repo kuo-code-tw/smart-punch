@@ -1,0 +1,13 @@
+'use strict';
+const assert=require('node:assert/strict'),fs=require('node:fs');
+const helper=new Function(fs.readFileSync('backend/preplan-readback-meta-v194.gs','utf8')+'\nreturn p79PreplanReadbackMetaV194_;')();
+const month='2026-12',result={ok:true,month,revision:'1:2:3:'+month,schedules:[]},params={month},meta={ok:true,cacheSchemaVersion:1,month,viewer:'synthetic',version:'v',revisions:{schedule:1,leave:2,employees:3}};
+let calls=0;
+assert.equal(helper(result,null,()=>{calls++;return meta}),result);assert.equal(calls,0);
+const valid=helper(result,params,p=>{assert.equal(p,params);calls++;return meta});
+assert.equal(valid.preplanReadbackMetaVersion,1);assert.equal(valid.preplanReadbackMeta,meta);
+assert.equal(calls,1);assert(!('preplanReadbackMeta' in result));
+for(const invalid of [{...meta,ok:false},{...meta,month:'2026-11'},{...meta,viewer:''},{...meta,cacheSchemaVersion:2},{...meta,revisions:{...meta.revisions,schedule:9}}])assert.equal(helper(result,params,()=>invalid),result);
+assert.equal(helper(result,params,()=>{throw Error('denied')}),result);
+const provisional={...result,provisional:true};assert.equal(helper(provisional,params,()=>{throw Error('must not read')}),provisional);
+console.log('PASS V194 GAS helper: no opt-in, independent authorization failure, revision/month/schema mismatch and provisional snapshot all omit metadata');

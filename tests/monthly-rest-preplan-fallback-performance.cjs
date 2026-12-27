@@ -4,7 +4,7 @@ const html=fs.readFileSync(process.argv[2]||'work-hours/index.html','utf8'),core
 const start=html.indexOf('window.p79MonthlyRestContext={'),end=html.indexOf('\n};',start)+3;
 const month=new Intl.DateTimeFormat('sv-SE',{timeZone:'Asia/Taipei'}).format(new Date()).slice(0,7);
 const [y,m]=month.split('-').map(Number),prev=new Date(Date.UTC(y,m-2,1)).toISOString().slice(0,7),next=new Date(Date.UTC(y,m,1)).toISOString().slice(0,7),months=[prev,month];
-const requests=[],people=[{empId:'A'}];let schedule=1,attendance=1,leave=1,identity='token',missingAdjacent=false,mutateOnMeta=false,metaCalls=0,changeAtMeta=0;
+const requests=[],people=[{empId:'A'}];let schedule=1,attendance=1,leave=1,identity='token',missingAdjacent=false,mutateOnMeta=false,metaCalls=0,changeAtMeta=0,invalidBundle=null,activeReads=0,maxReads=0;
 const view='admin',combined=process.env.P79_COMBINED==='1';
 const revisions=()=>({schema:'1',dualDate:'1',apiVersion:'1',month,viewer:view,scope:'scope',employees:'employees',attendance:String(attendance),attendanceDelta:String(attendance),schedule:String(schedule),leave:String(leave)});
 const rev=mon=>[schedule,leave,'employees',mon].join(':');
@@ -14,11 +14,16 @@ const ctx={window,Intl,Date,Map,Set,URL,AbortController,setTimeout,clearTimeout,
  const p=new URL(url).searchParams,action=p.get('action'),mon=p.get('month');requests.push(action+' '+mon);
  let data;
  if(action==='getOvertimeReportCacheMeta'){if(++metaCalls===changeAtMeta)schedule++;if(mutateOnMeta){attendance++;mutateOnMeta=false;}data={ok:true,cacheSchemaVersion:1,month,viewer:view,version:'v',revisions:revisions()};}
- else if(action==='getScheduleDataSecure'){data=roster(mon);if(combined&&p.get('preplanReadbackMeta')==='1'){if(++metaCalls===changeAtMeta)schedule++;data.preplanReadbackMetaVersion=1;data.preplanReadbackMeta={ok:true,cacheSchemaVersion:1,month,viewer:view,version:'v',revisions:revisions()};}if(missingAdjacent&&mon===next)data={ok:false,error:'missing adjacent'};}
+ else if(action==='getScheduleDataSecure'){data=roster(mon);if(combined&&p.get('preplanReadbackMeta')==='1'){if(++metaCalls===changeAtMeta)schedule++;data.preplanReadbackMetaVersion=1;data.preplanReadbackMeta={ok:true,cacheSchemaVersion:1,month,viewer:view,version:'v',revisions:revisions()};if(invalidBundle==='viewer')data.preplanReadbackMeta.viewer='other';if(invalidBundle==='revision')data.preplanReadbackMeta.revisions.schedule='stale';}if(missingAdjacent&&mon===next)data={ok:false,error:'missing adjacent'};}
  else if(['getAttendanceMonthRaw','getAttendanceMainDirect'].includes(action))data={ok:true,month:mon,records:[],revision:String(attendance),deltaSeq:String(attendance)};
  else throw Error(action);
  return {ok:true,json:async()=>data};
 }};
+// Exercise the actual production serialization lane, not only a textual check.
+window.setTimeout=setTimeout;
+new Function('window',fs.readFileSync('assets/port79-overtime-status.js','utf8'))(window);
+const mockFetch=ctx.fetch;
+ctx.fetch=async url=>{activeReads++;maxReads=Math.max(maxReads,activeReads);try{await Promise.resolve();return await mockFetch(url);}finally{activeReads--;}};
 vm.createContext(ctx);vm.runInContext(html.slice(start,end),ctx);
 const progress=[],timings=[];
 const snap=(prior,receiptRevision)=>window.p79MonthlyRestContext.snapshot(month,false,false,true,false,false,{capture:true,prior,receiptRevision,onProgress:x=>progress.push(x),onReadTiming:x=>timings.push(x)});
@@ -65,4 +70,18 @@ const snap=(prior,receiptRevision)=>window.p79MonthlyRestContext.snapshot(month,
  assert(requests.filter(x=>x==='getScheduleDataSecure '+month).length>=2);
  if(!legacy)assert(progress.some(x=>x.includes('重新取得正式來源')));
  console.log('PASS: changed version during fallback forces a fresh audit; no write performed');
+ if(combined){
+  changeAtMeta=0;
+  for(const invalid of ['viewer','revision']){
+   invalidBundle=invalid;
+   let prior=await snap(null,null);requests.length=0;schedule++;
+   prior=await snap(prior.preplanEvidence,rev(month));
+   assert.equal(prior.saveContext.cloud.revision,rev(month));
+   assert.equal(count('getOvertimeReportCacheMeta'),1,'invalid bundled metadata must use independently authenticated metadata');
+   assert.equal(count('getScheduleDataSecure'),1);
+  }
+  invalidBundle=null;
+  console.log('PASS: invalid bundled viewer or revision falls back to independent metadata');
+ }
+ assert.equal(maxReads,1,'all snapshot GETs must remain in the serialized GAS read lane');
 })().catch(e=>{console.error(e);process.exitCode=1});
