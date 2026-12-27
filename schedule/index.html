@@ -28,7 +28,7 @@
 <!-- PORT79 2026-10-04 SCHEDULE-COLOR-RESTORE：恢復原班別顏色＋放大字體/格子＋交錯列辨識。 -->
 <!-- PORT79 2026-10-04 TOP-LAYOUT-FINAL：系統名左／七大置中／功能選單右／狀態列下方。 -->
 
-<script src="../assets/port79-rest-allocation.js?v=20261116-manual-example-v4&cycle=20261124-v21&reconcile=20261028-shared-v2&exempt=20261028-typhoon-v3&electionQuota=20261129-v141&approvedLeave=20261202-v1&inferredRest=20261227-v1"></script>
+<script src="../assets/port79-rest-allocation.js?v=20261116-manual-example-v4&cycle=20261124-v21&reconcile=20261028-shared-v2&exempt=20261028-typhoon-v3&electionQuota=20261129-v141&approvedLeave=20261202-v1&inferredRest=20261227-v1&annual=20261227"></script>
 <script src="../assets/port79-rest-attendance.js?v=20261101-official-accounting-day-v1&noWork=20261106&inferredRest=20261227-v1"></script><script src="../assets/port79-normal-shift-audit.js?v=20261227-1"></script><script src="../assets/port79-compact-audit-ui.js?v=20261227-1"></script><style id="p79-compact-audit-display-v1">
 /* Status markers must never participate in table width or row height. */
 .p79-audit-marker{position:absolute!important;left:2px;bottom:1px;z-index:3;display:inline-block!important;max-width:calc(100% - 4px);height:11px;line-height:11px!important;font-size:9px!important;font-weight:800;white-space:nowrap!important;overflow:hidden;text-overflow:clip;cursor:help;margin:0!important;padding:0 1px!important;border-radius:2px;background:#fff;color:#92400e}
@@ -4321,9 +4321,9 @@ document.documentElement.dataset.p79SchedulePage=new URLSearchParams(location.se
       // Overtime declarations are saved from work-hours into the official schedule metadata.
       // On a separate schedule tab, explicitly refresh the cloud snapshot after the confirmed save.
       let lastOvertimeNotification='';
-      const refreshChangedOvertime=()=>{
-        let raw='';
-        try{raw=localStorage.getItem('p79_schedule_overtime_changed_v1')||'';}catch(ignore){return;}
+      const refreshChangedOvertime=(notice=null)=>{
+        let raw=typeof notice==='string'?notice:'';
+        try{if(!raw)raw=localStorage.getItem('p79_schedule_overtime_changed_v1')||'';}catch(ignore){return;}
         if(!raw||raw===lastOvertimeNotification)return;
         let change;
         try{change=JSON.parse(raw);}catch(ignore){return;}
@@ -4345,7 +4345,7 @@ document.documentElement.dataset.p79SchedulePage=new URLSearchParams(location.se
               void p79ScheduleRestClient().refreshAfterWrite(month);
           },150);
         }
-        if(event.key==='p79_schedule_overtime_changed_v1')refreshChangedOvertime();
+        if(event.key==='p79_schedule_overtime_changed_v1'&&event.newValue)refreshChangedOvertime(event.newValue);
         if(event.key==='p79_leave_data_changed_v1'&&event.newValue){
           try{
             const changed=JSON.parse(event.newValue);
@@ -9428,10 +9428,20 @@ async function p79SaveScheduleOvertimeDraft(draft){
         const extraReportedDates=categoryDates.filter(day=>!shownDates.includes(day));
         const displayDates=categoryDates.map(day=>day.slice(-2));
         const limit=Number.isFinite(ledger?.quota?.[category])?ledger.quota[category]:quota[category];
+        // Use the official quota ledger, not the set of visible calendar labels.
+        // remaining may be deliberately suppressed by an audit/write guard:
+        // do not confuse a blocked proposal with a fully occupied quota.
+        const verifiedLedger=ledger?.remaining!==null&&Number.isFinite(ledger?.remaining?.[category])&&
+          [ledger?.off,ledger?.reserved,ledger?.reported].every(group=>Number.isFinite(group?.[category]));
+        const ledgerUsed=verifiedLedger?ledger.off[category]+ledger.reserved[category]+ledger.reported[category]:null;
+        const quotaLedgerDates=verifiedLedger?(ledger.ledger||[]).filter(item=>
+          item.category===category&&['off','reserved','reported','reportedPendingAttendance'].includes(item.kind)):[];
+        const plannedDates=quotaLedgerDates.filter(item=>item.kind==='reportedPendingAttendance'&&
+          (metadata[item.date]?.overtimeReport?.planned===true||/預排/.test(String(item.statusNote||'')))).map(item=>item.date);
         // Do not count stale saved/report labels as national leave when quota=0.
         // Retain those original reports and expose the discrepancy in the tooltip.
         const invalidNationalCount=category==='國'&&limit===0?categoryDates.length:0;
-        const count=invalidNationalCount?0:categoryDates.length;
+        const count=category==='國'&&limit===0?0:verifiedLedger?ledgerUsed:categoryDates.length;
         const verified=Number.isFinite(ledger?.remaining?.[category]);
         // Counter and remainder share the actual date cells for this one render.
         // Official reports on OTHER dates consume quota once without double counting.
@@ -9444,9 +9454,10 @@ async function p79SaveScheduleOvertimeDraft(draft){
         if(excludedLeavePlans.length)auditNotes.push('請假重疊預排不占額度：'+excludedLeavePlans.join('、')+'；原紀錄保留待核');
         if(invalidNationalCount)auditNotes.push('本月國定假日額度0；仍有'+invalidNationalCount+'筆歷史國假標記或正式申報須管理員核對。原始報單未修改。');
         if(extraReportedDates.length)auditNotes.push('雲端已確認'+category+'加班：'+extraReportedDates.join('、'));
-        if(verified&&officialRemaining!==rest)auditNotes.push('班格與正式帳本差異須核對（畫面剩餘 '+rest+'；帳本剩餘 '+officialRemaining+'）');
+        if(verifiedLedger){auditNotes.push('已休 '+ledger.off[category]+' 日；已申報 '+ledger.reported[category]+' 日；已保留額度 '+ledger.reserved[category]+' 日；尚未安排 '+rest+' 日');if(plannedDates.length)auditNotes.push('已儲存加班預排：'+[...new Set(plannedDates)].sort().join('、')+'（尚非正式出勤）');}
+        if(verified&&officialRemaining!==rest)auditNotes.push('尚未安排 '+rest+' 日；目前可新增申報 '+officialRemaining+' 日（仍有額度防護或考勤待核）');
         const evidence=reportSnapshot.attendanceEvidence;
-        const actualAudit=window.P79NormalShiftAudit?.monthly(invalidNationalCount?[]:categoryDates,day=>{
+        const actualAudit=window.P79NormalShiftAudit?.monthly(invalidNationalCount?[]:verifiedLedger?quotaLedgerDates.map(item=>item.date):categoryDates,day=>{
           const key=String(emp.id).trim().toUpperCase()+'|'+day;
           const snapshot={attendanceEvidence:evidence};
           if(evidence?.complete===true&&(evidence.workCalendarDays?.[key]===true||window.P79RestAttendance.state(snapshot,emp.id,day)==='worked'))return 'worked';
@@ -9558,7 +9569,7 @@ async function p79SaveScheduleOvertimeDraft(draft){
       // Never run a stand-alone background month overwrite, or remove the
       // October recovery write freeze. The display allocator remains read-only.
       const month=document.getElementById('month-picker')?.value||'';
-      if(month==='2026-10'||!/^2026-(0[1-9]|1[0-2])$/.test(month)||
+      if(month==='2026-10'||!p79RestQuotaSupported(month)||
          !scheduleEditLockState.mine||
          typeof p79ScheduleHasOfficialData==='function'&&!p79ScheduleHasOfficialData())return false;
       const fields=['restCategory','restSourceDate','restHolidayName',

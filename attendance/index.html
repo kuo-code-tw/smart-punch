@@ -16127,11 +16127,14 @@ async function p79TimingPrepare(shifts){const c=await p79LoadTimingConfig();if(!
                 }
                 // Same read-only monthly ledger as schedule and overtime. Do not
                 // overwrite the official labels or submit any report.
-                if(state.attendanceEvidence?.complete&&window.P79MonthlyRest?.balance){
+                let ledgerCounts=null;
+                if(window.P79MonthlyRest?.balance)try{
                     const snapshot={attendanceEvidence:state.attendanceEvidence,
                         leaveDates:[...approvedLeaveDates].map(d=>id+'|'+d),
                         leaveCoverAssignments:state.covers};
                     const ledger=window.P79MonthlyRest.balance({...official,empId:id},saved,month,snapshot,hire);
+                    if(['例','休','國'].every(k=>ledger.quota?.[k]===allocation.quota?.[k])){
+                    ledgerCounts=Object.fromEntries(['例','休','國'].map(k=>[k,Number(ledger.off[k])+Number(ledger.reported[k])+Number(ledger.reserved[k])]));
                     for(const k of ['例','休','國']){
                         dates[k].clear();
                         for(const entry of ledger.ledger||[]){
@@ -16139,10 +16142,11 @@ async function p79TimingPrepare(shifts){const c=await p79LoadTimingConfig();if(!
                                 dates[k].add(entry.date);
                         }
                     }
-                }
+                    }
+                }catch(_){ /* Keep the already verified roster count when ledger audit cannot complete. */ }
                 const counts={};
                 for(const k of ['例','休','國']){
-                    const n=dates[k].size;
+                    const n=Number.isFinite(ledgerCounts?.[k])?ledgerCounts[k]:dates[k].size;
                     counts[k]=[n,Math.max(0,Number(allocation.quota?.[k]??quota.counts[k])-n)];
                 }
                 const actualAudit=Object.fromEntries(['例','休','國'].map(k=>[k,window.P79NormalShiftAudit?.monthly([...dates[k]],d=>{
@@ -26535,7 +26539,7 @@ setInterval(draw,4000);draw();
 })();
 </script>
 <script src="./v6-engine.js?v=20261101-ship-workday-tooltip&overlap=20261102&correctionLineage=20261201-v3"></script>
-<script src="../assets/port79-rest-allocation.js?v=20261029-attendance-export-parity&electionQuota=20261129-v141&inferredRest=20261227-v1"></script>
+<script src="../assets/port79-rest-allocation.js?v=20261029-attendance-export-parity&electionQuota=20261129-v141&inferredRest=20261227-v1&annual=20261227"></script>
 <script src="../assets/port79-schedule-rest-evidence.js?v=20261227-inferred-rest-v1"></script>
 <script src="../assets/port79-monthly-rest-overtime.js?v=20261227-inferred-rest-v1"></script>
 <script src="../assets/port79-schedule-punch-restore.js?v=20261029-attendance-export-parity"></script>

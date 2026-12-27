@@ -1,0 +1,53 @@
+name: Refresh verified annual rest holidays
+on:
+  schedule:
+    - cron: '17 3 5 * *'
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - 'scripts/sync-port79-holiday-years.cjs'
+      - '.github/workflows/port79-holiday-years.yml'
+permissions:
+  contents: write
+  actions: write
+concurrency:
+  group: port79-holiday-year-refresh
+  cancel-in-progress: false
+jobs:
+  refresh:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: main
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Verify annual import and refresh official next-year dates
+        run: |
+          node --test tests/annual-rest-holiday-sync.cjs
+          if [[ "${{ github.event_name }}" == 'push' || "${{ github.event_name }}" == 'workflow_dispatch' ]]; then
+            node scripts/sync-port79-holiday-years.cjs --verify-existing
+          else
+            node scripts/sync-port79-holiday-years.cjs
+          fi
+      - name: Publish only verified new annual snapshot
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          if git diff --quiet -- assets/port79-rest-allocation.js schedule/index.html attendance/index.html work-hours/index.html; then
+            echo "No verified new year; keep the published calendar."
+            exit 0
+          fi
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add assets/port79-rest-allocation.js schedule/index.html attendance/index.html work-hours/index.html
+          git commit -m "Add verified official annual holiday calendar"
+          git push origin HEAD:main
+          # GITHUB_TOKEN pushes do not trigger normal push workflows.
+          # Dispatch the normal Pages verification and Windows follow-up instead.
+          gh workflow run pages-static.yml --ref main
