@@ -15912,7 +15912,8 @@ async function p79TimingPrepare(shifts){const c=await p79LoadTimingConfig();if(!
                         state.pending=false;state.ready=true;state.at=Date.now();
                         state.failures=0;state.errorLabel='';
                         p79QueueAttendanceOvertimeRepaint();
-                        p79AttendanceAuditRestMonth(month,state,current,url);
+                        if(typeof p79AttendanceAuditRestMonth==='function')
+                            Promise.resolve().then(()=>p79AttendanceAuditRestMonth(month,state,current,url)).catch(()=>{});
                         return;
                     }catch(err){
                         error=err;
