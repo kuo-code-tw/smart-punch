@@ -32,3 +32,19 @@ node tests/monthly-rest-preplan-verified-fast-read.cjs
 必要的後端計時：驗證、鎖等待/持有、考勤與班表/請假 Sheet 讀取、規則驗證、寫入、回讀、revision 更新；只記時長與筆數，不記員工識別或內容。逐筆重用同一 snapshot 或一次寫入僅在完整權威版本匹配、同一權限範圍且既有寫入器安全支援時啟用；不可以用並發 POST 繞過鎖或把 POST 已接收視為已儲存。
 
 正式驗收前做合成 7/25/50 筆，混合公司/單位/組別與同一員工多筆、同 ID 重試、雙管理員競爭、鎖逾時、網路斷線、額度耗盡、回覆缺失、出勤/假別異動、禁止跨授權範圍、保護原正式或核准資料。比較總時間 P50/P95、GET/POST 數、Sheet 讀寫操作、鎖等待與重複筆數。容量目標：批次正常網路下 7 筆 5s/25 筆 15s 作為期望而非已達成 SLA；目前健康檢查單次 7.7–11.9s，不應承諾此秒數。先隔離測試，待使用者批准部署，部署後無員工資料健康/合成回歸及實際權威 readback 驗證。
+
+## 2026-12-27 V194 正式部署追加紀錄
+已在現行完整 V193 Apps Script 原始碼上增量修改，儲存後以同一部署 ID 成功更新為 194 版（12:12），執行身分及存取設定均不變。未動正式員工資料、未執行寫入測試。保留原 V193 作為回復版本。新增可選合併讀回，非批次 POST：
+- GET getScheduleDataSecure router 的 opt 加入 `preplanReadbackParams:String(params.preplanReadbackMeta||'')==='1'?params:null`。
+- scopeSnapshot 先呼叫既有 p79FilterScheduleSnapshot_，再以 `jsonOutput(p79PreplanReadbackMetaV194_(scoped,opt.preplanReadbackParams,p79GetOvertimeReportCacheMeta_))` 回傳，保留原有 V184 attendance confirmation 權限。
+- helper 完整程式見 preplan-readback-meta-v194.gs。metadata 獨立既有權限驗證、月份和修訂版一致才附帶；任何錯誤、缺少 metadata 或版本不一致皆使用舊流程，不把未確認當成功。
+- 前端驗證同樣的 metadata schema、viewer、month、revision，舊 GAS 相容；不放寬原 ID/額度/重複防護。
+
+合成成功路徑的 POST 後 GET 次數（舊主線 → 第一階段相容模式 → V194）：
+| 筆數 | 版本一致 | 每筆考勤變更 | 每筆請假變更 |
+| --- | --- | --- | --- |
+| 7 | 14 → 14 → 7 | 77 → 63 → 56 | 49 → 35 → 28 |
+| 25 | 50 → 50 → 25 | 275 → 225 → 200 | 175 → 125 → 100 |
+| 50 | 100 → 100 → 50 | 550 → 450 → 400 | 350 → 250 → 200 |
+
+這是請求計數的模型，不是正式環境實測秒數；POST 與 Sheet 讀寫、鎖等仍可能是瓶頸。真正批次仍未實作，需隔離環境驗收，不應冒險取代寫入器。
