@@ -50,6 +50,11 @@ const make=()=>{
  assert.equal(await api.restore(changed),false);assert.equal(await api.remember(changed),true);
  t.fault.backupWrite=false;api=t.open();assert.equal(await api.restore(changed),true,'fresh verification supersedes stale backup after interrupted write');
  assert.equal(await t.open().restore(profile),false,'old proof cannot override later revocation');
+ t=make();api=t.open();await api.remember(profile);
+ Object.assign(t.fault,{localWrite:true,backupWrite:true});
+ assert.equal(await api.restore(changed),false);assert.equal(await api.remember(changed),false);
+ assert.equal(await api.restore(changed),true,'new explicit verification in current tab supersedes stale unwriteable records');
+ assert.equal(await t.open().restore(changed),false,'new tab must not claim missing durable verification');
  t=make();api=t.open();Object.assign(t.fault,{localRead:true,localWrite:true,backupRead:true,backupWrite:true});
  assert.equal(await api.remember(profile),false,'all storage unavailable, do not claim persistent success');
  assert.equal(await api.restore(profile),true,'same tab can use explicitly verified in-memory proof');
