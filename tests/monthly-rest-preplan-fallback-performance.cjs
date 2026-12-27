@@ -5,7 +5,7 @@ const start=html.indexOf('window.p79MonthlyRestContext={'),end=html.indexOf('\n}
 const month=new Intl.DateTimeFormat('sv-SE',{timeZone:'Asia/Taipei'}).format(new Date()).slice(0,7);
 const [y,m]=month.split('-').map(Number),prev=new Date(Date.UTC(y,m-2,1)).toISOString().slice(0,7),next=new Date(Date.UTC(y,m,1)).toISOString().slice(0,7),months=[prev,month];
 const requests=[],people=[{empId:'A'}];let schedule=1,attendance=1,leave=1,identity='token',missingAdjacent=false,mutateOnMeta=false,metaCalls=0,changeAtMeta=0;
-const view='admin';
+const view='admin',combined=process.env.P79_COMBINED==='1';
 const revisions=()=>({schema:'1',dualDate:'1',apiVersion:'1',month,viewer:view,scope:'scope',employees:'employees',attendance:String(attendance),attendanceDelta:String(attendance),schedule:String(schedule),leave:String(leave)});
 const rev=mon=>[schedule,leave,'employees',mon].join(':');
 const roster=mon=>({ok:true,month:mon,revision:rev(mon),schedules:[{empId:'A',month:mon,schedule:{[mon+'-01']:'早',__meta:{}}}],leaveRecords:[]});
@@ -14,7 +14,7 @@ const ctx={window,Intl,Date,Map,Set,URL,AbortController,setTimeout,clearTimeout,
  const p=new URL(url).searchParams,action=p.get('action'),mon=p.get('month');requests.push(action+' '+mon);
  let data;
  if(action==='getOvertimeReportCacheMeta'){if(++metaCalls===changeAtMeta)schedule++;if(mutateOnMeta){attendance++;mutateOnMeta=false;}data={ok:true,cacheSchemaVersion:1,month,viewer:view,version:'v',revisions:revisions()};}
- else if(action==='getScheduleDataSecure'){data=roster(mon);if(missingAdjacent&&mon===next)data={ok:false,error:'missing adjacent'};}
+ else if(action==='getScheduleDataSecure'){data=roster(mon);if(combined&&p.get('preplanReadbackMeta')==='1'){if(++metaCalls===changeAtMeta)schedule++;data.preplanReadbackMetaVersion=1;data.preplanReadbackMeta={ok:true,cacheSchemaVersion:1,month,viewer:view,version:'v',revisions:revisions()};}if(missingAdjacent&&mon===next)data={ok:false,error:'missing adjacent'};}
  else if(['getAttendanceMonthRaw','getAttendanceMainDirect'].includes(action))data={ok:true,month:mon,records:[],revision:String(attendance),deltaSeq:String(attendance)};
  else throw Error(action);
  return {ok:true,json:async()=>data};
@@ -41,7 +41,7 @@ const snap=(prior,receiptRevision)=>window.p79MonthlyRestContext.snapshot(month,
    assert(previous.preplanEvidence);
    if(!legacy){
     assert.equal(count('getScheduleDataSecure'),1,'never re-read a matching live roster');
-    assert.equal(count('getOvertimeReportCacheMeta'),change==='stable'?1:2,'fallback requires end revision check');
+    assert.equal(count('getOvertimeReportCacheMeta'),(change==='stable'?1:2)-(combined?1:0),'fallback requires end revision check');
     assert.equal(timings.length,requests.length);
     assert(timings.every(t=>Object.keys(t).sort().join(',')==='action,elapsedMs'));
     assert(progress.length>0);
