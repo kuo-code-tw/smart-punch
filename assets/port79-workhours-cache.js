@@ -229,7 +229,11 @@ function startup(){
 // The authenticated roster is the boundary for raw punch records, even on a shared PC.
 function prepareForStartup(input){
  if(!input||!input.token||typeof input.guard!=='function'||!input.guard())return Promise.reject(Error('登入狀態尚未確認'));
- if(g.P79WorkhoursCacheContext)return load(input.month,{persist:true});
+ const local=async()=>{const s=identity(),b=await saved(s,input.month);assert(s);
+  if(!input.guard())throw Error('登入或資料版本已變更');
+  // No metadata fetch, no verified memo, no disk rewrite.
+  return b?{...copy(b),preview:true,source:'本機快取，尚待雲端核對'}:null;};
+ if(g.P79WorkhoursCacheContext)return input.localOnly===true?local():load(input.month,{persist:true});
  if(backgroundContext)return Promise.reject(Error('加班月份已在背景準備中'));
  const normalize=v=>{const raw=String(v??'').trim();if(!raw)return '';const n=Number(raw);return Number.isFinite(n)?String(Math.trunc(n)):raw.toUpperCase();};
  const session=()=>{try{return JSON.parse(g.sessionStorage?.getItem('port79_user_session')||'null')}catch(_){return null}};
@@ -237,7 +241,7 @@ function prepareForStartup(input){
  if(!allowed())return Promise.reject(Error('沒有完整加班月份快取權限'));
  backgroundContext={token:()=>input.token,url:()=>input.url,canRead:allowed,cacheAccess:allowed,backgroundScope:true,
   scopeRecords:(rows,people)=>{const ids=new Set(people.map(e=>String(e.empId||'').trim().toUpperCase()).filter(Boolean)),numbers=new Map();for(const e of people){const n=normalize(e.attNo);if(n)numbers.set(n,(numbers.get(n)||0)+1);}return rows.filter(r=>{const id=String(r.empId||'').trim().toUpperCase();return id?ids.has(id):numbers.get(normalize(r.attNo))===1;});}};
- return Promise.resolve().then(()=>load(input.month,{persist:true})).finally(()=>{backgroundContext=null;});
+ return Promise.resolve().then(()=>input.localOnly===true?local():load(input.month,{persist:true})).finally(()=>{backgroundContext=null;});
 }
 g.P79WorkhoursCache={load,startup,invalidate,verifiedRawMonths,monthsFor,prepareForStartup,enabled:()=>!!context()?.canRead?.()&&context()?.cacheAccess?.()!==false};
 })(window);

@@ -1486,6 +1486,8 @@ async function downloadAll(onProgress,options={},settledRows=null){
  // Manual cloud-centre downloads keep the existing complete, verified path.
  const automaticStartup=options?.automaticStartup===true;
  const localFirst=fastFirst&&options?.localFirst===true;
+ // Homepage warm-up is a display-cache check, not a request to verify all cloud databases.
+ const diskFirst=automaticStartup&&localFirst&&options.preferLocalStartup===true;
  const batchMonth=typeof ymNow==='function'?ymNow():'';
  // Windows does not require a historical catalog to open the management
  // dashboard. History is read on demand for the selected month by the
@@ -1500,7 +1502,7 @@ async function downloadAll(onProgress,options={},settledRows=null){
  const batchViewer=viewerKey(),batchToken=token(),batchScope=displayScope(),batchGas=gasUrl(),batchStamp=mutationStamp();
  // Within a short same-login retry, keep the six successful snapshots and fetch
  // only modules that actually failed. A new session/scope or later refresh starts fresh.
- const batchKey=[viewerKey(),token(),gasUrl(),displayScope(),mutationStamp(),batchMonth,automaticStartup,options.prepareWorkhours===true,localFirst].join('|');
+ const batchKey=[viewerKey(),token(),gasUrl(),displayScope(),mutationStamp(),batchMonth,automaticStartup,options.prepareWorkhours===true,localFirst,diskFirst].join('|');
  const prior=settledRows||(lastAllDownload?.key===batchKey&&Date.now()-lastAllDownload.at<180000&&
              lastAllDownload.result.some(row=>!row.ok)?lastAllDownload.result:null);
  const failureRow=(sys,e,extra={})=>({system:sys,ok:false,error:String(e?.message||e),code:e?.code||'',retryable:e?.retryable,...extra});
@@ -1523,6 +1525,23 @@ async function downloadAll(onProgress,options={},settledRows=null){
    }else result.push(settled);
    continue;
   }
+  // For a reopened homepage, reuse complete, exact-account/scope/endpoint
+  // disk snapshots as display data only. Never promote them to live evidence,
+  // renew their savedAt, or run a full-history cloud check merely on navigation.
+  if(diskFirst&&!connectionError&&['leave','schedule','efficiency','hr','attendance'].includes(sys)){
+   const row=await getSystemSnapshot(sys).catch(()=>null);
+   if(!localContext.same())throw Object.assign(Error('登入或資料版本已變更，停止沿用本機'),{code:'P79_SCOPE'});
+   if(localFirstCandidate(row,sys,localContext)&&row.savedAt>=batchStamp){
+    result.push({system:sys,ok:true,reused:true,localOnly:true});
+    onProgress?.(sys,i,systems.length,'reused',null,'沿用本機已保存資料（未連雲端）；進入系統時核對最新資料');
+    continue;
+   }
+   if(sys==='attendance'){
+    result.push({system:sys,ok:true,deferred:true});
+    onProgress?.(sys,i,systems.length,'deferred',null,'考勤按月讀取；保留既有快取，進入考勤時核對當月，不掃描歷史');
+    continue;
+   }
+  }
   // The generic workhours snapshot is only attendance. Prepare the actual
   // versioned overtime month separately, using the same loader as the page.
   if(!connectionError&&sys==='workhours'&&options.prepareWorkhours===true&&typeof window!=='undefined'&&window.P79WorkhoursCache?.prepareForStartup){
@@ -1531,8 +1550,23 @@ async function downloadAll(onProgress,options={},settledRows=null){
    const allowed=role==='superadmin'||role==='admin'&&['workhours','attendance','schedule'].every(k=>['view','manage'].includes(String(session?.systemPermissions?.[k]||'')));
    if(allowed&&!session?.punchOnly){
     const guard=()=>batchViewer===viewerKey()&&batchToken===token()&&batchScope===displayScope()&&batchGas===gasUrl()&&batchStamp===mutationStamp()&&(typeof options.startupGuard!=='function'||options.startupGuard());
-    onProgress?.(sys,i,systems.length,'loading',null,'先核對本月工時版本，有異動才讀取班表與考勤');
-    try{const bundle=await window.P79WorkhoursCache.prepareForStartup({month:ymNow(),token:batchToken,url:batchGas,guard});
+    try{
+     if(diskFirst){
+      const local=await window.P79WorkhoursCache.prepareForStartup({month:batchMonth,token:batchToken,url:batchGas,guard,localOnly:true});
+      if(!guard())throw Object.assign(Error('登入或資料版本已變更'),{code:'P79_SCOPE'});
+      if(local?.preview===true){
+       result.push({system:sys,ok:true,reused:true,localOnly:true});
+       onProgress?.(sys,i,systems.length,'reused',null,'沿用本機完整工時月份；進入工時時核對版本');
+       continue;
+      }
+      // Missing workhours bundles are loaded by the actual workhours page, not
+      // by a speculative multi-source download on every dashboard launch.
+      result.push({system:sys,ok:true,deferred:true});
+      onProgress?.(sys,i,systems.length,'deferred',null,'工時按需讀取；進入工時時準備當月資料');
+      continue;
+     }
+     onProgress?.(sys,i,systems.length,'loading',null,'先核對本月工時版本，有異動才讀取班表與考勤');
+     const bundle=await window.P79WorkhoursCache.prepareForStartup({month:ymNow(),token:batchToken,url:batchGas,guard});
      if(!guard()||!bundle||bundle.preview!==false)throw Error('加班月份資料尚未確認');
      const reused=bundle.source==='本機有效快取';result.push({system:sys,ok:true,reused});onProgress?.(sys,i,systems.length,reused?'reused':'done',null,reused?'本月完整加班快取版本未變':'本月完整加班資料已保存本機');
     }catch(e){result.push(failureRow(sys,e));onProgress?.(sys,i,systems.length,'error',e);}
@@ -1581,7 +1615,7 @@ async function downloadAll(onProgress,options={},settledRows=null){
   // Manual refresh deliberately does NOT use this long reuse window.
   // In both modes a snapshot failing permission, endpoint or edit checks is
   // reloaded, never silently presented as a verified latest cloud response.
-  const reusable=fastFirst&&!(localFirst&&['leave','schedule','efficiency','hr','attendance'].includes(sys))&&await (resumeExisting?startupCachedSystem(sys,batchScope):reusableSystemDownload(sys,batchScope));
+  const reusable=fastFirst&&!(diskFirst&&sys==='workhours')&&!(localFirst&&['leave','schedule','efficiency','hr','attendance'].includes(sys))&&await (resumeExisting?startupCachedSystem(sys,batchScope):reusableSystemDownload(sys,batchScope));
   if(reusable){
    if(batchViewer!==viewerKey()||batchToken!==token()||
       batchScope!==displayScope()||batchGas!==gasUrl()||batchStamp!==mutationStamp())
@@ -1936,7 +1970,7 @@ if(!window.__p79BrowserBackgroundWorker&&!window.chrome?.webview?.postMessage&&t
  const src=document.querySelector?.('script[src*="port79-data-cache.js"]')?.src;
  if(src){
   const tag=document.createElement('script');
-  tag.src=new URL('port79-browser-download-status.js?v=20261127-compact-hover-v1&deferred=20261127-v1&toolbarBell=20261127-v1&localResume=20261208-v3&monthVersions=20261208-v1',src).href;
+  tag.src=new URL('port79-browser-download-status.js?v=20261127-compact-hover-v1&deferred=20261127-v1&toolbarBell=20261127-v1&localResume=20261208-v3&monthVersions=20261208-v1&diskFirst=20261227-v1',src).href;
   tag.defer=true;
   document.head.appendChild(tag);
  }

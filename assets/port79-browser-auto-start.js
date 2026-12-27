@@ -66,7 +66,7 @@
     if(state==='reused'||state==='deferred'){job.monthCompleted=0;job.monthTotal=0;}
     const status={loading:'下載中',done:'下載完成',reused:'沿用本機資料',deferred:'按需讀取',error:'未完成',skipped:'尚未下載',detail:'處理月份'};
     publish('downloading',(names[sys]||sys)+'｜'+(detail||status[state]||state)+(error?'｜'+String(error.message||error):''));
-   },{quickFirst:true,resumeExisting:true,historyOnDemand:true,prepareWorkhours:true,automaticStartup:true,autoResume:true,localFirst:true,systems:ctx.systems,startupGuard:()=>same(ctx)});
+   },{quickFirst:true,resumeExisting:true,historyOnDemand:true,prepareWorkhours:true,automaticStartup:true,autoResume:true,localFirst:true,preferLocalStartup:true,systems:ctx.systems,startupGuard:()=>same(ctx)});
    if(!same(ctx))return;
    await api.flushFolder?.();
    if(!same(ctx))return;
@@ -74,11 +74,14 @@
    if(!same(ctx))return;
    const failures=rows.filter(x=>!x.ok);
    if(!failures.length)saveReceipt(ctx);
+   const localOnly=rows.length>0&&rows.every(x=>x.localOnly===true||x.deferred===true);
+   if(localOnly)job.operation='local';
    const storageWarning=['permission','error'].includes(storage?.state);
    job.system='';job.monthCompleted=0;job.monthTotal=0;
    publish(failures.length||storageWarning?'partial':'complete',failures.length?
     '未完成：'+failures.map(x=>names[x.system]+' '+x.error).join('；')+'。原快取保留。':
     storageWarning?'瀏覽器快取已保存，電腦資料夾尚未確認，請重新授權。':
+    localOnly?'已檢查本機；已有資料直接沿用，缺少的考勤及工時按需讀取。進入各系統時核對雲端。':
     '啟動資料已處理。'+(rows.some(x=>x.deferred)?'完整歷史考勤按需下載，未重抓。':'已下載或沿用本機。')+(ctx.historyOnDemand?'歷史資料不列入啟動下載，請在歷史中心選月份讀取。':''));
   }catch(error){
    if(same(ctx))publish('failed','背景下載未完成，保留已完成快取：'+String(error?.message||error));
