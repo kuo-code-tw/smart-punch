@@ -388,25 +388,52 @@ function p79HomeOvertimeDate(raw,report,month){
  }
  return '';
 }
+// This is the department DISPLAY label, not the fourth-level unit used for
+// scheduling/cover eligibility. HR writes the current four-level organization
+// independently of the legacy dept column. Read the closest parent first.
+function homeOvertimeDepartment(person){
+ if(!person||typeof person!=='object')return '';
+ const sources=[person,person.orgHierarchy,person.organization,person.orgPath].filter(x=>x&&typeof x==='object'&&!Array.isArray(x));
+ const level=aliases=>{
+  for(const source of sources){
+   if(!aliases.some(k=>Object.prototype.hasOwnProperty.call(source,k)))continue;
+   return aliases.map(k=>typeof source[k]==='string'?source[k].trim():'').find(Boolean)||'';
+  }
+  return '';
+ };
+ return level(['office','businessOffice','offices'])||
+  level(['division','businessDivision','divisions'])||
+  level(['section','orgUnit','sections','unit'])||
+  level(['headquarters','headquarter','headOffice'])||
+  String(person.dept||person.department||'').trim();
+}
+function homeOvertimeEmployeeIndex(people){
+ const result=new Map();
+ for(const person of Array.isArray(people)?people:[]){
+  const id=String(person?.empId||person?.employeeId||person?.id||'').trim().toUpperCase();
+  if(id)result.set(id,result.has(id)?null:person); // Ambiguous IDs never borrow another person's organization.
+ }
+ return result;
+}
 function analyzeOvertime(data,month){
  if(!data||!Array.isArray(data.schedules))throw Error('排班月份資料不完整');
- const titles=new Map(),roster=new Map(),people=new Map(),seen=new Set(),details=[];
+ const titles=new Map(),seen=new Set(),details=[];
+ const roster=homeOvertimeEmployeeIndex(data.employees),master=homeOvertimeEmployeeIndex(data.currentEmployees),supplemental=homeOvertimeEmployeeIndex(data.supplementalEmployees);
  let hours=0,count=0,declaredSubmittedHours=0,convertedHours=0,missingConversion=0,officialCount=0,plannedCount=0,plannedHours=0;
  const key=v=>String(v??'').trim().toUpperCase();
  const ensure=title=>{if(!titles.has(title))titles.set(title,{title,hours:0,count:0,actualHours:0,convertedHours:0,officialCount:0,missingConversion:0});return titles.get(title);};
- for(const e of data.employees||[]){
-  const title=String(e.jobTitle||e.deptDetail||e.position||e.role||'').trim();
-  if(!title)continue;
-  const id=key(e.empId||e.id);
-  if(id){
-   roster.set(id,title);
-   people.set(id,{name:String(e.name||e.fullName||'').trim(),dept:String(e.dept||e.department||'').trim(),title});
-  }
-  ensure(title);
+ // Only enrich existing authorized schedule employees/rows by exact ID.
+ // Never add staff from the HR endpoint to the report scope, or merge by name.
+ const personFor=id=>master.get(id)||roster.get(id)||supplemental.get(id)||null;
+ const titleFor=person=>String(person?.jobTitle||person?.deptDetail||person?.position||person?.role||'').trim();
+ for(const [id,e] of roster){
+  const title=titleFor(personFor(id))||titleFor(e);
+  if(title)ensure(title);
  }
  for(const row of data.schedules){
   const schedule=p79HomeScheduleObject(row),personnel=schedule.__personnel||{};
-  const title=roster.get(key(row.empId||row.id))||
+  const employeeId=key(row.empId||row.employeeId||row.id),person=personFor(employeeId);
+  const title=titleFor(person)||
     String(row.jobTitle||row.deptDetail||row.position||row.role||personnel.jobTitle||personnel.role||'').trim()||'未設定職稱';
   const item=ensure(title);
   for(const [rawDate,meta] of Object.entries(schedule.__meta||{})){
@@ -431,11 +458,11 @@ function analyzeOvertime(data,month){
     if(converted===null){missingConversion++;item.missingConversion++;}
     else{convertedHours+=converted;item.convertedHours+=converted;}
    }
-   const person=people.get(key(row.empId||row.id))||{};
    details.push({
-    id:String(r.id),date,empId:key(row.empId||row.id),
-    name:person.name||String(row.name||row.empName||personnel.name||'').trim()||'—',
-    dept:person.dept||String(row.dept||row.department||'').trim(),
+    id:String(r.id),date,empId:employeeId,
+    name:String(person?.name||person?.fullName||row.name||row.empName||personnel.name||'').trim()||'—',
+    // An explicitly empty current master must not resurrect an old roster dept.
+    dept:person?homeOvertimeDepartment(person):homeOvertimeDepartment(row),
     title,code:String(r.code||''),typeName:String(r.typeName||''),
     declaredHours:h,convertedHours:converted,planned,
     status:planned?'預排／待核對':'已申報'
@@ -456,6 +483,8 @@ root.P79MonthlyDashboard=api;
 if(!root.document)return;
 let overtimeDisplayMode='actual',lastOvertimeData=null;
 let vesselRefreshEpoch=0,overtimeRefreshEpoch=0;
+let homeOvertimeOrgSource=null,homeOvertimeOrgTimer=0,homeOvertimeOrgFlight=null,homeOvertimeOrgDirty=false,homeOvertimeOrgGeneration=0;
+const homeOvertimeOrgEvents=new Set();
 let loadedKey='',loading=false,sessionStamp='',pendingReviewItems=null,pendingReviewMonth='',pendingReviewDialog=null,pendingReviewSelection=-1,lastPendingReadAt=0,pendingReviewRefreshing=false,pendingReviewError='',pendingReviewVerifiedAt='';
 function session(){try{return JSON.parse(root.sessionStorage.getItem('port79_user_session')||'null')}catch(_){return null}}
 function permissions(){
@@ -738,6 +767,8 @@ function showAttendance(a){
 function reset(){
  ++overtimeRefreshEpoch;
  lastOvertimeData=null;
+ homeOvertimeOrgSource=null;homeOvertimeOrgDirty=false;++homeOvertimeOrgGeneration;
+ if(homeOvertimeOrgTimer)root.clearTimeout(homeOvertimeOrgTimer);homeOvertimeOrgTimer=0;
  statusText('p79DashOvertimeUnreported','未申報／預排資料待讀取');
  root.P79HomeEarlyPunchAlert?.reset();
  const list=$('p79DashOvertimeRecords'),section=$('p79DashOvertimeList');
@@ -1105,16 +1136,102 @@ function bindHomeOvertimeList(){
  });
 }
 
+// Re-resolve departments after confirmed HR changes using a narrow authenticated
+// master read; never refresh attendance, vessel, or all local cache databases.
+function homeOvertimeOrganizationIdentity(ym=month()){
+ const s=session();
+ return JSON.stringify([ym,s?.empId,homeOvertimeToken(),root.sessionStorage.getItem('port79_gas_url'),s?.adminRole,s?.systemPermissions,s?.finePermissions,s?.dataScope,s?.dataScopeJobs]);
+}
+function homeOvertimeOrganizationAllowed(identity){
+ return $('systems')?.classList.contains('show')&&permissions().schedule&&identity===homeOvertimeOrganizationIdentity();
+}
+async function requestHomeOvertimeEmployeeMaster(ym,token){
+ const s=session(),role=String(s?.adminRole||s?.role||'').toLowerCase();
+ if(role==='superadmin'||['view','manage','edit'].includes(String(s?.systemPermissions?.hr||''))){
+  const base=String(root.sessionStorage.getItem('port79_gas_url')||'');
+  if(!/^https:\/\/script\.google\.com\/macros\/s\/[\w-]+\/exec$/.test(base))throw Error('人資主檔來源未驗證');
+  const url=new URL(base);url.searchParams.set('action','hrGetEmployees');url.searchParams.set('token',token);url.searchParams.set('_',String(Date.now()));
+  const ctl=new AbortController(),timer=root.setTimeout(()=>ctl.abort(),25000);
+  try{
+   const response=await root.fetch(url.toString(),{cache:'no-store',signal:ctl.signal}),data=await response.json();
+   if(!response.ok||data?.ok!==true||!Array.isArray(data.employees))throw Error(data?.error||'人資主檔尚未確認');
+   return data.employees;
+  }finally{root.clearTimeout(timer);}
+ }
+ // Other managers retain their existing scope: use the authorized roster's
+ // employee master, never call an HR endpoint they cannot access.
+ const data=await requestHomeCurrentSchedule(ym,token,25000);
+ if(!Array.isArray(data.employees))throw Error('班表員工主檔尚未確認');
+ return data.employees;
+}
+function displayHomeOvertimeSource(source){
+ if(!source||!homeOvertimeOrganizationAllowed(source.identity))return;
+ // Updating department display must not recalculate accounting or retain
+ // full HR/attendance payloads. Only exact-ID labels for existing report rows.
+ const report=source.report;
+ const details=source.master?report.details.map(row=>source.master.has(row.empId)?{...row,dept:source.master.get(row.empId)}:row):report.details;
+ showOvertime({...report,details});
+}
+function publishHomeOvertimeSource(data,ym,token,supplemental=[]){
+ const identity=homeOvertimeOrganizationIdentity(ym);
+ if(!homeOvertimeOrganizationAllowed(identity)||token!==homeOvertimeToken())return;
+ const prior=homeOvertimeOrgSource?.identity===identity?homeOvertimeOrgSource:null;
+ if(prior?.report.sourceMode==='live'&&data.p79HomeScheduleSource!=='live')return;
+ const report={...analyzeOvertime({...data,supplementalEmployees:supplemental},ym),
+  sourceWarning:data.p79HomeLiveWarning||'',sourceMode:data.p79HomeScheduleSource||'history'};
+ const source={identity,month:ym,report,master:prior?.master||null,masterAttempted:prior?.masterAttempted===true};
+ homeOvertimeOrgSource=source;
+ displayHomeOvertimeSource(source);
+ // A historical snapshot may have old employee attributes even when its
+ // overtime records are valid. One master read, independently of the report.
+ const missing=lastOvertimeData?.details?.some(row=>!row.dept);
+ if((ym!==taipeiDay().slice(0,7)||data.p79HomeScheduleSource==='history-fallback'||missing)&&
+    !source.master&&!source.masterAttempted&&(!homeOvertimeOrgFlight||homeOvertimeOrgFlight.generation!==homeOvertimeOrgGeneration))homeOvertimeOrgDirty=true;
+ if(homeOvertimeOrgDirty)scheduleHomeOvertimeOrgRefresh();
+}
+function scheduleHomeOvertimeOrgRefresh(){
+ if(!homeOvertimeOrgDirty||homeOvertimeOrgFlight||homeOvertimeOrgTimer||!homeOvertimeOrgSource||root.document.visibilityState==='hidden')return;
+ homeOvertimeOrgTimer=root.setTimeout(()=>{
+  homeOvertimeOrgTimer=0;
+  const source=homeOvertimeOrgSource;
+  if(!source||!homeOvertimeOrganizationAllowed(source.identity))return;
+  homeOvertimeOrgDirty=false;source.masterAttempted=true;
+  const flight={identity:source.identity,generation:homeOvertimeOrgGeneration};homeOvertimeOrgFlight=flight;
+  void requestHomeOvertimeEmployeeMaster(source.month,homeOvertimeToken()).then(people=>{
+   // A newer report snapshot may finish during the read; apply only to the
+   // same account, permissions, endpoint and selected month.
+   const current=homeOvertimeOrgSource;
+   if(current?.identity!==flight.identity||flight.generation!==homeOvertimeOrgGeneration||!homeOvertimeOrganizationAllowed(flight.identity)||homeOvertimeOrgDirty)return;
+   const byId=homeOvertimeEmployeeIndex(people),labels=new Map();
+   for(const row of current.report.details){
+    const person=byId.get(row.empId);
+    if(person)labels.set(row.empId,homeOvertimeDepartment(person));
+   }
+   current.master=labels;
+   displayHomeOvertimeSource(current);
+  }).catch(()=>{ /* Preserve prior display; no retry loop on a failed master read. */ })
+  .finally(()=>{if(homeOvertimeOrgFlight===flight)homeOvertimeOrgFlight=null;if(homeOvertimeOrgDirty)scheduleHomeOvertimeOrgRefresh();});
+ },250);
+}
+function onHomeOvertimeOrganizationChange(event){
+ const e=event?.data||event;
+ if(!e||e.v!==1||typeof e.id!=='string'||e.id.length>150||!Number.isFinite(e.at)||!Array.isArray(e.topics)||
+    !e.topics.some(t=>['people','organization','permissions'].includes(t))||homeOvertimeOrgEvents.has(e.id))return;
+ if(!permissions().schedule||!homeOvertimeToken())return;
+ homeOvertimeOrgEvents.add(e.id);if(homeOvertimeOrgEvents.size>128)homeOvertimeOrgEvents.delete(homeOvertimeOrgEvents.values().next().value);
+ homeOvertimeOrgDirty=true;
+ scheduleHomeOvertimeOrgRefresh();
+}
+
 async function refreshHomeOvertimeAfterSave(){
- const ym=month(),token=homeOvertimeToken(),account=String(session()?.empId||''),epoch=++overtimeRefreshEpoch;
- const valid=()=>epoch===overtimeRefreshEpoch&&month()===ym&&token===homeOvertimeToken()&&account===String(session()?.empId||'')&&homeOvertimeAllowed()&&permissions().schedule;
+ const ym=month(),token=homeOvertimeToken(),account=String(session()?.empId||''),epoch=++overtimeRefreshEpoch,orgIdentity=homeOvertimeOrganizationIdentity(ym);
+ const valid=()=>epoch===overtimeRefreshEpoch&&homeOvertimeOrganizationAllowed(orgIdentity)&&month()===ym&&token===homeOvertimeToken()&&account===String(session()?.empId||'')&&homeOvertimeAllowed()&&permissions().schedule;
  if(!valid())return;
  try{
   const data=await requestHomeOvertimeSchedule(ym,token,true,45000);
   if(!valid())return;
   if(data.p79HomeScheduleSource==='history-fallback')throw Error('即時班表未完成核對');
-  const report=analyzeOvertime(data,ym);
-  showOvertime(report);
+  publishHomeOvertimeSource(data,ym,token);
  }catch(error){/* hours and actionable count have independent sources */}
 }
 function onHomeVesselImportComplete(event){if(event?.detail?.kinds?.includes('vessel'))void refreshImportedVessels();}
@@ -1184,9 +1301,9 @@ async function load(forceCloud=false){
  });
  // Overtime must not be stranded on the first (possibly historical) roster.
  // Keep the audit's fast preview independent of the authoritative overtime report.
- const overtimeEpoch=overtimeRefreshEpoch;
+ const overtimeEpoch=overtimeRefreshEpoch,orgIdentity=p.schedule?homeOvertimeOrganizationIdentity(ym):'';
  let overtimeSnapshot=null,overtimeEmployeeRoster=[];
- const validOvertimeRun=()=>overtimeEpoch===overtimeRefreshEpoch&&month()===ym&&
+ const validOvertimeRun=()=>overtimeEpoch===overtimeRefreshEpoch&&homeOvertimeOrganizationAllowed(orgIdentity)&&month()===ym&&
    String(session()?.empId||'')===String(s.empId||'')&&permissions().schedule&&
    $('systems')?.classList.contains('show')&&
    (root.sessionStorage.getItem('port79_user_token')||root.sessionStorage.getItem('port79_admin_token')||'')===token;
@@ -1195,10 +1312,9 @@ async function load(forceCloud=false){
   // A late history result or HR refresh must not replace verified live data.
   if(overtimeSnapshot?.p79HomeScheduleSource==='live'&&data.p79HomeScheduleSource!=='live')return;
   overtimeSnapshot=data;
-  const employees=[...(Array.isArray(data.employees)?data.employees:[]),...overtimeEmployeeRoster];
-  const report={...analyzeOvertime({...data,employees},ym),
-   sourceWarning:data.p79HomeLiveWarning||'',sourceMode:data.p79HomeScheduleSource||'history'};
-  showOvertime(report);
+  // A later leave response is supplemental, not a replacement for the
+  // scoped HR master attached to the live schedule.
+  publishHomeOvertimeSource(data,ym,token,overtimeEmployeeRoster);
  }
  if(rosterChecks){
   void rosterChecks.initial.then(publishOvertime).catch(()=>{});
@@ -1382,13 +1498,21 @@ function init(){
  $('p79HomeOvertimeReport')?.addEventListener('click',openHomeOvertime);
  bindHomeOvertimeList();
  root.addEventListener?.('p79-home-import-complete',onHomeVesselImportComplete);
+ // The existing management bus emits only confirmed write acknowledgments.
+ // Broadcast and storage can arrive twice; the event ID deduplicates them.
+ root.addEventListener?.('storage',event=>{if(event.key==='p79-management-revision-v1'&&event.newValue)try{onHomeOvertimeOrganizationChange(JSON.parse(event.newValue));}catch(_){}});
+ try{if(typeof root.BroadcastChannel==='function'){
+  const channel=new root.BroadcastChannel('p79-management-revision-v1');
+  channel.onmessage=onHomeOvertimeOrganizationChange;
+  root.addEventListener?.('pagehide',event=>{if(!event.persisted)channel.close();});
+ }}catch(_){}
  root.document.addEventListener('visibilitychange',()=>{
   if(root.document.visibilityState==='hidden'){if(homeCountStartTimer)stopHomeOvertimeCount(true); // A read already in flight may finish once; no duplicate restart.
   }
-  else showWhenAdmin();
+  else{showWhenAdmin();scheduleHomeOvertimeOrgRefresh();}
  });
  root.addEventListener?.('pagehide',()=>{if(homeCountFrame||homeCountStartTimer)stopHomeOvertimeCount(true);});
- root.addEventListener?.('pageshow',event=>{if(event.persisted){startHomeOvertimeCount(true);void refreshImportedVessels();}});
+ root.addEventListener?.('pageshow',event=>{if(event.persisted){startHomeOvertimeCount(true);void refreshImportedVessels();scheduleHomeOvertimeOrgRefresh();}});
  ensurePendingReview();
  statusText('p79DashMonthLabel',selectedMonthTitle());statusText('p79DashMonthLabel2',selectedMonthTitle());
  selector?.addEventListener('change',()=>{loadedKey='';reset();statusText('p79DashMessage','正在準備所選月份資料…');statusText('p79DashMonthLabel',selectedMonthTitle());statusText('p79DashMonthLabel2',selectedMonthTitle());showWhenAdmin()});
