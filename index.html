@@ -1753,17 +1753,38 @@ async function p79PreviewHistoryArchive(){
     const report=await readJson(response,'歷史資料歸檔預檢');
     if(report?.ok!==true||report.mode!=='preview'||!Array.isArray(report.entries))throw Error(report?.error||'目前部署尚未提供歸檔預檢');
     if(getToken()!==token||button.hidden)return;
-    for(const entry of report.entries){
+    // The server's Taiwan month is authoritative for V2; old servers
+    // provide only historical entries, so do not infer missing months are archived.
+    const validMonth=m=>typeof m==='string'&&/^\d{4}-(0[1-9]|1[0-2])$/.test(m);
+    const parts=new Intl.DateTimeFormat('en-CA',{timeZone:'Asia/Taipei',year:'numeric',month:'2-digit'}).formatToParts(new Date());
+    const taipei=parts.find(x=>x.type==='year').value+'-'+parts.find(x=>x.type==='month').value;
+    const current=validMonth(report.currentMonth)?report.currentMonth:taipei;
+    const [year,month]=current.split('-').map(Number);
+    const previous=(month===1?year-1:year)+'-'+String(month===1?12:month-1).padStart(2,'0');
+    const historical=report.entries.filter(e=>validMonth(e.month)&&e.month<current);
+    const pending=historical.filter(e=>!(e.comparable===true&&Number.isInteger(e.rows)&&e.rows===e.exact&&e.conflicts===0&&e.missing===0&&e.blocked===0&&e.unidentified===0));
+    const previousEntry=historical.find(e=>e.month===previous);
+    const previousState=previousEntry
+      ? (pending.includes(previousEntry)?'主庫仍有待核對資料':'主庫紀錄已在年度庫逐筆核對一致')
+      : report.archivePreviewVersion===2&&report.previousMonth===previous&&report.previousMonthState==='annualOnly'
+        ? '年度庫有分頁；主庫無同名分頁，尚無來源可核對'
+        : report.archivePreviewVersion===2&&report.previousMonth===previous&&report.previousMonthState==='noMonthlySheet'
+          ? '主庫與已確認年度庫均未找到同名分頁，需查明資料位置'
+          : '未出現在本次主庫預檢清單，不能據此認定已歸檔';
+    for(const entry of pending.sort((a,b)=>b.month.localeCompare(a.month))){
       const item=document.createElement('li');
       const comparison=entry.comparable
         ? `一致 ${entry.exact}、衝突 ${entry.conflicts}、年度庫缺少 ${entry.missing}`
         : '待核對目的地與表頭';
-      item.textContent=`${entry.source}（${entry.month}，${entry.rows} 筆）→ ${entry.destination}。${comparison}。刪除保護 ${entry.blocked} 筆、缺少 ID ${entry.unidentified} 筆。`;
+      const fields=Array.isArray(entry.differenceFields)?entry.differenceFields.map(f=>`${f.field}（第 ${f.column} 欄） ${f.count} 筆`).join('、'):'';
+      const differential=fields?'；差異欄位：'+fields:(entry.conflicts>0&&report.archivePreviewVersion!==2?'；目前後端尚未提供差異欄位統計':'');
+      const duplicate=entry.duplicateConflicts>0?'；重複 ID 衝突 '+entry.duplicateConflicts+' 筆':'';
+      item.textContent=`${entry.source}（${entry.month}，${entry.rows} 筆）→ ${entry.destination}。${comparison}。刪除保護 ${entry.blocked} 筆、缺少 ID ${entry.unidentified} 筆${differential}${duplicate}。`;
       entries.append(item);
     }
     if(progress)progress.value=100;
     if(percent)percent.textContent='100%';
-    status.textContent=report.entries.length?'預檢完成，資料待核對。':'沒有找到待核對的舊月份出勤分頁。';
+    status.textContent=`預檢完成（僅核對，未歸檔）。目前 ${current}，當月不列入歷史歸檔；上月 ${previous}：${previousState}。歷史待核對 ${pending.length} 個月份分頁，已一致 ${historical.length-pending.length} 個分頁。`;
   }catch(error){
     if(progress)progress.value=0;
     if(percent)percent.textContent='未完成';
