@@ -10,7 +10,7 @@ async function main(){
  assert.deepEqual(await Promise.all([a,b]),['A','B']);assert.equal(max,1);assert.deepEqual(order,['a','a','a','b']);assert.deepEqual(delays,[1200,2400]);
  let denied=0;await assert.rejects(lane(async()=>{denied++;throw Error('沒有操作權限')}),/沒有操作權限/);assert.equal(denied,1);
  let locked=0;await assert.rejects(lane(async()=>{locked++;throw Error('未取得鎖')}),/未取得鎖/);assert.equal(locked,3);assert.equal(await lane(async()=>42),42);
- assert(html.includes('freshRead(()=>readOnce(action,readMonth))'));assert(source.includes("data?.limited===true?'待核'"));assert(source.includes('休假超額尚未核對（非 0 筆）'));
+ assert(html.includes('freshRead(()=>readOnce(action,readMonth,withPreplanMeta))'),'combined read must remain in the serialized read lane');assert(source.includes("data?.limited===true?'待核'"));assert(source.includes('休假超額尚未核對（非 0 筆）'));
  console.log('PASS serialized cloud reads, bounded lock retry, denied permission not retried, lane recovery and unknown excess indicator');
 }
 main().catch(e=>{console.error(e);process.exitCode=1;});
