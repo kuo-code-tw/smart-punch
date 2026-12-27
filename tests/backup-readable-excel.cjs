@@ -26,6 +26,13 @@ function setup(options={}){
 (async()=>{
  const x=setup(),api=x.w.Port79BackupExcel;
  assert.equal(api.refreshDownload(),false);assert.equal(x.nodes.get('p79BackupDownload').disabled,true);assert.equal(x.nodes.get('p79BackupDialogDownload').disabled,true);assert.equal(x.nodes.get('p79BackupDownload').hidden,false);
+ // Source change after a partial Excel export must not reuse stale local/yard tables
+ // or discard already verified unrelated cloud category exports.
+ const yardKey=JSON.stringify(['碼頭儲量','old']),localKey=JSON.stringify(['本機','old']),attendanceKey=JSON.stringify(['出勤','keep']);
+ const oldZip=new x.w.JSZip(),sourceChangeBatch={excelState:{zip:oldZip,completed:{yard:{verified:true},attendance:{verified:true}},downloaded:{'yard|old|0':new Uint8Array([1]),'attendance|keep|0':new Uint8Array([2])},months:new Map([['2026-11',new Map([[yardKey,{name:'舊儲量'}],[localKey,{name:'舊本機'}],[attendanceKey,{name:'保留考勤'}]])],['2026-10',new Map([[yardKey,{name:'過期舊月份'}]])]]),local:true,localBytes:new Uint8Array([7]),localParts:[new Uint8Array([7])],localUploaded:{0:true},cloud:true}};
+ api.invalidateSources(sourceChangeBatch,{yard:true,local:true});const rs=sourceChangeBatch.excelState;
+ assert.notEqual(rs.zip,oldZip);assert.equal(rs.local,false);assert.equal(rs.cloud,false);assert.equal(rs.localBytes,undefined);assert.equal(rs.localUploaded,undefined);assert.equal(rs.completed.yard,undefined);assert(rs.completed.attendance.verified);assert.equal(rs.downloaded['yard|old|0'],undefined);assert(rs.downloaded['attendance|keep|0']);assert.deepEqual([...rs.months.keys()],['2026-11']);assert.deepEqual([...rs.months.get('2026-11').keys()],[attendanceKey]);
+ api.reportBlocked('備份已停止，尚未產生Excel');assert.equal(x.nodes.get('p79BackupDialogExcelStatus').textContent,'備份已停止，尚未產生Excel');assert.equal(api.refreshDownload(),false);
  const aggregate=new Map();
  api.addCategoryMonths(x.w.XLSX,[Uint8Array.from([80,75,3,4,0]),Uint8Array.from([80,75,3,4,1])],'出勤','2026-11',aggregate);
  api.addCategoryMonths(x.w.XLSX,[Uint8Array.from([80,75,3,4,0]),Uint8Array.from([80,75,3,4,1])],'請假','2026-11',aggregate);
