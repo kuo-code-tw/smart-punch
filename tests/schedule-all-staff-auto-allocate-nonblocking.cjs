@@ -5,8 +5,8 @@
 const fs=require('node:fs'),assert=require('node:assert/strict');
 const html=fs.readFileSync('schedule/index.html','utf8');
 const source=fs.readFileSync('assets/port79-rest-allocation.js','utf8');
-const {p79AllocateRestMonth,p79RestQuota}=Function(source+
- ';return {p79AllocateRestMonth,p79RestQuota};')();
+const {p79AllocateRestMonth,p79RestQuota,p79RestQuotaSupported}=Function(source+
+ ';return {p79AllocateRestMonth,p79RestQuota,p79RestQuotaSupported};')();
 function extract(name,next){
  const i=html.indexOf('    function '+name+'('),j=html.indexOf(next,i);
  assert(i>=0&&j>i,'missing '+name);
@@ -42,6 +42,7 @@ const unchanged=JSON.stringify(roster);
 let pending=0,draws=0,dirty=0;
 const notices=[];
 const ctx={
+ p79RestQuotaSupported,
  employees:people,monthlyScheduleData:roster,monthlyScheduleMeta:meta,
  document:{getElementById:()=>({value:month})},
  scheduleEditLockState:{mine:true},p79ScheduleHasOfficialData:()=>true,

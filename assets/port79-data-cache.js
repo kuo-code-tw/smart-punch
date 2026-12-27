@@ -36,13 +36,9 @@ const MANAGEMENT_MEMORY_MAX_PAYLOAD_BYTES=8*1024*1024;
 const memoryWeights=new Map();
 let memoryPayloadBytes=0;
 function boundedManagementMemory(){
- // Schedule view-only and manager sessions share a bounded RAM cache; IndexedDB is unchanged.
- if(window.P79ScheduleMemoryBudget===true)return true;
- if(window.P79ManagementTestMode!==true&&window.P79ManagementOptimizationMode!==true)return false;
- try{
-  const s=JSON.parse(sessionStorage.getItem('port79_user_session')||sessionStorage.getItem('admin_session')||'null');
-  return s?.punchOnly!==true&&['admin','superadmin'].includes(String(s?.adminRole||s?.role||'').toLowerCase());
- }catch(_){return false;}
+ // Apply the existing RAM budget to every login, page and native worker.
+ // Durable IndexedDB snapshots, revisions, writes and pending jobs are unchanged.
+ return true;
 }
 function forgetMemory(key){
  memoryCache.delete(key);

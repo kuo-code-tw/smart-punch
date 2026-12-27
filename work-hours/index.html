@@ -13622,6 +13622,15 @@ async function loadAttendanceCoreSyncData(showMessage = false) {
             const months=selectedMonth&&selectedMonth!=='ALL'?[selectedMonth]:[...new Set(sourceRecords.map(r=>normalizeScheduleDateKey(getAttendanceDateKey(r.timeStr)).slice(0,7)).filter(m=>/^\d{4}-\d{2}$/.test(m)))].sort().reverse();
             const accountingMonths=[...months];
             for(const m of accountingMonths){const next=new Date(Date.UTC(Number(m.slice(0,4)),Number(m.slice(5,7)),1)).toISOString().slice(0,7);if(!months.includes(next))months.push(next);}
+            // Retain the selected and following month (cross-midnight), plus two
+            // recently used snapshots. An explicit ALL query still needs every month.
+            if(selectedMonth!=='ALL'&&monthFilter?.value===selectedMonth){
+                const keep=new Set(months);
+                const cold=[...p79WorkOvertimeMonths.entries()].filter(([key,value])=>
+                    !keep.has(key)&&!value.pending&&!value.restEvidencePending)
+                    .sort((a,b)=>(b[1].at||0)-(a[1].at||0));
+                for(const [key] of cold.slice(2))p79WorkOvertimeMonths.delete(key);
+            }
             months.forEach(month=>{
                 // Background requests respect edit drafts. An explicit month refresh
                 // may bypass only the recent-input grace period, never an open editor.

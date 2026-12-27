@@ -199,10 +199,10 @@ html.dark #port79CalendarModeBox,html[data-theme="dark"] #port79CalendarModeBox{
 
 <!-- PORT79 v2026.09.29.10.19 MOBILE-ADMIN-LOGIN-WARM-CACHE -->
 
-<script src="./assets/port79-data-cache.js?v=20261123-quick-preload-shared-v1&bg=20261123-progress-v1&startup=20261125-history-on-demand-v3&workhours=20261125-prewarm-v1&manualBg=20261126-v1&compactProgress=20261127-v1&noAutoHistory=20261127-v1&componentSync=20261127-v1&rowDelta=20261127-v2&toolbarBell=20261127-v1&autoResume=20261207-v1&localFirst=20261207-v2&retryFix=20261208-v1&attendanceResume=20261208-v2&localResume=20261208-v3&monthVersions=20261208-v1&loginVersionFirst=20261223-v1"></script>
+<script src="./assets/port79-data-cache.js?v=20261123-quick-preload-shared-v1&bg=20261123-progress-v1&startup=20261125-history-on-demand-v3&workhours=20261125-prewarm-v1&manualBg=20261126-v1&compactProgress=20261127-v1&noAutoHistory=20261127-v1&componentSync=20261127-v1&rowDelta=20261127-v2&toolbarBell=20261127-v1&autoResume=20261207-v1&localFirst=20261207-v2&retryFix=20261208-v1&attendanceResume=20261208-v2&localResume=20261208-v3&monthVersions=20261208-v1&loginVersionFirst=20261223-v1&perf=20261227-v1"></script>
 <script src="./assets/port79-workhours-cache.js?v=20261125-workhours-prewarm-v1&componentSync=20261127-v1&rowDelta=20261127-v1&attendanceUnified=20261201-v3&retryFix=20261208-v1"></script>
 <script src="./assets/port79-browser-auto-start.js?v=20261125-history-on-demand-v2&workhours=20261125-prewarm-v1&noAutoHistory=20261127-v1&componentSync=20261127-v1&autoResume=20261207-v1&localFirst=20261207-v2&retryFix=20261208-v1&localResume=20261208-v3&monthVersions=20261208-v1&loginVersionFirst=20261223-v1"></script>
-<script src="./assets/port79-ui-trim.js"></script>
+<script src="./assets/port79-ui-trim.js?v=20261227-perf-v1"></script>
 <script src="./assets/port79-session-audit.js?v=1"></script>
 
 <style id="p79-login-numeric-keypad-style">
@@ -2363,9 +2363,8 @@ window.p79ApplyBuildVersion=function(version){
     if(!root||busy)return;
     busy=true;
     try{
-      const walker=document.createTreeWalker(root,NodeFilter.SHOW_TEXT);
-      const nodes=[]; let n;
-      while(n=walker.nextNode())nodes.push(n);
+      const nodes=[];let n;
+      if(root.nodeType===3)nodes.push(root);else{const walker=document.createTreeWalker(root,NodeFilter.SHOW_TEXT);while(n=walker.nextNode())nodes.push(n);}
       nodes.forEach(node=>{
         const p=node.parentElement;
         if(!p||skip.has(p.tagName)||p.closest('#port79CalendarModeBox'))return;
@@ -2378,7 +2377,8 @@ window.p79ApplyBuildVersion=function(version){
   scan(document.body);
   const mo=new MutationObserver(ms=>{
     if(busy)return;
-    ms.forEach(m=>m.addedNodes.forEach(n=>{if(n.nodeType===1||n.nodeType===3)scan(n.nodeType===1?n:n.parentElement)}));
+    const added=new Set();ms.forEach(m=>m.addedNodes.forEach(n=>{if(n.nodeType===1||n.nodeType===3)added.add(n)}));
+    for(const n of added){if(!n.isConnected)continue;let covered=false;for(let p=n.parentElement;p;p=p.parentElement)if(added.has(p)){covered=true;break;}if(!covered)scan(n);}
   });
   mo.observe(document.body,{childList:true,subtree:true});
 })();
@@ -2594,13 +2594,13 @@ if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',
 <script src="./assets/port79-schedule-punch-restore.js?v=20261111-home-rest-proof-v1"></script>
 <script src="./assets/port79-schedule-rest-evidence.js?v=20261111-home-rest-proof-v1"></script>
 <script src="./assets/port79-home-analytics.js?v=20261206-b11-bundle-parity-v1&wrWsAudit=20261209-v1"></script>
-<script src="./assets/port79-home-dashboard.js?v=20261117-stable-data-value-v2"></script>
+<script src="./assets/port79-home-dashboard.js?v=20261117-stable-data-value-v2&perf=20261227-v1"></script>
 <script src="./assets/port79-history-read.js?v=20261030-dashboard-readonly"></script>
 <script src="./assets/port79-vessel-versions.js?v=20261208-shared-shift-v1"></script>
 <script src="./assets/port79-approved-leave-summary.js?v=20261101-unit-leave-v1"></script>
 <script src="./assets/port79-home-audit-inline-editor.js?v=20261123-webview2-ready-v1"></script>
 <script src="./assets/port79-home-early-punch-alert.js?v=20261121-punch-visible-v6&shiftEnd=20261208-v1&countStatus=20261208-v1&normalStatus=20261208-v2"></script>
-<script src="./assets/port79-monthly-dashboard.js?v=20261121-punch-visible-v6&prior=20261111-overtime-live-and-json-v1&ot=20261112-converted-home-v2&ot=20261112-switch-leave-donut-v1&compact=20261113-single-line-v1&precision=20261113-converted-two-decimals-v1&trim=20261202-backup-progress&vesselRestore=20261202-v1&otLiveUpgrade=20261203-v1&vesselWarning=20261208-v2&countStatus=20261208-v1&normalStatus=20261208-v2&homeAttendanceRead=20261209-v1&homeOvertimeReport=20261209-v3&wrWsAudit=20261209-v1&reportCount=20261210-v2&deviceIsolation=20261210-v1&operationGroups=20261211-v1&vesselNo=20261223-v2"></script>
+<script src="./assets/port79-monthly-dashboard.js?v=20261121-punch-visible-v6&prior=20261111-overtime-live-and-json-v1&ot=20261112-converted-home-v2&ot=20261112-switch-leave-donut-v1&compact=20261113-single-line-v1&precision=20261113-converted-two-decimals-v1&trim=20261202-backup-progress&vesselRestore=20261202-v1&otLiveUpgrade=20261203-v1&vesselWarning=20261208-v2&countStatus=20261208-v1&normalStatus=20261208-v2&homeAttendanceRead=20261209-v1&homeOvertimeReport=20261209-v3&wrWsAudit=20261209-v1&reportCount=20261210-v2&deviceIsolation=20261210-v1&operationGroups=20261211-v1&vesselNo=20261223-v2&perf=20261227-v1"></script>
 <link rel="stylesheet" href="./assets/port79-reference-dashboard.css?v=20261109-home-overtime-name-center-v1&donut=20261112-v1&ot=20261112-switch-leave-donut-v1&compact=20261113-single-line-v1&layout=20261113-equal-attendance-kpi-v4&panels=20261203-equal-height-v1&vesselWarning=20261208-v2&otPill=20261208-v1&vesselNo=20261223-v1">
 <link rel="stylesheet" href="./assets/port79-gate-home.css?v=20261107-gate-equal-height-v2-six-metrics-visible-v3">
 <script src="./assets/port79-reference-dashboard.js?v=20261111-overtime-no-false-empty-v1&donut=20261112-v1&ot=20261112-converted-home-v2&ot=20261112-switch-leave-donut-v1&precision=20261113-converted-two-decimals-v1&trim=20261202-backup-progress&vesselRestore=20261202-v1&leaveFirst=20261203-v1&vesselWarning=20261208-v2&operationGroups=20261211-v1&leaderFilter=20261211-v1&vesselNo=20261223-v2"></script>

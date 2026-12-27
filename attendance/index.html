@@ -15747,6 +15747,14 @@ async function p79TimingPrepare(shifts){const c=await p79LoadTimingConfig();if(!
         }
 
         const p79AttendanceOvertimeMonths = new Map();
+        let p79AttendanceAuditLane=Promise.resolve();
+        function p79QueueAttendanceRestAudit(month,state,current,url){
+            if(state.auditPending)return;
+            state.auditPending=true;
+            p79AttendanceAuditLane=p79AttendanceAuditLane.catch(()=>{}).then(()=>{
+                if(current())return p79AttendanceAuditRestMonth(month,state,current,url);
+            }).catch(()=>{}).finally(()=>{state.auditPending=false;});
+        }
         function p79AttendanceOvertimeDate(row) {
             return getAttendanceDateKey(row?.accountingDateKey || row?.dateKey || row?.clockIn?.timeStr || row?.clockOut?.timeStr).replace(/\//g,'-');
         }
@@ -15851,7 +15859,7 @@ async function p79TimingPrepare(shifts){const c=await p79LoadTimingConfig();if(!
                     }finally{clearTimeout(timer);}
                 }
             });
-            audit.refresh(month).then(evidence=>{
+            return audit.refresh(month).then(evidence=>{
                 if(current()&&evidence?.complete===true){
                     state.attendanceEvidence=evidence;
                     p79QueueAttendanceOvertimeRepaint();
@@ -15863,12 +15871,20 @@ async function p79TimingPrepare(shifts){const c=await p79LoadTimingConfig();if(!
             const token=knownToken||getAttendanceEmployeeMasterToken();
             if(!token)return;
             const old=p79AttendanceOvertimeMonths.get(month);
+            if(old?.token===token)old.lastUsed=Date.now();
             if(old?.token===token &&
-               (old.pending || (old.ready&&Date.now()-old.at<60000) ||
+               (old.pending || old.auditPending || (old.ready&&Date.now()-old.at<60000) ||
                 (!old.ready&&Date.now()<(old.retryAfter||0))))return;
             const failures=old?.token===token?Number(old.failures||0):0;
             const state={token,at:Date.now(),pending:true,ready:false,rows:[],covers:[],
                 failures,retryAfter:0,errorLabel:''};
+            // Preserve all months actively rendered; discard only cold completed snapshots.
+            for(const [key,cached] of p79AttendanceOvertimeMonths){
+                if(key!==month&&!cached.pending&&!cached.auditPending&&
+                   (cached.token!==token||Date.now()-(cached.lastUsed||cached.at)>300000))
+                    p79AttendanceOvertimeMonths.delete(key);
+            }
+            state.lastUsed=Date.now();
             p79AttendanceOvertimeMonths.set(month,state);
             const current=()=>p79AttendanceOvertimeMonths.get(month)===state &&
                 getAttendanceEmployeeMasterToken()===token;
@@ -15912,7 +15928,9 @@ async function p79TimingPrepare(shifts){const c=await p79LoadTimingConfig();if(!
                         state.pending=false;state.ready=true;state.at=Date.now();
                         state.failures=0;state.errorLabel='';
                         p79QueueAttendanceOvertimeRepaint();
-                        if(typeof p79AttendanceAuditRestMonth==='function')
+                        if(typeof p79QueueAttendanceRestAudit==='function')
+                            p79QueueAttendanceRestAudit(month,state,current,url);
+                        else if(typeof p79AttendanceAuditRestMonth==='function')
                             Promise.resolve().then(()=>p79AttendanceAuditRestMonth(month,state,current,url)).catch(()=>{});
                         return;
                     }catch(err){
@@ -15956,9 +15974,10 @@ async function p79TimingPrepare(shifts){const c=await p79LoadTimingConfig();if(!
             p79OvertimeRevalidateAt=Date.now();
             const token=getAttendanceEmployeeMasterToken();
             if(!token)return;
-            for(const [month,state] of p79AttendanceOvertimeMonths){
+            for(const [month,state] of [...p79AttendanceOvertimeMonths]){
                 if(state?.token!==token)continue;
-                if(state.pending)continue;
+                if(state.pending||state.auditPending||state.ready&&Date.now()-state.at<60000)continue;
+                if(Date.now()-(state.lastUsed||state.at)>300000){p79AttendanceOvertimeMonths.delete(month);continue;}
                 p79AttendanceOvertimeMonths.delete(month);
                 p79LoadAttendanceOvertimeMonth(month);
             }

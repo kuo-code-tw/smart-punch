@@ -996,12 +996,13 @@ let homeOvertimeOpening=false,homeOvertimeIdentity='';
 function homeOvertimeToken(){return root.sessionStorage.getItem('port79_user_token')||root.sessionStorage.getItem('port79_admin_token')||''}
 function homeOvertimeAllowed(){const s=session(),role=String(s?.adminRole||s?.role||'').toLowerCase();return !!s&&!s.punchOnly&&$('systems')?.classList.contains('show')&&(role==='superadmin'||role==='admin'&&['view','manage'].includes(s.systemPermissions?.workhours)&&s.finePermissions?.workhours?.['overtime.view']!==false)}
 function homeOvertimeFrame(){return $('p79HomeOvertimeListFrame')}
-let homeCountFrame=null,homeCountKey='',homeCountTimer=0;
+let homeCountFrame=null,homeCountKey='',homeCountTimer=0,homeCountStartTimer=0;
 function homeCountIdentity(){
  const s=session();
  return [String(s?.empId||''),homeOvertimeToken(),month(),JSON.stringify(s?.dataScope||{}),JSON.stringify(s?.dataScopeJobs||{}),JSON.stringify(s?.finePermissions?.workhours||{})].join('|');
 }
 function stopHomeOvertimeCount(clearKey=false){
+ if(homeCountStartTimer)root.clearTimeout(homeCountStartTimer);homeCountStartTimer=0;
  if(homeCountTimer)root.clearTimeout(homeCountTimer);homeCountTimer=0;
  if(homeCountFrame){homeCountFrame.remove();homeCountFrame=null;}
  if(clearKey)homeCountKey='';
@@ -1014,9 +1015,13 @@ function startHomeOvertimeCount(force=false){
  if(!homeOvertimeAllowed()||!homeOvertimeToken()){
   stopHomeOvertimeCount(true);setHomeOvertimeReportCount('denied');return;
  }
- if($('p79HomeOvertimeListDialog')?.open)return;
+ if(root.document.visibilityState==='hidden'||$('p79HomeOvertimeListDialog')?.open)return;
  const key=homeCountIdentity();if(!force&&homeCountKey===key)return;
  stopHomeOvertimeCount();homeCountKey=key;setHomeOvertimeReportCount(force?'updating':'loading');
+ // Delay the full read-only child app until foreground dashboard work has settled.
+ const launch=()=>{
+ homeCountStartTimer=0;
+ if(root.document.visibilityState==='hidden'||!homeOvertimeAllowed()||homeCountIdentity()!==key||$('p79HomeOvertimeListDialog')?.open){if(homeCountKey===key)homeCountKey='';return;}
  const frame=root.document.createElement('iframe');
  frame.hidden=true;frame.style.display='none';frame.setAttribute('aria-hidden','true');
  frame.setAttribute('sandbox','allow-same-origin allow-scripts');
@@ -1027,6 +1032,12 @@ function startHomeOvertimeCount(force=false){
   if(homeCountFrame!==frame)return;
   stopHomeOvertimeCount();if(homeCountIdentity()===key)setHomeOvertimeReportCount('error');
  },120000);
+ };
+ if(force)launch();else{
+  const deadline=Date.now()+15000;
+  const waitForDashboard=()=>{if(loading&&Date.now()<deadline&&root.document.visibilityState!=='hidden'){homeCountStartTimer=root.setTimeout(waitForDashboard,1000);return;}launch();};
+  homeCountStartTimer=root.setTimeout(waitForDashboard,2500);
+ }
 }
 function receiveHomeOvertimeCount(event,frame){
  const data=event.data;
@@ -1333,6 +1344,7 @@ function showWhenAdmin(){
  const el=$('systems'),s=session(),role=String(s?.adminRole||s?.role||'').toLowerCase();
  const allow=el?.classList.contains('show')&&['admin','superadmin'].includes(role)&&!s?.punchOnly;
  if(!allow){stopHomeOvertimeCount(true);setHomeOvertimeReportCount('denied');if(sessionStamp||loadedKey){sessionStamp='';loadedKey='';reset();}return;}
+ if(root.document.visibilityState==='hidden')return;
  startHomeOvertimeCount();
  const can=permissions();
  if(sessionStamp&&sessionStamp!==String(s.empId||'')){loadedKey='';reset();}
@@ -1370,6 +1382,12 @@ function init(){
  $('p79HomeOvertimeReport')?.addEventListener('click',openHomeOvertime);
  bindHomeOvertimeList();
  root.addEventListener?.('p79-home-import-complete',onHomeVesselImportComplete);
+ root.document.addEventListener('visibilitychange',()=>{
+  if(root.document.visibilityState==='hidden'){if(homeCountStartTimer)stopHomeOvertimeCount(true); // A read already in flight may finish once; no duplicate restart.
+  }
+  else showWhenAdmin();
+ });
+ root.addEventListener?.('pagehide',()=>{if(homeCountFrame||homeCountStartTimer)stopHomeOvertimeCount(true);});
  root.addEventListener?.('pageshow',event=>{if(event.persisted){startHomeOvertimeCount(true);void refreshImportedVessels();}});
  ensurePendingReview();
  statusText('p79DashMonthLabel',selectedMonthTitle());statusText('p79DashMonthLabel2',selectedMonthTitle());

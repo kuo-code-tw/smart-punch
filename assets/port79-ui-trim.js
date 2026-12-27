@@ -33,8 +33,8 @@ function apply(root=document){
     const raw=String(el.textContent||'').replace(/\s+/g,' ').trim();
     if(!raw)continue;
     if(/^(?:↻|⟳|🔄)?\s*(重新整理|重新更新|更新資料)\s*$/.test(raw)){
-      el.style.setProperty('display','none','important');
-      el.setAttribute('data-port79-hidden-refresh','1');
+      if(el.style.getPropertyValue('display')!=='none'||el.style.getPropertyPriority('display')!=='important')el.style.setProperty('display','none','important');
+      if(el.getAttribute('data-port79-hidden-refresh')!=='1')el.setAttribute('data-port79-hidden-refresh','1');
       continue;
     }
     if(!/excel/i.test(raw))continue;
@@ -52,11 +52,12 @@ function apply(root=document){
 }
 function boot(){
   apply();
-  new MutationObserver(ms=>{
-    for(const m of ms)for(const n of m.addedNodes){
-      if(n.nodeType===1)apply(n);
-    }
-  }).observe(document.documentElement,{childList:true,subtree:true});
+  const pending=new Set();let timer=0;
+  const flush=()=>{timer=0;const roots=[...pending];pending.clear();const marked=new Set(roots);for(const root of roots){if(!root.isConnected)continue;let nested=false;for(let p=root.parentElement;p;p=p.parentElement)if(marked.has(p)){nested=true;break;}if(!nested)apply(root);}};
+  const observer=new MutationObserver(ms=>{for(const m of ms)for(const n of m.addedNodes)if(n.nodeType===1){if(pending.size<128)pending.add(n);else{pending.clear();pending.add(document.documentElement);break;}}if(pending.size&&!timer&&document.visibilityState!=='hidden')timer=setTimeout(flush,50);});
+  observer.observe(document.documentElement,{childList:true,subtree:true});
+  document.addEventListener('visibilitychange',()=>{if(document.visibilityState!=='hidden'&&pending.size&&!timer)timer=setTimeout(flush,50);});
+  window.addEventListener('pagehide',()=>{if(timer)clearTimeout(timer);timer=0;pending.clear();});
 }
 if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',boot,{once:true});else boot();
 })();

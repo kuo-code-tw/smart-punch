@@ -8024,7 +8024,7 @@ async function p79SaveScheduleOvertimeDraft(draft){
           `;
         }
 
-        const restCategoryCells=p79ScheduleRestCountCells(emp,yearMonth,automaticRestMeta,typhoonShownDates,typhoonWorkedDates,visibleRestDates,specialSummaryColumns);
+        const restCategoryCells=p79ScheduleRestCountCells(emp,yearMonth,automaticRestMeta,typhoonShownDates,typhoonWorkedDates,visibleRestDates,specialSummaryColumns,restBalance);
         const lockBadge = emp.lockType === 'FIXED_LOCKED' ? '<span class="text-[9px] bg-purple-100 text-purple-700 px-1 rounded font-bold">🔒固定</span>' : '';
 
         html += `
@@ -9351,14 +9351,14 @@ async function p79SaveScheduleOvertimeDraft(draft){
         (typeof p79EmployeeDateEligible!=='function'||p79EmployeeDateEligible(emp,date))&&
         !['離','離職'].includes(String(monthlyScheduleData[emp.id]?.[date]||'').trim()));
     }
-    function p79ScheduleRestCountCells(emp,month,knownAllocation=null,knownTyphoonDays=null,knownTyphoonWorkDays=null,visibleRestDates=null,specialColumns=null) {
+    function p79ScheduleRestCountCells(emp,month,knownAllocation=null,knownTyphoonDays=null,knownTyphoonWorkDays=null,visibleRestDates=null,specialColumns=null,knownLedger=null) {
       const quota=p79RestQuota(month).counts;
       const special=specialColumns||p79ScheduleSpecialSummaryColumns(month);
       const audit=visibleRestDates?null:p79DailyRestCount(emp,month,knownAllocation);
       // The visible day count and the unreported balance are different values.
       // Confirmed overtime already consumes quota; do not show it as missing again.
-      let ledger=null;
-      if(typeof p79ScheduleRestBalance==='function'){
+      let ledger=knownLedger;
+      if(!ledger&&typeof p79ScheduleRestBalance==='function'){
         try{ledger=p79ScheduleRestBalance(emp,month,knownAllocation);}catch(_){}
       }
       // Use one identical set of typhoon dates for the new counter AND for

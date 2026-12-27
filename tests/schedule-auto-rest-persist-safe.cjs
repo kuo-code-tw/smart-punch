@@ -6,8 +6,8 @@ const assert=require('node:assert/strict');
 const fs=require('node:fs');
 const html=fs.readFileSync('schedule/index.html','utf8');
 const allocation=fs.readFileSync('assets/port79-rest-allocation.js','utf8');
-const {p79AllocateRestMonth}=Function(allocation+
- ';return {p79AllocateRestMonth};')();
+const {p79AllocateRestMonth,p79RestQuotaSupported}=Function(allocation+
+ ';return {p79AllocateRestMonth,p79RestQuotaSupported};')();
 const begin=html.indexOf('    function p79ApplyAutomaticRestMetadata(planned=null) {');
 const end=html.indexOf('\n    }',begin);
 assert(begin>=0&&end>begin,'automatic save classifier exists');
@@ -33,6 +33,7 @@ meta.E86={[date(1)]:{note:'incomplete, unchanged'}};
 const savedRoster=JSON.stringify(roster);
 let lock=false,official=false,savedMonth=month,mutations=0,warnings=0;
 const mocks={
+ p79RestQuotaSupported,
  document:{getElementById:()=>({value:savedMonth})},
  scheduleEditLockState:{get mine(){return lock;}},
  p79ScheduleHasOfficialData:()=>official,
