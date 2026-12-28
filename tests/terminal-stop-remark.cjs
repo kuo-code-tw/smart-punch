@@ -6,7 +6,7 @@ for(const id of ['terminalStopCategoryKpis','terminalStopBody','terminalStopDeta
  assert(html.includes('id="'+id+'"'),id);
 }
 const mk=(id,day,aqc,note,other={})=>({
- id,source:'working-report',workingNo:'5260203',shipName:'WAN HAI 376',
+ id,source:'working-report',workingNo:'5260203',shipName:'WAN HAI 376',wharf:'79L',
  workDate:day,number:aqc,startTime:'01:00',endTime:'04:00',note,...other
 });
 const rows=[
@@ -36,8 +36,8 @@ assert.equal(api.remarkCategory('0331-0348 故障跳電'),'設備故障');
 assert.equal(api.remarkCategory('0400-0426 CMS當機'),'系統異常');
 assert.equal(api.remarkCategory('0449-0459 H/C*2'),'');
 assert.equal(api.remarkCategory('0711-0716 OOG*1'),'');
-const excluded=api.scopeTo79and80('2026-11',[],[mk('exclude','2026-11-08','7911','AQC故障')]);
-assert.equal(excluded.records.length,0,'unlisted AQC must not enter 79/80 terminal dashboard');
+const excluded=api.scopeTo79and80('2026-11',[],[mk('exclude','2026-11-08','7911','AQC故障',{wharf:''})]);
+assert.equal(excluded.records.length,0,'crane prefix cannot resolve missing berth');
 const stats=api.build('2026-11',[],rows);
 assert.equal(stats.totalStopEvents,6,'no duplicate report/Remark intervals or regular H/C');
 assert.equal(stats.totalStopMinutes,121,'17+26+53+15+10 minutes, no unknown time added');
