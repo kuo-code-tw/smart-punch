@@ -911,6 +911,7 @@
  async function runQueuedReview(draft,stage,guard){
   const current=()=>{if(!guard()||!global.p79OvertimeContext?.canReport?.())throw Error('登入或申報權限已變更，停止背景申報');};
   current();
+  if(global.p79OvertimeContext?.outboxWriteAheadV2!==true)throw Error('背景申報程式版本尚未一致，未送出');
   if(!draft?.id||draft.preventReplace!==true||draft.plannedReview!==true||draft.manualPlan===true||draft.leaveHandoffId||draft.forEmpId||draft.overtimeDate!==draft.date||draft.coverDate!==draft.date||!['休','例','國','延'].includes(draft.rule?.category))throw Error('此申報不符合背景上傳條件');
   const validation=await prepareSaveValidation(draft,true,()=>{current();stage('checking','雲端忙碌，重試核對');},{onStage:label=>{current();stage('checking',label);}});
   current();
@@ -926,10 +927,12 @@
   }
   const operation={stopped:false,guard,controller:new AbortController()};
   draft.directOperation=operation;
-  draft.onProgress=label=>{current();stage(label==='正式寫入'?'writing':'checking',label);};
+  draft.onProgress=label=>{current();if(label!=='正式寫入')stage('checking',label);};
+  // The write-ahead journal must commit before the shared writer sends POST.
+  draft.beforeFormalWrite=async()=>{current();await stage('writing','正式寫入');current();};
   current();
   const result=await global.p79OvertimeContext.saveReport(draft);
-  current();stage('confirming','核對正式儲存結果');
+  current();await stage('confirming','核對正式儲存結果');
   verifySavedReport(draft,result);
   if(result?.ok!==true||result.directOvertimeSaved!==true||result.id!==draft.id||result.report?.planned!==false||String(result.report.overtimeDate||draft.date)!==draft.overtimeDate)throw Error('正式申報結果尚未確認');
   return result;
@@ -3348,7 +3351,7 @@
   }
   return el.isConnected&&el.open?el:null;
  }
- global.P79Overtime={directRuleTypeName,actualPunchExtensionRule,formalActualCoverEditRequest,formalIndependentReceipt,overtimeFilingRelation,manualOvertimeRuleIndex,canChooseManualOvertime,manualOvertimePrefill,findConfirmedCrossDateReport,matchesActualLeaveCover,selectedLeaveWorkDate,directManualFiling,runQueuedReview,checkQueuedReview,chosenMatchesLeaveSplit,independentShiftOvertimeIssue,RECOVERY_STORAGE,overtimeRecoverySnapshot,rememberOvertimeOptions,recoverableOvertimeOptions,ruleGuide,prepareSaveValidation,takeSaveContext,ROLE_DEFAULTS_CONFIG,ARCHIVED_CONFIG,HIDDEN_MANAGER_RULES,reportPeriodDiagnostic,managerVisibleRules,normalizeRoleTypeDefaults,preferredOvertimeTypeForRole,DELETED_CONFIG,canonicalType,deletedBuiltins,activeReportRows,activeReportRules,activeSupportPeriods,officialOvertimeTypeHint,matchingReportPeriod,attendanceTypeSwitchIndex,resolvedRule,verifySavedReport,specialRows,ensureSpecialRule,suggestRule,activeSavedOvertimeReport,formalSavedOvertimeReport,specialPartReportState,specialPriorityPart,specialRegularExtensions,specialSplit,specialExtensionKind,isElectionRule,specialFullRuleKind,specialFullRuleAllowed,electionWorkParts,electionRuleIssue,matchElectionRule,plannedElectionReview,mixedRestExtensionPreview,declarationEnd,declarationWindow,canonicalReportPunchEpoch,reportAttendancePairs,reportAttendanceIssueDetail,ruleAttendanceIssue,manualPlannedReviewCovers,manualAdjustedPeriodOverlaps,advanceLeaveHandoff,KEY,CONFIG,defaults,validate,excelRows,parseExcelRows,report,interval,overtimeMinutes,inferRule,matchReport,reportRules,showReportLoading,loadRules,resolveLeaveCoverReport,normalizeLeaveCoverHandoffEntry,matchesReportType,displayPeriodCode,filterReportEmployees,reportEmployeeRole,prefillReportRole,reportPair,approvedLeaveDateChoices,deletedLeaveExtensionEligible,validateLeaveLinkedOvertimeDate,typeOptions,ruleType,openRules,openReport,time};
+ global.P79Overtime={outboxWriteAheadV2:true,directRuleTypeName,actualPunchExtensionRule,formalActualCoverEditRequest,formalIndependentReceipt,overtimeFilingRelation,manualOvertimeRuleIndex,canChooseManualOvertime,manualOvertimePrefill,findConfirmedCrossDateReport,matchesActualLeaveCover,selectedLeaveWorkDate,directManualFiling,runQueuedReview,checkQueuedReview,chosenMatchesLeaveSplit,independentShiftOvertimeIssue,RECOVERY_STORAGE,overtimeRecoverySnapshot,rememberOvertimeOptions,recoverableOvertimeOptions,ruleGuide,prepareSaveValidation,takeSaveContext,ROLE_DEFAULTS_CONFIG,ARCHIVED_CONFIG,HIDDEN_MANAGER_RULES,reportPeriodDiagnostic,managerVisibleRules,normalizeRoleTypeDefaults,preferredOvertimeTypeForRole,DELETED_CONFIG,canonicalType,deletedBuiltins,activeReportRows,activeReportRules,activeSupportPeriods,officialOvertimeTypeHint,matchingReportPeriod,attendanceTypeSwitchIndex,resolvedRule,verifySavedReport,specialRows,ensureSpecialRule,suggestRule,activeSavedOvertimeReport,formalSavedOvertimeReport,specialPartReportState,specialPriorityPart,specialRegularExtensions,specialSplit,specialExtensionKind,isElectionRule,specialFullRuleKind,specialFullRuleAllowed,electionWorkParts,electionRuleIssue,matchElectionRule,plannedElectionReview,mixedRestExtensionPreview,declarationEnd,declarationWindow,canonicalReportPunchEpoch,reportAttendancePairs,reportAttendanceIssueDetail,ruleAttendanceIssue,manualPlannedReviewCovers,manualAdjustedPeriodOverlaps,advanceLeaveHandoff,KEY,CONFIG,defaults,validate,excelRows,parseExcelRows,report,interval,overtimeMinutes,inferRule,matchReport,reportRules,showReportLoading,loadRules,resolveLeaveCoverReport,normalizeLeaveCoverHandoffEntry,matchesReportType,displayPeriodCode,filterReportEmployees,reportEmployeeRole,prefillReportRole,reportPair,approvedLeaveDateChoices,deletedLeaveExtensionEligible,validateLeaveLinkedOvertimeDate,typeOptions,ruleType,openRules,openReport,time};
 })(typeof window==='undefined'?globalThis:window);
 
 
