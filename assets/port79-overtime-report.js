@@ -825,8 +825,10 @@
  }
  async function retryCloudRead(task,onRetry,policy={}){
   for(let attempt=0;attempt<5;attempt++){
-   try{return await task();}
+   assertReadPolicy(policy);
+   try{const result=await task();assertReadPolicy(policy);return result;}
    catch(error){
+    assertReadPolicy(policy);
     const transient=retryableCloudRead(error),busy=/雲端目前正在處理其他資料|正在處理其他資料|雲端忙碌|班表正在編輯|稍後自動重試/i.test(String(error?.message||''));
     const maxAttempts=policy.maxAttempts|| (busy?5:3);
     if(!transient||attempt+1>=maxAttempts)throw error;
@@ -847,6 +849,7 @@
   const {url,token}=auth();
   const execute=async()=>{
    const ctl=new AbortController(),timeoutMs=payload?45000:(policy.rulesTimeout||12000);let timer;
+   const abort=()=>ctl.abort();if(!payload)policy.signal?.addEventListener('abort',abort,{once:true});
    const deadline=new Promise((_,reject)=>{timer=setTimeout(()=>{
     ctl.abort();reject(Error(payload?'雲端儲存逾時，尚未確認成功；請保留修改':'雲端讀取逾時，將在安全範圍內自動重試'));
    },timeoutMs);});
@@ -859,9 +862,20 @@
     const data=await res.json();
     if(data?.ok!==true)throw cloudError(data,'雲端未確認成功');
     return data;
-   })(),deadline]);}finally{clearTimeout(timer);}
+   })(),deadline]);}finally{clearTimeout(timer);if(!payload)policy.signal?.removeEventListener('abort',abort);}
   };
   return payload?execute():retryCloudRead(execute,onRetry,policy);
+ }
+ // GAS already includes the authoritative filing options in its scoped
+ // employee/day response. Use them only when every filtering field is
+ // explicitly present; older/incomplete responses require getOvertimeConfig.
+ function rulesFromContext(cloud){
+  const config=cloud?.config;
+  if(cloud?.ok!==true||!config||![CONFIG,TYPECONFIG,DELETED_CONFIG,ARCHIVED_CONFIG,HIDDEN_MANAGER_RULES].every(k=>Array.isArray(config[k])))return null;
+  try{const rows=validate(config[CONFIG]);typeOptions(config,rows);activeReportRows(rows,config);return {config,rows};}catch(_){return null;}
+ }
+ function assertReadPolicy(policy){
+  if(policy.signal?.aborted||typeof policy.guard==='function'&&!policy.guard())throw Error('本次核對已停止，尚未送出申報');
  }
  // A preflight belongs to one button press, never to persisted browser drafts.
  const saveValidationContexts=new WeakMap();
@@ -872,7 +886,9 @@
    leaveHandoffId:String(request.leaveHandoffId||'')};
   const read=()=>retryCloudRead(async()=>{
    const controller=new AbortController(),timer=setTimeout(()=>controller.abort(),policy.contextTimeout||25000);
+   const abort=()=>controller.abort();policy.signal?.addEventListener('abort',abort,{once:true});
    try{
+    assertReadPolicy(policy);
     const query='?action=getOvertimeReportContext&gcToken='+encodeURIComponent(token)+'&token='+encodeURIComponent(token)+
      '&empId='+encodeURIComponent(scope.empId)+'&date='+encodeURIComponent(scope.date)+
      '&leaveHandoffId='+encodeURIComponent(scope.leaveHandoffId)+'&coverDate='+encodeURIComponent(scope.coverDate)+
@@ -884,11 +900,11 @@
        !cloud.schedules.some(row=>String(row.empId).trim().toUpperCase()===scope.empId))
      throw Error('雲端出勤或正式班表資料不完整，尚未送出申報');
     return {cloud,checkedAt:Date.now()};
-   }finally{clearTimeout(timer);}
+   }finally{clearTimeout(timer);policy.signal?.removeEventListener('abort',abort);}
   },onRetry,policy);
   // Two simultaneous GETs can compete with the GAS data lock. Sequence
   // them so one filing does not generate its own cloud contention.
-  policy.onStage?.('核對換算');
+  assertReadPolicy(policy);
   const group=request.otChannel;
   if(group){
    const [employee,date,cover,overtime,leave]=group.scope,c=group.cloud;
@@ -898,9 +914,16 @@
    saveValidationContexts.set(request,{cloud:c,checkedAt:Date.now(),...credentials,...scope});
    return {rules:group.rules,cloud:c};
   }
-  const rules=checkRules?await loadRules(onRetry,policy):null;
-  policy.onStage?.('核對出勤');
+  policy.onStage?.('核對正式出勤與原申報');
   const context=await read();
+  const afterContext=auth();if(afterContext.url!==url||afterContext.token!==token)throw Error('登入或資料來源已變更，請重新核對申報');
+  let rules=null;
+  if(checkRules){
+   rules=rulesFromContext(context.cloud);
+   if(!rules){policy.onStage?.('補讀正式加班換算');rules=await loadRules(onRetry,policy);
+    context.cloud={...context.cloud,config:{...context.cloud.config,...rules.config}};}
+  }
+  assertReadPolicy(policy);
   const current=auth();
   if(current.url!==url||current.token!==token)throw Error('登入或資料來源已變更，請重新核對申報');
   saveValidationContexts.set(request,{...context,...credentials,...scope});
@@ -913,7 +936,7 @@
   current();
   if(global.p79OvertimeContext?.outboxWriteAheadV2!==true)throw Error('背景申報程式版本尚未一致，未送出');
   if(!draft?.id||draft.preventReplace!==true||draft.plannedReview!==true||draft.manualPlan===true||draft.leaveHandoffId||draft.forEmpId||draft.overtimeDate!==draft.date||draft.coverDate!==draft.date||!['休','例','國','延'].includes(draft.rule?.category))throw Error('此申報不符合背景上傳條件');
-  const validation=await prepareSaveValidation(draft,true,()=>{current();stage('checking','雲端忙碌，重試核對');},{onStage:label=>{current();stage('checking',label);}});
+  const validation=await prepareSaveValidation(draft,true,()=>{current();stage('checking','雲端忙碌，重試核對');},{maxAttempts:3,maxDelay:2500,rulesTimeout:10000,contextTimeout:18000,guard,onStage:label=>{current();stage('checking',label);}});
   current();
   const latest=validation.rules,active=activeReportRows(latest.rows,latest.config);
   if(!typeOptions(latest.config,active).some(option=>option.name===draft.rule.typeName)||!active.some(row=>JSON.stringify(report(row))===JSON.stringify(draft.rule)))throw Error('所選加班類型、時段或換算已變更，請重新開啟原申報');
@@ -3351,7 +3374,7 @@
   }
   return el.isConnected&&el.open?el:null;
  }
- global.P79Overtime={outboxWriteAheadV2:true,directRuleTypeName,actualPunchExtensionRule,formalActualCoverEditRequest,formalIndependentReceipt,overtimeFilingRelation,manualOvertimeRuleIndex,canChooseManualOvertime,manualOvertimePrefill,findConfirmedCrossDateReport,matchesActualLeaveCover,selectedLeaveWorkDate,directManualFiling,runQueuedReview,checkQueuedReview,chosenMatchesLeaveSplit,independentShiftOvertimeIssue,RECOVERY_STORAGE,overtimeRecoverySnapshot,rememberOvertimeOptions,recoverableOvertimeOptions,ruleGuide,prepareSaveValidation,takeSaveContext,ROLE_DEFAULTS_CONFIG,ARCHIVED_CONFIG,HIDDEN_MANAGER_RULES,reportPeriodDiagnostic,managerVisibleRules,normalizeRoleTypeDefaults,preferredOvertimeTypeForRole,DELETED_CONFIG,canonicalType,deletedBuiltins,activeReportRows,activeReportRules,activeSupportPeriods,officialOvertimeTypeHint,matchingReportPeriod,attendanceTypeSwitchIndex,resolvedRule,verifySavedReport,specialRows,ensureSpecialRule,suggestRule,activeSavedOvertimeReport,formalSavedOvertimeReport,specialPartReportState,specialPriorityPart,specialRegularExtensions,specialSplit,specialExtensionKind,isElectionRule,specialFullRuleKind,specialFullRuleAllowed,electionWorkParts,electionRuleIssue,matchElectionRule,plannedElectionReview,mixedRestExtensionPreview,declarationEnd,declarationWindow,canonicalReportPunchEpoch,reportAttendancePairs,reportAttendanceIssueDetail,ruleAttendanceIssue,manualPlannedReviewCovers,manualAdjustedPeriodOverlaps,advanceLeaveHandoff,KEY,CONFIG,defaults,validate,excelRows,parseExcelRows,report,interval,overtimeMinutes,inferRule,matchReport,reportRules,showReportLoading,loadRules,resolveLeaveCoverReport,normalizeLeaveCoverHandoffEntry,matchesReportType,displayPeriodCode,filterReportEmployees,reportEmployeeRole,prefillReportRole,reportPair,approvedLeaveDateChoices,deletedLeaveExtensionEligible,validateLeaveLinkedOvertimeDate,typeOptions,ruleType,openRules,openReport,time};
+ global.P79Overtime={outboxWriteAheadV2:true,directRuleTypeName,actualPunchExtensionRule,formalActualCoverEditRequest,formalIndependentReceipt,overtimeFilingRelation,manualOvertimeRuleIndex,canChooseManualOvertime,manualOvertimePrefill,findConfirmedCrossDateReport,matchesActualLeaveCover,selectedLeaveWorkDate,directManualFiling,runQueuedReview,checkQueuedReview,rulesFromContext,chosenMatchesLeaveSplit,independentShiftOvertimeIssue,RECOVERY_STORAGE,overtimeRecoverySnapshot,rememberOvertimeOptions,recoverableOvertimeOptions,ruleGuide,prepareSaveValidation,takeSaveContext,ROLE_DEFAULTS_CONFIG,ARCHIVED_CONFIG,HIDDEN_MANAGER_RULES,reportPeriodDiagnostic,managerVisibleRules,normalizeRoleTypeDefaults,preferredOvertimeTypeForRole,DELETED_CONFIG,canonicalType,deletedBuiltins,activeReportRows,activeReportRules,activeSupportPeriods,officialOvertimeTypeHint,matchingReportPeriod,attendanceTypeSwitchIndex,resolvedRule,verifySavedReport,specialRows,ensureSpecialRule,suggestRule,activeSavedOvertimeReport,formalSavedOvertimeReport,specialPartReportState,specialPriorityPart,specialRegularExtensions,specialSplit,specialExtensionKind,isElectionRule,specialFullRuleKind,specialFullRuleAllowed,electionWorkParts,electionRuleIssue,matchElectionRule,plannedElectionReview,mixedRestExtensionPreview,declarationEnd,declarationWindow,canonicalReportPunchEpoch,reportAttendancePairs,reportAttendanceIssueDetail,ruleAttendanceIssue,manualPlannedReviewCovers,manualAdjustedPeriodOverlaps,advanceLeaveHandoff,KEY,CONFIG,defaults,validate,excelRows,parseExcelRows,report,interval,overtimeMinutes,inferRule,matchReport,reportRules,showReportLoading,loadRules,resolveLeaveCoverReport,normalizeLeaveCoverHandoffEntry,matchesReportType,displayPeriodCode,filterReportEmployees,reportEmployeeRole,prefillReportRole,reportPair,approvedLeaveDateChoices,deletedLeaveExtensionEligible,validateLeaveLinkedOvertimeDate,typeOptions,ruleType,openRules,openReport,time};
 })(typeof window==='undefined'?globalThis:window);
 
 
