@@ -90,7 +90,12 @@
    }
    // Preserve an explicit server refusal (including permissions).
    if(data.ok!==true)throw Error(data.error||'正式批次核對失敗');
-   const read=performance.now(),rules=await api.loadRules(undefined,{maxAttempts:3,rulesTimeout:15000});
+   const read=performance.now(),bundled=data.contexts.map(c=>api.rulesFromContext?.(c));
+   // Exact matching complete authoritative options only; no cached or
+   // partially filtered rules may be reused across a group.
+   const firstRules=bundled[0],sameRules=firstRules&&bundled.every(r=>r&&JSON.stringify(r.config)===JSON.stringify(firstRules.config));
+   const rules=sameRules?firstRules:await api.loadRules(undefined,{maxAttempts:3,rulesTimeout:15000,guard});
+   check();
    const validated=performance.now(),jobs=[],writes=[],merged=new Set(),shared={};
    let closed=false;
    for(const [index,item] of group.entries()){
