@@ -11,15 +11,27 @@ const cases=[
  ['例08-16','例','例','例'],['國08-16','國','國','國'],
  ['休08-16','晚','晚','晚'],['休08-16','休08-16','休08-16','休'],
  ['代08-16','中','中','中'],['延16-20','延16-20','延16-20','待排班'],
- ['早','早','早','早'],['打卡待核','打卡待核','早','打卡待核'],
+ ['早','早','早','早'],['打卡待核','打卡待核','早','早'],
  ['年','年','早','年'],['','', '', ''],['颱08-16','颱','颱','颱']
 ];
 for(const [visibleCode,shownShift,rosterShift,expected] of cases){
  const selected={visibleCode,shownShift,rosterShift};
  assert.equal(c.p79ScheduleExportCellCode(selected,false),expected);
- assert.equal(c.p79ScheduleExportCellCode(selected,true),visibleCode);
- assert.equal(c.p79ScheduleExportCellCode(selected),visibleCode);
+ assert.equal(c.p79ScheduleExportCellCode(selected,true),visibleCode==='打卡待核'?rosterShift:visibleCode);
+ assert.equal(c.p79ScheduleExportCellCode(selected),visibleCode==='打卡待核'?rosterShift:visibleCode);
 }
+// Complete and incomplete punches must not rewrite the stored roster in Excel.
+for(const rosterShift of ['早','中','晚','休','例','國','年','颱','離職','待排班','打卡待核','']){
+ const expected=rosterShift==='離職'?'離':!rosterShift||rosterShift==='打卡待核'?'待排班':rosterShift;
+ const d=Object.freeze({visibleCode:'打卡待核',shownShift:'打卡待核',rosterShift,punchPending:true});
+ for(const show of [true,false])assert.equal(c.p79ScheduleExportCellCode(d,show),expected);
+}
+const mixed={visibleCode:'打卡待核＋延16-20',shownShift:'打卡待核',rosterShift:'早',punchPending:true};
+assert.equal(c.p79ScheduleExportCellCode(mixed,true),'早＋延16-20');
+assert.equal(c.p79ScheduleExportCellCode(mixed,false),'早');
+assert.equal(c.p79ScheduleExportCellCode({visibleCode:'打卡待核',rosterShift:'休',actualShift:'中'},true),'中');
+assert.equal(c.p79ScheduleExportCellCode({visibleCode:'打卡待核',rosterShift:'早',approvedLeaveCode:'年'},true),'年');
+assert.equal(c.p79ScheduleExportCellCode({visibleCode:'已出勤',rosterShift:'休'},true),'已出勤');
 assert(asset.includes("mode==='export'&&includeOvertimeOption"));
 assert(asset.includes('data-show-overtime checked'));
 assert.equal((asset.match(/querySelectorAll\('\[data-role-index\]'\)/g)||[]).length,2);
