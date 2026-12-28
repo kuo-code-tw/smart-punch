@@ -23,6 +23,9 @@ function craneOf(row){
  }
  return '';
 }
+function supportPort(value){
+ return /^81(?:[LR]|碼頭)?$/.test(String(value??'').trim().toUpperCase().replace(/\s+/g,''));
+}
 function calculate(stats){
  const masterPort=new Map(),ports={};
  for(const ship of stats.ships||[]){
@@ -30,8 +33,8 @@ function calculate(stats){
   if(no&&port)masterPort.set(no,port);
  }
  for(const code of Object.keys(RODS))ports[code]={
-  code,ships:0,billed:0,disc:0,load:0,moves:0,shift:0,hc:0,bundle:0,bundleShips:[],shiftMissing:false,hcMissing:false,
-  rods:RODS[code].map(name=>({name,records:0,disc:0,load:0,hc:0,discOK:true,loadOK:true,hcOK:true}))
+  code,ships:0,billed:0,disc:0,load:0,moves:0,shift:0,hc:0,bundle:0,bundleShips:[],shiftMissing:false,hcMissing:false,supportRecords:0,
+  rods:RODS[code].map(name=>({name,records:0,supportRecords:0,disc:0,load:0,hc:0,discOK:true,loadOK:true,hcOK:true}))
  };
  for(const s of stats.byWharf||[]){
   const code=portOf(s.wharf),port=ports[code];
@@ -49,16 +52,22 @@ function calculate(stats){
   if(port&&number(ship.hatches)===null&&number(ship.workingSheetSource?.hatches)===null)port.hcMissing=true;
  }
  let unmatched=0,conflicts=0;
- for(const r of stats.records||[]){
+ // Physical berth scope remains unchanged. Verified adjacent-berth fleet
+ // rows are calculated separately and never inserted in vessel totals.
+ const fleetRows=[...(stats.records||[]).map(r=>({r,support:false})),...(stats.scope?.supportRecords||[]).map(r=>({r,support:true}))];
+ for(const {r,support} of fleetRows){
   const name=craneOf(r);
   if(!name){unmatched++;continue}
   const port=ports[name.slice(3,5)];
   if(!port){unmatched++;continue}
   const wharf=portOf(r.wharf)||masterPort.get(String(r.workingNo||'').trim())||'';
-  if(wharf&&wharf!==port.code){conflicts++;continue}
+  if(support){
+   if(port.code!=='80'||(r.wharf&&!supportPort(r.wharf))){conflicts++;continue}
+  }else if(wharf&&wharf!==port.code){conflicts++;continue}
   const row=port.rods.find(x=>x.name===name);
   if(!row){unmatched++;continue}
   row.records++;
+  if(support){row.supportRecords++;port.supportRecords++;}
   const rawDisc=number(r.disc),rawLoad=number(r.load);
   const mv=rawDisc!==null&&rawLoad!==null&&typeof recordMoveValues==='function'?recordMoveValues(r):null;
   const disc=mv?number(mv.disc):rawDisc,load=mv?number(mv.load):rawLoad,hc=number(r.hatches??r.hc??r.hatchCount);
@@ -95,16 +104,16 @@ function markup(){
    '<div class="p79-rod-port-metrics"><span class="p79-rod-total"><small>本月作業櫃數</small><b id="terminalPort'+code+'Total">—</b></span>'+ 
    '<span class="p79-rod-flip"><small>翻艙 SHIFT（另列）</small><b id="terminalPort'+code+'Flip">—</b></span></div></header>'+
    '<p class="p79-rod-bundle-origin" id="terminalPort'+code+'BundleInfo"></p>'+ 
-   '<div class="p79-rod-scroll"><table class="p79-rod-table"><thead><tr><th>吊桿編號</th><th>狀態</th><th>作業櫃數</th><th>進口櫃</th><th>出口櫃</th><th>轉運櫃</th><th>艙蓋 H/C</th></tr></thead>'+
+   '<div class="p79-rod-scroll"><table class="p79-rod-table"><thead><tr><th>吊桿編號</th><th>狀態</th><th>吊桿作業櫃數</th><th>進口櫃</th><th>出口櫃</th><th>轉運櫃</th><th>艙蓋 H/C</th></tr></thead>'+
    '<tbody id="terminalRod'+code+'Body"></tbody><tfoot id="terminalRod'+code+'Foot"></tfoot></table></div></section>';
  };
  return '<div class="p79-rod-dashboard"><div class="p79-rod-update" id="terminalOverviewUpdate" aria-live="polite">資料更新：—</div>'+
   '<div class="p79-rod-summary-scroll"><table class="p79-rod-summary"><thead><tr>'+
   '<th>碼頭</th><th>吊桿數</th><th>有紀錄(支)</th><th>無紀錄(支)</th><th>待核(支)</th><th>本月作業櫃數</th><th>翻艙 SHIFT（不加總）</th><th>進口櫃</th><th>出口櫃</th><th>轉運櫃</th><th>合計</th><th>艙蓋 H/C</th>'+
   '</tr></thead><tbody id="terminalOverviewBody"></tbody></table></div>'+
-  '<p class="p79-rod-caption">ⓘ 統計範圍：79／80 碼頭｜按所選月份／WORKING NO. 去重｜「有紀錄」表示本月有回報，非即時設備狀態</p>'+
+  '<p class="p79-rod-caption">ⓘ 碼頭總量：79／80 實際靠泊｜逐桿：依本月實際作業日期，含 80 系吊桿於 81 碼頭作業｜「有紀錄」非即時設備狀態</p>'+
   '<div class="p79-rod-cards">'+card('79')+card('80')+'</div>'+
-  '<p class="p79-rod-footnote">碼頭「本月作業櫃數」取船舶主檔正式作業量，Bundle 依所屬船舶與靠泊碼頭歸屬，SHIFT 另列、不重複加總。逐桿作業櫃數按實際作業日期，使用正式效率 DISC／LOAD（Bundle 正規化），艙蓋 H/C 依各支 AQC 的 WORKING REPORT 加總，互不混算；缺資料顯示「—」。</p>'+
+  '<p class="p79-rod-footnote">碼頭「本月作業櫃數」僅取實際 79／80 碼頭船舶主檔正式作業量；81 碼頭作業僅計入 80 系吊桿逐桿數量，不加入 80 碼頭船舶總量。Bundle 依所屬船舶與靠泊碼頭歸屬，SHIFT 另列、不重複加總。逐桿作業櫃數按實際作業日期，使用正式效率 DISC／LOAD（Bundle 正規化），艙蓋 H/C 依各支 AQC 的 WORKING REPORT 加總，互不混算；缺資料顯示「—」。</p>'+
   '<div class="p79-rod-caution" id="terminalOverviewCaution" role="note"></div></div>';
 }
 function render(stats,state){
@@ -128,17 +137,19 @@ function render(stats,state){
   const val=(v,cls='')=>'<td class="'+(v===null?'p79-rod-muted ': '')+cls+'">'+(v===null?'—':fmt(v))+'</td>';
   body.innerHTML=port.rods.map(r=>{
    const label=r.status==='reported'?'有紀錄':r.status==='review'?'待核對':'未有紀錄';
-   return '<tr><td class="p79-rod-name">'+r.name+'</td><td><span class="p79-rod-pill '+r.status+'">'+label+'</span></td>'+
+   const supportLabel=r.supportRecords?' <small>含 81 碼頭 '+fmt(r.supportRecords)+' 筆</small>':'';
+   return '<tr><td class="p79-rod-name">'+r.name+'</td><td><span class="p79-rod-pill '+r.status+'">'+label+'</span>'+supportLabel+'</td>'+
     val(r.quantity,'p79-rod-strong')+val(r.discValue)+val(r.loadValue,'p79-rod-green')+'<td class="p79-rod-muted">—</td>'+val(r.hcValue)+'</tr>';
   }).join('');
   const has=port.hasRodData&&!port.incomplete;
-  document.getElementById('terminalRod'+code+'Foot').innerHTML='<tr><td colspan="2">'+code+'碼頭 逐桿小計</td><td>'+amt(port.rodQuantity,has)+'</td><td>'+amt(port.rodDisc,has)+'</td><td class="p79-rod-green">'+amt(port.rodLoad,has)+'</td><td>—</td><td>'+amt(port.rodHc,has&&!port.hcIncomplete)+'</td></tr>';
+  document.getElementById('terminalRod'+code+'Foot').innerHTML='<tr><td colspan="2">'+code+'系吊桿小計'+(port.supportRecords?'（含81碼頭）':'')+'</td><td>'+amt(port.rodQuantity,has)+'</td><td>'+amt(port.rodDisc,has)+'</td><td class="p79-rod-green">'+amt(port.rodLoad,has)+'</td><td>—</td><td>'+amt(port.rodHc,has&&!port.hcIncomplete)+'</td></tr>';
  }
  const stamp=state.loadedMonth===stats.month&&state.loadedAt?
    '↻ 資料更新：'+new Date(state.loadedAt).toLocaleString('zh-TW',{hour12:false}):
    '↻ 本機快取／未驗證更新時間';
  document.getElementById('terminalOverviewUpdate').textContent=stamp;
  const warnings=[];
+ if(s.ports['80'].supportRecords)warnings.push('80 系吊桿有 '+fmt(s.ports['80'].supportRecords)+' 筆 81 碼頭作業，已納入逐桿小計，不列入 80 碼頭船舶總量');
  if(s.unmatched)warnings.push(s.unmatched+' 筆作業紀錄未能對應到指定的 9 支 AQC（不納入逐桿小計）');
  if(s.conflicts)warnings.push(s.conflicts+' 筆作業紀錄的碼頭與 AQC 編號不一致（待核）');
  for(const code of ['79','80']){
