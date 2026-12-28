@@ -31,6 +31,7 @@
    const host=el('p79LeaveCoverDailyRows'),picker=global.P79SmartCoverPicker;
    if(!state||!host||!picker)return;
    state.entries.forEach(entry=>{
+     if(entry.mode==='no-cover'){entry.first='';entry.second='';return;}
      const options=picker.candidates(smartOptions(entry));
      if(!options.some(x=>key(x.id)===key(entry.first)&&!x.disabled))entry.first='';
      if(!options.some(x=>key(x.id)===key(entry.second)&&!x.disabled)||key(entry.first)===key(entry.second))entry.second='';
@@ -41,7 +42,7 @@
    state.activeDate=active.date;
    host.hidden=false;el('p79LeaveCoverDefaultWorkers').hidden=true;
    const tabs=state.entries.length===1?'':('<div class="p79-smart-cover-days" role="group" aria-label="每日代班">'+state.entries.map(e=>
-    '<button type="button" data-approved-day="'+escaped(e.date)+'" aria-pressed="'+(e.date===active.date)+'">'+escaped(e.date.slice(5))+'｜'+((e.first&&((e.mode||'one')==='one'||e.second))?'已選':'待選')+'</button>').join('')+'</div>');
+    '<button type="button" data-approved-day="'+escaped(e.date)+'" aria-pressed="'+(e.date===active.date)+'">'+escaped(e.date.slice(5))+'｜'+(e.mode==='no-cover'?'無須代班':(e.first&&((e.mode||'one')==='one'||e.second))?'已選':'待選')+'</button>').join('')+'</div>');
    host.innerHTML=tabs+'<section class="p79-smart-cover-day"><strong>'+escaped(active.date)+'｜'+escaped(active.recommendation?.leaveShift||'班別待核')+'班次代班</strong>'+
      picker.render(smartOptions(active))+'</section>';
    host.querySelectorAll('[data-approved-day]').forEach(node=>node.onclick=()=>{state.activeDate=node.dataset.approvedDay;renderSmart();});
@@ -58,8 +59,9 @@
      }
      state.manual=true;
      if(action.kind==='mode'){
-       row.mode=action.value==='two'?'two':'one';
-       if(row.mode==='one')row.second='';
+       row.mode=action.value==='no-cover'?'no-cover':action.value==='two'?'two':'one';
+       if(row.mode==='no-cover'){row.first='';row.second='';row.slotJobs=[];}
+       else if(row.mode==='one')row.second='';
      }else if(action.kind==='slot-job'){
        if(![0,1].includes(action.slot)||action.slot===1&&row.mode!=='two')return;
        const newJob=String(action.value||'');
@@ -139,6 +141,7 @@
   if(!state?.entries?.length)return null;
   const candidates=eligible(state);
   return state.entries.map(entry=>{
+   if(entry.mode==='no-cover')return {date:entry.date,mode:'no-cover',workerIds:[]};
    const ids=[entry.first,entry.mode==='one'?'':entry.second].filter(Boolean);
    if(!entry.first||new Set(ids.map(key)).size!==ids.length)throw Error(entry.date+' 請選擇不同的代班人員');
    if(entry.mode==='two'&&ids.length!==2)throw Error(entry.date+' 兩人代班模式需選兩位各支援 4 小時');
@@ -156,25 +159,30 @@
   if(!status)return;
   if(!id||!target||!dates.length){status.textContent='無法核對請假人員或日期；請先重新整理正式資料。';return;}
   if(!helper){status.textContent='推薦模組未載入，請重新整理。';return;}
-  if(covers.some(c=>String(c.leaveId)===id)){status.textContent='原請假已有代班安排，保留既有紀錄，不自動更動。';return;}
+  const existing=covers.filter(c=>String(c.leaveId)===id);
+  const restore=existing.length>1||existing.some(c=>c.mode==='no-cover');
+  if(existing.length&&!restore){status.textContent='原請假已有代班安排，保留既有紀錄，不自動更動。';return;}
   state={id,target,people,entries:[],manual:false,activeDate:dates[0],rosters:null,leaves,covers};
   status.textContent='正在讀取 '+dates.length+' 天正式班表與前後12小時休息條件…';
   try{
    const months=[...new Set(dates.flatMap(date=>helper.monthsFor(date)))];
    const results=await Promise.all(months.map(fetchMonth));
    const roster=helper.mergeRosters(results);
+   if(seq!==serial||!state||state.id!==id||state.manual||el('p79LeaveCoverModal')?.hidden)return;
    state.rosters=roster;
    const allLeaves=[...leaves,...results.flatMap(r=>r.leaveRecords||[])],allCovers=[...covers,...results.flatMap(r=>r.leaveCoverAssignments||[])];
    state.leaves=allLeaves;state.covers=allCovers;
    if(seq!==serial||!state||state.id!==id||state.manual||el('p79LeaveCoverModal')?.hidden)return;
-   if(allCovers.some(c=>String(c.leaveId)===id)){status.textContent='雲端發現已有代班安排，已保留原紀錄；請先重新整理。';state=null;return;}
+   if(!restore&&allCovers.some(c=>String(c.leaveId)===id)){status.textContent='雲端發現已有代班安排，已保留原紀錄；請先重新整理。';state=null;return;}
    const entries=dates.map(date=>{const suggestion=helper.suggest({people,rosters:roster,leaves:allLeaves,covers:allCovers,leaveEmpId:target.empId,date,periodMode:'same-day'});
+    const saved=restore?existing.filter(c=>c.startDate<=date&&date<=c.endDate):[];
+    if(saved.length===1&&['one','two','no-cover'].includes(saved[0].mode))return {date,recommendation:suggestion,first:saved[0].workerIds?.[0]||'',second:saved[0].workerIds?.[1]||'',mode:saved[0].mode};
     return {date,recommendation:suggestion,first:suggestion.first?.empId||'',second:suggestion.second?.empId||'',mode:suggestion.first&&suggestion.second?'two':'one'};
    });
    state.entries=entries;
    if(global.P79SmartCoverPicker){
     entries.forEach(entry=>{
-     if(entry.first)return; // Keep verified 12-hour extension recommendations.
+     if(entry.first||entry.mode==='no-cover'||restore)return; // Keep verified 12-hour extension recommendations.
      const ids=global.P79SmartCoverPicker.recommend(smartOptions(entry),entry.mode);
      entry.first=ids[0]||'';entry.second=ids[1]||'';
     });
