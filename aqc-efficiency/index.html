@@ -1218,7 +1218,7 @@ html[data-p79-home-vessel-import="1"] #p79WorkspaceTopbar{display:none!important
   </div>
 </section>
 <script src="../assets/port79-route-name-autofill.js?v=20261118-v2&catalogue=20261228-v3"></script>
-<script src="./route-management-dashboard.js?v=20261126-names-v4&catalogue=20261228-v3"></script>
+<script src="./route-management-dashboard.js?v=20261126-names-v4&catalogue=20261228-v3&detail=20261228-v1"></script>
 
 <style id="p79-terminal-ops-style-v1">
 #efficiencyMainTabs .tab[data-tab="terminal"]:not(.active){background:#dcfce7!important;color:#065f46!important;border:1px solid #86efac}
@@ -12160,12 +12160,18 @@ async function p79LoadRouteMonth(force=false){
     }
   }
 }
-function p79SelectRoute(index){
-  if(index<0)p79RouteSelected='';
-  else if(p79RouteSummaryCache[index])p79RouteSelected=p79RouteSelected===p79RouteSummaryCache[index].route?'':p79RouteSummaryCache[index].route;
-  renderRouteData();
+function p79SelectRoute(routeOrIndex,tab='vessels'){
+  // Both card and table actions select a stable SERVICE code. Re-clicking
+  // the same route opens its details again instead of toggling it off.
+  if(routeOrIndex===-1){p79RouteSelected='';renderRouteData();return;}
+  const route=typeof routeOrIndex==='number'
+    ?p79RouteSummaryCache[routeOrIndex]?.route
+    :String(routeOrIndex??'');
+  if(!route||!p79RouteSummaryCache.some(row=>row.route===route))return;
+  p79RouteSelected=route;
+  renderRouteData({route,tab});
 }
-function renderRouteData(){
+function renderRouteData(selection){
   const grid=document.getElementById('routeCardsGrid');if(!grid)return;
   const month=p79RouteMonthOptions();
   const all=routeStatsForShips(routeDataRows());
@@ -12209,7 +12215,7 @@ function renderRouteData(){
         '<div class="p79-route-metric"><small>裝船櫃數</small><strong>'+quantity(s.load,s.missingLoad)+'</strong>'+sizeRows(s,'load')+'</div>'+
       '</div>'+
       '<div class="p79-route-grand"><div><small>📦 總櫃數</small></div><strong>'+quantity(s.total,s.missingDisc+s.missingLoad)+'</strong></div>'+
-      '<button type="button" class="p79-route-detail-button" onclick="p79SelectRoute('+i+')">查看船舶明細（'+fmt(s.shipCalls)+'）<span aria-hidden="true">›</span></button>'+
+      '<button type="button" class="p79-route-detail-button" data-route="'+esc(s.route)+'" onclick="p79SelectRoute(this.dataset.route)">查看船舶明細（'+fmt(s.shipCalls)+'）<span aria-hidden="true">›</span></button>'+
     '</article>';
   }).join(''):'<div class="p79-route-empty">'+(p79RouteMonthStatus==='loading'?'正在讀取 '+esc(month)+' 的航線資料…':'這個月份沒有符合的航線資料')+'</div>';
   const tbody=document.getElementById('routeSummaryTableBody');
@@ -12218,7 +12224,7 @@ function renderRouteData(){
     '<td>'+fmt(s.importCalls)+'</td><td>'+fmt(s.exportCalls)+'</td>'+
     '<td>'+quantity(s.disc,s.missingDisc)+'</td><td>'+quantity(s.load,s.missingLoad)+'</td>'+
     '<td class="route-tbl-total">'+quantity(s.total,s.missingDisc+s.missingLoad)+'</td>'+
-    '<td><button type="button" class="route-tbl-button" onclick="p79SelectRoute('+i+')">查看明細</button></td></tr>'
+    '<td><button type="button" class="route-tbl-button" data-route="'+esc(s.route)+'" onclick="p79SelectRoute(this.dataset.route)">查看明細</button></td></tr>'
   ).join(''):'<tr><td colspan="8" class="p-5 text-slate-500">這個月份沒有符合條件的航線</td></tr>';
   const foot=document.getElementById('routeSummaryTableFoot');
   if(foot){
@@ -12248,7 +12254,7 @@ function renderRouteData(){
     (missing?' 另有 '+fmt(missing)+' 筆進／出口缺少原始櫃數，帶「*」的是已知數值小計。':'');
   const panel=document.getElementById('routeDetailPanel');
   const selected=rows.find(s=>s.route===p79RouteSelected);
-  if(typeof window!=='undefined')window.P79RouteManager?.render({rows,all,month,selected,historyMasters:shipMasters||[]});
+  if(typeof window!=='undefined')window.P79RouteManager?.render({rows,all,month,selected,historyMasters:shipMasters||[]},selection);
   if(panel)panel.classList.toggle('hidden',!selected);
   if(!selected)return;
   const title=document.getElementById('routeDetailTitle');
