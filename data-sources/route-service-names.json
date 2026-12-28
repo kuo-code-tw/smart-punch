@@ -1,6 +1,6 @@
 {
   "schema_version": 1,
-  "updated_at": "2026-11-26",
+  "updated_at": "2026-12-28",
   "routes": {
     "AP1": {
       "zh": "亞太一線（美西航線）",
@@ -28,6 +28,11 @@
       "zh": "台灣－海防航線",
       "source": "https://atlas.flexport.com/service/code%3AWHLC%3AHPH"
     },
+    "JH2": {
+      "zh": "日本－台灣－越南海防航線",
+      "english": "JPN-TWN-HAIPHONG SERVICE",
+      "source": "https://atlas.flexport.com/service/code%3AWHLC%3AJH2"
+    },
     "JSH": {
       "zh": "日本－華南－越南航線",
       "source": "https://financialfilings.com/filings/wanhai-2615/annual-report/2026/37361000/"
@@ -39,6 +44,11 @@
     "JSV": {
       "zh": "日本關西－越南航線",
       "source": "https://atlas.flexport.com/service/code%3AWHLC%3AJSV"
+    },
+    "JTH": {
+      "zh": "日本關西－台灣－香港航線",
+      "english": "KANSAI-S SERVICE",
+      "source": "https://atlas.flexport.com/service/code%3AWHLC%3AJTH"
     },
     "JTS": {
       "zh": "日本關東－東南亞航線",
@@ -71,6 +81,11 @@
     "TPS": {
       "zh": "台灣－菲律賓航線",
       "source": "https://www.yangming.com/en-us/esolution/long_term_schedule_detail?voyage=TPS2619N"
+    },
+    "TVS": {
+      "zh": "台灣－越南－東南亞航線",
+      "english": "TW-VN-SEA SERVICE",
+      "source": "https://atlas.flexport.com/service/code%3AWHLC%3ATVS"
     }
   },
   "unresolved": {}
