@@ -2224,8 +2224,8 @@ async function p79ReportSavedLeaveCover(id,selectedEmpId=''){
    details.textContent='假別：'+String(leave.leaveType||'未提供')+'｜請假日期：'+(leaveStart||'未提供')+(leaveEnd&&leaveEnd!==leaveStart?' ～ '+leaveEnd:'');
    leavePerson.replaceChildren(heading,details);leavePerson.hidden=false;
    const coverage=p79LeaveCoverage(leave,fresh.leaveCoverAssignments||[],fresh.leaveCoverCancellations||[]);
-   let cloudReceipt=null,cloudReceiptRevision='',coverWaiverSupported=false;
-   try{const response=await p79FetchCloudLeaveReceipts([String(id)],token);if(!active()||leaveRequestToken()!==token)return;cloudReceipt=response.rows.find(r=>String(r.leaveId)===String(id));cloudReceiptRevision=response.revision;coverWaiverSupported=response.coverWaiverV1===true;p79ApplyCloudLeaveReceipt(leave,coverage,cloudReceipt);}catch(error){p79RememberLeaveOvertime(id,coverage,{},'cloud-authoritative');console.warn('[PORT79] 明細雲端核對尚未確認',error);}
+   let cloudReceipt=null,cloudReceiptRevision='',coverWaiverSupported=false,deletePendingSupported=false;
+   try{const response=await p79FetchCloudLeaveReceipts([String(id)],token);if(!active()||leaveRequestToken()!==token)return;cloudReceipt=response.rows.find(r=>String(r.leaveId)===String(id));cloudReceiptRevision=response.revision;coverWaiverSupported=response.coverWaiverV1===true;deletePendingSupported=response.deletePendingCoverV1===true;p79ApplyCloudLeaveReceipt(leave,coverage,cloudReceipt);}catch(error){p79RememberLeaveOvertime(id,coverage,{},'cloud-authoritative');console.warn('[PORT79] 明細雲端核對尚未確認',error);}
    const displayCoverage=p79LeaveNoWorkDisplay(leave,coverage);
    if(displayCoverage.complete&&displayCoverage.days>0&&displayCoverage.restDates.length===displayCoverage.days){
     status.textContent='已核對完成｜未出勤休息，無須申報加班';
@@ -2290,7 +2290,7 @@ async function p79ReportSavedLeaveCover(id,selectedEmpId=''){
      if(authFailed||leaveRequestToken()!==token)throw Error('登入驗證未完成，請重新登入後核對');
      if(coverWaiverSupported&&cloudReceipt?.signature===coverage.signature&&cloudReceipt.states?.[p79LeaveUnitKey(entry)]==='cover-waived'){
       remember(entry,'cover-waived');waived++;
-      cell.textContent='已確認無須代班人員｜原預排及出勤紀錄保留';
+      cell.textContent='已確認無須申報加班｜待辦已移除，原出勤紀錄保留';
       cell.style.cssText='color:#166534;background:#dcfce7;border-radius:4px';
       punchCell.textContent='管理員已核對；不影響其他加班申報。';
       continue;
@@ -2359,22 +2359,24 @@ async function p79ReportSavedLeaveCover(id,selectedEmpId=''){
      if(!active()||leaveRequestToken()!==token)return;
      p79RenderCoverDetailPunch(punchCell,punch,eligibility,tone);
      const coverDay=String(entry.coverDate||entry.date);
-     if(coverWaiverSupported&&cloudReceipt?.confirmSignature&&cloudReceipt?.signature===coverage.signature&&punch&&!punch.ambiguous&&Number.isFinite(punch.start)&&Number.isFinite(punch.end)&&resolved.state==='planned'&&String(receipt?.report?.id||'')===String(report?.id||'')&&report?.id&&p79CanReportOvertime()&&coverDay<new Intl.DateTimeFormat('sv-SE',{timeZone:'Asia/Taipei',year:'numeric',month:'2-digit',day:'2-digit'}).format(new Date())){
-      const noCover=document.createElement('button');noCover.type='button';noCover.textContent='無須代班人員';
-      noCover.style.cssText='color:#166534;background:#dcfce7;border:1px solid #86efac';
+     const pendingDelete=deletePendingSupported&&resolved.state==='pending'&&!report&&cloudReceipt?.states?.[p79LeaveUnitKey(entry)]==='pending'&&!confirmedEntries.has(entryKey(entry))&&entry.mode!=='rest';
+     const plannedWaiver=resolved.state==='planned'&&String(receipt?.report?.id||'')===String(report?.id||'')&&!!report?.id;
+     if(coverWaiverSupported&&cloudReceipt?.confirmSignature&&cloudReceipt?.signature===coverage.signature&&punch&&!punch.ambiguous&&Number.isFinite(punch.start)&&Number.isFinite(punch.end)&&(plannedWaiver||pendingDelete)&&p79CanReportOvertime()&&coverDay<new Intl.DateTimeFormat('sv-SE',{timeZone:'Asia/Taipei',year:'numeric',month:'2-digit',day:'2-digit'}).format(new Date())){
+      const noCover=document.createElement('button');noCover.type='button';noCover.textContent=pendingDelete?'刪除申報加班':'無須代班人員';
+      noCover.style.cssText=pendingDelete?'color:#b91c1c;background:#fef2f2;border:1px solid #fecaca':'color:#166534;background:#dcfce7;border:1px solid #86efac';
       noCover.onclick=async()=>{
        if(editBusy||listBusy||leaveRequestToken()!==token)return;
-       if(!confirm(entry.name+' '+coverDay+'：確認已核對正式班表、實際出勤及原預排，確定無須以本請假單申報代班加班？僅結束此人此日的代班待辦，原預排、出勤及其他加班權益皆保留。'))return;
+       if(!confirm(entry.name+' '+coverDay+(pendingDelete?'：確定刪除尚未申報的代班加班待辦？本操作僅移除此人此日待辦，不刪除請假、出勤、正式加班或其他人員資料。':'：確認已核對正式班表、實際出勤及原預排，確定無須以本請假單申報代班加班？僅結束此人此日的代班待辦，原預排、出勤及其他加班權益皆保留。')))return;
        editBusy=true;reloadButton.disabled=true;noCover.disabled=true;batchButton.disabled=true;continueButton.disabled=true;
-       status.textContent='正在核對並保存無須代班…';
+       status.textContent=pendingDelete?'正在核對並刪除申報待辦…':'正在核對並保存無須代班…';
        let saved=false;
        try{
-        const result=await p79FetchCloudLeaveReceipts([String(id)],token,'',coverDay,{worker:entry.empId,reportId:report.id,signature:cloudReceipt.confirmSignature,revision:cloudReceiptRevision});
+        const result=await p79FetchCloudLeaveReceipts([String(id)],token,'',coverDay,{worker:entry.empId,reportId:pendingDelete?'__P79_NO_REPORT__':report.id,signature:cloudReceipt.confirmSignature,revision:cloudReceiptRevision});
         if(!active()||leaveRequestToken()!==token)return;
         const row=result.rows.find(r=>String(r.leaveId)===String(id));
         p79ApplyCloudLeaveReceipt(leave,coverage,row);
         if(result.coverWaiverV1!==true||row?.signature!==coverage.signature||row?.states?.[p79LeaveUnitKey(entry)]!=='cover-waived')throw Error('指定人員的確認尚未保存，原安排保留。');
-        saved=true;status.textContent='已保存｜無須代班人員';
+        saved=true;status.textContent=pendingDelete?'已刪除申報加班待辦':'已保存｜無須代班人員';
        }catch(error){status.textContent=String(error.message||error);}
        finally{editBusy=false;reloadButton.disabled=false;noCover.disabled=false;batchButton.disabled=false;continueButton.disabled=false;if(saved&&active()){renderAdmin();void refresh();}}
       };

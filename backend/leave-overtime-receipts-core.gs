@@ -77,7 +77,9 @@ function p79LeaveNoCoverProofV1_(ss,group,entry,days,cloud,now){
  // It is NOT proof of absence or a cancellation of payroll or the plan.
 function p79LeaveCoverWaiverEvidenceV1_(ss,group,entry,days,cloud,resolved,now){
  const worker=normalizeEmpId_(entry.empId),day=entry.date,base=Date.parse(day+'T00:00:00+08:00'),r=resolved.report;
- if(now<base+36*3600000||resolved.state!=='planned'||!r?.id||r.planned!==true||r.approvedAt||r.approvedBy||r.reviewedAt||r.reviewedBy||r.approvalStatus||/已核准|已審核/.test(String(r.status||''))||resolved.other?.length)return '';
+ const pendingOnly=resolved.state==='pending'&&!r&&!resolved.other?.length;
+ const exactPlan=resolved.state==='planned'&&r?.id&&r.planned===true&&!r.approvedAt&&!r.approvedBy&&!r.reviewedAt&&!r.reviewedBy&&!r.approvalStatus&&!/已核准|已審核/.test(String(r.status||''));
+ if(now<base+36*3600000||(!pendingOnly&&!exactPlan)||resolved.other?.length)return '';
  for(const d of days){
   const roster=cloud.get(d.slice(0,7))?.schedules?.find(x=>normalizeEmpId_(x.empId)===worker)?.schedule;
   if(!roster||!Object.prototype.hasOwnProperty.call(roster,d))return '';
@@ -176,14 +178,17 @@ function p79ReadLeaveReceiptsV1_(p){
     const waiverScope=canOvertime&&allowed('workhours',worker)&&allowed('workhours',u.forEmpId);
     if(selected&&(!canOvertime||!allowed('workhours',worker)||!allowed('workhours',u.forEmpId)))throw Error('沒有此人員的加班管理權限');
     if(coverage.complete&&waiverScope&&(selected||before?.state==='cover-waived')){
-     const exact=resolved.state==='planned'&&String(resolved.report?.id||'')===(selected?requestedReport:before.reportId);
+     // An uncreated report has no ID. Bind its receipt to the leave/worker/day
+     // and an explicit no-report marker; never accept a newly appeared report.
+     const reportKey=resolved.state==='pending'&&!resolved.report&&!resolved.other?.length?'__P79_NO_REPORT__':resolved.state==='planned'?String(resolved.report?.id||''):'';
+     const exact=!!reportKey&&reportKey===(selected?requestedReport:before.reportId);
      if(exact){
       const evidence=p79LeaveCoverWaiverEvidenceV1_(ss,group,entry,days,cloud,resolved,Date.now());
       if(evidence){
        const proof=p79LeaveReceiptHashV1_([fingerprint,evidence]);
        if(selected||before.fingerprint===proof){
-        if(before?.state!=='cover-waived'||before.fingerprint!==proof||before.reportId!==String(resolved.report.id)){
-         const event={key,state:'cover-waived',fingerprint:proof,version,reportId:String(resolved.report.id),date:day,at:new Date().toISOString(),confirmedBy:String(session.empId||session.username||session.adminRole)};
+        if(before?.state!=='cover-waived'||before.fingerprint!==proof||before.reportId!==reportKey){
+         const event={key,state:'cover-waived',fingerprint:proof,version,reportId:reportKey,date:day,at:new Date().toISOString(),confirmedBy:String(session.empId||session.username||session.adminRole)};
          const m=day.slice(0,7);if(!writes.has(m))writes.set(m,[]);writes.get(m).push(event);
         }
         result.states[unit]='cover-waived';continue;
@@ -247,5 +252,5 @@ function p79ReadLeaveReceiptsV1_(p){
   }finally{lock.releaseLock();}
  }
  if(p79LeaveReceiptVersionV1_()!==version)throw Error('核對期間正式資料已更新');
- return {ok:true,capability:'leaveOvertimeReceiptsV1',revision:version,rows,noCoverReceiptV1:true,coverWaiverV1:true};
+ return {ok:true,capability:'leaveOvertimeReceiptsV1',revision:version,rows,noCoverReceiptV1:true,coverWaiverV1:true,deletePendingCoverV1:true};
 }
