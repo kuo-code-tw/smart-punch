@@ -118,6 +118,12 @@
   return index===0?'次日 00:00–04:00':'次日 04:00–08:00';
  }
  function render({people=[],target=null,date='',selected=[],mode='one',rosters=null,leaves=[],covers=[],excludeLeaveId='',scope='',jobFilter='',nameFilter='',advancedOpen=false,slotJobs=[]}={}){
+  if(scope==='approved'&&mode==='no-cover')return '<div class="p79-smart-cover-picker" data-smart-date="'+esc(date)+'" data-smart-scope="approved">'+
+   '<div class="p79-smart-cover-toolbar"><span class="p79-smart-cover-caption">代班方式</span><div class="p79-smart-cover-modes">'+
+   '<button type="button" data-smart-action="mode" data-smart-value="one" aria-pressed="false">1 人 8H</button>'+
+   '<button type="button" data-smart-action="mode" data-smart-value="two" aria-pressed="false">2 人各 4H</button>'+
+   '<button type="button" data-smart-action="mode" data-smart-value="no-cover" aria-pressed="true">無須代班人員</button></div></div>'+
+   '<div class="p79-smart-cover-quick-status" aria-live="polite">已選擇無須代班人員；不建立此日代班加班待辦，正式報單保留。</div></div>';
   const options=candidates({people,target,date,rosters,leaves,covers,excludeLeaveId,mode});
   const wanted=mode==='two'?2:1;
   const valid=selected.filter(id=>options.some(x=>x.id===str(id)&&!x.disabled)).slice(0,wanted);
@@ -197,7 +203,8 @@
   return '<div class="p79-smart-cover-picker" data-smart-date="'+esc(date)+'" data-smart-scope="'+esc(scope)+'">'+
    '<div class="p79-smart-cover-toolbar"><span class="p79-smart-cover-caption">代班方式</span>'+
    '<div class="p79-smart-cover-modes"><button type="button" data-smart-action="mode" data-smart-value="one" aria-pressed="'+(mode==='one')+'">1 人 8H</button>'+
-   '<button type="button" data-smart-action="mode" data-smart-value="two" aria-pressed="'+(mode==='two')+'">2 人各 4H</button></div>'+
+   '<button type="button" data-smart-action="mode" data-smart-value="two" aria-pressed="'+(mode==='two')+'">2 人各 4H</button>'+
+   (scope==='approved'?'<button type="button" data-smart-action="mode" data-smart-value="no-cover" aria-pressed="false">無須代班人員</button>':'')+'</div>'+
    '<button type="button" class="p79-smart-cover-recommend" data-smart-action="recommend"'+(!official?' disabled':'')+'>✦ 自動推薦</button></div>'+
    slotHtml+
    '<div class="p79-smart-cover-quick-status" aria-live="polite">'+esc(quickStatus)+'</div>'+
