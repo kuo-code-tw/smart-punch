@@ -28,3 +28,15 @@ ver='3';pending=[punch('A','new',day+'T20:00:00+08:00','IN')];a.equal(read().row
 pending=[];ver='4';const again=read();a.equal(read({...params,confirmNoCoverRevision:again.revision}).rows[0].states[key],'cover-waived');
 roster[0].schedule.__meta[day].overtimeReport.planned=false;ver='5';a.equal(read().rows[0].states[key],'reported');
 console.log('PASS individual exact plan, adjacent formal report, independent coworker, durable/idempotent receipt, source change, permissions, formal protection');
+const html=fs.readFileSync('leave/index.html','utf8');
+const fctx=vm.createContext({p79LeaveOvertimeVerified:new Map(),p79ApplyCompletion:()=>{}});
+vm.runInContext(html.slice(html.indexOf('function p79LeaveUnitKey('),html.indexOf('function p79ApplyCompletion(')),fctx);
+const cov={complete:true,signature:'qa',units:[{empId:'A',date:day},{empId:'B',date:day}]};
+let v=fctx.p79RememberLeaveOvertime('L',cov,{[key]:'cover-waived',[other]:'planned'},'cloud-authoritative');
+a.equal(v.complete,false);a.equal(v.waived,1);a.equal(v.reported,0);
+v=fctx.p79RememberLeaveOvertime('L',cov,{[key]:'cover-waived',[other]:'reported'},'cloud-authoritative');
+a.equal(v.complete,true);a.equal(v.reported,1);a.match(fctx.p79LeaveProgressText(v,true),/無須代班 1 筆/);
+v=fctx.p79RememberLeaveOvertime('L',cov,{[key]:'unverified',[other]:'reported'},'scoped-detail');
+a.equal(v.complete,false,'missing fresh receipt cannot keep stale waiver green');
+a.match(html,/coverWaiverV1===true/);a.match(html,/cloudReceipt\.states\?\.\[p79LeaveUnitKey\(entry\)\]==='cover-waived'/);
+console.log('PASS frontend per-worker completion, separate waiver count and stale receipt safety');
