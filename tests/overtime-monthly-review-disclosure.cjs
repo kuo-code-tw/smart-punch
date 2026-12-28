@@ -1,0 +1,30 @@
+'use strict';
+const fs=require('node:fs'),vm=require('node:vm'),assert=require('node:assert/strict'),os=require('node:os'),path=require('node:path');
+const source=fs.readFileSync('assets/port79-overtime-monthly-matrix.js','utf8');
+const app={};app.window=app;
+vm.runInNewContext(fs.readFileSync('assets/port79-overtime-application.js','utf8'),app);
+// Expose only the real private rendering helper in the isolated test VM.
+vm.runInNewContext(source.replace('g.P79OvertimeMonthlyMatrix={open,','g.P79OvertimeMonthlyMatrix={updateReviewDisclosure,open,'),app);
+const matrix=app.P79OvertimeMonthlyMatrix,people=Array.from({length:94},(_,i)=>({empId:'QA'+i,name:'測試人員'+i,jobTitle:'ARMG',company:'測試公司'}));
+const schedules=people.map((emp,i)=>({empId:emp.empId,schedule:{'2026-12-26':'國',__meta:{'2026-12-26':{overtimeReport:{id:'QA'+i,planned:true,category:'國',code:'國24-08',declaredHours:8}}}}}));
+const model=matrix.build({schedules,approvedLeaves:[]},people,'2026-12');
+assert.equal(model.rows.length,94);assert.equal(model.issues.length,94);
+assert(model.issues.every(s=>s.includes('尚未正式申報，不列入加班費')));
+assert(model.rows.every(r=>r.total===0));assert.equal(model.reports.length,0);
+const original=JSON.stringify(model),details={hidden:true,open:true},summary={},list={};
+const container={querySelector:s=>({'#mmReviewDetails':details,'#mmReviewSummary':summary,'#mmReviewList':list})[s]};
+matrix.updateReviewDisclosure(container,model.issues);
+assert.equal(details.hidden,false);assert.equal(details.open,false);assert.equal(summary.textContent,'須核對 · 94 項');
+assert.equal(list.textContent.split('；\n').length,94);assert.equal(list.textContent,model.issues.join('；\n'));assert.equal(JSON.stringify(model),original);
+details.open=true;matrix.updateReviewDisclosure(container,['新明細 <測試>']);assert.equal(details.open,false);assert.equal(list.textContent,'新明細 <測試>');
+details.open=true;matrix.updateReviewDisclosure(container,[]);assert.equal(details.open,false);assert.equal(details.hidden,true);assert.equal(list.textContent,'');
+assert(source.includes('<details id="mmReviewDetails" hidden><summary>'),'native keyboard/click disclosure, closed by default');
+assert(source.includes("feedback('warning','統計完成 · '+loaded.rows.length+' 人','',loaded.issues)"));
+assert(source.includes('updateReviewDisclosure(dialog,issues)'),'every loading, error and reset state clears stale warnings');
+assert(source.includes("feedback('error','雲端資料尚未讀取完成'"),'errors remain visible, not collapsed');
+assert(source.includes('max-height:180px;overflow:auto;overflow-wrap:anywhere'));
+const temp=fs.mkdtempSync(path.join(os.tmpdir(),'p79-mm-disclosure-'));
+try{fs.mkdirSync(path.join(temp,'work-hours'));fs.writeFileSync(path.join(temp,'work-hours','index.html'),'<script src="../assets/port79-overtime-monthly-matrix.js?v=old"></script>');
+ const release=require('../scripts/write-port79-version.cjs').create(temp);assert(fs.readFileSync(path.join(temp,'work-hours','index.html'),'utf8').includes('port79-overtime-monthly-matrix.js?v=old&releaseCommit='+release.commit));
+}finally{fs.rmSync(temp,{recursive:true,force:true});}
+console.log('PASS 94 synthetic staff/review issues, planned hours excluded, default collapsed, preserved text/count, reset clears old issues, visible errors, release cache stamp');
