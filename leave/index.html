@@ -1380,19 +1380,20 @@ function p79LeaveWorkerState(coverage,states,empId){
  const units=coverage.units.filter(entry=>String(entry.empId||'').trim().toUpperCase()===id);
  const values=units.map(entry=>states?.[p79LeaveUnitKey(entry)]);
  return units.length&&values.every(state=>state==='reported')?'reported':
-  units.length&&values.every(state=>state==='reported'||state==='independent')&&values.includes('independent')?'independent':'pending';
+  units.length&&values.every(state=>state==='reported'||state==='independent')&&values.includes('independent')?'independent':
+  units.length&&values.every(state=>p79LeaveFilingComplete(state))&&values.includes('cover-waived')?'cover-waived':'pending';
 }
-function p79LeaveFilingComplete(state){return state==='reported'||state==='independent';}
+function p79LeaveFilingComplete(state){return state==='reported'||state==='independent'||state==='cover-waived';}
 function p79LeaveProgressText(verified,done){
  if(Object.values(verified?.states||{}).includes('outside-cover')&&!done)return '加班：本人已申報｜代班時段未涵蓋';
  if(verified?.source==='receipt-preview')return '加班：上次已核對（版本核對中）';
  const personal=Number(verified?.independent||0);
  const suffix=personal?'（本人 '+personal+' 筆）':'';
- if(done)return '加班：已申報完成'+suffix;
+ if(done)return verified?.waived?'加班：核對完成（無須代班 '+verified.waived+' 筆）'+suffix:'加班：已申報完成'+suffix;
  const total=Number(verified?.total||0),reported=Number(verified?.reported||0);
  return reported>0&&total>0?'加班：已申報 '+reported+'/'+total+suffix:!verified||Object.keys(verified.states||{}).length<total?'加班：核對中':Object.values(verified.states||{}).includes('unverified')?'加班：待核對':'加班：未申報完成';
 }
-function p79StableLeaveState(previous,next){return p79LeaveFilingComplete(previous)&&(!next||next==='unverified')?previous:next;}
+function p79StableLeaveState(previous,next){return (previous==='reported'||previous==='independent')&&(!next||next==='unverified')?previous:next;}
 function p79RememberLeaveOvertime(leaveId,coverage,states,source){
  const prior=p79LeaveOvertimeVerified.get(String(leaveId));
  if(source!=='cloud-authoritative'&&prior?.signature===coverage.signature)for(const entry of coverage.units){const key=p79LeaveUnitKey(entry);const next=p79StableLeaveState(prior.states[key],states[key]);if(next)states[key]=next;}
@@ -1402,10 +1403,11 @@ function p79RememberLeaveOvertime(leaveId,coverage,states,source){
  const covered=coverage.units.filter(entry=>states[p79LeaveUnitKey(entry)]==='reported').length;
  const independent=coverage.units.filter(entry=>states[p79LeaveUnitKey(entry)]==='independent').length;
  const reported=covered+independent;
- const complete=coverage.complete&&coverage.units.length>0&&reported===coverage.units.length;
+ const waived=coverage.units.filter(entry=>states[p79LeaveUnitKey(entry)]==='cover-waived').length;
+ const complete=coverage.complete&&coverage.units.length>0&&reported+waived===coverage.units.length;
  const workers=Object.fromEntries([...new Set(coverage.units.map(entry=>String(entry.empId||'').trim().toUpperCase()))]
   .map(empId=>[empId,p79LeaveWorkerState(coverage,states,empId)]));
- const verified={signature:coverage.signature,complete,source,at:Date.now(),states:{...states},workers,reported,covered,independent,total:coverage.units.length};
+ const verified={signature:coverage.signature,complete,source,at:Date.now(),states:{...states},workers,reported,covered,independent,waived,total:coverage.units.length};
  p79LeaveOvertimeVerified.set(String(leaveId),verified);
  p79ApplyCompletion(leaveId,coverage.complete,complete);
  return verified;
@@ -1418,7 +1420,7 @@ function p79ApplyCompletion(leaveId,coverComplete,overtimeComplete){
   const state=verified?.workers?.[String(el.dataset.p79WorkerOvertime||'').trim().toUpperCase()]||'pending';
   el.classList.toggle('p79-workflow-complete',p79LeaveFilingComplete(state));
   el.classList.toggle('p79-workflow-incomplete',!p79LeaveFilingComplete(state));
-  el.title=state==='reported'?'已正式申報代班加班':state==='independent'?'本人加班已正式申報，不計入原代班':'尚未正式申報或待核對；點選此人';
+  el.title=state==='reported'?'已正式申報代班加班':state==='independent'?'本人加班已正式申報，不計入原代班':state==='cover-waived'?'已確認無須代班；原報單保留':'尚未正式申報或待核對；點選此人';
  }
  for(const el of root.querySelectorAll('[data-p79-completion-button],[data-p79-completion-status]')){
   if(String(el.dataset.p79LeaveId)!==String(leaveId))continue;
@@ -1442,9 +1444,9 @@ function p79OvertimeComplete(leave,coverage,cloudMonths){
 
 // The GAS ledger is authoritative and scoped by the authenticated account.
 // A receipt is not browser storage: reload/re-login retrieves the same result.
-async function p79FetchCloudLeaveReceipts(ids,token,knownRevision='',confirmNoCoverDate=''){
+async function p79FetchCloudLeaveReceipts(ids,token,knownRevision='',confirmNoCoverDate='',individual=null){
  const response=await jsonFetch(GAS_URL+'?action=getLeaveOvertimeReceiptsV1&gcToken='+encodeURIComponent(token)+
-  '&leaveIds='+encodeURIComponent(JSON.stringify(ids))+'&knownRevision='+encodeURIComponent(knownRevision)+'&confirmNoCoverDate='+encodeURIComponent(confirmNoCoverDate)+'&t='+Date.now(),{cache:'no-store',redirect:'follow'},45000);
+  '&leaveIds='+encodeURIComponent(JSON.stringify(ids))+'&knownRevision='+encodeURIComponent(knownRevision)+'&confirmNoCoverDate='+encodeURIComponent(confirmNoCoverDate)+(individual?'&confirmNoCoverWorker='+encodeURIComponent(individual.worker)+'&confirmNoCoverReportId='+encodeURIComponent(individual.reportId)+'&confirmNoCoverSignature='+encodeURIComponent(individual.signature)+'&confirmNoCoverRevision='+encodeURIComponent(individual.revision):'')+'&t='+Date.now(),{cache:'no-store',redirect:'follow'},45000);
  if(response?.ok!==true||response.capability!=='leaveOvertimeReceiptsV1'||(!response.notModified&&!Array.isArray(response.rows)))throw Error(response?.error||'正式雲端核對尚未讀回');
  return response;
 }
@@ -1454,7 +1456,7 @@ function p79ApplyCloudLeaveReceipt(leave,coverage,row){
  if(row.noCoverRosterGuardV2===true&&Array.isArray(row.noCoverDates)){
   p79LeaveNoWorkResults.set(String(leave.id),{token:leaveRequestToken(),signature:coverage.signature,at:Date.now(),cloud:true,dates:row.noCoverDates});
  }else p79LeaveNoWorkResults.delete(String(leave.id));
- const states={};for(const entry of coverage.units){const key=p79LeaveUnitKey(entry),state=row.states?.[key];if(['reported','independent','planned','pending','unverified','outside-cover'].includes(state))states[key]=state;}
+ const states={};for(const entry of coverage.units){const key=p79LeaveUnitKey(entry),state=row.states?.[key];if(['reported','independent','planned','pending','unverified','outside-cover','cover-waived'].includes(state))states[key]=state;}
  return p79RememberLeaveOvertime(leave.id,coverage,states,'cloud-authoritative');
 }
 // Only terminal, GAS-authenticated receipts are eligible for local reuse.
@@ -1632,7 +1634,7 @@ function renderAdmin(){
    const coverDisplayComplete=coverComplete||noCoverRequired;
    const workerChips=workerIds.map((id,i)=>{
     const state=activeVerified?.workers?.[String(id).trim().toUpperCase()]||'pending';
-    const title=state==='reported'?'已正式申報代班加班':state==='independent'?'本人加班已正式申報，不計入原代班':'尚未正式申報或待核對；點選此人';
+    const title=state==='reported'?'已正式申報代班加班':state==='independent'?'本人加班已正式申報，不計入原代班':state==='cover-waived'?'已確認無須代班；原報單保留':'尚未正式申報或待核對；點選此人';
     const attrs='class="p79-leave-worker-chip '+(p79LeaveFilingComplete(state)?'p79-workflow-complete':'p79-workflow-incomplete')+'" data-p79-worker-overtime="'+esc(id)+'" data-p79-leave-id="'+esc(l.id)+'" title="'+esc(title)+'"';
     return leaveAccess==='manage'?'<button type="button" '+attrs+' onclick="p79ReportSavedLeaveCover(this.dataset.p79LeaveId,this.dataset.p79WorkerOvertime)">'+esc(workerNames[i])+'</button>':'<span '+attrs+'>'+esc(workerNames[i])+'</span>';
    }).join('');
@@ -2222,8 +2224,8 @@ async function p79ReportSavedLeaveCover(id,selectedEmpId=''){
    details.textContent='假別：'+String(leave.leaveType||'未提供')+'｜請假日期：'+(leaveStart||'未提供')+(leaveEnd&&leaveEnd!==leaveStart?' ～ '+leaveEnd:'');
    leavePerson.replaceChildren(heading,details);leavePerson.hidden=false;
    const coverage=p79LeaveCoverage(leave,fresh.leaveCoverAssignments||[],fresh.leaveCoverCancellations||[]);
-   let cloudReceipt=null;
-   try{const response=await p79FetchCloudLeaveReceipts([String(id)],token);if(!active()||leaveRequestToken()!==token)return;cloudReceipt=response.rows.find(r=>String(r.leaveId)===String(id));p79ApplyCloudLeaveReceipt(leave,coverage,cloudReceipt);}catch(error){console.warn('[PORT79] 明細雲端核對尚未確認',error);}
+   let cloudReceipt=null,cloudReceiptRevision='',coverWaiverSupported=false;
+   try{const response=await p79FetchCloudLeaveReceipts([String(id)],token);if(!active()||leaveRequestToken()!==token)return;cloudReceipt=response.rows.find(r=>String(r.leaveId)===String(id));cloudReceiptRevision=response.revision;coverWaiverSupported=response.coverWaiverV1===true;p79ApplyCloudLeaveReceipt(leave,coverage,cloudReceipt);}catch(error){p79RememberLeaveOvertime(id,coverage,{},'cloud-authoritative');console.warn('[PORT79] 明細雲端核對尚未確認',error);}
    const displayCoverage=p79LeaveNoWorkDisplay(leave,coverage);
    if(displayCoverage.complete&&displayCoverage.days>0&&displayCoverage.restDates.length===displayCoverage.days){
     status.textContent='已核對完成｜未出勤休息，無須申報加班';
@@ -2266,7 +2268,7 @@ async function p79ReportSavedLeaveCover(id,selectedEmpId=''){
    const prior=p79LeaveOvertimeVerified.get(String(id));
    const states=prior?.signature===coverage.signature?{...prior.states}:{};
    const remember=(entry,state)=>{states[p79LeaveUnitKey(entry)]=state;p79RememberLeaveOvertime(id,coverage,states,'scoped-detail');};
-   let reported=0,planned=0,unverified=0,independentReported=0,outsideCover=0,restCovers=0,checked=0,nextIndex=0,authFailed=false;
+   let reported=0,planned=0,unverified=0,independentReported=0,outsideCover=0,restCovers=0,waived=0,checked=0,nextIndex=0,authFailed=false;
    const progress=()=>{if(active())status.textContent='已核對 '+checked+' / '+entries.length+' 筆｜已完成核對的項目可直接修改';};
    const loadMonth=month=>{
     if(!monthReads.has(month))monthReads.set(month,readLane(async()=>{
@@ -2286,6 +2288,13 @@ async function p79ReportSavedLeaveCover(id,selectedEmpId=''){
     const entry=entries[i],cell=cells[i],punchCell=punchCells[i],actionCell=actionCells[i],rowContexts=new Map();
     try{
      if(authFailed||leaveRequestToken()!==token)throw Error('登入驗證未完成，請重新登入後核對');
+     if(coverWaiverSupported&&cloudReceipt?.signature===coverage.signature&&cloudReceipt.states?.[p79LeaveUnitKey(entry)]==='cover-waived'){
+      remember(entry,'cover-waived');waived++;
+      cell.textContent='已確認無須代班人員｜原預排及出勤紀錄保留';
+      cell.style.cssText='color:#166534;background:#dcfce7;border-radius:4px';
+      punchCell.textContent='管理員已核對；不影響其他加班申報。';
+      continue;
+     }
      const receipt=cloudReceipt?.signature===coverage.signature?cloudReceipt.receipts?.[p79LeaveUnitKey(entry)]:null;
      let resolved=receipt&&(p79LeaveFilingComplete(receipt.state)||receipt.state==='outside-cover')?receipt:null;
      if(!resolved){
@@ -2350,21 +2359,21 @@ async function p79ReportSavedLeaveCover(id,selectedEmpId=''){
      if(!active()||leaveRequestToken()!==token)return;
      p79RenderCoverDetailPunch(punchCell,punch,eligibility,tone);
      const coverDay=String(entry.coverDate||entry.date);
-     if(resolved.state!=='outside-cover'&&!p79LeaveFilingComplete(resolved.state)&&coverDay<new Intl.DateTimeFormat('sv-SE',{timeZone:'Asia/Taipei',year:'numeric',month:'2-digit',day:'2-digit'}).format(new Date())){
+     if(coverWaiverSupported&&cloudReceipt?.confirmSignature&&cloudReceipt?.signature===coverage.signature&&punch&&!punch.ambiguous&&Number.isFinite(punch.start)&&Number.isFinite(punch.end)&&resolved.state==='planned'&&String(receipt?.report?.id||'')===String(report?.id||'')&&report?.id&&p79CanReportOvertime()&&coverDay<new Intl.DateTimeFormat('sv-SE',{timeZone:'Asia/Taipei',year:'numeric',month:'2-digit',day:'2-digit'}).format(new Date())){
       const noCover=document.createElement('button');noCover.type='button';noCover.textContent='無須代班人員';
       noCover.style.cssText='color:#166534;background:#dcfce7;border:1px solid #86efac';
       noCover.onclick=async()=>{
        if(editBusy||listBusy||leaveRequestToken()!==token)return;
-       if(!confirm(coverDay+' 確認無須代班？系統將核對全部代班人員的正式及待處理打卡，保留原報單。'))return;
+       if(!confirm(entry.name+' '+coverDay+'：確認已核對正式班表、實際出勤及原預排，確定無須以本請假單申報代班加班？僅結束此人此日的代班待辦，原預排、出勤及其他加班權益皆保留。'))return;
        editBusy=true;reloadButton.disabled=true;noCover.disabled=true;batchButton.disabled=true;continueButton.disabled=true;
        status.textContent='正在核對並保存無須代班…';
        let saved=false;
        try{
-        const result=await p79FetchCloudLeaveReceipts([String(id)],token,'',coverDay);
+        const result=await p79FetchCloudLeaveReceipts([String(id)],token,'',coverDay,{worker:entry.empId,reportId:report.id,signature:cloudReceipt.confirmSignature,revision:cloudReceiptRevision});
         if(!active()||leaveRequestToken()!==token)return;
         const row=result.rows.find(r=>String(r.leaveId)===String(id));
         p79ApplyCloudLeaveReceipt(leave,coverage,row);
-        if(result.noCoverReceiptV1!==true||row?.noCoverRosterGuardV2!==true||!row?.noCoverDates?.includes(coverDay))throw Error('尚未確認全日無出勤或有正式報單，保留原安排。');
+        if(result.coverWaiverV1!==true||row?.signature!==coverage.signature||row?.states?.[p79LeaveUnitKey(entry)]!=='cover-waived')throw Error('指定人員的確認尚未保存，原安排保留。');
         saved=true;status.textContent='已保存｜無須代班人員';
        }catch(error){status.textContent=String(error.message||error);}
        finally{editBusy=false;reloadButton.disabled=false;noCover.disabled=false;batchButton.disabled=false;continueButton.disabled=false;if(saved&&active()){renderAdmin();void refresh();}}
@@ -2546,7 +2555,8 @@ async function p79ReportSavedLeaveCover(id,selectedEmpId=''){
    pending.sort((a,b)=>entries.indexOf(a)-entries.indexOf(b));
    const totalFiled=reported+independentReported;
    status.textContent='已正式申報 '+totalFiled+' / '+entries.length+' 筆'+
-    (totalFiled===entries.length?'｜全部申報完成':'')+
+    (totalFiled+waived===entries.length?'｜全部核對完成':'')+
+    (waived?'｜已確認無須代班 '+waived+' 筆':'')+
     '｜代班加班 '+reported+' 筆'+
     (independentReported?'｜本人加班 '+independentReported+' 筆（不計入原代班）':'')+
     (outsideCover?'｜本人加班已核對 '+outsideCover+' 筆（代班未涵蓋）':'')+
