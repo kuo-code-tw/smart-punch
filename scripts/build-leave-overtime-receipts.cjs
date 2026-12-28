@@ -9,5 +9,5 @@ const engine='function p79LeaveReceiptProofEngineV1_(){\nconst window={};\n'+
  fs.readFileSync('assets/port79-overtime-report.js','utf8')+'\n'+
  segment('function normalizeLeaveFilterDate(', '\n')+'\n'+
  segment('function p79LeaveCoverage(', '// The monthly roster endpoint is revision-cached')+'\n'+
- 'return {coverage:p79LeaveCoverage,dates:p79LeaveReportDates,resolve:p79ResolveLeaveOvertime,prove:(id,e,r,contexts)=>p79ProveLegacyIndependentLeaveOvertime(id,e,r,contexts)||p79ProveGeneralLeaveOvertime(id,e,r,contexts)||p79ProveUnlinkedLeaveOvertime(id,e,r,contexts)||r};\n}\n';
+ 'return {coverage:p79LeaveCoverage,dates:p79LeaveReportDates,resolve:p79ResolveLeaveOvertime,prove:(id,e,r,contexts)=>p79ProveLegacyIndependentLeaveOvertime(id,e,r,contexts)||p79ProveGeneralLeaveOvertime(id,e,r,contexts)||p79ProveUnlinkedLeaveOvertime(id,e,r,contexts)||p79ProveActualOutsideCover(id,e,r,contexts)||r};\n}\n';
 fs.writeFileSync('backend/leave-overtime-receipts-v1.gs',fs.readFileSync('backend/leave-overtime-receipts-core.gs','utf8')+'\n'+engine);
