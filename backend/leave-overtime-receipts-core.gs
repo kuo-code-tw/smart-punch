@@ -3,7 +3,7 @@
  * The ledger is derived only from active official records; never trust a
  * browser-supplied state, report ID, or employee scope. */
 function p79LeaveReceiptKeyV1_(leaveId,entry){return JSON.stringify([String(leaveId),normalizeEmpId_(entry.empId),String(entry.coverDate||entry.date),normalizeEmpId_(entry.forEmpId)]);}
-function p79LeaveReceiptVersionV1_(){return ['coverage-v2',getScheduleSyncRevision_(),getLeaveSyncRevision_(),getEmployeeAuthRevision_(),getSyncRevision_(),getAttendanceDeltaSeq_()].join(':');}
+function p79LeaveReceiptVersionV1_(){return ['coverage-v3',getScheduleSyncRevision_(),getLeaveSyncRevision_(),getEmployeeAuthRevision_(),getSyncRevision_(),getAttendanceDeltaSeq_()].join(':');}
 function p79LeaveReceiptHashV1_(value){
  const canonical=x=>x&&typeof x==='object'?(Array.isArray(x)?x.map(canonical):Object.fromEntries(Object.keys(x).sort().map(k=>[k,canonical(x[k])]))):x;
  return Utilities.base64EncodeWebSafe(Utilities.computeDigest(Utilities.DigestAlgorithm.SHA_256,JSON.stringify(canonical(value)),Utilities.Charset.UTF_8));
@@ -219,7 +219,7 @@ function p79ReadLeaveReceiptsV1_(p){
       const contexts=new Map();
       for(const d of days){const context=p79GetOvertimeReportContext_({empId:worker,date:d,coverDate:day,leaveHandoffId:id},group);if(!context?.ok)throw Error('正式加班資料尚未讀齊');contexts.set(d,context);}
       const proof=engine.prove(id,entry,resolved,contexts);
-      if(proof&&['reported','independent','outside-cover'].includes(proof.state)){resolved=proof;legacy=true;}
+      if(proof&&['reported','independent','outside-cover','cover-conflict'].includes(proof.state)){resolved=proof;legacy=true;}
      }
     }
     const state=resolved.state,confirmed=['reported','independent','outside-cover'].includes(state)&&!!resolved.report?.id;
@@ -230,6 +230,7 @@ function p79ReadLeaveReceiptsV1_(p){
     if(shouldWrite){const m=day.slice(0,7);if(!writes.has(m))writes.set(m,[]);writes.get(m).push(event);}
     result.states[unit]=confirmed?state:resolved.state;
     if(confirmed||state==='planned')result.receipts[unit]={state,report:resolved.report,date:resolved.date};
+    if(state==='cover-conflict')result.receipts[unit]={state,report:resolved.report,date:resolved.date,expected:resolved.expected,actual:resolved.actual,reason:resolved.reason};
    }catch(e){if(manual&&worker===requestedWorker&&day===requestedDate)throw e;result.states[unit]='unverified';}
   }
   result.noCoverDates=[...new Set(coverage.units.map(u=>u.date))].filter(day=>coverage.units.filter(u=>u.date===day).every(u=>result.states[normalizeEmpId_(u.empId)+'|'+day]==='no-cover'));
