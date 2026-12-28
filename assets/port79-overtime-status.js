@@ -44,6 +44,12 @@ function status(row){
  if(row.issue)return 'unverified';
  return !row.exempt&&row.excessDays>0?'review':'reported';
 }
+// Filing is a saved-roster fact, distinct from the quota/attendance audit
+// used by status(), filters and revocation safety.
+function filingLabel(row){
+ const st=status(row),base=st==='revoked'?'已撤銷':st==='amended'?'已修改・有效':row.report?.planned===true?'已預排・未正式申報':'已申報';
+ return row.statusPreviewSource==='local'?'本機紀錄：'+base:base;
+}
 function filter(rows,q={}){const term=String(q.name||'').trim().toLowerCase(),employee=uid(q.employee);return rows.filter(r=>(!q.status||status(r)===q.status)&&(!q.category||r.category===q.category)&&(!q.dept||r.dept===q.dept)&&(!q.job||r.job===q.job)&&(!employee||uid(r.empId)===employee)&&(!term||[r.name,r.empId].some(v=>String(v).toLowerCase().includes(term))));}
 const strokeCollator=new Intl.Collator('zh-Hant-u-co-stroke',{numeric:true});
 function sortEmployeesByStroke(people){
@@ -115,8 +121,13 @@ function collect(snapshot,people,month,balance,readOnlyOnIncomplete=false){
   const valid=([date,m])=>date.startsWith(month+'-')&&!!String(m?.overtimeReport?.id??'').trim()&&
     m.overtimeExcluded!==true&&!(m.overtimeRevocations||[]).some(x=>
      x?.confirmed===true&&String(x.reportId)===String(m.overtimeReport.id));
+  const entries=Object.entries(meta).filter(([date])=>date.startsWith(month+'-'));
+  const hasActive=entries.some(valid);
+  // Do not run the monthly quota ledger for every employee in the roster.
+  // Archived-only and no-report personnel cannot have an active quota row.
+  if(!hasActive&&!entries.some(([,m])=>m?.overtimeRevocations?.some(a=>a?.confirmed===true)))continue;
   let b,error='',excess={};
-  try{
+  if(hasActive)try{
    if(!verified)throw Error('原始考勤未完成核對，申報僅供查閱，不可認定額度或撤銷');
    b=balance(emp,roster,month,snapshot);const off={...b.off};
    let extras=b.ledger.filter(x=>x.kind==='excessRest').length;
@@ -125,10 +136,9 @@ function collect(snapshot,people,month,balance,readOnlyOnIncomplete=false){
     off[c]+=n;extras-=n;
     excess[c]=Math.max(0,off[c]+b.reserved[c]+(b.reported[c]||0)-b.quota[c]);
    }
-  }catch(e){error=e.message;issues.push((emp.name||entry.empId)+'：'+error);}
+  }catch(e){if(e){error=e.message;issues.push((emp.name||entry.empId)+'：'+error);}}
   const common={empId:emp.empId,name:emp.name||emp.empId,dept:emp.dept||'',job:emp.jobTitle||emp.deptDetail||''};
-  for(const [date,m] of Object.entries(meta)){
-   if(!date.startsWith(month+'-'))continue;
+  for(const [date,m] of entries){
    const add=(report,audit)=>{
     if(!String(report?.id??'').trim())return;
     const key=uid(emp.empId)+'|'+date+'|'+report.id+'|'+(audit?'revoked':'active');
@@ -153,7 +163,7 @@ function collect(snapshot,people,month,balance,readOnlyOnIncomplete=false){
       !/^[選颱]/.test(String(report.code||''))&&b.ledger.some(x=>x.date===date&&String(x.reportId)===String(report.id)&&['reported','reportedPendingAttendance'].includes(x.kind));
     const revokeIssue=quotaReview?manualQuotaRevocationIssue(snapshot,emp,roster,date,m,report):'';
     const manualRevocation=quotaReview&&!batchSafe&&!revokeIssue&&!error&&!b?.quotaAudit?.absenceReviewPending;
-    rows.push({...common,id:report.id,date,report:JSON.parse(JSON.stringify(report)),batchSafe,manualCorrection,manualRevocation,quotaReview,batchBlockReason:!batchSafe&&quotaReview?(revokeIssue||(b?.quotaAudit?.absenceReviewPending?'整月考勤仍待核對':'')||b?.quotaAudit?.excessPlanBlockReasons?.[String(report.id)]||'保留原申報，待核對'):'',
+    rows.push({...common,statusPreviewSource:snapshot.statusPreviewSource||'',id:report.id,date,report:JSON.parse(JSON.stringify(report)),batchSafe,manualCorrection,manualRevocation,quotaReview,batchBlockReason:!batchSafe&&quotaReview?(revokeIssue||(b?.quotaAudit?.absenceReviewPending?'整月考勤仍待核對':'')||b?.quotaAudit?.excessPlanBlockReasons?.[String(report.id)]||'保留原申報，待核對'):'',
       category:report.category,type:(report.typeName==='平日延長加班'?'平日延時加班':report.typeName)||({例:'例假加班',休:'休息日加班',國:'國定假日加班',延:'平日延時加班',代:'休假代班加班'}[report.category])||report.code,
       period:String(report.overtimeStart||'')+'–'+String(report.overtimeEnd||''),hours:report.declaredHours,
       excessDays:quotaScope&&!/^[選颱]/.test(String(report.code||''))?Math.max(excess[report.category]||0,quotaReview?(b.quotaAudit?.totalExcess||0):0):0,issue:!audit?error:'',
@@ -364,8 +374,8 @@ function open(options={}){
    return '<tr><td>'+checkbox+'</td><td>'+esc(r.date)+'</td><td>'+esc(r.name)+'<br><small>'+esc(r.empId)+'</small></td>'+
     '<td'+specialStyle+'>'+esc(r.type)+'</td><td'+specialStyle+'>'+esc(r.period)+'</td><td>'+esc(r.hours)+' 小時</td>'+
     '<td>'+esc(r.note)+'<br><small>'+esc(r.exemptionNote)+'</small></td>'+
-    '<td>'+esc(reviewText)+'</td><td>'+(st==='review'?'<small>'+(r.report.planned?'已預排 ':'已申報 ')+'</small>':'')+
-    '<span class="badge '+st+'">'+(st==='reported'&&r.report.planned?'已預排・占額度':labels[st])+'</span></td>'+
+    '<td>'+esc(reviewText)+'</td><td>'+
+    '<span class="badge '+st+'">'+esc(filingLabel(r))+'</span>'+((st==='unverified'||r.issue)&&st!=='revoked'?'<br><small>'+esc(reading?'考勤核對中':'考勤待核對')+'</small>':st==='review'?'<br><small>休假超額・待核對</small>':'')+'</td>'+
     '<td><button data-detail="'+i+'">'+(st==='revoked'?'查看取消紀錄':st==='amended'?'查看修改紀錄':'查看申報')+'</button></td></tr>';
   }).join('')||'<tr><td colspan="10">'+(loaded?(criteria.status==='review'&&data?.limited===true?'雲端核對未完成，無法判定超額；請重新讀取，或選核對未完成查看原申報。':selectedStaff?'「'+esc(selectedStaff.name)+'」在目前月份及篩選條件下沒有符合的申報':'沒有符合條件的申報'):'請先讀取月份資料')+'</td></tr>';
   const eligible=visible.filter(r=>!reading&&ctx.canRevoke()&&loaded?.saveContext?.cloud?.overtimeRevocationVersion===1&&selectableQuotaRow(r));
@@ -398,9 +408,9 @@ function open(options={}){
  // Read-only work may be abandoned without releasing a mutation lock.
  function cancelRead(){const op=reading;reading=null;op?.abort();}
  function active(op,month){return !closed&&reading===op&&!op.signal.aborted&&identity()===account&&ctx.canOpen()&&q('#osMonth').value===month;}
- function preview(snapshot,op,month){
+ function preview(snapshot,op,month,source='local'){
   if(!active(op,month)||!Array.isArray(snapshot?.schedules))return;
-  const limited={...snapshot,attendanceEvidence:{complete:false},readOnlyDueAttendance:true,saveContext:null};
+  const limited={...snapshot,statusPreviewSource:source,attendanceEvidence:{complete:false},readOnlyDueAttendance:true,saveContext:null};
   data=collect(limited,ctx.employees(),month,ctx.balance,true);loaded=limited;
   staff=sortEmployeesByStroke(ctx.employees()||[]);options();paint();
   message('已顯示申報明細（唯讀），正在背景核對考勤與雲端版本…');
@@ -417,7 +427,7 @@ function open(options={}){
   // an already received official roster, or a later month/window.
   Promise.resolve().then(()=>ctx.preview?.(month)).then(snapshot=>{localMeta=snapshot?.previewMeta;if(!cloudPreview&&(!liveMeta||sameScope(localMeta,liveMeta)))preview(snapshot,op,month);}).catch(()=>{});
   try{
-   const snapshot=await ctx.snapshot(month,{signal:op.signal,onMeta:meta=>{liveMeta=meta;if(localMeta&&!sameScope(localMeta,meta)&&active(op,month)){data=loaded=null;paint();message('雲端資料範圍已變更，正在重新核對…');}},onRoster:snapshot=>{cloudPreview=true;preview(snapshot,op,month);},onInvalidate:()=>{cloudPreview=true;if(active(op,month)){data=loaded=null;paint();message('雲端資料範圍已變更，正在重新核對…');}}});
+   const snapshot=await ctx.snapshot(month,{signal:op.signal,onMeta:meta=>{liveMeta=meta;if(localMeta&&!sameScope(localMeta,meta)&&active(op,month)){data=loaded=null;paint();message('雲端資料範圍已變更，正在重新核對…');}},onProgress:stage=>{if(active(op,month))message((data?'已顯示申報明細（唯讀）｜':'')+stage);},onRoster:snapshot=>{cloudPreview=true;preview(snapshot,op,month,'cloud');},onInvalidate:()=>{cloudPreview=true;if(active(op,month)){data=loaded=null;paint();message('雲端資料範圍已變更，正在重新核對…');}}});
    if(!active(op,month))return;
    const displaySnapshot=snapshot.readOnlyDueAttendance===true?{...snapshot,attendanceEvidence:{...snapshot.attendanceEvidence,complete:false}}:snapshot;
    data=collect(displaySnapshot,ctx.employees(),month,ctx.balance,true);loaded=snapshot;
@@ -440,7 +450,7 @@ function open(options={}){
   const v=e.target.closest('[data-detail]')?.dataset.detail;if(v===undefined)return;
   const r=visible[Number(v)],a=r.revocation;
   alert([r.name+' '+r.empId,r.date+' '+r.type+' '+r.period,
-   '申報 '+r.hours+' 小時｜'+labels[status(r)],'申報編號：'+r.id,
+   '申報 '+r.hours+' 小時｜'+filingLabel(r)+(r.issue?'｜考勤待核對':''),'申報編號：'+r.id,
    '備註：'+r.note,r.exemptionNote||'',
    ...(r.amendment?.verified?['修改日期：'+(r.amendment.modifiedAt||'請看下方紀錄'),
      '取代原編號：'+(r.amendment.priorId||'未提供'),
@@ -534,5 +544,5 @@ function open(options={}){
  }
  paint();q('#osLoad').click();
 }
-g.P79OvertimeStatus={labels,status,filter,revocationRosterState,sameReport,changedReportFields,sortEmployeesByStroke,employeeFilterOptions,collect,accountingCsv,auditSummary,updateBanner,open,createReadLane,freshRead,fetch:directFetch};
+g.P79OvertimeStatus={labels,status,filingLabel,filter,revocationRosterState,sameReport,changedReportFields,sortEmployeesByStroke,employeeFilterOptions,collect,accountingCsv,auditSummary,updateBanner,open,createReadLane,freshRead,fetch:directFetch};
 })(window);
