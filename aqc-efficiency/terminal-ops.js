@@ -341,7 +341,7 @@ function scopeTo79and80(month,ships,rows){
   }
   const keptShips=allShips.filter(ship=>!!targetPort(ship.wharf));
   const unassignedShips=allShips.filter(ship=>!String(ship.wharf||'').trim()).length;
-  const keptRecords=[];
+  const keptRecords=[],supportRecords=[];
   let excludedRecords=0,conflictingRecords=0,unassignedRecords=0;
   for(const row of allRecords){
     const no=String(row.workingNo||'').trim();
@@ -349,13 +349,22 @@ function scopeTo79and80(month,ships,rows){
     const rawWharf=String(row.wharf||'').trim();
     const masterWharf=String(master?.wharf||'').trim();
     const direct=targetPort(rawWharf),fromMaster=targetPort(masterWharf),fromCrane=recordAqcPort(row);
+    // 80-series equipment also works at the adjacent 81 berth. Keep the
+    // actual berth for the equipment view without widening physical 79/80 KPIs.
+    const adjacent=v=>/^81(?:[LR]|碼頭)?$/.test(String(v||'').trim().toUpperCase().replace(/\s+/g,''));
+    const direct81=adjacent(rawWharf),master81=adjacent(masterWharf);
+    if(direct81||master81){
+      if((rawWharf&&!direct81)||(masterWharf&&!master81)){conflictingRecords++;continue}
+      if(fromCrane==='80'){supportRecords.push(row);continue}
+      excludedRecords++;continue;
+    }
     if((rawWharf&&!direct)||(masterWharf&&!fromMaster)){excludedRecords++;continue}
     const ports=[direct,fromMaster,fromCrane].filter(Boolean);
     if(new Set(ports).size>1){conflictingRecords++;continue}
     if(!ports.length){unassignedRecords++;continue}
     keptRecords.push(row);
   }
-  return {ships:keptShips,records:keptRecords,
+  return {ships:keptShips,records:keptRecords,supportRecords,
     excludedShips:allShips.length-keptShips.length,unassignedShips,excludedRecords,conflictingRecords,unassignedRecords};
 }
 // Completed-vessel source audit is independent of the operation-date monthly view.
@@ -501,7 +510,7 @@ function render(){
   const cloudForMonth=state.loadedMonth===month,kind=state.inFlight===month?'loading':cloudForMonth?state.mode:'local';
   status.dataset.state=kind;
   status.textContent=kind==='loading'?'⏳ 正在讀取 '+month+' 的雲端船舶及作業資料…':
-    kind==='cloud'?'✓ 本月雲端資料已讀取｜船舶 '+fmt(stats.ships.length)+' 艘／明細 '+fmt(stats.records.length)+' 筆':
+    kind==='cloud'?'✓ 本月雲端資料已讀取｜船舶 '+fmt(stats.ships.length)+' 艘／明細 '+fmt(stats.records.length)+' 筆'+(scoped.supportRecords.length?'／另有 '+fmt(scoped.supportRecords.length)+' 筆 80 系吊桿於 81 碼頭作業':''):
     kind==='mixed'?'⚠ 雲端船舶已讀取，作業明細'+(stats.records.length?'以當月本機快取補足':'尚未取得')+'（請核對）':
     '⚠ 僅顯示當月本機快取'+(state.error?'｜'+state.error:'');
  }
