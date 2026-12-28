@@ -17,6 +17,7 @@ function audit(stats,scope){
  };
  if(scope?.excludedShips)notes.push('本月未歸入 79／80 碼頭 '+fmt(scope.excludedShips)+' 艘船舶（含其他碼頭或碼頭未標示）');
  if(scope?.unassignedShips)add('scope-no-wharf','review',fmt(scope.unassignedShips)+' 艘船舶未標示碼頭，未列入本頁船數與櫃數');
+ if(scope?.supportRecords?.length)notes.push('80 系吊桿於 81 碼頭 '+fmt(scope.supportRecords.length)+' 筆作業已獨立納入逐桿統計，保留原始碼頭，不計入 80 碼頭船舶總量。');
  if(scope?.excludedRecords)notes.push('本月已排除其他碼頭 '+fmt(scope.excludedRecords)+' 筆作業明細');
  if(scope?.unassignedRecords)add('scope-unassigned','review',fmt(scope.unassignedRecords)+' 筆作業明細沒有可確認的碼頭或 AQC，未列入統計');
  if(scope?.conflictingRecords)add('scope-conflict','review',fmt(scope.conflictingRecords)+' 筆作業明細的碼頭與吊桿編號衝突，未列入統計');
@@ -35,7 +36,7 @@ function audit(stats,scope){
   const rows=details.filter(r=>r.port===code),rod=ports[code];
   if(!rows.length)continue;
   if(rows.every(r=>r.status==='match'))notes.push(code+'碼頭 '+rows.length+' 艘完工船舶核對一致：正式 Moves '+fmt(rows.reduce((n,r)=>n+r.moves,0))+'／完整 WORKING REPORT '+fmt(rows.reduce((n,r)=>n+r.actual,0))+'；SHIFT 不再重複加總。');
-  if(rod?.hasRodData)notes.push(code+'碼頭按實際作業日期逐桿小計 '+fmt(rod.rodQuantity)+'；與完工月份全船 Moves 屬不同統計範圍，不直接判為異常。');
+  if(rod?.hasRodData)notes.push(code+'系吊桿按實際作業日期逐桿小計 '+fmt(rod.rodQuantity)+(rod.supportRecords?'（含 81 碼頭）':'')+'；與完工月份全船 Moves 屬不同統計範圍，不直接判為異常。');
   if(rod?.noRecords)notes.push(code+'碼頭有 '+fmt(rod.noRecords)+' 支吊桿本月無逐桿紀錄，請確認待命或來源未同步');
  }
  if(stats.auditPending)notes.push('跨月 WORKING REPORT 讀取中，缺少資料暫列待核對。');
