@@ -252,6 +252,6 @@ function prepareForStartup(input){
   scopeRecords:(rows,people)=>{const ids=new Set(people.map(e=>String(e.empId||'').trim().toUpperCase()).filter(Boolean)),numbers=new Map();for(const e of people){const n=normalize(e.attNo);if(n)numbers.set(n,(numbers.get(n)||0)+1);}return rows.filter(r=>{const id=String(r.empId||'').trim().toUpperCase();return id?ids.has(id):numbers.get(normalize(r.attNo))===1;});}};
  return Promise.resolve().then(()=>input.localOnly===true?local():load(input.month,{persist:true})).finally(()=>{backgroundContext=null;});
 }
-g.P79WorkhoursCache={load,startup,invalidate,verifiedRawMonths,monthsFor,prepareForStartup,enabled:()=>!!context()?.canRead?.()&&context()?.cacheAccess?.()!==false};
+g.P79WorkhoursCache={load,preview:async month=>{const s=identity(),b=await saved(s,month);assert(s);return b?{...copy(b),preview:true}:null;},startup,invalidate,verifiedRawMonths,monthsFor,prepareForStartup,enabled:()=>!!context()?.canRead?.()&&context()?.cacheAccess?.()!==false};
 })(window);
 

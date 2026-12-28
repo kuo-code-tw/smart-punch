@@ -37,7 +37,7 @@
 <script src="../assets/port79-workhours-no-punch-autocancel.js?v=20261106-workhours-no-punch-v1&verifiedRosterScan=20261127-v1&confirmedNoShow=20261224-v1"></script>
 <script src="../assets/port79-overtime-reason.js?v=20261217-formal-independent-v173"></script>
 <script src="../assets/port79-monthly-rest-overtime.js?v=20261216-cutoff-cloud-v171&prior=20261123-true-simple-official-v2&preview=20261028-month-end-all-roles-v6&manual=20261029-checkbox-in-monthly-v7&fill=20261028-all-quota-v7&reconcile=20261028-shared-v2&exempt=20261028-typhoon-v3&weekly=20261029-weekly-rest-audit-v2-real-dates&tdz=20261030-options-v1&dashboard=20261123-review-checkbox-v3&fullRoster=20261124-v21&result=20261125-confirmed-popup-v1&quotaPreview=20261125-v26&autoRematch=20261125-v27&weeklyDefault=20261125-mon-sun-v28&restPlanGuard=20261125-v29&crossMonthWeekly=20261125-v30&weeklyQuotaLayout=20261125-v31&saved-rest=20261125-v32&eligibilityLayout=20261125-v33&sharedShiftPeriod=20261125-v34&roster-rest-first=20261125-v37&cloudPreplan=20261125-v44&localPreplan=20261125-v1&compactReason=20261126-v1&loadFix=20261126-v1&cutoffPicker=20261127-v1&savedPreplan=20261127-v1&jobFilter=20261127-v1&preplanReadback=20261127-v2&cutoffPersist=20261127-v1&singlePending=20261127-v1&sequentialPreplan=20261127-v1&electionGuard=20261127-v1&repairPreplan=20261127-v1&restore20261127=v8&repairSpeed=20261127-v1&preplanProgress=20261127-v2&eightHourAlert=20261127-v1&preplanLockRetry=20261127-v1&preplanContinue=20261127-v1&directReportProgress=20261127-v1&preplanLabel=20261127-v1&cutoffCloud=20261127-v137&residualAndShift=20261127-v138&leaveQuota=20261127-v139&actualElection=20261129-v140b&electionQuota=20261129-v141&preplanQuotaAudit=20261129-v1&quotaWriteGuard=20261129-v3&absenceAudit=20261129-v1&preplanReadReuse=20261130-v1&manualDateRange=20261216-full-month-v5&manualFormalDate=20261130-v1&manualPunchPriority=20261130-v1&batchProgress=20261201-v1&approvedLeave=20261202-v1&confirmedRetry=20261208-v1&coverSource=20261215-v1&compactCentered=20261223-v1&datedProposal=20261223-v1&checkedQuotaPreview=20261223-v2&centeredSingleToolbar=20261224-v1&preplanVerifiedFastRead=20261224-v1&openNationalRestPreplan=20261224-v2&specialRuleIsolation=20261226-v2&normalShiftAudit=20261227-v1&inferredRest=20261227-v1&preplanReadbackDiagnostics=20261227-v2"></script>
-<script src="../assets/port79-overtime-status.js?v=20261027-dept-job-name-onefield-v3&batchCancelFresh=20261129-v5&readLane=20261129-v1&manualQuotaRevoke=20261130-v1&revokeLockRetry=20261130-v1&batchRevisionRecovery=20261130-v1&monthlyReviewScope=20261130-v1"></script>
+<script src="../assets/port79-overtime-status.js?v=20261027-dept-job-name-onefield-v3&batchCancelFresh=20261129-v5&readLane=20261129-v1&manualQuotaRevoke=20261130-v1&revokeLockRetry=20261130-v1&batchRevisionRecovery=20261130-v1&monthlyReviewScope=20261130-v1&statusRead=20261228-v1"></script>
 <!-- PORT79 2026-10-06 統一單月月曆日期選擇｜work-hours -->
 <!-- PORT79 2026-10-04 PERFORMANCE-SLIM-WORKHOURS：Delta只更新目前畫面、快取寫入去抖、移除1.5秒掃描。 -->
 <!-- PORT79 2026-10-04 TOP-LAYOUT-FINAL：系統名左／七大置中／功能選單右／狀態列下方。 -->
@@ -20148,7 +20148,7 @@ document.addEventListener('DOMContentLoaded',()=>{
 <script src="../assets/port79-schedule-punch-restore.js?v=20261129-shared-rest-audit"></script>
 <script src="../assets/port79-schedule-rest-evidence.js?v=20261129-shared-rest-audit&inferredRest=20261227-v1"></script>
 
-<script src="../assets/port79-workhours-cache.js?v=20261116-attendance-preview-v1&reuse=20261117-local-first-v2&prewarm=20261125-v1&componentSync=20261127-v1&rowDelta=20261127-v1&attendanceUnified=20261201-v3&fullMonthEvidence=20261215-v4&countRecovery=20261227-v1"></script>
+<script src="../assets/port79-workhours-cache.js?v=20261116-attendance-preview-v1&reuse=20261117-local-first-v2&prewarm=20261125-v1&componentSync=20261127-v1&rowDelta=20261127-v1&attendanceUnified=20261201-v3&fullMonthEvidence=20261215-v4&countRecovery=20261227-v1&statusPreview=20261228-v1"></script>
 <script>
 // One read service for main table, monthly report and amendment/accounting views.
 window.P79WorkhoursCacheContext={
@@ -20293,23 +20293,27 @@ window.p79MonthlyRestContext={
  },
  snapshot:async function(month,rosterOnly=false,reportView=false,forceFresh=false,archiveReadOnly=false,repairRosterOnly=false,preplanOptions=null){
   const token=currentPort79SsoToken();if(!token||!(reportView?p79CanExportOvertimeApplication():p79CanReportOvertime()))throw Error('沒有操作權限');
+  const statusRead=preplanOptions?.statusRead===true,statusSignal=preplanOptions?.signal;
+  const statusIdentity=statusRead?p79StatusReadIdentity():null;
+  const assertStatus=()=>{if(statusRead&&(statusSignal?.aborted||statusIdentity!==p79StatusReadIdentity()||!window.p79OvertimeStatusContext.canOpen()))throw Error('已停止讀取或登入、資料範圍已變更');};
+  assertStatus();
   const filingEndpoint=preplanOptions?.filing?getActiveGasUrl():null;
-  if(!reportView&&(!preplanOptions?.prior||preplanOptions?.filing)&&!preplanOptions?.specialDatesVerified&&typeof window.P79SpecialOvertime?.refreshCloudDates==='function'){
+  if(!statusRead&&!reportView&&(!preplanOptions?.prior||preplanOptions?.filing)&&!preplanOptions?.specialDatesVerified&&typeof window.P79SpecialOvertime?.refreshCloudDates==='function'){
    const specialUrl=getActiveGasUrl();
    await window.P79SpecialOvertime.refreshCloudDates(specialUrl,token,()=>currentPort79SsoToken()===token&&getActiveGasUrl()===specialUrl);
   }
   // Only preplan readbacks expose sanitized timing/stage diagnostics. No IDs,
   // credentials, URLs, or attendance records are logged.
-  const preplanStage=(stage)=>{if(preplanOptions?.operation)p79AssertDirectReportActive(preplanOptions.operation);preplanOptions?.onProgress?.(stage);};
+  const preplanStage=(stage)=>{assertStatus();if(preplanOptions?.operation)p79AssertDirectReportActive(preplanOptions.operation);preplanOptions?.onProgress?.(stage);};
   const readLabels={getScheduleDataSecure:'正式班表',getOvertimeReportCacheMeta:'雲端版本',getAttendanceMonthRaw:'原始考勤',getAttendanceMainDirect:'正式考勤'};
   const readOnce=async (action,readMonth=month,withPreplanMeta=false)=>{
-   if(preplanOptions?.operation)p79AssertDirectReportActive(preplanOptions.operation);
+   assertStatus();if(preplanOptions?.operation)p79AssertDirectReportActive(preplanOptions.operation);
    if(currentPort79SsoToken()!==token||filingEndpoint&&getActiveGasUrl()!==filingEndpoint)throw Error('登入身分已變更，請重新讀取');
    const url=new URL(getActiveGasUrl());url.searchParams.set('action',action);url.searchParams.set('month',readMonth);url.searchParams.set('token',token);url.searchParams.set('gcToken',token);url.searchParams.set('_',Date.now());
    if(withPreplanMeta===true&&action==='getScheduleDataSecure'&&readMonth===month)url.searchParams.set('preplanReadbackMeta','1');
    // 月報屬唯讀操作：避免大量跨月考勤資料在 45 秒自動中止時整張表空白。
    // 僅月報使用有逾時中文訊息與重試的讀取；一般申報流程維持原本機制。
-   if(reportView){
+   if(reportView&&!statusRead){
     const label=(action==='getScheduleDataSecure'?'加班月報班表 ':'加班月報考勤 ')+readMonth;
     const data=await fetchGasJsonWithRetry(url.toString(),label,2,75000,forceFresh&&window.P79OvertimeStatus?.fetch?window.P79OvertimeStatus.fetch:fetch);
     if(data?.ok!==true)throw Error(data?.error||label+' 雲端讀取失敗');
@@ -20319,11 +20323,11 @@ window.p79MonthlyRestContext={
    const started=Date.now(),label=(readLabels[action]||'雲端資料')+' '+readMonth;
    preplanStage('讀取'+label+'（單次最多45秒）');
    const ctl=new AbortController(),timer=setTimeout(()=>ctl.abort(),45000);
-   const signal=preplanOptions?.operation?.controller?.signal,abort=()=>ctl.abort();signal?.addEventListener('abort',abort,{once:true});
+   const signal=statusRead?statusSignal:preplanOptions?.operation?.controller?.signal,abort=()=>ctl.abort();signal?.addEventListener('abort',abort,{once:true});if(signal?.aborted)abort();
    try{
     const fetcher=forceFresh&&window.P79OvertimeStatus?.fetch?window.P79OvertimeStatus.fetch:fetch;
      const response=await fetcher(url,{cache:'no-store',signal:ctl.signal}),data=await response.json();
-    if(preplanOptions?.operation)p79AssertDirectReportActive(preplanOptions.operation);
+    assertStatus();if(preplanOptions?.operation)p79AssertDirectReportActive(preplanOptions.operation);
     if(filingEndpoint&&getActiveGasUrl()!==filingEndpoint)throw Error('資料來源已變更，未送出申報');
     if(!response.ok||data.ok!==true)throw Error(data.error||'雲端讀取失敗');
     if(currentPort79SsoToken()!==token)throw Error('登入身分已變更，請重新讀取');
@@ -20363,17 +20367,18 @@ window.p79MonthlyRestContext={
   // Verify live independent attendance/identity revisions before and after the
   // fresh roster read. Never persist this transient evidence or trust a TTL.
   const preplan=preplanOptions?.capture===true&&needAttendance&&forceFresh&&!reportView&&!archiveReadOnly&&!repairRosterOnly;
+  const revisionAudit=preplan||statusRead&&needAttendance;
   const viewer=window.Port79DataCache?.viewerKey?.(),endpoint=getActiveGasUrl();
   const validateMeta=m=>{
-   if(!preplan||!viewer||m?.ok!==true||m.cacheSchemaVersion!==1||m.month!==month||m.viewer!==viewer.split('@')[0]||!m.version||!m.revisions)return null;
+   if(!revisionAudit||!viewer||m?.ok!==true||m.cacheSchemaVersion!==1||m.month!==month||m.viewer!==viewer.split('@')[0]||!m.version||!m.revisions)return null;
    const keys=['schema','dualDate','apiVersion','month','viewer','scope','employees','attendance','attendanceDelta','schedule','leave'];
    return keys.every(k=>m.revisions[k]!=null&&String(m.revisions[k])!=='')?m:null;
   };
   const readMeta=async()=>{
-   if(!preplan||!viewer)return null;
+   if(!revisionAudit||!viewer)return null;
    try{return validateMeta(await read('getOvertimeReportCacheMeta'));}
    catch(error){
-    if(currentPort79SsoToken()!==token||getActiveGasUrl()!==endpoint)throw error;
+    assertStatus();if(currentPort79SsoToken()!==token||getActiveGasUrl()!==endpoint)throw error;
     return null;
    }
   };
@@ -20382,7 +20387,7 @@ window.p79MonthlyRestContext={
   const allKeys=[...attendanceKeys,'schedule','leave'];
   const matchesRoster=(m,r)=>!!m&&r?.provisional!==true&&String(r?.revision??'')===[m.revisions.schedule,m.revisions.leave,m.revisions.employees,month].join(':');
   const prior=preplanOptions?.prior,receiptRevision=preplanOptions?.receiptRevision;
-  const priorScope=preplan&&!!prior&&prior.token===token&&prior.viewer===viewer&&prior.endpoint===endpoint&&prior.month===month;
+  const priorScope=revisionAudit&&!!prior&&prior.token===token&&prior.viewer===viewer&&prior.endpoint===endpoint&&prior.month===month;
   const reusableAttendance=m=>priorScope&&sameKeys(prior.meta,m,attendanceKeys)&&Array.isArray(prior.batches)&&prior.batches.length===months.length&&prior.batches.every((d,i)=>Array.isArray(d?.records)&&d.month===months[i]&&String(d.revision)===String(m.revisions.attendance)&&String(d.deltaSeq)===String(m.revisions.attendanceDelta));
   // An accepted optimistic write returns the exact new roster revision.
   // Read actual roster and metadata, never infer success from the POST alone.
@@ -20407,6 +20412,12 @@ window.p79MonthlyRestContext={
    }
   }
   const beforeMeta=fastMeta||probedMeta||await readMeta();
+  assertStatus();
+  if(statusRead&&beforeMeta)preplanOptions.onMeta?.(beforeMeta);
+  if(statusRead&&priorScope&&beforeMeta&&!sameKeys(prior.meta,beforeMeta,['viewer','scope','employees']))preplanOptions.onInvalidate?.();
+  // Display audits may reuse the prior actual roster only after live scope,
+  // employee, leave and schedule revisions match. Mutation preflights never do.
+  const statusRoster=statusRead&&priorScope&&sameKeys(prior.meta,beforeMeta,allKeys.filter(k=>!['attendance','attendanceDelta'].includes(k)))&&matchesRoster(beforeMeta,prior.roster)?prior.roster:null;
   if(preplan)preplanStage(fastRoster?'版本一致，核對原申報與額度':prior?'來源版本或完整性有變，核對必要資料':'建立正式班表及考勤核對');
   const reuse=reusableAttendance(beforeMeta);
   const officialByMonth=new Map();
@@ -20417,20 +20428,22 @@ window.p79MonthlyRestContext={
    // Keep the original concurrent reads. A failed attendance read must not
    // suppress EXISTING saved report IDs in a dedicated read-only review.
    const [rr,ar]=await Promise.allSettled([
-    probedRoster?Promise.resolve(probedRoster):readRoster(),
+    probedRoster?Promise.resolve(probedRoster):(statusRoster?Promise.resolve(statusRoster):readRoster()).then(r=>{
+     assertStatus();if(statusRead)preplanOptions.onRoster?.({schedules:r.schedules,leaveCoverAssignments:r.leaveCoverAssignments||[]});return r;
+    }),
     needAttendance?(reuse?Promise.resolve(prior.batches):Promise.all(months.map(m=>reportView||forceFresh?read('getAttendanceMonthRaw',m):p79ReadWorkRestMonth(m,token)))):Promise.resolve([])
    ]);
    if(rr.status==='rejected')throw rr.reason;
    roster=rr.value;
    if(ar.status==='rejected'){
-    if(archiveReadOnly!==true)throw ar.reason;
+    assertStatus();if(archiveReadOnly!==true&&!(statusRead&&p79CanReportOvertime()))throw ar.reason;
     batches=[];needAttendance=false;readOnlyDueAttendance=true;
    }else batches=ar.value;
   }
   if(currentPort79SsoToken()!==token)throw Error('登入身分已變更，請重新讀取');
   if(!Array.isArray(roster.schedules))throw Error('班表資料未讀齊，不能判定無卡休假');
   if(needAttendance&&batches.some((data,i)=>!Array.isArray(data?.records)||(data.month!=null&&String(data.month)!==months[i]))){
-   if(archiveReadOnly!==true)throw Error('原始考勤資料未讀齊或月份不符，不能判定無卡休假');
+   if(archiveReadOnly!==true&&!(statusRead&&p79CanReportOvertime()))throw Error('原始考勤資料未讀齊或月份不符，不能判定無卡休假');
    batches=[];needAttendance=false;readOnlyDueAttendance=true;
   }
   // Weekly rest validation needs real adjacent month rosters, not inferred days.
@@ -20487,17 +20500,23 @@ window.p79MonthlyRestContext={
     attendanceEvidence.nightSplitRestConfirmed=verified.nightSplitRestConfirmed||{};
    }
   }
-  const afterMeta=fastMeta||(beforeMeta?await readMeta():null);
+  assertStatus();const afterMeta=fastMeta||(beforeMeta?await readMeta():null);assertStatus();
   if(preplan&&(currentPort79SsoToken()!==token||getActiveGasUrl()!==endpoint||window.Port79DataCache?.viewerKey?.()!==viewer||!p79CanReportOvertime()))throw Error('登入、權限或資料來源已變更，請重新核對');
   const stableMeta=sameKeys(beforeMeta,afterMeta,allKeys)&&matchesRoster(afterMeta,roster);
-  if((reuse||probedRoster)&&(!stableMeta||fastRoster&&(!attendanceEvidence.complete||attendanceEvidence.absenceAuditReady!==true))){
+  if(!statusRead&&(reuse||probedRoster)&&(!stableMeta||fastRoster&&(!attendanceEvidence.complete||attendanceEvidence.absenceAuditReady!==true))){
    preplanStage('核對期間雲端版本異動，重新取得正式來源');
    return window.p79MonthlyRestContext.snapshot(month,rosterOnly,reportView,forceFresh,archiveReadOnly,repairRosterOnly,{...preplanOptions,capture:true,prior:null,receiptRevision:null});
   }
-  const preplanEvidence=preplan&&stableMeta&&attendanceEvidence.complete===true&&attendanceEvidence.absenceAuditReady===true&&batches.every((d,i)=>d.month===months[i]&&String(d.revision)===String(afterMeta.revisions.attendance)&&String(d.deltaSeq)===String(afterMeta.revisions.attendanceDelta))?{token,viewer,endpoint,month,meta:afterMeta,batches,officialByMonth,adjacentComplete,adjacentSchedules}:null;
-  const cached=p79WorkOvertimeMonths.get(month);if(cached?.token===token){if(needAttendance)cached.attendanceEvidence=attendanceEvidence;}
-  else if(!repairRosterOnly)p79WorkOvertimeMonths.set(month,{token,ready:true,pending:false,at:Date.now(),rows:roster.schedules,covers:roster.leaveCoverAssignments||[],leaveRecords:roster.leaveRecords||[],revision:roster.revision,canDelete:roster.overtimeLinkedDelete===true,attendanceEvidence});
-  p79OvertimeCalculationCache=null;
+  const statusRawMatches=!needAttendance||!beforeMeta||batches.every((d,i)=>d.month===months[i]&&String(d.revision)===String(beforeMeta.revisions.attendance)&&String(d.deltaSeq)===String(beforeMeta.revisions.attendanceDelta));
+  if(statusRead&&(beforeMeta&&(!stableMeta||!statusRawMatches)||preplanOptions.retried&&!beforeMeta)){
+   preplanOptions.onInvalidate?.();
+   if(preplanOptions.retried)throw Error('雲端版本持續異動，請重新讀取');
+   return window.p79MonthlyRestContext.snapshot(month,rosterOnly,reportView,forceFresh,archiveReadOnly,repairRosterOnly,{...preplanOptions,prior:null,retried:true});
+  }
+  const preplanEvidence=revisionAudit&&stableMeta&&attendanceEvidence.complete===true&&attendanceEvidence.absenceAuditReady===true&&batches.every((d,i)=>d.month===months[i]&&String(d.revision)===String(afterMeta.revisions.attendance)&&String(d.deltaSeq)===String(afterMeta.revisions.attendanceDelta))?{token,viewer,endpoint,month,meta:afterMeta,batches,officialByMonth,adjacentComplete,adjacentSchedules,...(statusRead?{roster}: {})}:null;
+  const cached=p79WorkOvertimeMonths.get(month);if(!statusRead&&cached?.token===token){if(needAttendance)cached.attendanceEvidence=attendanceEvidence;}
+  else if(!statusRead&&!repairRosterOnly)p79WorkOvertimeMonths.set(month,{token,ready:true,pending:false,at:Date.now(),rows:roster.schedules,covers:roster.leaveCoverAssignments||[],leaveRecords:roster.leaveRecords||[],revision:roster.revision,canDelete:roster.overtimeLinkedDelete===true,attendanceEvidence});
+  if(!statusRead)p79OvertimeCalculationCache=null;
 
   const leaveDates=p79WorkRestLeaveDates(month,roster,employees);
   return {preplanEvidence,schedules:(roster.schedules||[]).filter(r=>allowed.has(String(r.empId).toUpperCase())),adjacentSchedules:adjacentSchedules.filter(r=>allowed.has(String(r.empId).toUpperCase())),pairs,attendanceEvidence,requiresVerifiedAbsence:needAttendance,leaveDates,provisional:roster.provisional===true,archiveStatus:roster.archiveStatus||'',readOnlyDueAttendance,detailWarning:needAttendance&&attendanceEvidence.absenceAuditReady!==true?'正式考勤及原始打卡無卡核對尚未完成，不能認定超額或撤銷。':'',repairRosterOnly,saveContext:(needAttendance||repairRosterOnly)?{token,month,ready:roster.provisional!==true&&roster.revision!=null,cloud:{...roster,records:attendanceRows}}:null,leaveCoverAssignments:roster.leaveCoverAssignments||[],approvedLeaves:(roster.leaveRecords||[]).filter(l=>['已核准','已核準'].includes(l.status)).map(l=>{const emp=employees.find(e=>leaveBelongsToEmployee(l,e));return emp?{id:l.id,empId:emp.empId,leaveType:l.leaveType,start:toDateInputValue(l.startTime||l.startDate),end:toDateInputValue(l.endTime||l.endDate||l.startTime||l.startDate),days:getLeaveDays(l)}:null;}).filter(Boolean)};
@@ -20506,13 +20525,38 @@ window.p79MonthlyRestContext={
 </script>
 
 <script>
+// Scope and mutation stamp are included in the display audit identity.
+function p79StatusReadIdentity(includeMutation=true){
+ return JSON.stringify([currentPort79SsoToken(),getActiveGasUrl(),window.Port79DataCache?.viewerKey?.(),currentEmp?.systemPermissions,currentEmp?.finePermissions,currentEmp?.dataScope,currentEmp?.dataScopeJobs,includeMutation?sessionStorage.getItem('port79_cache_mutated_at'):null]);
+}
+const p79StatusAuditCache=new Map();
 window.p79OvertimeStatusContext={
  // Viewing authenticated overtime records is distinct from exporting them.
  canOpen:()=>p79CanExportOvertimeApplication()||p79CanReportOvertime(),
  canExport:p79CanExportOvertimeApplication,canRevoke:p79CanDeleteOvertime,
- account:()=>String(currentEmp?.empId||'')+'|'+getActiveGasUrl(),session:currentPort79SsoToken,
+ account:()=>String(currentEmp?.empId||'')+'|'+getActiveGasUrl(),session:currentPort79SsoToken,scope:()=>p79StatusReadIdentity(false),
  employees:()=>p79WorkhoursEligibleEmployees(),month:()=>window.p79MonthlyRestContext.month(),
- snapshot:async month=>{
+ preview:async month=>{
+  if(!window.p79OvertimeStatusContext.canOpen())return null;
+  const identity=p79StatusReadIdentity(),prior=p79StatusAuditCache.get(identity+'|'+month);
+  if(prior?.roster)return {schedules:prior.roster.schedules,leaveCoverAssignments:prior.roster.leaveCoverAssignments||[],previewMeta:prior.meta};
+  if(!window.P79WorkhoursCache?.enabled())return null;
+  const bundle=await window.P79WorkhoursCache.preview(month);
+  if(identity!==p79StatusReadIdentity()||!bundle)return null;
+  return {schedules:bundle.roster.schedules,leaveCoverAssignments:bundle.roster.leaveCoverAssignments||[],previewMeta:bundle.meta};
+ },
+ snapshot:async (month,options)=>{
+  if(options?.signal){
+   const identity=p79StatusReadIdentity(),key=identity+'|'+month,prior=p79StatusAuditCache.get(key);
+   const reportView=p79CanExportOvertimeApplication();
+   const snapshot=await window.p79MonthlyRestContext.snapshot(month,true,reportView,true,!reportView,false,{...options,statusRead:true,prior});
+   if(options.signal.aborted||identity!==p79StatusReadIdentity())throw Error('已停止讀取或資料範圍異動');
+   if(snapshot.preplanEvidence){
+    p79StatusAuditCache.delete(key);p79StatusAuditCache.set(key,snapshot.preplanEvidence);
+    while(p79StatusAuditCache.size>3)p79StatusAuditCache.delete(p79StatusAuditCache.keys().next().value);
+   }else p79StatusAuditCache.delete(key);
+   return snapshot;
+  }
   try{return await window.p79MonthlyRestContext.snapshot(month,true,true,true);}
   catch(error){
    // Only an already-authorized overtime reporter may view the saved roster
@@ -20524,7 +20568,7 @@ window.p79OvertimeStatusContext={
   }
  },
  balance:(emp,roster,month,snapshot)=>P79MonthlyRest.balance(emp,roster,month,snapshot),
- refresh:()=>{p79WorkOvertimeMonths.clear();p79OvertimeCalculationCache=null;renderOvertimeStats();},
+ refresh:()=>{p79StatusAuditCache.clear();p79WorkOvertimeMonths.clear();p79OvertimeCalculationCache=null;renderOvertimeStats();},
  revoke:async function(row,snapshot){
   const token=currentPort79SsoToken(),month=row.date.slice(0,7),clientId='quota-revoke-'+crypto.randomUUID();
   if(!token||!p79CanDeleteOvertime()||snapshot?.saveContext?.token!==token)throw Error('登入或撤銷權限已變更');
