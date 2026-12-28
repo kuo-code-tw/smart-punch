@@ -3,7 +3,7 @@
  * The ledger is derived only from active official records; never trust a
  * browser-supplied state, report ID, or employee scope. */
 function p79LeaveReceiptKeyV1_(leaveId,entry){return JSON.stringify([String(leaveId),normalizeEmpId_(entry.empId),String(entry.coverDate||entry.date),normalizeEmpId_(entry.forEmpId)]);}
-function p79LeaveReceiptVersionV1_(){return ['coverage-v2',getScheduleSyncRevision_(),getLeaveSyncRevision_(),getEmployeeAuthRevision_(),getSyncRevision_(),getAttendanceDeltaSeq_()].join(':');}
+function p79LeaveReceiptVersionV1_(){return ['coverage-v3',getScheduleSyncRevision_(),getLeaveSyncRevision_(),getEmployeeAuthRevision_(),getSyncRevision_(),getAttendanceDeltaSeq_()].join(':');}
 function p79LeaveReceiptHashV1_(value){
  const canonical=x=>x&&typeof x==='object'?(Array.isArray(x)?x.map(canonical):Object.fromEntries(Object.keys(x).sort().map(k=>[k,canonical(x[k])]))):x;
  return Utilities.base64EncodeWebSafe(Utilities.computeDigest(Utilities.DigestAlgorithm.SHA_256,JSON.stringify(canonical(value)),Utilities.Charset.UTF_8));
@@ -219,7 +219,7 @@ function p79ReadLeaveReceiptsV1_(p){
       const contexts=new Map();
       for(const d of days){const context=p79GetOvertimeReportContext_({empId:worker,date:d,coverDate:day,leaveHandoffId:id},group);if(!context?.ok)throw Error('正式加班資料尚未讀齊');contexts.set(d,context);}
       const proof=engine.prove(id,entry,resolved,contexts);
-      if(proof&&['reported','independent','outside-cover'].includes(proof.state)){resolved=proof;legacy=true;}
+      if(proof&&['reported','independent','outside-cover','cover-conflict'].includes(proof.state)){resolved=proof;legacy=true;}
      }
     }
     const state=resolved.state,confirmed=['reported','independent','outside-cover'].includes(state)&&!!resolved.report?.id;
@@ -230,6 +230,7 @@ function p79ReadLeaveReceiptsV1_(p){
     if(shouldWrite){const m=day.slice(0,7);if(!writes.has(m))writes.set(m,[]);writes.get(m).push(event);}
     result.states[unit]=confirmed?state:resolved.state;
     if(confirmed||state==='planned')result.receipts[unit]={state,report:resolved.report,date:resolved.date};
+    if(state==='cover-conflict')result.receipts[unit]={state,report:resolved.report,date:resolved.date,expected:resolved.expected,actual:resolved.actual,reason:resolved.reason};
    }catch(e){if(manual&&worker===requestedWorker&&day===requestedDate)throw e;result.states[unit]='unverified';}
   }
   result.noCoverDates=[...new Set(coverage.units.map(u=>u.date))].filter(day=>coverage.units.filter(u=>u.date===day).every(u=>result.states[normalizeEmpId_(u.empId)+'|'+day]==='no-cover'));
@@ -4565,6 +4566,14 @@ function p79ProveActualOutsideCover(leaveId,entry,resolved,contexts){
   // If the worker actually attended any part of the expected interval,
   // the case is ambiguous (e.g. a separate uncovered shift), not outside.
   if(pair.start<expected[1]&&expected[0]<pair.end)return null;
+  // An explicitly recorded leave-cover purpose is not evidence of personal
+  // overtime. A different authoritative roster shift is a source conflict.
+  // Keep the paid report and its punch IDs; do not infer a new leave link.
+  const note=[r.note,meta.note].map(str).join(' ');
+  if(/請假.{0,12}(代班|支援)|代班.{0,12}請假/.test(note)&&
+     !/本人加班|自行加班|非代班|不沿用原代班|不關聯原請假|不關聯請假/.test(note)){
+   return {...candidate,state:'cover-conflict',expected,actual,reason:'原報單註明請假代班，實際出勤已核對，但正式請假班表與代班申報時段不一致；保留原報單，勿重複申報。'};
+  }
   return {...candidate,state:'outside-cover',expected,actual,reason:'原本人加班已依正式出勤核對；與請假代班時段不重疊，保留原報單，不計入代班。'};
  }catch(_){return null;}
 }
