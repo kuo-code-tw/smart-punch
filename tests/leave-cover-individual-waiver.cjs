@@ -40,3 +40,21 @@ v=fctx.p79RememberLeaveOvertime('L',cov,{[key]:'unverified',[other]:'reported'},
 a.equal(v.complete,false,'missing fresh receipt cannot keep stale waiver green');
 a.match(html,/coverWaiverV1===true/);a.match(html,/cloudReceipt\.states\?\.\[p79LeaveUnitKey\(entry\)\]==='cover-waived'/);
 console.log('PASS frontend per-worker completion, separate waiver count and stale receipt safety');
+// Both workers have real punches but no new overtime report. Delete just their
+// pending tasks, never their historical reports, punches or leave assignments.
+delete roster[0].schedule.__meta[day].overtimeReport;
+delete roster[1].schedule.__meta[day].overtimeReport;
+ver='6';let snapshot=read();a.equal(snapshot.deletePendingCoverV1,true);
+a.equal(snapshot.rows[0].states[key],'pending');a.equal(snapshot.rows[0].states[other],'pending');
+const pendingReq={...params,confirmNoCoverReportId:'__P79_NO_REPORT__',confirmNoCoverSignature:snapshot.rows[0].confirmSignature,confirmNoCoverRevision:snapshot.revision};
+let deleted=read(pendingReq);a.equal(deleted.rows[0].states[key],'cover-waived');a.equal(deleted.rows[0].states[other],'pending');
+a.equal(read().rows[0].states[key],'cover-waived');a.equal(read().rows[0].states['A|'+d0],'reported');
+a.equal(roster[0].schedule.__meta[day].overtimeReport,undefined);a.equal(official.length,4);
+let pendingCount=writes;read(pendingReq);a.equal(writes,pendingCount);
+deleted=read({...pendingReq,confirmNoCoverWorker:'B'});a.equal(deleted.rows[0].states[other],'cover-waived');
+a.equal(read().rows[0].states[other],'cover-waived');
+roster[1].schedule.__meta[day].overtimeReport=plan('NEW',day,false);ver='7';
+a.equal(read().rows[0].states[other],'reported','new formal report overrides the cancelled task');
+a.throws(()=>read({...pendingReq,confirmNoCoverWorker:'B',confirmNoCoverRevision:read().revision}));
+a.match(html,/pendingDelete\?'刪除申報加班'/);
+console.log('PASS delete uncreated report tasks individually, reload, idempotent, preserve historical formal and punch records, reject newly created formal report');
