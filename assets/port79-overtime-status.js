@@ -323,7 +323,7 @@ function open(options={}){
    }
   }
   const month=existing.querySelector('#osMonth');
-  if(month&&preferredMonth&&month.value!==preferredMonth){
+  if(month&&!month.disabled&&preferredMonth&&month.value!==preferredMonth){
    month.value=preferredMonth;month.dispatchEvent(new Event('change'));
    existing.querySelector('#osLoad')?.click();
   }
@@ -333,7 +333,7 @@ function open(options={}){
  let staff=sortEmployeesByStroke(ctx.employees()||[]);
  const el=document.createElement('dialog');el.id='p79OvertimeStatus';el.style.cssText='width:min(1880px,calc(100vw - 20px));max-width:none;max-height:96vh;border:1px solid #d5dfeb;border-radius:14px;padding:14px;background:#fff;color:#18334e;';
  el.innerHTML=`<style>#p79OvertimeStatus *{box-sizing:border-box}#p79OvertimeStatus h2{font-size:20px;margin:0}#p79OvertimeStatus header,#p79OvertimeStatus footer{display:flex;justify-content:space-between;gap:12px;align-items:center}#p79OvertimeStatus button,#p79OvertimeStatus select,#p79OvertimeStatus input{font:inherit;padding:8px 10px;border:1px solid #c9d5e3;border-radius:7px;background:#fff;color:#17334f}#p79OvertimeStatus button{cursor:pointer;font-weight:bold}#p79OvertimeStatus button:disabled{opacity:.45;cursor:default}#p79OvertimeStatus .os-filters{display:grid;grid-template-columns:136px minmax(140px,1.1fr) minmax(125px,.85fr) minmax(188px,1.6fr) 108px minmax(162px,1.2fr) 90px 175px;gap:8px;align-items:end;min-width:0;overflow-x:auto;margin:10px 0;background:#f4f7fb;padding:10px;border-radius:10px}#p79OvertimeStatus .os-filters>label{min-width:0}#p79OvertimeStatus .os-filters>label>input,#p79OvertimeStatus .os-filters>label>select{min-width:0;width:100%;height:37px}#p79OvertimeStatus .os-filters>button{height:37px;white-space:nowrap;padding:6px 8px;font-size:12px}#p79OvertimeStatus .os-filters label{white-space:nowrap}#p79OvertimeStatus .os-filters::-webkit-scrollbar{height:6px}#p79OvertimeStatus label{display:grid;gap:5px;font-size:12px}#p79OvertimeStatus .os-tabs{display:flex;gap:8px;flex-wrap:wrap;margin:12px 0}#p79OvertimeStatus .os-tabs button[aria-pressed=true]{background:#e9f2fc;border-color:#658bb3}#p79OvertimeStatus .os-table{overflow:auto;max-height:64vh;border:1px solid #e2e8f0;border-radius:8px}#p79OvertimeStatus table{border-collapse:collapse;width:100%;white-space:nowrap;font-size:13px}#p79OvertimeStatus th{background:#edf3f9;position:sticky;top:0}#p79OvertimeStatus td,#p79OvertimeStatus th{padding:11px 10px;border-bottom:1px solid #e8eef5;text-align:center}#p79OvertimeStatus .badge{padding:5px 8px;border-radius:6px;font-size:12px;font-weight:bold;display:inline-block}#p79OvertimeStatus .reported{background:#e9f7ef;color:#19734c}#p79OvertimeStatus .amended{background:#e6f2ff;color:#185d9c}#p79OvertimeStatus .review{background:#ffedf0;color:#ad3040}#p79OvertimeStatus .revoked{background:#edf0f4;color:#637183}#p79OvertimeStatus .unverified{background:#fff2cf;color:#91620c}#p79OvertimeStatus .os-status{min-height:28px;white-space:pre-wrap;font-size:13px;margin:10px 0}#p79OvertimeStatus .os-hint{font-size:12px;color:#687d94;line-height:1.7;margin:10px 0}#p79OvertimeStatus .danger{background:#b83647;color:white;border-color:#b83647}</style><header><h2>加班明細／異動紀錄</h2><button data-close>關閉</button></header><div class="os-hint">選「全部申報紀錄」可查詢正常已申報、核對未完成、修改與取消的加班明細；選「僅顯示異常」則只看需核對及異動項目。若考勤暫時無法讀齊，僅以雲端已儲存申報提供唯讀查詢，不判定超額或允許撤銷；休假超額清單僅核對每月未休假加班；請假代班（含本人休息日代班）、其他加班不列入此清單或批次撤銷；實際休息日額度及原申報仍依原規則保留。會計匯出仍保留原始申報與異動歷史。</div><div class="os-filters"><label>月份<input id="osMonth" type="month" value="${esc(preferredMonth||ctx.month()||new Intl.DateTimeFormat('sv-SE',{timeZone:'Asia/Taipei'}).format(new Date()).slice(0,7))}"></label><label>部門<select id="osDept"><option value="">全部部門</option></select></label><label>職稱<select id="osJob"><option value="">全部職稱</option></select></label><label>姓名<select id="osEmployee" aria-label="按繁體中文筆畫排序選擇員工"><option value="">全部姓名</option>${staff.map(e=>'<option value="'+esc(e.empId)+'">'+esc(e.name)+'（'+esc(e.empId)+'）</option>').join('')}</select></label><label>假別<select id="osCat"><option value="">全部假別</option>${['例','休','國','延','代'].map(c=>'<option>'+c+'</option>').join('')}</select></label><label>申報狀態<select id="osState"><option value="all">全部申報紀錄</option><option value="attention">僅顯示異常</option>${Object.entries(labels).filter(([k])=>k!=='reported').map(([k,v])=>'<option value="'+k+'">'+v+'</option>').join('')}</select></label><button id="osLoad">重新讀取</button><button id="osAccountingExport" type="button">匯出異動清單</button></div><div class="os-tabs">${[['all','全部申報'],['attention','異常'],['amended','已修改'],['review','🔴 休假超額・待核對'],['unverified','核對未完成'],['revoked','⚪ 已取消／撤銷']].map(([k,v])=>'<button data-state="'+k+'" aria-pressed="false">'+v+' <span></span></button>').join('')}</div><div id="osCount"></div><div class="os-table"><table><thead><tr><th><input id="osAll" type="checkbox" aria-label="勾選目前的待核對申報"></th><th>申報日期</th><th>姓名／工號</th><th>加班類型</th><th>申報時段</th><th>申報時數</th><th>備註／不計超額原因</th><th>休假核對</th><th>申報狀態</th><th>處理紀錄</th></tr></thead><tbody id="osRows"></tbody></table></div><div id="osMessage" class="os-status" role="status"></div><footer><span class="os-hint">失敗或逾時不會改成已撤銷；每筆處理前都會重新核對。</span><button id="osRevoke" class="danger" disabled>批次撤銷勾選超額加班（0）</button></footer>`;
- document.body.appendChild(el);el.showModal();const q=s=>el.querySelector(s),identity=()=>ctx.account()+'|'+ctx.session();let data=null,loaded=null,selected=new Set(),busy=false,visible=[],account=identity();
+ document.body.appendChild(el);el.showModal();const q=s=>el.querySelector(s),identity=()=>JSON.stringify([ctx.account(),ctx.session(),ctx.scope?.()]);let data=null,loaded=null,selected=new Set(),busy=false,reading=null,closed=false,visible=[],account=identity();
  q('#osState').value=initialState;
  const message=s=>q('#osMessage').textContent=s;
  const query=()=>({employee:uid(q('#osEmployee').value),category:q('#osCat').value,status:q('#osState').value,dept:q('#osDept').value,job:q('#osJob').value});
@@ -346,8 +346,8 @@ function open(options={}){
    b.querySelector('span').textContent=b.dataset.state==='review'&&data?.limited===true?'待核':base.filter(r=>b.dataset.state==='all'||(b.dataset.state==='attention'?status(r)!=='reported':status(r)===b.dataset.state)).length;
   });
   const selectedStaff=staff.find(e=>e.empId===criteria.employee);
-  q('#osCount').textContent=(selectedStaff?'姓名：'+selectedStaff.name+'（'+selectedStaff.empId+'）｜':'')+(criteria.status==='review'&&data?.limited===true?'休假超額尚未核對（非 0 筆）':'符合條件 '+visible.length+' 筆');
-  q('#osAccountingExport').disabled=busy||!data?.rows?.length||data?.limited===true||!ctx.canExport?.();
+  q('#osCount').textContent=reading&&!loaded?'正在讀取，筆數待核對':(selectedStaff?'姓名：'+selectedStaff.name+'（'+selectedStaff.empId+'）｜':'')+(criteria.status==='review'&&data?.limited===true?'休假超額尚未核對（非 0 筆）':'符合條件 '+visible.length+' 筆');
+  q('#osAccountingExport').disabled=busy||!!reading||!data?.rows?.length||data?.limited===true||!ctx.canExport?.();
   q('#osRows').innerHTML=visible.map((r,i)=>{
    const st=status(r);
    const code=String(r.report?.code||'').trim(),name=String(r.type||'');
@@ -359,7 +359,7 @@ function open(options={}){
      !r.exempt&&r.excessDays>0?'已修改；'+r.category+' 超額 '+r.excessDays+' 天，仍需核對':
      '修改已核實；仍有效')
     :r.quotaExcluded||r.exempt?r.exemptionNote:'無超額提醒';
-   const checkbox=ctx.canRevoke()&&loaded?.saveContext?.cloud?.overtimeRevocationVersion===1&&selectableQuotaRow(r)
+   const checkbox=!reading&&ctx.canRevoke()&&loaded?.saveContext?.cloud?.overtimeRevocationVersion===1&&selectableQuotaRow(r)
     ?'<input type="checkbox" data-pick="'+i+'" aria-label="勾選 '+esc(r.name)+' '+r.date+'" '+(selected.has(r.id)?'checked':'')+(busy?' disabled':'')+'>':'';
    return '<tr><td>'+checkbox+'</td><td>'+esc(r.date)+'</td><td>'+esc(r.name)+'<br><small>'+esc(r.empId)+'</small></td>'+
     '<td'+specialStyle+'>'+esc(r.type)+'</td><td'+specialStyle+'>'+esc(r.period)+'</td><td>'+esc(r.hours)+' 小時</td>'+
@@ -368,10 +368,10 @@ function open(options={}){
     '<span class="badge '+st+'">'+(st==='reported'&&r.report.planned?'已預排・占額度':labels[st])+'</span></td>'+
     '<td><button data-detail="'+i+'">'+(st==='revoked'?'查看取消紀錄':st==='amended'?'查看修改紀錄':'查看申報')+'</button></td></tr>';
   }).join('')||'<tr><td colspan="10">'+(loaded?(criteria.status==='review'&&data?.limited===true?'雲端核對未完成，無法判定超額；請重新讀取，或選核對未完成查看原申報。':selectedStaff?'「'+esc(selectedStaff.name)+'」在目前月份及篩選條件下沒有符合的申報':'沒有符合條件的申報'):'請先讀取月份資料')+'</td></tr>';
-  const eligible=visible.filter(r=>ctx.canRevoke()&&loaded?.saveContext?.cloud?.overtimeRevocationVersion===1&&selectableQuotaRow(r));
-  q('#osAll').disabled=busy||!eligible.length;
+  const eligible=visible.filter(r=>!reading&&ctx.canRevoke()&&loaded?.saveContext?.cloud?.overtimeRevocationVersion===1&&selectableQuotaRow(r));
+  q('#osAll').disabled=busy||!!reading||!eligible.length;
   q('#osAll').checked=eligible.length>0&&eligible.every(r=>selected.has(r.id));
-  q('#osRevoke').disabled=busy||!selected.size||data?.limited===true||!ctx.canRevoke()||loaded?.saveContext?.cloud?.overtimeRevocationVersion!==1;
+  q('#osRevoke').disabled=busy||!!reading||!selected.size||data?.limited===true||!ctx.canRevoke()||loaded?.saveContext?.cloud?.overtimeRevocationVersion!==1;
   q('#osRevoke').textContent='批次撤銷勾選超額加班（'+selected.size+'）';
  }
  function lock(on){busy=on;el.querySelectorAll('.os-filters input,.os-filters select,.os-filters button,.os-tabs button,[data-close]').forEach(n=>n.disabled=on);paint();}
@@ -395,15 +395,46 @@ function open(options={}){
   employee.innerHTML='<option value="">全部姓名</option>'+names.map(e=>'<option value="'+esc(e.empId)+'">'+esc(e.name)+'（'+esc(e.empId)+'）</option>').join('');
   employee.value=names.some(e=>e.empId===priorEmployee)?priorEmployee:'';
  }
- q('#osLoad').onclick=async()=>{if(busy)return;data=loaded=null;selected.clear();lock(true);message('正在核對完整月份班表、跨日考勤與既有申報…');try{await load();message(data.limited?'⚠ 已從雲端班表帶出申報明細，但原始考勤尚未完整核對；僅供查閱，不能匯出異動清單或撤銷。'+(loaded.detailWarning?'\n'+loaded.detailWarning:''):(data.issues||[]).join('\n')||(loaded.saveContext?.cloud?.overtimeRevocationVersion===1?'已從雲端核對完成。':'已讀取申報；雲端尚未開放保留紀錄的撤銷功能。'));}catch(e){data=loaded=null;message('讀取未完成：'+e.message);}finally{lock(false);}};
- q('#osMonth').onchange=()=>{data=loaded=null;selected.clear();paint();message('月份已變更，請重新讀取。');};
+ // Read-only work may be abandoned without releasing a mutation lock.
+ function cancelRead(){const op=reading;reading=null;op?.abort();}
+ function active(op,month){return !closed&&reading===op&&!op.signal.aborted&&identity()===account&&ctx.canOpen()&&q('#osMonth').value===month;}
+ function preview(snapshot,op,month){
+  if(!active(op,month)||!Array.isArray(snapshot?.schedules))return;
+  const limited={...snapshot,attendanceEvidence:{complete:false},readOnlyDueAttendance:true,saveContext:null};
+  data=collect(limited,ctx.employees(),month,ctx.balance,true);loaded=limited;
+  staff=sortEmployeesByStroke(ctx.employees()||[]);options();paint();
+  message('已顯示申報明細（唯讀），正在背景核對考勤與雲端版本…');
+ }
+ q('#osLoad').onclick=async()=>{
+  if(busy||reading)return;
+  const month=q('#osMonth').value;
+  if(!/^\d{4}-(0[1-9]|1[0-2])$/.test(month)||identity()!==account||!ctx.canOpen()){message('月份或登入身分已變更，請重新開啟');return;}
+  const op=new AbortController();reading=op;data=loaded=null;selected.clear();q('#osLoad').disabled=true;paint();
+  message('正在核對完整月份班表、跨日考勤與既有申報…');
+  let cloudPreview=false,localMeta=null,liveMeta=null;
+  const sameScope=(a,b)=>!!a&&!!b&&['viewer','scope','employees'].every(k=>a.revisions?.[k]!=null&&String(a.revisions[k])===String(b.revisions?.[k]));
+  // Local disk and network run independently. A slow disk cannot overwrite
+  // an already received official roster, or a later month/window.
+  Promise.resolve().then(()=>ctx.preview?.(month)).then(snapshot=>{localMeta=snapshot?.previewMeta;if(!cloudPreview&&(!liveMeta||sameScope(localMeta,liveMeta)))preview(snapshot,op,month);}).catch(()=>{});
+  try{
+   const snapshot=await ctx.snapshot(month,{signal:op.signal,onMeta:meta=>{liveMeta=meta;if(localMeta&&!sameScope(localMeta,meta)&&active(op,month)){data=loaded=null;paint();message('雲端資料範圍已變更，正在重新核對…');}},onRoster:snapshot=>{cloudPreview=true;preview(snapshot,op,month);},onInvalidate:()=>{cloudPreview=true;if(active(op,month)){data=loaded=null;paint();message('雲端資料範圍已變更，正在重新核對…');}}});
+   if(!active(op,month))return;
+   const displaySnapshot=snapshot.readOnlyDueAttendance===true?{...snapshot,attendanceEvidence:{...snapshot.attendanceEvidence,complete:false}}:snapshot;
+   data=collect(displaySnapshot,ctx.employees(),month,ctx.balance,true);loaded=snapshot;
+   staff=sortEmployeesByStroke(ctx.employees()||[]);options();selected.clear();
+   if(!data.limited)updateBanner(auditSummary(snapshot.schedules,ctx.employees(),month),{ready:true});
+   message(data.limited?'⚠ 已帶出申報明細，但考勤尚未完整核對；僅供查閱，不能匯出異動清單或撤銷。'+(loaded.detailWarning?'\n'+loaded.detailWarning:''):(data.issues||[]).join('\n')||(loaded.saveContext?.cloud?.overtimeRevocationVersion===1?'已從雲端核對完成。':'已讀取申報；雲端尚未開放保留紀錄的撤銷功能。'));
+  }catch(e){if(active(op,month)){message('讀取未完成：'+e.message+(data?'。已保留唯讀明細。':''));}}
+  finally{if(reading===op){reading=null;op.abort();if(!closed){if(identity()!==account||!ctx.canOpen())data=loaded=null;q('#osLoad').disabled=false;paint();}}}
+ };
+ q('#osMonth').onchange=()=>{if(busy)return;cancelRead();data=loaded=null;selected.clear();q('#osLoad').disabled=false;paint();q('#osLoad').click();};
  q('#osDept').onchange=()=>{options('dept');selected.clear();paint();};
  q('#osJob').onchange=()=>{options('job');selected.clear();paint();};
  for(const id of ['#osCat','#osState'])q(id).onchange=()=>{selected.clear();paint();};
  const employeeChanged=()=>{selected.clear();paint();};
  q('#osEmployee').onchange=employeeChanged;
  q('#osEmployee').oninput=employeeChanged;
- el.querySelectorAll('[data-state]').forEach(b=>b.onclick=()=>{q('#osState').value=b.dataset.state;selected.clear();paint();});q('[data-close]').onclick=()=>el.close();el.onclose=()=>el.remove();el.addEventListener('cancel',e=>{if(busy)e.preventDefault();});
+ el.querySelectorAll('[data-state]').forEach(b=>b.onclick=()=>{q('#osState').value=b.dataset.state;selected.clear();paint();});q('[data-close]').onclick=()=>{if(!busy){closed=true;cancelRead();el.close();}};el.onclose=()=>{closed=true;cancelRead();el.remove();};el.addEventListener('cancel',e=>{if(busy)e.preventDefault();else{closed=true;cancelRead();}});
  q('#osRows').onchange=e=>{const value=e.target.dataset.pick;if(value===undefined||busy)return;const r=visible[Number(value)];e.target.checked?selected.add(r.id):selected.delete(r.id);paint();};q('#osAll').onchange=()=>{visible.filter(r=>ctx.canRevoke()&&loaded?.saveContext?.cloud?.overtimeRevocationVersion===1&&selectableQuotaRow(r)).forEach(r=>q('#osAll').checked?selected.add(r.id):selected.delete(r.id));paint();};
  q('#osRows').onclick=e=>{
   const v=e.target.closest('[data-detail]')?.dataset.detail;if(v===undefined)return;
@@ -419,14 +450,14 @@ function open(options={}){
  };
 
  q('#osAccountingExport').onclick=()=>{
-  if(!data?.rows?.length||data.limited===true||!ctx.canExport?.()||busy)return;
+  if(!data?.rows?.length||data.limited===true||!ctx.canExport?.()||busy||reading||identity()!==account)return;
   const content=accountingCsv(data.rows);
   const url=URL.createObjectURL(new Blob([content],{type:'text/csv;charset=utf-8'}));
   const link=document.createElement('a');
   link.href=url;link.download='會計加班異動清單_'+q('#osMonth').value+'.csv';
   link.click();setTimeout(()=>URL.revokeObjectURL(url),1000);
  };
- q('#osRevoke').onclick=async()=>{if(busy||!loaded||data?.limited===true||!ctx.canRevoke()||identity()!==account)return;const picked=data.rows.filter(r=>selected.has(r.id)&&selectableQuotaRow(r)).sort((a,b)=>b.date.localeCompare(a.date)||a.empId.localeCompare(b.empId)||a.id.localeCompare(b.id));if(!picked.length)return;if(picked.some(r=>r.manualRevocation)&&!confirm('勾選包含已出勤、已過日期或已正式申報的加班。撤銷將使原申報不再有效，可能影響加班費；請先確認是錯誤申報且依法應付工時已另行處理。保留原始打卡與撤銷歷程，不修改核准或已結算紀錄。確定撤銷所選項目？'))return;if(picked.some(r=>r.manualCorrection)&&!confirm('所勾選包含已開始的原排工作班。整月其他已休及正式申報已占滿額度；此操作只取消與原班相同的未正式申報預排，不刪除打卡。請先確認不應列為未休假加班。確定繼續？'))return;if(!confirm('確認撤銷以下 '+picked.length+' 筆候選申報？每筆會重新核對，超額解除後不再撤銷其他候選。\n'+picked.map(r=>r.name+' '+r.date+' '+r.type+' '+r.period).join('\n')+'\n原申報與撤銷紀錄會保留；不刪除打卡。'))return;
+ q('#osRevoke').onclick=async()=>{if(busy||reading||!loaded||data?.limited===true||!ctx.canRevoke()||identity()!==account)return;const picked=data.rows.filter(r=>selected.has(r.id)&&selectableQuotaRow(r)).sort((a,b)=>b.date.localeCompare(a.date)||a.empId.localeCompare(b.empId)||a.id.localeCompare(b.id));if(!picked.length)return;if(picked.some(r=>r.manualRevocation)&&!confirm('勾選包含已出勤、已過日期或已正式申報的加班。撤銷將使原申報不再有效，可能影響加班費；請先確認是錯誤申報且依法應付工時已另行處理。保留原始打卡與撤銷歷程，不修改核准或已結算紀錄。確定撤銷所選項目？'))return;if(picked.some(r=>r.manualCorrection)&&!confirm('所勾選包含已開始的原排工作班。整月其他已休及正式申報已占滿額度；此操作只取消與原班相同的未正式申報預排，不刪除打卡。請先確認不應列為未休假加班。確定繼續？'))return;if(!confirm('確認撤銷以下 '+picked.length+' 筆候選申報？每筆會重新核對，超額解除後不再撤銷其他候選。\n'+picked.map(r=>r.name+' '+r.date+' '+r.type+' '+r.period).join('\n')+'\n原申報與撤銷紀錄會保留；不刪除打卡。'))return;
   lock(true);let done=0,skipped=0,checked=0,progress=null,reuseReadback=false,notifySource=null;
   const updateProgress=text=>{message(text);progress?.update(text,checked,done,skipped);};
   try{
