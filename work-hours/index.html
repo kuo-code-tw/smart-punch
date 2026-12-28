@@ -25,8 +25,8 @@
 <script defer src="../assets/port79-hidden-job-titles.js?v=20261117-hr-hidden-v1&refresh=20261118-stable-v1&adminFilters=20261130-v1"></script>
 <script defer src="../assets/port79-workhours-hidden-job-ui.js?v=20261117-hr-filter-v1&refresh=20261118-stable-v1&compactNotice=20261127-v1&adminFilters=20261130-v1"></script>
 <script defer src="../assets/port79-overtime-upload-queue.js?v=20261125-local-outbox-v1&homeCount=20261210-v2&idb=20261228-v2&progressDialog=20261228-v1"></script>
-<script src="../assets/port79-overtime-group.js?v=20261215-1"></script>
-<script src="../assets/port79-overtime-report.js?mixedCover=20261130&v=20261114-fix-date-validation-v3&recovery=20261113-r3&monthlyPlan=20261124-v7-write-priority&outbox=20261125-v1&bulkReview=20261125-v2&pendingEdit=20261125-v1&punchTime=20261126-v1&eightHourAlert=20261127-v1&electionPunch=20261129-v146&configGuard=v147&ruleAudit=v164&electionReview=v167&mixedShared=v171&manualDateRange=20261216-full-month-v5&manualPreplanShift=20261130-v1&manualFormalDate=20261130-v1&manualPunchPriority=20261130-v1&sharedSpecialState=20261130-v2&roundedCoverage=20261207-v1&manualAdjustedPeriod=20261207-v1&group=20261214&shortExtension=20261214-v1&coverOverride=20261214-v1&coverWorkDate=20261214-v1&coverCredit=20261214-v1&crossDateReceipt=20261214-v1&legacyReceipt=20261214-v2&manualSelection=20261214-v1&manualRelation=20261214-v2&noLeaveOption=20261215-v1&compactDialog=20261215-v1&actualPunchCover=20261215-v1&coverIntegrity=20261215-v1&formalActualEdit=20261217-v173&plainMessages=20261215-v1&dialogFont=20261215-v1&rawRuleIdentity=20261223-v1&specialRuleIsolation=20261226-v2&outboxIdb=20261228-v2"></script>
+<script src="../assets/port79-overtime-group.js?v=20261215-1&contextRules=20261228-v1"></script>
+<script src="../assets/port79-overtime-report.js?mixedCover=20261130&v=20261114-fix-date-validation-v3&recovery=20261113-r3&monthlyPlan=20261124-v7-write-priority&outbox=20261125-v1&bulkReview=20261125-v2&pendingEdit=20261125-v1&punchTime=20261126-v1&eightHourAlert=20261127-v1&electionPunch=20261129-v146&configGuard=v147&ruleAudit=v164&electionReview=v167&mixedShared=v171&manualDateRange=20261216-full-month-v5&manualPreplanShift=20261130-v1&manualFormalDate=20261130-v1&manualPunchPriority=20261130-v1&sharedSpecialState=20261130-v2&roundedCoverage=20261207-v1&manualAdjustedPeriod=20261207-v1&group=20261214&shortExtension=20261214-v1&coverOverride=20261214-v1&coverWorkDate=20261214-v1&coverCredit=20261214-v1&crossDateReceipt=20261214-v1&legacyReceipt=20261214-v2&manualSelection=20261214-v1&manualRelation=20261214-v2&noLeaveOption=20261215-v1&compactDialog=20261215-v1&actualPunchCover=20261215-v1&coverIntegrity=20261215-v1&formalActualEdit=20261217-v173&plainMessages=20261215-v1&dialogFont=20261215-v1&rawRuleIdentity=20261223-v1&specialRuleIsolation=20261226-v2&outboxIdb=20261228-v2&preflightFast=20261228-v1"></script>
 <script src="../assets/port79-overtime-shift-match.js?v=20261124-planned-review-v3"></script>
 <script src="../assets/port79-leave-cover-suggest.js?v=20261108-night-cover-credit-prev-day-v1"></script>
 <!-- 2026-10-27: 班別改變時先暫估，完整打卡與雲端覆核後以原申報 ID 修改；列表、統計、匯出共享正式申報。 -->
@@ -14162,7 +14162,7 @@ async function p79ExportOvertimeComparison(printMode){
             const timeout=new Promise((_,reject)=>{timer=setTimeout(()=>{
                 operation.stopped=true;
                 operation.controller.abort();
-                reject(Error(operation.writeStarted?'雲端寫入結果待確認，請重新讀取原報單；不要新增另一筆。':'雲端核對逾時，尚未送出申報，請重新讀取後再試。'));
+                reject(Error(operation.writeStarted?'雲端寫入結果待確認，請重新讀取原報單；不要新增另一筆。':'雲端核對逾時，尚未送出申報（階段：'+(operation.stage||'核對正式資料')+'），請重新讀取後再試。'));
             },limit);});
             return Promise.race([Promise.resolve().then(task),timeout]).finally(()=>clearTimeout(timer));
         }
@@ -14196,7 +14196,7 @@ async function p79ExportOvertimeComparison(printMode){
             const identity=(row.name||row.empId)+'｜'+item.date+'｜'+(item.mixed?item.mixed.attendanceCode:item.rule[1]);
             const progress=stage=>{
                 if(operation.stopped)return;
-                p79MainPlannedStage=stage;
+                p79MainPlannedStage=stage;operation.stage=stage;
                 const label=stage+' '+Math.floor((Date.now()-started)/1000)+'秒';
                 modal.update(identity+'\n'+label,0);
                 const current=Array.from(document.querySelectorAll('button[data-plan-key]')).find(b=>b.dataset.planKey===item.key);
@@ -14497,11 +14497,11 @@ async function p79ExportOvertimeComparison(printMode){
             const key=JSON.stringify([token,url,state.revision,state.restEvidenceRevision,lastAttendanceCloudRevision]);
             const old=p79MainBulkQuotaPreviews.get(month);
             if(old?.key===key)return old;
-            const entry={key,pending:true,snapshot:null,error:''};
+            const entry={key,token,url,revision:state.revision,pending:true,snapshot:null,error:''};
             p79MainBulkQuotaPreviews.set(month,entry);
             // Monthly rest quota requires the existing official absence audit.
             // Fetch once per month/revision, not once per row; no writes.
-            Promise.resolve().then(()=>window.p79MonthlyRestContext.snapshot(month,false,false,true)).then(snapshot=>{
+            entry.promise=Promise.resolve().then(()=>window.p79MonthlyRestContext.snapshot(month,false,false,true,false,false,{capture:true})).then(snapshot=>{
                 if(currentPort79SsoToken()!==token||getActiveGasUrl()!==url||p79MainBulkQuotaPreviews.get(month)!==entry)return;
                 if(snapshot?.saveContext?.token!==token||snapshot.saveContext?.month!==month||
                     snapshot.saveContext?.ready!==true||String(snapshot.saveContext.cloud?.revision)!==String(state.revision)||
@@ -14669,7 +14669,7 @@ async function p79ExportOvertimeComparison(printMode){
                 const issue=p79MainBulkCloudRelationIssue(empId,date,meta,[]);
                 if(issue)throw Error(issue);
             }
-            const config=sharedRules||validation.rules;
+            const config=api.rulesFromContext?.(cloud)||sharedRules||validation.rules;
             const rules=api.activeReportRows(config.rows,config.config),diagnostic={};
             let cancelledPlanProof=null;
             if(!original&&meta.overtimeExcluded===true&&meta.overtimeRevocations?.length){
@@ -16213,7 +16213,7 @@ function p79OvertimePeriodLabel(report){
                 if(!token||token!==currentPort79SsoToken()||url!==getActiveGasUrl()||!p79CanReportOvertime())
                     throw Error('登入、權限或資料來源已變更，請重新核對');
             };
-            const read=()=>api.prepareSaveValidation(scope,false,undefined,{onStage:progress});
+            const read=()=>api.prepareSaveValidation(scope,false,undefined,{onStage:progress,signal:operation?.controller?.signal,guard:()=>!operation?.stopped});
             active();
             const {cloud}=await read();
             active();
@@ -16398,7 +16398,7 @@ function p79OvertimePeriodLabel(report){
             // conversion-table check as the individual report editor.
             // Batch confirmation gets bounded retries without the short direct-row deadline.
             if(progress){draft.onProgress=progress;if(operation){draft.directRow=true;draft.directOperation=operation;}else draft.batchReview=true;}
-            const policy=operation?{maxAttempts:3,maxDelay:2500,rulesTimeout:10000,contextTimeout:12000,onStage:progress}:draft.batchReview?{maxAttempts:4,maxDelay:6500,rulesTimeout:15000,contextTimeout:25000,onStage:progress}:{};
+            const policy=operation?{maxAttempts:3,maxDelay:2500,rulesTimeout:10000,contextTimeout:12000,onStage:progress,signal:operation.controller?.signal,guard:()=>!operation.stopped}:draft.batchReview?{maxAttempts:4,maxDelay:6500,rulesTimeout:15000,contextTimeout:25000,onStage:progress}:{};
             const validation=await api.prepareSaveValidation(draft,true,progress?()=>progress('雲端忙碌，重試'):undefined,policy);
             p79AssertDirectReportActive(operation);
             const active=api.activeReportRows(validation.rules.rows,validation.rules.config);
@@ -16521,7 +16521,7 @@ function p79OvertimePeriodLabel(report){
                     throw Error('選舉日或換算優先規則已變更，原預排保留，請重新核對');
             }
             p79AssertDirectReportActive(operation);
-            progress?.('正式寫入');
+            progress?.('核對正式儲存條件');
             let result,confirmedDraft=draft;
             try{result=await p79SaveWorkOvertimeDraft(draft);}
             catch(error){
@@ -19687,16 +19687,46 @@ async function p79EnsureDirectOvertimeConfig(cloud,read,assertScope,onProgress){
  P79Overtime.validate(fresh.config[P79Overtime.CONFIG]);
  return {...cloud,config:fresh.config};
 }
+// An existing monthly audit may already be running for the ledger. Join
+// rather than compete for GAS locks; require fresh independent revisions
+// before reusing any of its attendance/absence evidence. Never trust TTL.
+async function p79FilingQuotaSnapshot(month,cloud,token,url,draft,specialDatesVerified=false){
+ const guard=()=>{p79AssertDirectReportActive(draft.directOperation);if(currentPort79SsoToken()!==token||getActiveGasUrl()!==url||!p79CanReportOvertime())throw Error('登入、權限或資料來源已變更，停止額度核對');};
+ guard();
+ const preview=typeof p79MainBulkQuotaPreviews!=='undefined'?p79MainBulkQuotaPreviews.get(month):null;
+ const match=preview?.token===token&&preview.url===url&&String(preview.revision)===String(cloud.revision);
+ if(match&&preview.pending&&preview.promise){draft.onProgress?.('接續同月份已啟動的額度核對');await preview.promise;guard();}
+ const memory=p79FilingQuotaSnapshot.evidence||(p79FilingQuotaSnapshot.evidence=new Map());
+ const saved=memory.get(month);
+ const prior=(match?preview.snapshot?.preplanEvidence:null)||(saved?.token===token&&saved.endpoint===url?saved:null);
+ // Reuse independently versioned attendance across serial bulk writes, even
+ // when a confirmed roster write advances its revision. V194 validates the
+ // current roster revision AND attendance/leave/identity evidence anew.
+ const options={capture:!!prior||draft.batchReview===true,prior:prior||undefined,receiptRevision:prior?cloud.revision:undefined,
+  operation:draft.directOperation,specialDatesVerified,filing:true,
+  onProgress:stage=>{guard();draft.onProgress?.(stage);}};
+ draft.onProgress?.(prior?'核對整月額度與雲端來源版本':'核對整月考勤、班表及額度');
+ const snapshot=await window.p79MonthlyRestContext.snapshot(month,false,false,true,false,false,options);
+ guard();
+ if(snapshot?.preplanEvidence&&snapshot.preplanEvidence.token===token&&snapshot.preplanEvidence.endpoint===url){
+  memory.delete(month);memory.set(month,snapshot.preplanEvidence);
+  while(memory.size>3)memory.delete(memory.keys().next().value);
+ }else memory.delete(month);
+ return snapshot;
+}
 async function p79SaveWorkOvertimeDraft(draft,batch=null,lockRetry=0){
  p79AssertDirectReportActive(draft.directOperation);
  const electionRule=P79Overtime.isElectionRule(draft.rule);
  const specialKind=P79Overtime.specialFullRuleKind?.(draft.rule);
  const specialExtension=/^[選颱]延/.test(String(draft.rule?.code||''));
+ let specialDatesVerified=false;
  const monthlyDateCheck=draft.monthlyRestEightHour===true||!!draft.monthlyRestPlanMonth||/每月未休假加班|每月未休假預排|未休假加班預排|跨月補報（.*原加班歸屬/.test(String(draft.note||''));
  if(specialKind||specialExtension||monthlyDateCheck&&!batch?.monthlyQuotaSnapshot&&!draft.otChannel?.shared?.quota&&typeof window.P79SpecialOvertime?.refreshCloudDates==='function'){
   const specialToken=currentPort79SsoToken(),specialUrl=getActiveGasUrl();
   if(!specialToken||!p79CanReportOvertime())throw Error('沒有申報權限');
-  await window.P79SpecialOvertime.refreshCloudDates(specialUrl,specialToken,()=>currentPort79SsoToken()===specialToken&&getActiveGasUrl()===specialUrl);
+  draft.onProgress?.('核對正式特殊日期');
+  await window.P79SpecialOvertime.refreshCloudDates(specialUrl,specialToken,()=>currentPort79SsoToken()===specialToken&&getActiveGasUrl()===specialUrl&&!draft.directOperation?.stopped);
+  p79AssertDirectReportActive(draft.directOperation);specialDatesVerified=true;
   if(specialKind&&!P79Overtime.specialFullRuleAllowed(draft.date,draft.rule))throw Error('正式特殊日期與加班規則不符，保留原申報');
  }
  const hoursIssue=window.P79MonthlyRest?.monthlyRestDraftHoursIssue?.(draft);
@@ -19713,7 +19743,9 @@ async function p79SaveWorkOvertimeDraft(draft,batch=null,lockRetry=0){
  const read=async (action,label)=>{
   const maxAttempts=draft.deferPreplanNotice===true?4:draft.directRow?2:4;
   for(let attempt=1;attempt<=maxAttempts;attempt++){
+   p79AssertDirectReportActive(draft.directOperation);
    const ctl=new AbortController(),timer=setTimeout(()=>ctl.abort(),draft.directRow?12000:draft.batchReview?20000:45000);
+   const signal=draft.directOperation?.controller?.signal,abort=()=>ctl.abort();signal?.addEventListener('abort',abort,{once:true});
    try{
     const response=await fetch(url+'?action='+action+'&month='+month+'&empId='+encodeURIComponent(draft.empId)+'&date='+encodeURIComponent(draft.date)+'&leaveHandoffId='+encodeURIComponent(draft.leaveHandoffId||'')+'&coverDate='+encodeURIComponent(draft.coverDate||draft.date)+'&overtimeDate='+encodeURIComponent(draft.overtimeDate||draft.date)+'&gcToken='+encodeURIComponent(token)+'&token='+encodeURIComponent(token)+'&_='+Date.now(),{cache:'no-store',signal:ctl.signal});
     const data=await response.json();
@@ -19732,7 +19764,7 @@ async function p79SaveWorkOvertimeDraft(draft,batch=null,lockRetry=0){
     if(draft.batchReview===true&&error?.retryable)draft.onProgress?.('等待雲端讀取鎖 '+attempt+'/'+(maxAttempts-1));
     await new Promise(resolve=>setTimeout(resolve,delay));
     if(currentPort79SsoToken()!==token||getActiveGasUrl()!==url||!p79CanReportOvertime())throw Error('登入、權限或資料來源已變更，停止重試');
-   }finally{clearTimeout(timer)}
+   }finally{clearTimeout(timer);signal?.removeEventListener('abort',abort);}
   }
  };
  const reuse=batch?.token===token&&batch.month===month&&batch.ready===true&&batch.cloud?.revision!=null;
@@ -19784,7 +19816,7 @@ async function p79SaveWorkOvertimeDraft(draft,batch=null,lockRetry=0){
  if(monthlyIntent&&!monthlyApi?.monthlyQuotaRequiresCheck)throw Error('未休假額度核對模組未載入，請重新整理');
  if(monthlyApi?.monthlyQuotaRequiresCheck?.(draft,existingMeta,cloud)){
   const candidate=batch?.monthlyQuotaSnapshot||draft.otChannel?.shared.quota;
-  const quotaSource=candidate?.saveContext?.token===token&&candidate.saveContext.month===month&&candidate.saveContext.cloud?.revision===cloud.revision?candidate:await window.p79MonthlyRestContext.snapshot(month,false,false,true);
+  const quotaSource=candidate?.saveContext?.token===token&&candidate.saveContext.month===month&&candidate.saveContext.cloud?.revision===cloud.revision?candidate:await p79FilingQuotaSnapshot(month,cloud,token,url,draft,specialDatesVerified);
   if(currentPort79SsoToken()!==token||quotaSource?.saveContext?.token!==token||quotaSource.saveContext.cloud?.revision!==cloud.revision)throw Error('雲端班表版本已更新，未送出未休假加班，請重新核對');
   if(draft.otChannel)draft.otChannel.shared.quota=quotaSource;
   const employee=p79WorkhoursEligibleEmployees().find(e=>String(e.empId||e.id).trim().toUpperCase()===employeeId);
@@ -20261,16 +20293,18 @@ window.p79MonthlyRestContext={
  },
  snapshot:async function(month,rosterOnly=false,reportView=false,forceFresh=false,archiveReadOnly=false,repairRosterOnly=false,preplanOptions=null){
   const token=currentPort79SsoToken();if(!token||!(reportView?p79CanExportOvertimeApplication():p79CanReportOvertime()))throw Error('沒有操作權限');
-  if(!reportView&&!preplanOptions?.prior&&typeof window.P79SpecialOvertime?.refreshCloudDates==='function'){
+  const filingEndpoint=preplanOptions?.filing?getActiveGasUrl():null;
+  if(!reportView&&(!preplanOptions?.prior||preplanOptions?.filing)&&!preplanOptions?.specialDatesVerified&&typeof window.P79SpecialOvertime?.refreshCloudDates==='function'){
    const specialUrl=getActiveGasUrl();
    await window.P79SpecialOvertime.refreshCloudDates(specialUrl,token,()=>currentPort79SsoToken()===token&&getActiveGasUrl()===specialUrl);
   }
   // Only preplan readbacks expose sanitized timing/stage diagnostics. No IDs,
   // credentials, URLs, or attendance records are logged.
-  const preplanStage=(stage)=>{if(preplanOptions?.capture===true)preplanOptions.onProgress?.(stage);};
+  const preplanStage=(stage)=>{if(preplanOptions?.operation)p79AssertDirectReportActive(preplanOptions.operation);preplanOptions?.onProgress?.(stage);};
   const readLabels={getScheduleDataSecure:'正式班表',getOvertimeReportCacheMeta:'雲端版本',getAttendanceMonthRaw:'原始考勤',getAttendanceMainDirect:'正式考勤'};
   const readOnce=async (action,readMonth=month,withPreplanMeta=false)=>{
-   if(currentPort79SsoToken()!==token)throw Error('登入身分已變更，請重新讀取');
+   if(preplanOptions?.operation)p79AssertDirectReportActive(preplanOptions.operation);
+   if(currentPort79SsoToken()!==token||filingEndpoint&&getActiveGasUrl()!==filingEndpoint)throw Error('登入身分已變更，請重新讀取');
    const url=new URL(getActiveGasUrl());url.searchParams.set('action',action);url.searchParams.set('month',readMonth);url.searchParams.set('token',token);url.searchParams.set('gcToken',token);url.searchParams.set('_',Date.now());
    if(withPreplanMeta===true&&action==='getScheduleDataSecure'&&readMonth===month)url.searchParams.set('preplanReadbackMeta','1');
    // 月報屬唯讀操作：避免大量跨月考勤資料在 45 秒自動中止時整張表空白。
@@ -20285,9 +20319,12 @@ window.p79MonthlyRestContext={
    const started=Date.now(),label=(readLabels[action]||'雲端資料')+' '+readMonth;
    preplanStage('讀取'+label+'（單次最多45秒）');
    const ctl=new AbortController(),timer=setTimeout(()=>ctl.abort(),45000);
+   const signal=preplanOptions?.operation?.controller?.signal,abort=()=>ctl.abort();signal?.addEventListener('abort',abort,{once:true});
    try{
     const fetcher=forceFresh&&window.P79OvertimeStatus?.fetch?window.P79OvertimeStatus.fetch:fetch;
      const response=await fetcher(url,{cache:'no-store',signal:ctl.signal}),data=await response.json();
+    if(preplanOptions?.operation)p79AssertDirectReportActive(preplanOptions.operation);
+    if(filingEndpoint&&getActiveGasUrl()!==filingEndpoint)throw Error('資料來源已變更，未送出申報');
     if(!response.ok||data.ok!==true)throw Error(data.error||'雲端讀取失敗');
     if(currentPort79SsoToken()!==token)throw Error('登入身分已變更，請重新讀取');
     return data;
@@ -20295,7 +20332,7 @@ window.p79MonthlyRestContext={
     if(preplanOptions?.capture===true&&(error?.name==='AbortError'||error?.name==='TimeoutError'))throw Error(label+' 讀取逾時，保留原申報編號，未重複送出');
     throw error;
    }finally{
-    clearTimeout(timer);
+    clearTimeout(timer);signal?.removeEventListener('abort',abort);
     if(preplanOptions?.capture===true)preplanOptions.onReadTiming?.({action,elapsedMs:Date.now()-started});
    }
   };
@@ -20455,7 +20492,7 @@ window.p79MonthlyRestContext={
   const stableMeta=sameKeys(beforeMeta,afterMeta,allKeys)&&matchesRoster(afterMeta,roster);
   if((reuse||probedRoster)&&(!stableMeta||fastRoster&&(!attendanceEvidence.complete||attendanceEvidence.absenceAuditReady!==true))){
    preplanStage('核對期間雲端版本異動，重新取得正式來源');
-   return window.p79MonthlyRestContext.snapshot(month,rosterOnly,reportView,forceFresh,archiveReadOnly,repairRosterOnly,{capture:true,onProgress:preplanOptions?.onProgress,onReadTiming:preplanOptions?.onReadTiming});
+   return window.p79MonthlyRestContext.snapshot(month,rosterOnly,reportView,forceFresh,archiveReadOnly,repairRosterOnly,{...preplanOptions,capture:true,prior:null,receiptRevision:null});
   }
   const preplanEvidence=preplan&&stableMeta&&attendanceEvidence.complete===true&&attendanceEvidence.absenceAuditReady===true&&batches.every((d,i)=>d.month===months[i]&&String(d.revision)===String(afterMeta.revisions.attendance)&&String(d.deltaSeq)===String(afterMeta.revisions.attendanceDelta))?{token,viewer,endpoint,month,meta:afterMeta,batches,officialByMonth,adjacentComplete,adjacentSchedules}:null;
   const cached=p79WorkOvertimeMonths.get(month);if(cached?.token===token){if(needAttendance)cached.attendanceEvidence=attendanceEvidence;}
