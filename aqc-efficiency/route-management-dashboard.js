@@ -157,17 +157,37 @@ function renderPanel(selected){
  }
  body.innerHTML=selected?tabMarkup(selected,state.model):'<div class="p79-rm-empty">沒有可顯示的航線，請調整搜尋條件。</div>';
 }
-function render(model){
+function render(model,selection){
  if(!model)return;
+ const changedMonth=state.model?.month!==model.month;
+ if(changedMonth)state.expanded.clear();
  state.model=model;
+ // Only a real selection action overrides current interaction state.
+ // Cloud/name refreshes rerender the selected route without resetting its tab.
+ const requested=selection&&model.rows.find(r=>r.route===selection.route);
+ if(requested){
+  state.selected=requested.route;
+  state.collapsed=false;
+  state.tab=['basic','vessels','trend','history'].includes(selection.tab)?selection.tab:'vessels';
+  // Cards reflect the search result even if the table type filter hides a
+  // direction. An explicitly clicked card must never show another route.
+  if((state.type==='import'&&!(requested.importCalls>0))||(state.type==='export'&&!(requested.exportCalls>0))){
+   state.type='all';const filter=$('routeTypeFilter');if(filter)filter.value='all';
+  }
+ }
  matchTopMonth(model.month);
  for(const [id,key] of [['routeManagerTotalRoutes','route'],['routeManagerImportCalls','importCalls'],['routeManagerExportCalls','exportCalls'],['routeManagerDisc','disc'],['routeManagerLoad','load'],['routeManagerTotal','total']]){
   setStat(id,key==='route'?model.all.length:sums(model.all,key));
  }
  const rows=actualRows(),chosen=selectedRoute(rows);
- if(chosen&&!state.selected)state.selected=chosen.route;
+ state.selected=chosen?.route||'';
  renderTable(rows,model.month,chosen);
  renderPanel(chosen);
+ if(requested&&chosen?.route===requested.route){
+  // On narrow screens / scrolled card grids, bring the existing heading
+  // into view. "nearest" leaves it in place when already visible.
+  $('routeManagerDetailHeading')?.scrollIntoView?.({behavior:'smooth',block:'nearest'});
+ }
  const status=$('routeManagerStatus');if(status){
   const current=$('routeMonthStatus'),source=current?.textContent||'正在讀取船舶資料';
   const missingDisc=sums(model.all,'missingDisc'),missingLoad=sums(model.all,'missingLoad');
@@ -192,12 +212,14 @@ function render(model){
  for(const btn of root.document.querySelectorAll('[data-rm-view]'))
   btn.setAttribute('aria-pressed',String(btn.dataset.rmView===state.view));
 }
-function select(route){
+function select(route,tab='vessels'){
  if(!state.model)return;
- state.selected=String(route||'');state.collapsed=false;state.tab='basic';
- const i=state.model.rows.findIndex(row=>row.route===state.selected);
- if(i>=0&&typeof root.p79SelectRoute==='function')root.p79SelectRoute(i);
- else render(state.model);
+ const selected=state.model.rows.find(row=>row.route===String(route??''));
+ if(!selected)return;
+ // Use the same action as the card grid, with the selected SERVICE code.
+ // The production renderer passes this explicit action back into render().
+ if(typeof root.p79SelectRoute==='function')root.p79SelectRoute(selected.route,tab);
+ else render(state.model,{route:selected.route,tab});
 }
 function toggleExpand(route){
  if(state.expanded.has(route))state.expanded.delete(route);else state.expanded.add(route);
