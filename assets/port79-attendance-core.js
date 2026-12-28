@@ -1,6 +1,11 @@
 (function(){
 'use strict';
 
+// The homepage statistics iframe is a reader, not an attendance queue owner.
+// Its fetch guard rejects writes; starting a worker here would count those
+// refusals against real pending drafts shared with the attendance page.
+if(window.P79HomeOvertimeCountOnly)return;
+
 /*
   PORT79 Attendance V5 Clean Core
   核心原則：
@@ -86,12 +91,39 @@ function gasUrl(){
 }
 const EMERGENCY_OUTBOX_KEY=OUTBOX_KEY+'_emergency';
 let queueOverlay=null,queueStorage='local';
+let withdrawalArchiveRaw=null,withdrawalArchiveByKey=new Map();
+function p79ExcludeWithdrawnQueueItems(q){
+  // The verified archive is also a durable cancellation marker. A stale
+  // tab/session fallback or delayed worker must not resurrect that exact intent.
+  // A genuinely newer edit (including explicit restore) has a newer generation.
+  try{
+    const raw=localStorage.getItem(WITHDRAWN_DRAFTS_KEY)||'[]';
+    if(raw!==withdrawalArchiveRaw){
+      const archive=JSON.parse(raw);
+      if(!Array.isArray(archive))return q;
+      const index=new Map();
+      for(const saved of archive){
+        if(!['withdrawn','cloud-confirmed','restored'].includes(saved?.state)||!saved.item?.key||!saved.item?.payload)continue;
+        const at=Number(saved.withdrawnAt);
+        if(!(at>0))continue;
+        const key=saved.item.key+'|'+JSON.stringify(saved.item.payload);
+        index.set(key,Math.max(at,index.get(key)||0));
+      }
+      withdrawalArchiveByKey=index;withdrawalArchiveRaw=raw;
+    }
+    return q.filter(item=>{
+      const cutoff=withdrawalArchiveByKey.get(item?.key+'|'+JSON.stringify(item?.payload));
+      return cutoff===undefined||Number(item.createdAt||0)>cutoff;
+    });
+  }catch(_){return q;} // Never delete unknown data if the archive is unreadable.
+}
 function readQueue(){
-  if(queueOverlay)return queueOverlay.slice();
-  try{const raw=sessionStorage.getItem(EMERGENCY_OUTBOX_KEY);if(raw){const a=JSON.parse(raw);if(Array.isArray(a)){queueStorage='session';return a;}}}catch(e){}
-  try{const a=JSON.parse(localStorage.getItem(OUTBOX_KEY)||'[]');return Array.isArray(a)?a:[]}catch(e){return []}
+  if(queueOverlay)return p79ExcludeWithdrawnQueueItems(queueOverlay.slice());
+  try{const raw=sessionStorage.getItem(EMERGENCY_OUTBOX_KEY);if(raw){const a=JSON.parse(raw);if(Array.isArray(a)){queueStorage='session';return p79ExcludeWithdrawnQueueItems(a);}}}catch(e){}
+  try{const a=JSON.parse(localStorage.getItem(OUTBOX_KEY)||'[]');return Array.isArray(a)?p79ExcludeWithdrawnQueueItems(a):[]}catch(e){return []}
 }
 function saveQueue(q){
+  q=p79ExcludeWithdrawnQueueItems(q);
   // Never truncate or silently discard unconfirmed punches when storage is full.
   queueOverlay=q.slice();
   const raw=JSON.stringify(q);
@@ -204,7 +236,7 @@ function p79NotifyAttendanceWrite(payload){
  try{localStorage.setItem('port79_attendance_sync_notice_v1',JSON.stringify({id:payloadRecordId(payload),action:payload.action,at:Date.now()}));}catch(e){}
 }
 window.addEventListener('storage',event=>{
- if(event.key===OUTBOX_KEY){updateUi();return;}
+ if(event.key===OUTBOX_KEY||event.key===WITHDRAWN_DRAFTS_KEY){updateUi();try{window.dispatchEvent?.(new Event('p79-attendance-outbox-updated'));}catch(_){}return;}
  if(event.key==='port79_attendance_sync_notice_v1')scheduleDelta(100);
 });
 function remove(key,payload){
@@ -524,7 +556,7 @@ function p79RestoreWithdrawnAttendanceDraft(backupId){
  const saved=archive.find(x=>x.backupId===backupId&&x.state==='withdrawn');
  if(!saved)throw new Error('找不到這份撤回草稿，請重新開啟明細');
  const q=readQueue();if(q.some(x=>x.key===saved.item.key))throw new Error('這筆已有待同步修改，請先核對，不會覆蓋');
- const item={...saved.item,paused:true,state:'paused',nextRetryAt:Number.MAX_SAFE_INTEGER,lastError:'由撤回備份恢復，等待核對；不會自動送出'};
+ const item={...saved.item,createdAt:Math.max(Date.now(),Number(saved.withdrawnAt||0)+1),paused:true,state:'paused',nextRetryAt:Number.MAX_SAFE_INTEGER,lastError:'由撤回備份恢復，等待核對；不會自動送出'};
  if(!saveQueue([...q,item])){saveQueue(q);throw new Error('無法保存恢復的草稿，備份仍保留');}
  saved.state='restored';saved.restoredAt=Date.now();
  try{localStorage.setItem(WITHDRAWN_DRAFTS_KEY,JSON.stringify(archive));}catch(e){/* The queued copy and original backup both remain recoverable. */}
@@ -771,7 +803,7 @@ async function p79ApplyPausedAttendanceReview(review){
  return result;
 }
 
-async function send(payload,timeout=25000){
+async function send(payload,timeout=25000,assertCurrent=null){
   const url=gasUrl();
   if(!url) throw new Error('未設定 GAS URL');
   const body={...payload};
@@ -807,6 +839,7 @@ async function send(payload,timeout=25000){
       }
       clearTimeout(timer);timer=setTimeout(()=>ctrl.abort(),Math.max(timeout,60000));
     }
+    assertCurrent?.(); // The queue may have changed while the preflight awaited cloud.
     const r=await fetch(url,{
       method:'POST',
       headers:{'Content-Type':'text/plain;charset=utf-8'},
@@ -854,7 +887,7 @@ async function p79SendAttendanceInBrowserLane(payload,timeout,expectedKey=null){
   const locks=typeof navigator!=='undefined'?navigator.locks:null;
   const access=expectedKey!==null?token():null,endpoint=expectedKey!==null?gasUrl():null;
   const deferred=message=>Object.assign(new Error(message),{retryable:true,browserLaneDeferred:true});
-  const transmit=()=>{
+  const assertCurrent=()=>{
     // Another tab may have completed, replaced or paused this intent while
     // we waited. Never send a stale payload or one under a changed session.
     if(expectedKey!==null){
@@ -862,8 +895,8 @@ async function p79SendAttendanceInBrowserLane(payload,timeout,expectedKey=null){
       const latest=readQueue().find(x=>x.key===expectedKey);
       if(!latest||latest.paused||!samePayload(latest.payload,payload))throw deferred('待同步修改已變更，重新核對佇列');
     }
-    return send(payload,timeout);
   };
+  const transmit=()=>{assertCurrent();return send(payload,timeout,assertCurrent);};
   if(!locks||typeof locks.request!=='function')return transmit();
   const correction=['updateRecord','editRecord','deleteRecord'].includes(String(payload?.action||''));
   // Existing queued corrections, including deletes, wait for the same
