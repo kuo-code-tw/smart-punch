@@ -6,8 +6,8 @@ const vm=require('node:vm');
 const html=fs.readFileSync(path.join(__dirname,'../aqc-efficiency/index.html'),'utf8');
 const css=fs.readFileSync(path.join(__dirname,'../aqc-efficiency/route-management-dashboard.css'),'utf8');
 const script=fs.readFileSync(path.join(__dirname,'../aqc-efficiency/route-management-dashboard.js'),'utf8');
-assert.match(html,/data-tab="compare"[^>]*>🧭 碼頭航線管理<\/button>/,'terminal route navigation renamed');
-assert.match(html,/<h2>碼頭航線管理<\/h2>/,'route management headline');
+assert.match(html,/data-tab="compare"[^>]*>🧭 航線營運管理<\/button>/,'terminal route navigation renamed');
+assert.match(html,/<h2>航線營運管理<\/h2>/,'route management headline');
 assert.match(html,/id="routeManagerTotalRoutes"/);
 assert.match(html,/id="routeManagerImportCalls"/);
 assert.match(html,/id="routeManagerExportCalls"/);
@@ -130,7 +130,7 @@ api.render({month:'2026-11',rows:[nctRow],all:[nctRow],selected:nctRow,historyMa
 assert(nodes.routeManagerTableBody.innerHTML.includes('中國大陸華北－台灣航線'),'NCT manager row uses verified name');
 assert(nodes.routeManagerDetailBody.innerHTML.includes('中國大陸華北－台灣航線'),'NCT detail uses verified name');
 assert(!nodes.routeManagerTableBody.innerHTML.includes('中文名稱待補'));
-for(const [code,expected] of Object.entries({"JSH":"日本－華南－越南航線","JTS":"日本關東－東南亞航線","KVS":"韓國－越南－東南亞航線","NT2":"華北－台灣二線","TPS":"台灣－菲律賓航線"})){
+for(const [code,expected] of Object.entries({"JH2":"日本－台灣－越南海防航線","JSH":"日本－華南－越南航線","JTH":"日本關西－台灣－香港航線","JTS":"日本關東－東南亞航線","KVS":"韓國－越南－東南亞航線","NT2":"華北－台灣二線","TPS":"台灣－菲律賓航線","TVS":"台灣－越南－東南亞航線"})){
   const row={...nctRow,route:code};
   api.setTab('basic');
   api.render({month:'2026-11',rows:[row],all:[row],selected:row,historyMasters:[]});

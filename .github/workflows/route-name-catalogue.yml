@@ -17,6 +17,7 @@ on:
   workflow_dispatch:
 permissions:
   contents: write
+  actions: write # explicit Pages workflow dispatch after a verified catalogue change
 concurrency:
   group: refresh-route-name-catalogue
   cancel-in-progress: false
@@ -42,10 +43,12 @@ jobs:
         if: github.event_name != 'push'
         run: node scripts/refresh-route-service-names.cjs
       - name: Publish verified new service names to main
+        id: catalogue
         if: github.event_name != 'push'
         run: |
           if git diff --quiet -- data-sources/route-service-names.json; then
             echo 'No changes to the public source name catalogue'
+            echo "changed=false" >> "$GITHUB_OUTPUT"
             exit 0
           fi
           git config user.name 'github-actions[bot]'
@@ -54,3 +57,27 @@ jobs:
           git commit -m 'data(routes): auto-refresh verified public service names'
           git pull --rebase origin main
           git push origin HEAD:main
+          echo "changed=true" >> "$GITHUB_OUTPUT"
+      - name: Explicitly publish catalogue to the official website
+        if: github.event_name != 'push'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          CHANGED: ${{ steps.catalogue.outputs.changed }}
+        run: |
+          set -euo pipefail
+          # GITHUB_TOKEN pushes do not trigger push-based Pages workflows.
+          # Also recover a previous successful commit whose Pages publish failed.
+          if [[ "$CHANGED" != 'true' ]]; then
+            live="$(mktemp)"
+            if ! curl --fail --silent --show-error --max-time 20 \
+              "https://kuo-code-tw.github.io/smart-punch/data-sources/route-service-names.json?verify=$(date +%s)" -o "$live"; then
+              echo 'Could not verify live catalogue; retry on next scheduled run'
+              exit 1
+            fi
+            if cmp -s "$live" data-sources/route-service-names.json; then
+              echo 'Official website already has the current catalogue'
+              exit 0
+            fi
+          fi
+          gh workflow run pages-static.yml --ref main
+          echo 'Requested official Pages publication for the verified catalogue' 
