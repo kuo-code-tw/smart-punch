@@ -3,7 +3,8 @@ const html=fs.readFileSync('leave/index.html','utf8');
 const start=html.indexOf('const P79_HANDOFF_KEY='),end=html.indexOf('window.p79OvertimeContext={',start);
 assert(start>0&&end>start,'leave page must provide cloud-reconciled substitute handoff');
 const source=html.slice(start,end);
-assert(html.includes('if(plan.covered){\n   p79DiscardLeaveHandoff(plan.leaveId);'),'existing leave cover should not be requeued');
+assert(html.includes('else p79DiscardLeaveHandoff(plan.leaveId);'),'existing non-daily leave cover should not be requeued');
+assert(html.includes("p79DiscardLeaveHandoff(plan.leaveId,new Set(daily.filter(a=>a.mode==='no-cover').map(a=>a.date)))"),'daily no-cover removes only the selected dates, retaining unrelated pending handoffs');
 assert(html.includes('if(plan.covered){\n   p79DiscardLeaveHandoff(adminCreateLeaveId);'),'retroactive leave with existing cover should not be requeued');
 assert(html.includes('function p79AppendLeaveHandoffEntries(entries)'), 'confirmed handoffs merge without replacing earlier pending entries');
 function fixture(report=null,covers=true,rows=true){
