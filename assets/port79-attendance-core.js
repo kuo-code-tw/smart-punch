@@ -927,9 +927,23 @@ function p79PunchUploadPriority(item){
 function p79OrderedReadyQueue(q,force,now,attempted=null){
   const sharedBusyUntil=q.reduce((until,x)=>Math.max(until,Number(x?.prewriteBusyUntil||0)),0);
   if(sharedBusyUntil>now)return [];
-  return q.filter(x=>!x.paused&&(!attempted||!attempted.has(x.key+'|'+JSON.stringify(x.payload)))&&(force||Number(x.nextRetryAt||0)<=now))
-    .map((item,index)=>({item,index}))
-    .sort((a,b)=>p79PunchUploadPriority(a.item)-p79PunchUploadPriority(b.item)||a.index-b.index)
+  // A shared busy response briefly cools the transport; its individual
+  // backoff must not become the entire queue's backoff. Forced sync also
+  // respects explicit server refusals (including old persisted queue entries).
+  const ready=q.filter(x=>!x.paused&&(!attempted||!attempted.has(x.key+'|'+JSON.stringify(x.payload)))&&
+    (Number(x.nextRetryAt||0)<=now||(force&&!Number(x.prewriteBusyUntil||0))));
+  // Keep the ordering of eligible operations on the same record while
+  // rotating independent records. Use the oldest eligible item's attempts
+  // as the rank for the same record and priority, not a nontransitive sort.
+  const groups=new Map();
+  return ready.map((item,index)=>{
+      const priority=p79PunchUploadPriority(item);
+      const id=String(item.payload?.record?.id??item.payload?.id??'');
+      const group=id?priority+'|record:'+id:priority+'|entry:'+index;
+      if(!groups.has(group))groups.set(group,{attempts:Math.max(0,Number(item.attempts)||0),index});
+      return {item,index,priority,rank:groups.get(group)};
+    })
+    .sort((a,b)=>a.priority-b.priority||a.rank.attempts-b.rank.attempts||a.rank.index-b.rank.index||a.index-b.index)
     .map(x=>x.item);
 }
 
@@ -1028,7 +1042,7 @@ async function drain(force=false){
         cur.state='pending';
         const retryHold=p79TrackAttendanceCloudFailure(cur,err);        cur.lastError=String(err?.message||err||'失敗');
         cur.lastFailureRetryable=err?.retryable!==false;
-        cur.prewriteBusyUntil=(p79ExplicitPrewriteBusy(err)||err?.attendancePreflightBusy===true)?Date.now()+p79AttendanceRetryDelay(cur.payload,cur.attempts,err):0;
+        cur.prewriteBusyUntil=(p79ExplicitPrewriteBusy(err)||err?.attendancePreflightBusy===true)?Date.now()+Math.max(5000,Number(err?.serverData?.retryAfterMs)||0):0;
         cur.paused=err?.browserLaneDeferred!==true&&(retryHold||p79PauseAttendanceWrite(cur.payload,err,attempts));
         cur.nextRetryAt=cur.paused?Number.MAX_SAFE_INTEGER:Date.now()+(err?.browserLaneDeferred===true?5000+Math.floor(Math.random()*5000):p79AttendanceRetryDelay(cur.payload,attempts,err));
         saveQueue(q.map(x=>x.key===cur.key?cur:x));
@@ -1117,7 +1131,7 @@ async function p79LegacyParallelDrain(force=true, concurrency=4){
       cur.state='pending';
       const retryHold=p79TrackAttendanceCloudFailure(cur,err);      cur.lastError=String(err?.message||err||'失敗');
         cur.lastFailureRetryable=err?.retryable!==false;
-        cur.prewriteBusyUntil=(p79ExplicitPrewriteBusy(err)||err?.attendancePreflightBusy===true)?Date.now()+p79AttendanceRetryDelay(cur.payload,cur.attempts,err):0;
+        cur.prewriteBusyUntil=(p79ExplicitPrewriteBusy(err)||err?.attendancePreflightBusy===true)?Date.now()+Math.max(5000,Number(err?.serverData?.retryAfterMs)||0):0;
       cur.paused=err?.browserLaneDeferred!==true&&(retryHold||p79PauseAttendanceWrite(cur.payload,err,attempts));
         cur.nextRetryAt=cur.paused?Number.MAX_SAFE_INTEGER:Date.now()+(err?.browserLaneDeferred===true?5000+Math.floor(Math.random()*5000):p79AttendanceRetryDelay(cur.payload,attempts,err));
       saveQueue(current.map(x=>x.key===cur.key?cur:x));
@@ -1595,7 +1609,7 @@ async function submitAttendanceWrite(payload,successMsg,onSuccess,onError){
         current.attempts=Number(current.attempts||0)+(err?.browserLaneDeferred===true?0:1);
         const retryHold=p79TrackAttendanceCloudFailure(current,err);
         current.lastError=reason;current.lastFailureRetryable=err?.retryable!==false;current.state='pending';
-        current.prewriteBusyUntil=(p79ExplicitPrewriteBusy(err)||err?.attendancePreflightBusy===true)?Date.now()+p79AttendanceRetryDelay(current.payload,current.attempts,err):0;
+        current.prewriteBusyUntil=(p79ExplicitPrewriteBusy(err)||err?.attendancePreflightBusy===true)?Date.now()+Math.max(5000,Number(err?.serverData?.retryAfterMs)||0):0;
         current.paused=err?.browserLaneDeferred!==true&&(retryHold||p79PauseAttendanceWrite(payload,err,current.attempts));
         current.nextRetryAt=current.paused?Number.MAX_SAFE_INTEGER:Date.now()+(err?.browserLaneDeferred===true?5000+Math.floor(Math.random()*5000):p79AttendanceRetryDelay(payload,current.attempts,err));
         saveQueue(readQueue().map(x=>x.key===current.key&&samePayload(x.payload,payload)?current:x));
