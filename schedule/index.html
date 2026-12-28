@@ -8661,9 +8661,9 @@ async function p79SaveScheduleOvertimeDraft(draft){
       // 出勤核對獨立於班表同步；編輯鎖或尚未儲存的班表不應阻止晚班結束後核對。
       return p79ScheduleRestClient().refreshIfStale(month);
     }
-    function p79ScheduleRestBalance(emp,month,allocated=null) {
+    function p79ScheduleRestBalance(emp,month,allocated=null,exportEvidence=null) {
       const leaveDates=p79ScheduleRestLeaveDates(month,emp.id);
-      return window.P79ScheduleRestSummary.summary(emp,monthlyScheduleData[emp.id]||{},allocated||p79AutomaticRestMetadata(emp.id,month),month,{leaveDates,leaveCoverAssignments,attendanceEvidence:p79ScheduleRestClient().status(month).evidence},p79EmploymentStartDate(emp));
+      return window.P79ScheduleRestSummary.summary(emp,monthlyScheduleData[emp.id]||{},allocated||p79AutomaticRestMetadata(emp.id,month),month,{leaveDates,leaveCoverAssignments,attendanceEvidence:exportEvidence||p79ScheduleRestClient().status(month).evidence},p79EmploymentStartDate(emp));
     }
     function p79ScheduleConfirmedOvertime(empId,date,shift) {
       const meta=monthlyScheduleMeta[empId]?.[date]||{},report=meta.overtimeReport;
@@ -8764,11 +8764,11 @@ async function p79SaveScheduleOvertimeDraft(draft){
     }
     // Single source of truth for the daily SELECTED value in both roster UI
     // and 試算表 export. The underlying official roster is never rewritten here.
-    function p79ScheduleDisplayContext(emp,month,allocation=null) {
+    function p79ScheduleDisplayContext(emp,month,allocation=null,exportEvidence=null) {
       const automaticRestMeta=allocation||p79AutomaticRestMetadata(emp.id,month);
-      const attendanceEvidence=p79ScheduleRestClient().status(month).evidence;
+      const attendanceEvidence=exportEvidence||p79ScheduleRestClient().status(month).evidence;
       return {
-        automaticRestMeta,restBalance:p79ScheduleRestBalance(emp,month,automaticRestMeta),
+        automaticRestMeta,restBalance:p79ScheduleRestBalance(emp,month,automaticRestMeta,attendanceEvidence),
         attendanceEvidence,attendanceSnapshot:{attendanceEvidence},
         typhoonDays:new Set(p79TyphoonDates().filter(d=>d.startsWith(month+'-'))),
         electionDays:new Set(window.P79SpecialOvertime?.electionDates?.().filter(d=>d.startsWith(month+'-'))||[]),
@@ -10177,17 +10177,27 @@ async function p79SaveScheduleOvertimeDraft(draft){
     }
     // Export-only presentation: keep attendance and stored reports untouched.
     function p79ScheduleExportCellCode(selected,showOvertime=true){
-      const visible=String(selected?.visibleCode||'').trim().replace(/^離職$/,'離');
-      if(showOvertime||!visible||selected.specialAttendancePreview||selected.mixedRestPreview)return visible;
-      const timeCode=/^[代休國例延颱選]?\d{1,2}(?::\d{2})?-\d{1,2}(?::\d{2})?$/;
       const parts=value=>String(value||'').split(/[＋+]/).map(x=>x.trim()).filter(Boolean);
+      const normalize=value=>String(value||'').trim().replace(/^離職$/,'離');
+      const raw=normalize(selected?.visibleCode);
+      if(!raw)return '';
+      // A roster cell is a shift, not an attendance exception. Preserve the
+      // original scheduled shift when a pending punch masks it; never invent
+      // rest or attendance. Leave and verified actual shifts retain priority.
+      const pending=parts(raw).includes('打卡待核');
+      const safe=value=>parts(normalize(value)).filter(x=>x!=='打卡待核').join('＋');
+      const fallback=safe(selected?.approvedLeaveCode)||safe(selected?.specialNoPunch)||
+        safe(selected?.actualShift)||safe(selected?.rosterShift)||'待排班';
+      const visible=pending?[...new Set(parts(raw).flatMap(x=>x==='打卡待核'?parts(fallback):[x]))].join('＋'):raw;
+      if(showOvertime||selected.specialAttendancePreview||selected.mixedRestPreview)return visible;
+      const timeCode=/^[代休國例延颱選]?\d{1,2}(?::\d{2})?-\d{1,2}(?::\d{2})?$/;
       const labels=parts(visible);
       if(!labels.some(x=>timeCode.test(x)))return visible;
       const base=labels.filter(x=>!timeCode.test(x));
       if(base.length)return base.join('＋');
-      const shown=parts(selected.shownShift).filter(x=>!timeCode.test(x)).join('＋');
-      if(selected.ownApprovedLeave||selected.specialNoPunch||selected.punchPending)return shown||selected.approvedLeaveCode||selected.specialNoPunch||'打卡待核';
-      const roster=String(selected.rosterShift||'').trim();
+      const shown=parts(safe(selected.shownShift)).filter(x=>!timeCode.test(x)).join('＋');
+      if(selected.ownApprovedLeave||selected.specialNoPunch)return shown||safe(selected.approvedLeaveCode)||safe(selected.specialNoPunch)||'待排班';
+      const roster=safe(selected.rosterShift);
       // Rest-day overtime must not turn the regular rest roster into a work shift.
       const rest=/^[休例國颱選](?=\d)/.exec(labels[0])?.[0]||'';
       if(rest&&/^[休例國颱選]$/.test(roster))return /^[休例國颱選]$/.test(shown)?shown:roster;
@@ -10264,7 +10274,7 @@ async function p79SaveScheduleOvertimeDraft(draft){
     }
 
     // One canonical roster export model used by both systems. No writes.
-    function p79BuildOfficialScheduleExport(yearMonth,selectedEmployees,showOvertime=true){
+    function p79BuildOfficialScheduleExport(yearMonth,selectedEmployees,showOvertime=true,exportEvidence=null){
       const [year,month]=yearMonth.split('-').map(Number);
       const totalDays=getDaysInMonth(year,month);
       const groupAudit=p79ScheduleExportGroups(yearMonth,selectedEmployees);
@@ -10291,10 +10301,12 @@ async function p79SaveScheduleOvertimeDraft(draft){
 
       const exportRows = [];
       const exportTyphoonNotes=[];
+      let punchAuditCount=0;
+      const evidence=exportEvidence||p79ScheduleRestClient().status(yearMonth).evidence;
       sortedEmps.forEach(emp => {
         // The group audit only changes exported labels, never shift calculation.
         const displayEmp=displayEmployees.get(emp.id)||emp;
-        const displayContext=p79ScheduleDisplayContext(displayEmp,yearMonth);
+        const displayContext=p79ScheduleDisplayContext(displayEmp,yearMonth,null,evidence);
         const physicalSource=p79SchedulePhysicalSource(displayEmp.id);
         const row = {
           '工號': String(emp.id || ''),
@@ -10308,6 +10320,7 @@ async function p79SaveScheduleOvertimeDraft(draft){
           const dayStr = `${yearMonth}-${String(d).padStart(2, '0')}`;
           const selected=p79ScheduleDisplayDay(displayEmp,dayStr,displayContext);
           row[String(d)]=p79ScheduleExportCellCode(selected,showOvertime);
+          if(selected.punchPending||selected.normalAbsence||String(selected.visibleCode||'').split(/[＋+]/).includes('打卡待核'))punchAuditCount++;
           const typhoonMarked=(displayContext.typhoonDays.has(dayStr)&&dayStr<=displayContext.typhoonToday)||
             selected.rosterShift==='颱'||selected.approvedLeaveCode==='颱';
           const typhoonWorked=selected.eligible&&p79ScheduleTyphoonHasWork(emp.id,dayStr,
@@ -10335,7 +10348,7 @@ async function p79SaveScheduleOvertimeDraft(draft){
         exportRows.push(row);
       });
 
-      return {sortedEmps,exportHeaders,exportRows,exportTyphoonNotes,groupWarning:groupAudit.warning};
+      return {sortedEmps,exportHeaders,exportRows,exportTyphoonNotes,punchAuditCount,groupWarning:groupAudit.warning};
     }
 
     async function p79OfficialRosterExportBridge(){
@@ -10397,13 +10410,12 @@ async function p79SaveScheduleOvertimeDraft(draft){
       const hasSpecialDays=typhoonMarkers.some(day=>day.startsWith(yearMonth+'-'))||
         (window.P79SpecialOvertime?.electionDates?.()||[]).some(day=>day.startsWith(yearMonth+'-'));
       const fromProvisional=p79ScheduleSourceState.month===yearMonth&&p79ScheduleSourceState.kind==='provisional';
-      // 備援缺少正式考勤證據時仍允許下載備援原貌，但報表須標示「未核對」。
-      if(hasSpecialDays&&!fromProvisional&&p79ScheduleRestClient().status(yearMonth).evidence.complete!==true){
-        await p79ScheduleRestClient().refreshIfStale(yearMonth);
-        if(p79ScheduleRestClient().status(yearMonth).evidence.complete!==true){
-          alert('本月考勤尚未完成核對，無法正確判斷颱風／選舉日無打卡情形，請先完成考勤同步再匯出。');
-          return;
-        }
+      // Use one month-wide evidence refresh, shared by all role selections.
+      // Reuse the existing cache/in-flight request; do not reload all datasets.
+      // A historical backup remains downloadable, explicitly unverified.
+      const restClient=p79ScheduleRestClient();
+      if(!fromProvisional&&(hasSpecialDays||yearMonth<=scheduleTaipeiTodayKey().slice(0,7))){
+        try{await restClient.refreshIfStale(yearMonth);}catch(error){console.warn('匯出前考勤核對未完成',error);}
       }
       if(!p79SpecialOvertimeRulesReady){
         await p79ScheduleReadHiddenJobTitles();
@@ -10414,7 +10426,14 @@ async function p79SaveScheduleOvertimeDraft(draft){
       if(selectedRoles.some(p79ScheduleTitleHidden))return alert('所選職稱已隱藏，請重新選擇');
       const selectedEmployees=window.P79ScheduleTransferRoles.filter(employees,selectedRoles).filter(emp=>!p79ScheduleTitleHidden(window.P79ScheduleTransferRoles.role(emp)));
       if(!selectedEmployees.length)return alert('已勾選的職稱目前沒有人員');
-      const {sortedEmps,exportHeaders,exportRows,groupWarning}=p79BuildOfficialScheduleExport(yearMonth,selectedEmployees,showOvertime);
+      // Snapshot once after all asynchronous checks, before building any rows.
+      // Ordinary days may export their roster if evidence remains unavailable;
+      // special days still require verified data to avoid losing 颱／選 labels.
+      const audit=restClient.status(yearMonth);
+      const evidence=audit.evidence||{complete:false,days:{}};
+      if(hasSpecialDays&&!fromProvisional&&evidence.complete!==true)
+        return alert('本月考勤尚未完成核對，無法正確判斷颱風／選舉日無打卡情形，請先完成考勤同步再匯出。');
+      const {sortedEmps,exportHeaders,exportRows,groupWarning,punchAuditCount}=p79BuildOfficialScheduleExport(yearMonth,selectedEmployees,showOvertime,evidence);
 
       const ws = XLSX.utils.json_to_sheet(exportRows, {
         header: exportHeaders,
@@ -10445,6 +10464,9 @@ async function p79SaveScheduleOvertimeDraft(draft){
         ['班表時段顯示',showOvertime?'完整時段':'正常班別（加班資料保留於明細）'],
         ['組別歷史核對',groupWarning||'無本次歷史組別警示'],
         ['班表來源',fromProvisional?'10/28 歷史備援，非月底正式定稿':'系統正式月份查詢'],
+        ['考勤核對狀態',evidence.complete===true&&!audit.error&&!audit.pending?'已讀取當月考勤（配對待核仍保留）':'考勤尚未完整核對；班表不作為出勤證明'],
+        ['待核班表格數',punchAuditCount],
+        ['待核顯示規則','主班表保留原排班／已確認班別，不以打卡待核取代班別；請於系統考勤核對異常，原始打卡與正式加班不變'],
         ['人資職稱核對時間',new Date(p79ScheduleTitleVerifiedAt).toLocaleString('zh-TW',{timeZone:'Asia/Taipei',hour12:false})],
         ['人資隱藏職稱',[...p79ScheduleHiddenJobTitles].sort().join('、')||'無'],
         ['加班來源','當月排班 __meta 申報；已取消的申報不重複計入'],
