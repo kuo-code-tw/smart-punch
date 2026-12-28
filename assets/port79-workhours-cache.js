@@ -69,7 +69,8 @@ async function requestOnce(s,action,month,prior,params={}){
 async function readAttendanceSources(s,month,center){
  const raw=await request(s,'getAttendanceMonthRaw',month);
  if(raw.month!==month||!Array.isArray(raw.records))throw Error('原始考勤月份不完整：'+month);
- const direct=await request(s,'getAttendanceMainDirect',month).catch(e=>{if(['P79_AUTH','P79_PERMISSION','P79_SCOPE','P79_TRANSPORT'].includes(e?.code)||e?.retryable)throw e;return request(s,'getAttendanceMonthData',month);});
+ let independentDirect=true;
+ const direct=await request(s,'getAttendanceMainDirect',month).catch(e=>{if(['P79_AUTH','P79_PERMISSION','P79_SCOPE','P79_TRANSPORT'].includes(e?.code)||e?.retryable)throw e;independentDirect=false;return request(s,'getAttendanceMonthData',month);});
  if(!Array.isArray(direct.records)||(direct.month!=null&&String(direct.month)!==month))throw Error('主考勤資料尚未讀齊：'+month);
  // Match attendance management's full-month fallback, not just its
  // two primary endpoints. A partial raw response must not hide workdays.
@@ -100,7 +101,15 @@ async function readAttendanceSources(s,month,center){
  }
  // Do not use a delta against this composite snapshot: its raw revisions
  // describe only the primary server response, not a delta-compatible base.
- assert(s);const unique=[...new Map(rows.map(row=>[JSON.stringify(row),row])).values()];return {...raw,records:unique,recordCount:unique.length,attendanceSourcesVersion:7};
+ assert(s);const unique=[...new Map(rows.map(row=>[JSON.stringify(row),row])).values()];
+ // Preserve independent source membership in the existing IndexedDB bundle
+ // without duplicating the punch objects or adding a new storage database.
+ const index=new Map(unique.map((row,i)=>[JSON.stringify(row),i]));
+ const indices=list=>[...new Set(monthRows(list).map(row=>index.get(JSON.stringify(row))))];
+ const rawIndices=indices(raw.records),directIndices=indices(direct.records);
+ const auditSources=independentDirect&&raw.month===month&&direct.month===month&&rawIndices.every(Number.isInteger)&&directIndices.every(Number.isInteger)?
+  {schema:1,raw:rawIndices,direct:directIndices}:undefined;
+ return {...raw,records:unique,recordCount:unique.length,attendanceSourcesVersion:7,auditSources};
 }
 async function meta(s,month,force=false){
  const k=key(s,month)+'|'+s.token+'|'+s.stamp+'|'+s.generation,m=metaMemo.get(k);
@@ -185,8 +194,17 @@ function load(month,options={}){
    }
    const raw=reuse.raw?copy(candidate.raw):Object.fromEntries(months.map((m,i)=>[m,batches[i]]));
    if(Array.isArray(roster.employees))Object.values(raw).forEach(d=>{if(Array.isArray(d.records)&&context().scopeRecords){
-    const beforeCount=d.records.length;
+    const beforeCount=d.records.length,oldRows=d.records;
     d.records=context().scopeRecords(d.records,roster.employees);
+    if(d.auditSources){
+     // Scope resolution may transform legacy identities; if so, the
+     // combined records cannot certify the original independent feeds.
+     const oldKeys=new Map(oldRows.map((row,i)=>[JSON.stringify(row),i]));
+     const remap=new Map();let transformed=false;
+     d.records.forEach((row,i)=>{const old=oldKeys.get(JSON.stringify(row));if(old===undefined)transformed=true;else remap.set(old,i);});
+     if(transformed)delete d.auditSources;
+     else for(const name of ['raw','direct'])d.auditSources[name]=d.auditSources[name].filter(i=>remap.has(i)).map(i=>remap.get(i));
+    }
     // Background prewarm lacks the full HR index. Re-read narrowed snapshots
     // when the original page can safely resolve legacy IDs.
     if(context().backgroundScope&&d.records.length!==beforeCount)d.scopeResolutionDeferred=true;
@@ -252,6 +270,52 @@ function prepareForStartup(input){
   scopeRecords:(rows,people)=>{const ids=new Set(people.map(e=>String(e.empId||'').trim().toUpperCase()).filter(Boolean)),numbers=new Map();for(const e of people){const n=normalize(e.attNo);if(n)numbers.set(n,(numbers.get(n)||0)+1);}return rows.filter(r=>{const id=String(r.empId||'').trim().toUpperCase();return id?ids.has(id):numbers.get(normalize(r.attNo))===1;});}};
  return Promise.resolve().then(()=>input.localOnly===true?local():load(input.month,{persist:true})).finally(()=>{backgroundContext=null;});
 }
-g.P79WorkhoursCache={load,preview:async month=>{const s=identity(),b=await saved(s,month);assert(s);return b?{...copy(b),preview:true}:null;},startup,invalidate,verifiedRawMonths,monthsFor,prepareForStartup,enabled:()=>!!context()?.canRead?.()&&context()?.cacheAccess?.()!==false};
+// Existing verified cache can be used only after the dialog independently
+// obtains current authenticated metadata. A composite legacy cache is NOT two
+// independent sources: reuse roster only and leave the old bundle unchanged.
+const statusProofKey=(s,month)=>key(s,month)+'|status-membership-v1';
+async function statusInputs(month,liveMeta){
+ const s=identity(),b=await saved(s,month);assert(s);
+ if(!b||liveMeta?.ok!==true||liveMeta.month!==month||liveMeta.viewer!==s.viewer.split('@')[0])return null;
+ const parts=reusableParts(b,liveMeta,s,month),result={roster:parts.roster?copy(b.roster):null,raw:{},direct:{}};
+ let sidecar=null;
+ if(parts.raw&&monthsFor(month).some(m=>!b.raw[m].auditSources)){
+  const row=await Promise.resolve(g.Port79DataCache?.get?.(statusProofKey(s,month))).catch(()=>null);assert(s);
+  const d=row?.data;
+  if(d?.schema===1&&d.version===b.version&&d.bundleSavedAt===b.savedAt&&d.viewer===s.viewer&&d.url===s.url&&d.scope===s.scope&&row.savedAt>=Number(s.stamp||0))sidecar=d.months;
+ }
+ if(parts.raw)for(const m of monthsFor(month)){
+  const d=b.raw[m],proof=d.auditSources||(sidecar?.[m]?.count===d.records.length?sidecar[m]:null);
+  const validIndices=indices=>Array.isArray(indices)&&indices.every(i=>Number.isInteger(i)&&i>=0&&i<d.records.length);
+  if(proof?.schema!==1||!validIndices(proof.raw)||!validIndices(proof.direct)||d.scopeResolutionDeferred)continue;
+  const {records,auditSources,...header}=d;
+  result.raw[m]={...header,records:proof.raw.map(i=>copy(records[i]))};
+  result.direct[m]={ok:true,month:m,records:proof.direct.map(i=>copy(records[i]))};
+ }
+ assert(s);return result;
+}
+// Upgrade a legacy composite bundle only when every freshly audited
+// independent in-scope punch can be matched exactly to its existing row.
+// Persist only compact indices, never duplicate the full attendance database.
+async function rememberStatusSources(month,liveMeta,batches,officialByMonth){
+ const s=identity(),b=await saved(s,month);assert(s);
+ if(!b||!reusableParts(b,liveMeta,s,month).raw||!Array.isArray(batches))return false;
+ const proofs={};
+ for(const [i,m] of monthsFor(month).entries()){
+  const d=b.raw[m],raw=batches[i],direct=officialByMonth?.get(m);
+  if(d.auditSources||!raw||raw.month!==m||String(raw.revision)!==String(liveMeta.revisions.attendance)||String(raw.deltaSeq)!==String(liveMeta.revisions.attendanceDelta)||direct?.month!==m||!Array.isArray(raw.records)||!Array.isArray(direct.records))continue;
+  const normalized=rows=>rows.map(r=>context()?.normalizePunch?.(r)||r);
+  const scoped=rows=>context()?.scopeRecords?context().scopeRecords(normalized(rows),b.roster.employees):normalized(rows);
+  const indexes=new Map(d.records.map((record,index)=>[JSON.stringify(record),index]));
+  const ids=list=>[...new Set(scoped(list).map(record=>indexes.get(JSON.stringify(record))))];
+  const ri=ids(raw.records),di=ids(direct.records);
+  if(ri.every(Number.isInteger)&&di.every(Number.isInteger))proofs[m]={schema:1,count:d.records.length,raw:ri,direct:di};
+ }
+ if(!Object.keys(proofs).length)return false;
+ assert(s);const data={schema:1,version:b.version,bundleSavedAt:b.savedAt,viewer:s.viewer,url:s.url,scope:s.scope,months:proofs};
+ const row={key:statusProofKey(s,month),kind:'system',system:'workhours',month,savedAt:Date.now(),size:JSON.stringify(data).length,data};
+ return await g.Port79DataCache?.put?.(row)===true;
+}
+g.P79WorkhoursCache={load,statusInputs,rememberStatusSources,preview:async month=>{const s=identity(),b=await saved(s,month);assert(s);return b?{...copy(b),preview:true}:null;},startup,invalidate,verifiedRawMonths,monthsFor,prepareForStartup,enabled:()=>!!context()?.canRead?.()&&context()?.cacheAccess?.()!==false};
 })(window);
 
