@@ -38,7 +38,7 @@ function makeUniqueRecords(rows,month){
     const no=String(r.workingNo||'').trim();
     if(!no)continue;
     const key=String(r.id||'').trim()||[no,r.workDate,r.number||r.gcNo,r.name,r.startTime,r.endTime].map(x=>String(x||'').trim()).join('|');
-    const score=Number(measure(r.disc)!==null)+Number(measure(r.load)!==null)+Number(measure(r.timeHours)!==null)+[1,2,3].filter(i=>measure(r['stopTime'+i])>0).length;
+    const score=Number(!!targetPort(r.wharf))*0.1+Number(measure(r.disc)!==null)+Number(measure(r.load)!==null)+Number(measure(r.timeHours)!==null)+[1,2,3].filter(i=>measure(r['stopTime'+i])>0).length;
     if(!out.has(key)||score>out.get(key).score)out.set(key,{row:r,score});
   }
   return [...out.values()].map(x=>x.row);
@@ -243,16 +243,21 @@ function buildStopSummary(records,wharfByNo,masters){
   const categories=STOP_CATEGORIES.filter(c=>byStop.has(c.label)).map(c=>({
     ...byStop.get(c.label),wharfs:[...byStop.get(c.label).wharfs].sort(),aqcs:byStop.get(c.label).aqcs.size
   }));
-  return {byStop:categories,stopDetails:details,totalStopEvents:details.length,
+  const byPortStop=[];
+  for(const port of ['79','80','81'])for(const c of STOP_CATEGORIES){
+    const events=details.filter(e=>targetPort(e.wharf)===port&&e.category===c.label);
+    if(events.length)byPortStop.push({port,reason:c.label,events:events.length,minutes:events.reduce((n,e)=>n+(e.minutes||0),0),unknown:events.filter(e=>e.minutes===null).length,wharfs:[...new Set(events.map(e=>e.wharf))],aqcs:new Set(events.map(e=>e.aqc).filter(Boolean)).size});
+  }
+  return {byPortStop,byStop:categories,stopDetails:details,totalStopEvents:details.length,
     totalStopMinutes:details.reduce((sum,e)=>sum+(e.minutes||0),0),
     unknownStopEvents:details.filter(e=>e.minutes===null).length,stoppedRows:affected.size,manualAliasMap};
 }
 
 function build(month,ships,rows){
   const masters=makeUniqueShips(ships,month);
-  const byWharf=new Map(),byDay=new Map(),byShift=new Map();
+  const byWharf=new Map(),byDay=new Map(),byShift=new Map(),byPortDay=new Map(),byPortShift=new Map();
   const wharfByNo=new Map();
-  const bundleByShip=[];
+  const bundleByShip=[],vesselDetails=[];
   const vesselTotals={ships:0,disc:0,load:0,billed:0,moves:0,shift:0,hc:0,bundle:0,bundleKnown:0,bundleUnknown:0,bundleMismatch:0,bundleUnexplained:0,missing:0,undated:0};
   const work=(map,key,init)=>{if(!map.has(key))map.set(key,init());return map.get(key)};
   for(const s of masters){
@@ -277,13 +282,19 @@ function build(month,ships,rows){
       if(bundleDifference!==null&&Math.abs(bundleDifference)>0.01){target.bundleMismatch++;target.bundleUnexplained+=bundleDifference;}
     };
     add(vesselTotals);
+    vesselDetails.push({no,wharf,port:targetPort(wharf),vessel:String(s.vessel||""),disc,load,bill,moves,shift,hc,bundle});
     const berth=work(byWharf,wharf,()=>({wharf,ships:0,disc:0,load:0,billed:0,moves:0,shift:0,hc:0,bundle:0,bundleKnown:0,bundleUnknown:0,bundleMismatch:0,bundleUnexplained:0}));
     add(berth);
     const dates=[s._cloudLastDate,s.lastDate,s.workingSheetSource?.compareDate,s.compareDate,s.firstDate].map(v=>String(v||'').slice(0,10));
     const day=dates.find(v=>/^\d{4}-\d{2}-\d{2}$/.test(v)&&v.startsWith(month));
-    if(day)add(work(byDay,day,()=>({day,ships:0,disc:0,load:0,billed:0,moves:0,shift:0,hc:0,bundle:0,bundleKnown:0,bundleUnknown:0,bundleMismatch:0,bundleUnexplained:0,bundleList:[]})));
-    else vesselTotals.undated++;
-    if(day)byDay.get(day).bundleList.push({no,bundle,bn,fl,rawDiff,bundleDifference});
+    if(day){
+      const init=()=>({day,ships:0,disc:0,load:0,billed:0,moves:0,shift:0,hc:0,bundle:0,bundleKnown:0,bundleUnknown:0,bundleMismatch:0,bundleUnexplained:0,bundleList:[]});
+      const port=targetPort(wharf);
+      const groups=[work(byDay,day,init)];
+      if(port)groups.push(work(byPortDay,day+'|'+port,()=>({...init(),port})));
+      for(const group of groups){add(group);group.bundleList.push({no,bundle,bn,fl,rawDiff,bundleDifference});}
+    }else vesselTotals.undated++;
+    vesselDetails[vesselDetails.length-1].day=day||'';
   }
   const records=makeUniqueRecords(rows,month);
   let crossShift=0,missingTime=0,unmatchedWharf=0;
@@ -297,14 +308,19 @@ function build(month,ships,rows){
     if(shift==='時間未提供')missingTime++;
     if(spansShiftBoundary(r))crossShift++;
     const key=day+'|'+shift;
-    const item=work(byShift,key,()=>({day,shift,records:0,disc:0,load:0,hc:0,hours:0}));
-    item.records++;item.disc+=measure(r.disc)||0;item.load+=measure(r.load)||0;item.hc+=measure(r.hatches)||0;
-    if(h!==null)item.hours+=h;
-
+    const init=()=>({day,shift,records:0,disc:0,load:0,hc:0,hours:0});
+    const groups=[work(byShift,key,init)],port=targetPort(wharf);
+    if(port)groups.push(work(byPortShift,day+'|'+port+'|'+shift,()=>({...init(),port})));
+    for(const item of groups){
+      item.records++;item.disc+=measure(r.disc)||0;item.load+=measure(r.load)||0;item.hc+=measure(r.hatches,r.hc,r.hatchCount)||0;
+      if(h!==null)item.hours+=h;
+    }
   }
   const stops=buildStopSummary(records,wharfByNo,masters);
   return {
-    month,ships:masters,records,bundleByShip,
+    month,ships:masters,records,bundleByShip,vesselDetails,
+    byPortDay:[...byPortDay.values()].sort((a,b)=>b.day.localeCompare(a.day)||a.port.localeCompare(b.port)),
+    byPortShift:[...byPortShift.values()].sort((a,b)=>b.day.localeCompare(a.day)||a.port.localeCompare(b.port)||["早班","中班","晚班","時間未提供"].indexOf(a.shift)-["早班","中班","晚班","時間未提供"].indexOf(b.shift)),
     vesselTotals,byWharf:[...byWharf.values()].sort((a,b)=>b.moves-a.moves||a.wharf.localeCompare(b.wharf)),
     byDay:[...byDay.values()].sort((a,b)=>b.day.localeCompare(a.day)),
     byShift:[...byShift.values()].sort((a,b)=>b.day.localeCompare(a.day)||['早班','中班','晚班','時間未提供'].indexOf(a.shift)-['早班','中班','晚班','時間未提供'].indexOf(b.shift)),
@@ -313,10 +329,10 @@ function build(month,ships,rows){
   };
 }
 
-/* Consistent 79/80 scope across KPI, daily, shift and stoppage summaries. */
+/* Consistent 79/80/81 scope across KPI, daily, shift and stoppage summaries. */
 function targetPort(raw){
   const s=String(raw??'').trim().toUpperCase().replace(/\s+/g,'');
-  const m=s.match(/^(79|80)(?:[LR]|碼頭)?$/);
+  const m=s.match(/^(79|80|81)(?:[LR]|碼頭)?$/);
   return m?m[1]:'';
 }
 function recordAqcPort(r){
@@ -331,42 +347,32 @@ function recordAqcPort(r){
   }
   return '';
 }
-function scopeTo79and80(month,ships,rows){
-  const allShips=makeUniqueShips(ships,month);
-  const allRecords=makeUniqueRecords(rows,month);
+function scopeToBerths(month,ships,rows){
+  const allShips=makeUniqueShips(ships,month),allRecords=makeUniqueRecords(rows,month);
   const byNo=new Map();
-  for(const ship of allShips){
-    const no=String(ship.workingNo||ship.sourceWorkingNo||'').trim();
-    if(no)byNo.set(no,ship);
+  // A missing row berth can only be resolved from a unique vessel master, never a crane prefix.
+  for(const ship of ships||[]){
+    const no=String(ship.workingNo||ship.sourceWorkingNo||'').trim(),wharf=String(ship.wharf||'').trim().toUpperCase().replace(/\s+/g,'');
+    if(!no||!wharf)continue;
+    if(!byNo.has(no))byNo.set(no,wharf);
+    else if(byNo.get(no)!==wharf){const previous=byNo.get(no);byNo.set(no,previous&&targetPort(previous)&&targetPort(previous)===targetPort(wharf)?targetPort(wharf):null);}
   }
   const keptShips=allShips.filter(ship=>!!targetPort(ship.wharf));
   const unassignedShips=allShips.filter(ship=>!String(ship.wharf||'').trim()).length;
-  const keptRecords=[],supportRecords=[];
+  const keptRecords=[];
   let excludedRecords=0,conflictingRecords=0,unassignedRecords=0;
   for(const row of allRecords){
-    const no=String(row.workingNo||'').trim();
-    const master=byNo.get(no);
-    const rawWharf=String(row.wharf||'').trim();
-    const masterWharf=String(master?.wharf||'').trim();
-    const direct=targetPort(rawWharf),fromMaster=targetPort(masterWharf),fromCrane=recordAqcPort(row);
-    // 80-series equipment also works at the adjacent 81 berth. Keep the
-    // actual berth for the equipment view without widening physical 79/80 KPIs.
-    const adjacent=v=>/^81(?:[LR]|碼頭)?$/.test(String(v||'').trim().toUpperCase().replace(/\s+/g,''));
-    const direct81=adjacent(rawWharf),master81=adjacent(masterWharf);
-    if(direct81||master81){
-      if((rawWharf&&!direct81)||(masterWharf&&!master81)){conflictingRecords++;continue}
-      if(fromCrane==='80'){supportRecords.push(row);continue}
-      excludedRecords++;continue;
-    }
-    if((rawWharf&&!direct)||(masterWharf&&!fromMaster)){excludedRecords++;continue}
-    const ports=[direct,fromMaster,fromCrane].filter(Boolean);
-    if(new Set(ports).size>1){conflictingRecords++;continue}
-    if(!ports.length){unassignedRecords++;continue}
-    keptRecords.push(row);
+    const no=String(row.workingNo||'').trim(),rawWharf=String(row.wharf||'').trim();
+    const masterWharf=byNo.get(no)||'',direct=targetPort(rawWharf),fromMaster=targetPort(masterWharf);
+    if(rawWharf&&!direct){excludedRecords++;continue;}
+    if(!rawWharf&&!fromMaster){unassignedRecords++;continue;}
+    if(direct&&fromMaster&&direct!==fromMaster)conflictingRecords++;
+    keptRecords.push(rawWharf?row:{...row,wharf:masterWharf});
   }
-  return {ships:keptShips,records:keptRecords,supportRecords,
-    excludedShips:allShips.length-keptShips.length,unassignedShips,excludedRecords,conflictingRecords,unassignedRecords};
+  return {ships:keptShips,records:keptRecords,excludedShips:allShips.length-keptShips.length,
+    unassignedShips,excludedRecords,conflictingRecords,unassignedRecords};
 }
+const scopeTo79and80=scopeToBerths;
 // Completed-vessel source audit is independent of the operation-date monthly view.
 function auditExtraMonths(month,ships,rows){
  const ids=new Set((rows||[]).filter(r=>r?.source==='working-report').map(r=>String(r.id||''))),needed=new Set();
@@ -402,7 +408,7 @@ function options(){
 }
 function localSources(month){
  return {
-  ships:(typeof shipMasters!=='undefined'?shipMasters:[]).filter(s=>monthOfShip(s,month)),
+  ships:(typeof shipMasters!=='undefined'?shipMasters:[]),
   records:(typeof records!=='undefined'?records:[]).filter(r=>String(r?.workDate||'').startsWith(month))
  };
 }
@@ -439,7 +445,7 @@ function alignTerminalDailyTables(){
 
 function render(){
  const rootNode=el('terminalDashboardRoot');if(!rootNode)return;
- const month=options(),src=currentSources(month),scoped=scopeTo79and80(month,src.ships,src.records),stats=build(month,scoped.ships,scoped.records);
+ const month=options(),src=currentSources(month),scoped=scopeToBerths(month,src.ships,src.records),stats=build(month,scoped.ships,scoped.records);
  stats.scope=scoped;
  const auditToken=typeof gcToken==='undefined'?'':String(gcToken||'');
  const auditCurrent=state.auditMonth===month&&state.auditToken===auditToken;
@@ -463,15 +469,15 @@ function render(){
  if(wharfBody)wharfBody.innerHTML=stats.byWharf.length?stats.byWharf.map(s=>
   '<tr><td class="p79-terminal-wharf">'+safe(s.wharf)+'</td><td>'+fmt(s.ships)+'</td><td>'+fmt(s.disc)+'</td><td>'+fmt(s.load)+'</td><td class="p79-ter-bundle">'+fmt(s.bundle)+(s.bundleUnknown?' <small>('+fmt(s.bundleUnknown)+' 艘待核)</small>':'')+'</td><td>'+fmt(s.billed)+'</td><td class="em">'+fmt(s.moves)+'</td><td>'+fmt(s.shift)+'</td><td>'+fmt(s.hc)+'</td></tr>').join(''):rowMessage(9,'本月沒有可統計的完工船舶');
  const dayBody=el('terminalDayBody');
- if(dayBody)dayBody.innerHTML=stats.byDay.length?stats.byDay.map(s=>
-  '<tr><td>'+safe(s.day)+'</td><td>'+fmt(s.ships)+'</td><td>'+fmt(s.disc)+'</td><td>'+fmt(s.load)+'</td>'+
+ if(dayBody)dayBody.innerHTML=stats.byPortDay.length?stats.byPortDay.map(s=>
+  '<tr><td>'+safe(s.day)+'</td><td>'+safe(s.port)+'</td><td>'+fmt(s.ships)+'</td><td>'+fmt(s.disc)+'</td><td>'+fmt(s.load)+'</td>'+
    '<td class="p79-ter-bundle"><span class="p79-ter-bundle-value" tabindex="0" title="'+safe(s.bundleList.filter(x=>x.bundle!==null&&x.bundle>0).map(x=>x.no+'：扣 '+fmt(x.bundle)+(x.bn!==null&&x.fl!==null?'（'+fmt(x.bn)+'BN／'+fmt(x.fl)+'FL）':'')).join('；')||'本日無 Bundle 扣除明細')+'">'+fmt(s.bundle)+'</span>'+(s.bundleUnknown?' <small>('+fmt(s.bundleUnknown)+' 艘待核)</small>':'')+'</td>'+
-   '<td>'+fmt(s.billed)+'</td><td class="em">'+fmt(s.moves)+'</td>'+
+   '<td>'+fmt(s.billed)+'</td><td class="em">'+fmt(s.moves)+'</td><td>'+fmt(s.shift)+'</td><td>'+fmt(s.hc)+'</td>'+
    '<td class="'+(s.bundleMismatch||s.bundleUnknown?'p79-ter-check':'')+'">'+
-   (s.bundleUnknown?'待核對':s.bundleMismatch?(Math.abs(s.bundleUnexplained)>0.01?(s.bundleUnexplained>0?'+':'')+decimal(s.bundleUnexplained):'待核對'):'—')+'</td></tr>').join(''):rowMessage(8,'目前無可歸入本月完工日期的船舶資料');
+   (s.bundleUnknown?'待核對':s.bundleMismatch?(Math.abs(s.bundleUnexplained)>0.01?(s.bundleUnexplained>0?'+':'')+decimal(s.bundleUnexplained):'待核對'):'—')+'</td></tr>').join(''):rowMessage(11,'目前無可歸入本月完工日期的船舶資料');
  const shiftBody=el('terminalShiftBody');
- if(shiftBody)shiftBody.innerHTML=stats.byShift.length?stats.byShift.map(s=>
-  '<tr><td>'+safe(s.day)+'</td><td><span class="p79-terminal-shift '+(s.shift==='早班'?'shift-early':s.shift==='中班'?'shift-middle':s.shift==='晚班'?'shift-night':'shift-unknown')+'">'+safe(s.shift)+'</span></td><td>'+fmt(s.records)+'</td><td>'+fmt(s.disc)+'</td><td>'+fmt(s.load)+'</td><td>'+fmt(s.hc)+'</td><td>'+decimal(s.hours)+'</td></tr>').join(''):rowMessage(7,'尚未取得當月 AQC／WORKING REPORT 作業明細');
+ if(shiftBody)shiftBody.innerHTML=stats.byPortShift.length?stats.byPortShift.map(s=>
+  '<tr><td>'+safe(s.day)+'</td><td>'+safe(s.port)+'</td><td><span class="p79-terminal-shift '+(s.shift==='早班'?'shift-early':s.shift==='中班'?'shift-middle':s.shift==='晚班'?'shift-night':'shift-unknown')+'">'+safe(s.shift)+'</span></td><td>'+fmt(s.records)+'</td><td>'+fmt(s.disc)+'</td><td>'+fmt(s.load)+'</td><td>'+fmt(s.hc)+'</td><td>'+decimal(s.hours)+'</td></tr>').join(''):rowMessage(8,'尚未取得當月 AQC／WORKING REPORT 作業明細');
  const reasonFilter=el('terminalReasonFilter');
  if(reasonFilter){
   reasonFilter.innerHTML='<option value="">全部原因（'+fmt(stats.totalStopEvents)+' 件）</option>'+
@@ -491,7 +497,7 @@ function render(){
    return '<button type="button" class="p79-ter-stop-kpi '+c.tone+(state.stopCategory===c.label?' active':'')+'" aria-pressed="'+(state.stopCategory===c.label)+'" onclick="P79TerminalOps.selectCategory(\''+c.label+'\')"><span class="stop-kpi-name">'+c.icon+' '+safe(c.label)+'</span><strong>'+(stopSourceAvailable?fmt(count):'—')+' 件</strong><small>'+(stopSourceAvailable?'確認 '+fmt(minutes)+' 分'+(unknown?'／'+fmt(unknown)+' 件待核對':''):'尚無當月 WORKING REPORT 明細')+'</small></button>';
  }).join('');
  const stopBody=el('terminalStopBody');
- if(stopBody)stopBody.innerHTML=stats.byStop.length?stats.byStop.map(s=>
+ if(stopBody)stopBody.innerHTML=stats.byPortStop.length?stats.byPortStop.map(s=>
   '<tr><td>'+safe(s.reason)+'</td><td>'+fmt(s.events)+'</td><td class="em">'+decimal(s.minutes)+'</td><td>'+fmt(s.unknown)+'</td><td>'+safe(s.wharfs.join('、'))+'</td><td>'+fmt(s.aqcs)+'</td></tr>').join(''):rowMessage(6,stats.records.length?'目前未辨識到有註記的停工或異常，不能據此判定零停工':'尚未取得作業明細，無法統計停工原因');
  const visible=state.stopCategory?stats.stopDetails.filter(s=>s.category===state.stopCategory):stats.stopDetails;
  const detailBody=el('terminalStopDetailBody');
@@ -501,8 +507,8 @@ function render(){
   const reasonOptions='<option value=""'+(!manuallyChosen?' selected':'')+'>自動：'+safe(e.automaticCategory)+'</option>'+
    STOP_CATEGORIES.map(c=>'<option value="'+safe(c.label)+'"'+(manuallyChosen===c.label?' selected':'')+'>'+c.icon+' '+safe(c.label)+'</option>').join('');
   const badgeTone=STOP_CATEGORIES.find(c=>c.label===e.category)?.tone||'tone-gray';
-  return '<tr><td>'+safe(e.date)+'</td><td>'+safe(e.vessel)+'</td><td>'+safe(e.aqc||'—')+'</td><td><span class="p79-stop-category-tag '+badgeTone+'">'+safe(e.category)+'</span></td><td class="p79-ter-remark">'+safe(e.reason)+'</td><td>'+safe(e.start&&e.end?e.start+'–'+e.end:'未註明')+'</td><td class="em">'+(e.minutes===null?'<span class="p79-stop-pending">待核對</span>':fmt(e.minutes))+'</td><td><select class="p79-ter-reason-select" aria-label="選擇 '+safe(e.date+' '+e.aqc)+' 的異常分類" onchange="P79TerminalOps.setReasonCategory(\''+encoded+'\',this.value)">'+reasonOptions+'</select></td></tr>';
- }).join(''):rowMessage(8,stats.records.length?'此分類沒有可辨識的異常紀錄':'尚未取得 WORKING REPORT 明細');
+  return '<tr><td>'+safe(e.date)+'</td><td>'+safe(e.wharf)+'</td><td>'+safe(e.vessel)+'</td><td>'+safe(e.aqc||'—')+'</td><td><span class="p79-stop-category-tag '+badgeTone+'">'+safe(e.category)+'</span></td><td class="p79-ter-remark">'+safe(e.reason)+'</td><td>'+safe(e.start&&e.end?e.start+'–'+e.end:'未註明')+'</td><td class="em">'+(e.minutes===null?'<span class="p79-stop-pending">待核對</span>':fmt(e.minutes))+'</td><td><select class="p79-ter-reason-select" aria-label="選擇 '+safe(e.date+' '+e.aqc)+' 的異常分類" onchange="P79TerminalOps.setReasonCategory(\''+encoded+'\',this.value)">'+reasonOptions+'</select></td></tr>';
+ }).join(''):rowMessage(9,stats.records.length?'此分類沒有可辨識的異常紀錄':'尚未取得 WORKING REPORT 明細');
  const detailCaption=el('terminalStopDetailCaption');
  if(detailCaption)detailCaption.textContent=(state.stopCategory||'全部原因')+'｜共 '+fmt(visible.length)+' 件'+(visible.length>160?'，僅列最近 160 件':'');
  const status=el('terminalDataStatus');
@@ -510,7 +516,7 @@ function render(){
   const cloudForMonth=state.loadedMonth===month,kind=state.inFlight===month?'loading':cloudForMonth?state.mode:'local';
   status.dataset.state=kind;
   status.textContent=kind==='loading'?'⏳ 正在讀取 '+month+' 的雲端船舶及作業資料…':
-    kind==='cloud'?'✓ 本月雲端資料已讀取｜船舶 '+fmt(stats.ships.length)+' 艘／明細 '+fmt(stats.records.length)+' 筆'+(scoped.supportRecords.length?'／另有 '+fmt(scoped.supportRecords.length)+' 筆 80 系吊桿於 81 碼頭作業':''):
+    kind==='cloud'?'✓ 本月雲端資料已讀取｜船舶 '+fmt(stats.ships.length)+' 艘／明細 '+fmt(stats.records.length)+' 筆':
     kind==='mixed'?'⚠ 雲端船舶已讀取，作業明細'+(stats.records.length?'以當月本機快取補足':'尚未取得')+'（請核對）':
     '⚠ 僅顯示當月本機快取'+(state.error?'｜'+state.error:'');
  }
@@ -559,12 +565,12 @@ async function load(force=false){
    return {...prior,...s,workingSheetSource:{...(prior.workingSheetSource||{}),...(s.workingSheetSource||{})}};
   });
   const fetchedRecords=(Array.isArray(reply.records)?reply.records:[]).filter(r=>String(r?.workDate||'').startsWith(month));
-  state.ships=fetchedShips.length?fetchedShips:local.ships;
+  state.ships=fetchedShips.length?[...fetchedShips,...reply.shipMasters.filter(s=>!monthOfShip(s,month))]:local.ships;
   state.records=fetchedRecords.length?fetchedRecords:local.records;
   state.mode=fetchedShips.length&&fetchedRecords.length?'cloud':
              fetchedShips.length?'mixed':'local';
   state.message='';state.loadedMonth=month;state.loadedAt=Date.now();
-  if(!fetchedShips.length&&local.ships.length)state.error='雲端沒有回傳當月船舶，顯示本機快取';
+  if(!fetchedShips.length&&local.ships.some(s=>monthOfShip(s,month)))state.error='雲端沒有回傳當月船舶，顯示本機快取';
   if(!fetchedRecords.length&&local.records.length)state.error='雲端沒有回傳當月作業明細，顯示本機快取';
   state.auditRecords=Array.isArray(reply.records)?reply.records.slice():[];
   state.auditVerified=!!(fetchedShips.length&&Array.isArray(reply.records));
@@ -595,11 +601,37 @@ async function load(force=false){
   if(ticket===state.requestSeq){state.inFlight='';if(valid()){state.auditPending=false;render();}}
  }
 }
+function excelSheets(stats){
+ const rods=root.P79TerminalRodOverview.calculate(stats);
+ const ports=['79','80','81'];
+ return {
+  '碼頭彙總':[['碼頭','完工船數','原始 DISC','原始 LOAD','Bundle扣除','正式作業量','總 Moves','SHIFT','H/C','逐桿櫃數（作業月）'],...ports.map(port=>{const p=rods.ports[port];return [port,p.ships,p.ships?p.disc:null,p.ships?p.load:null,p.ships?p.bundle:null,p.ships?p.billed:null,p.ships?p.moves:null,!p.ships||p.shiftMissing?null:p.shift,!p.ships||p.hcMissing?null:p.hc,p.hasRodData&&!p.incomplete?p.rodQuantity:null];})],
+  '逐桿作業':[['碼頭','吊桿','明細筆數','逐桿 DISC','逐桿 LOAD','逐桿櫃數','H/C'],...ports.flatMap(port=>rods.ports[port].rods.map(r=>[port,r.name,r.records,r.discValue,r.loadValue,r.quantity,r.hcValue]))],
+  '完工船舶':[['碼頭','實際泊位','完工日期','WORKING NO.','船名','原始 DISC','原始 LOAD','Bundle扣除','正式作業量','總 Moves','SHIFT','H/C'],...stats.vesselDetails.map(v=>[v.port,v.wharf,v.day,v.no,v.vessel,v.disc,v.load,v.bundle,v.bill,v.moves,v.shift,v.hc])],
+  '每日完工':[['日期','碼頭','船數','原始 DISC','原始 LOAD','Bundle扣除','正式作業量','總 Moves','SHIFT','H/C','待核差額'],...stats.byPortDay.map(v=>[v.day,v.port,v.ships,v.disc,v.load,v.bundle,v.billed,v.moves,v.shift,v.hc,v.bundleUnknown?null:v.bundleUnexplained])],
+  '每日班別':[['日期','碼頭','班別','明細筆數','回報 DISC','回報 LOAD','H/C','作業時數'],...stats.byPortShift.map(v=>[v.day,v.port,v.shift,v.records,v.disc,v.load,v.hc,v.hours])],
+  '停工統計':[['碼頭','異常原因','事件數','確認分鐘','未定時事件'],...stats.byPortStop.map(v=>[v.port,v.reason,v.events,v.minutes,v.unknown])],
+  '停工明細':[['日期','碼頭','實際泊位','WORKING NO.','船名','AQC','分類','備註','分鐘'],...stats.stopDetails.map(v=>[v.date,targetPort(v.wharf),v.wharf,v.workingNo,v.vessel,v.aqc,v.category,v.reason,v.minutes])],
+  '統計說明':[['月份',stats.month],['口徑','船舶按完工月份及泊位；逐桿與班別按實際作業日期與碼頭。SHIFT另列，不再加入櫃數；兩種口徑不可相加。'],['未歸屬明細',stats.scope?.unassignedRecords||0],['其他碼頭明細',stats.scope?.excludedRecords||0],['明細與主檔碼頭差異（按明細實際碼頭計）',stats.scope?.conflictingRecords||0]]
+ };
+}
+async function exportExcel(){
+ const month=options();
+ if(!/^\d{4}-(0[1-9]|1[0-2])$/.test(month))throw Error('請先選擇統計月份');
+ if(state.loadedMonth!==month||state.mode!=='cloud'||state.inFlight)throw Error('請等待本月雲端碼頭資料同步完成後再匯出');
+ await root.p79EnsureXlsx();
+ if(month!==options()||state.loadedMonth!==month||state.mode!=='cloud'||state.inFlight)throw Error('月份或資料狀態已變更，請重新匯出');
+ const src=currentSources(month),scope=scopeToBerths(month,src.ships,src.records),stats=build(month,scope.ships,scope.records);
+ stats.scope=scope;
+ const wb=XLSX.utils.book_new();
+ for(const [name,rows] of Object.entries(excelSheets(stats)))XLSX.utils.book_append_sheet(wb,XLSX.utils.aoa_to_sheet(rows),name);
+ XLSX.writeFile(wb,'79-80-81碼頭作業統計_'+month+'.xlsx');
+}
 function filterReason(category){
  if(category&&!STOP_CATEGORIES.some(c=>c.label===category))return;
  state.stopCategory=category;
  render();
 }
 function selectCategory(category){filterReason(state.stopCategory===category?'':category);}
-root.P79TerminalOps={render,load,build,options,shiftOf,makeUniqueRecords,makeUniqueShips,remarkCategory,stopEventsForRecord,selectCategory,filterReason,setReasonCategory,shipBundleMetrics,scopeTo79and80,targetPort,recordAqcPort,auditExtraMonths};
+root.P79TerminalOps={render,load,build,options,shiftOf,makeUniqueRecords,makeUniqueShips,remarkCategory,stopEventsForRecord,selectCategory,filterReason,setReasonCategory,shipBundleMetrics,scopeTo79and80,scopeToBerths,targetPort,recordAqcPort,auditExtraMonths,excelSheets,exportExcel};
 })(window);

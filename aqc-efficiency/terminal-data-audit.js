@@ -1,4 +1,4 @@
-/* Monthly 79/80 terminal source reconciliation. No writes to cloud data. */
+/* Monthly 79/80/81 terminal source reconciliation. No writes to cloud data. */
 (function(root){
 'use strict';
 const fmt=n=>Number(n).toLocaleString('zh-TW',{maximumFractionDigits:2});
@@ -9,34 +9,33 @@ function audit(stats,scope){
  const rodSummary=root.P79TerminalRodOverview?.calculate(stats);
  const ports=rodSummary?.ports||{};
  const add=(code,level,message)=>alerts.push({code,level,message});
- if(rodSummary?.unmatched)add('rod-unmatched','review',fmt(rodSummary.unmatched)+' 筆 WORKING REPORT 明細沒有唯一可辨識的 9 支 AQC 編號，未納入逐桿小計');
+ if(rodSummary?.unmatched)add('rod-unmatched','review',fmt(rodSummary.unmatched)+' 筆 WORKING REPORT 明細沒有唯一可辨識的 AQC 編號，未納入逐桿小計');
  if(rodSummary?.conflicts)add('rod-berth-conflict','review',fmt(rodSummary.conflicts)+' 筆逐桿明細的 AQC 與碼頭資料矛盾，未納入逐桿小計');
  const portFor=wharf=>{
   const v=String(wharf||'').trim().toUpperCase().replace(/\s+/g,'');
-  return /^(79|80)[LR]?$/.exec(v)?.[1]||'';
+  return /^(79|80|81)(?:[LR]|碼頭)?$/.exec(v)?.[1]||'';
  };
- if(scope?.excludedShips)notes.push('本月未歸入 79／80 碼頭 '+fmt(scope.excludedShips)+' 艘船舶（含其他碼頭或碼頭未標示）');
+ if(scope?.excludedShips)notes.push('本月未歸入 79／80／81 碼頭 '+fmt(scope.excludedShips)+' 艘船舶（含其他碼頭或碼頭未標示）');
  if(scope?.unassignedShips)add('scope-no-wharf','review',fmt(scope.unassignedShips)+' 艘船舶未標示碼頭，未列入本頁船數與櫃數');
- if(scope?.supportRecords?.length)notes.push('80 系吊桿於 81 碼頭 '+fmt(scope.supportRecords.length)+' 筆作業已獨立納入逐桿統計，保留原始碼頭，不計入 80 碼頭船舶總量。');
  if(scope?.excludedRecords)notes.push('本月已排除其他碼頭 '+fmt(scope.excludedRecords)+' 筆作業明細');
- if(scope?.unassignedRecords)add('scope-unassigned','review',fmt(scope.unassignedRecords)+' 筆作業明細沒有可確認的碼頭或 AQC，未列入統計');
- if(scope?.conflictingRecords)add('scope-conflict','review',fmt(scope.conflictingRecords)+' 筆作業明細的碼頭與吊桿編號衝突，未列入統計');
+ if(scope?.unassignedRecords)add('scope-unassigned','review',fmt(scope.unassignedRecords)+' 筆作業明細沒有可確認的實際作業碼頭，未列入統計');
+ if(scope?.conflictingRecords)add('scope-conflict','review',fmt(scope.conflictingRecords)+' 筆作業明細的實際作業碼頭與船舶主檔不同，已按明細實際作業碼頭統計，請核對');
  if(!stats.ships?.length&&!stats.records?.length){
-  return {alerts,notes,verdict:'尚無本月 79／80 碼頭正式資料，無法核對'};
+  return {alerts,notes,verdict:'尚無本月 79／80／81 碼頭正式資料，無法核對'};
  }
- if(!stats.ships?.length)add('no-vessel','review','尚無 79／80 碼頭的完工船舶主檔，無法完成正式總量核對');
- if(!stats.records?.length)add('no-working-report','review','尚無 79／80 碼頭 WORKING REPORT 明細，無法核對逐桿與班別');
+ if(!stats.ships?.length)add('no-vessel','review','尚無 79／80／81 碼頭的完工船舶主檔，無法完成正式總量核對');
+ if(!stats.records?.length)add('no-working-report','review','尚無 79／80／81 碼頭 WORKING REPORT 明細，無法核對逐桿與班別');
  if(totals.missing)add('master-missing','review',fmt(totals.missing)+' 艘船的主要數量欄位缺漏，部分加總可能偏低');
  if(totals.undated)add('completion-date','review',fmt(totals.undated)+' 艘船缺少完工日期，可能未列入每日統計');
  if(totals.bundleUnknown)add('bundle-unknown','review',fmt(totals.bundleUnknown)+' 艘船的作業量差異沒有已知 Bundle 數，請核對 WORKING SHEET');
  if(totals.bundleMismatch)add('bundle-mismatch','review',fmt(totals.bundleMismatch)+' 艘船扣除已知 Bundle 後仍有差額，請核對來源欄位');
  const details=compareShips(stats);
  for(const r of details)if(r.status!=='match')add('ship-'+r.no+'-'+r.wharf,r.status==='mismatch'?'error':'review',(r.vessel||'未提供船名')+'｜'+(r.no||'無 WORKING NO.')+'｜'+r.wharf+'：'+r.reasons.join('；'));
- for(const code of ['79','80']){
+ for(const code of ['79','80','81']){
   const rows=details.filter(r=>r.port===code),rod=ports[code];
   if(!rows.length)continue;
   if(rows.every(r=>r.status==='match'))notes.push(code+'碼頭 '+rows.length+' 艘完工船舶核對一致：正式 Moves '+fmt(rows.reduce((n,r)=>n+r.moves,0))+'／完整 WORKING REPORT '+fmt(rows.reduce((n,r)=>n+r.actual,0))+'；SHIFT 不再重複加總。');
-  if(rod?.hasRodData)notes.push(code+'系吊桿按實際作業日期逐桿小計 '+fmt(rod.rodQuantity)+(rod.supportRecords?'（含 81 碼頭）':'')+'；與完工月份全船 Moves 屬不同統計範圍，不直接判為異常。');
+  if(rod?.hasRodData)notes.push(code+'碼頭按實際作業日期逐桿小計 '+fmt(rod.rodQuantity)+'；與完工月份全船 Moves 屬不同統計範圍，不直接判為異常。');
   if(rod?.noRecords)notes.push(code+'碼頭有 '+fmt(rod.noRecords)+' 支吊桿本月無逐桿紀錄，請確認待命或來源未同步');
  }
  if(stats.auditPending)notes.push('跨月 WORKING REPORT 讀取中，缺少資料暫列待核對。');
@@ -46,7 +45,7 @@ function audit(stats,scope){
 const qty=v=>v===null||v===undefined||String(v).trim()===''?null:Number.isFinite(Number(String(v).replace(/,/g,'')))&&Number(String(v).replace(/,/g,''))>=0?Number(String(v).replace(/,/g,'')):null;
 const firstQty=(...xs)=>xs.map(qty).find(x=>x!==null)??null;
 const ident=v=>String(v??'').trim().toUpperCase();
-const portOf=v=>/^(79|80)(?:[LR]|碼頭)?$/.exec(ident(v).replace(/\s+/g,''))?.[1]||'';
+const portOf=v=>/^(79|80|81)(?:[LR]|碼頭)?$/.exec(ident(v).replace(/\s+/g,''))?.[1]||'';
 const fingerprint=r=>JSON.stringify([ident(r.workingNo),ident(r.wharf),r.workDate,r.number,r.gcNo,r.aqc,r.aqcNo,r.craneNo,r.disc,r.load,r.rawDisc,r.rawLoad,r.bundleDeduct,r.bundleRemark,r.bundleInfo,r.note,r.remark,r.workingSheetImportedAt]);
 function compareShips(stats){
  const rows=(stats.auditRecords||stats.records||[]).filter(r=>r?.source==='working-report'),byId=new Map();
@@ -57,7 +56,7 @@ function compareShips(stats){
    bill=firstQty(s.totalContainers,ws.totalContainers),shift=firstQty(s.shiftMoves,ws.shiftMoves),moves=firstQty(s.totalMoves,ws.totalMoves),
    bundle=root.P79TerminalOps?.shipBundleMetrics?root.P79TerminalOps.shipBundleMetrics(s).bundle:firstQty(s.bundleDeduct,ws.bundleDeduct);
   const refs=Array.isArray(ws.reportRecordIds)?ws.reportRecordIds.map(x=>String(x??'').trim()):[],ids=new Set(refs),hasManifest=refs.length>0&&refs.every(Boolean)&&ids.size===refs.length;
-  const scope=r=>{const rw=ident(r.wharf),crane=root.P79TerminalRodOverview?.craneOf(r);return ident(r.workingNo)===no&&(!rw||portOf(rw)===port)&&(!crane||crane.slice(3,5)===port)&&(!/^(79|80)[LR]$/.test(rw)||!/^(79|80)[LR]$/.test(wharf)||rw===wharf);};
+  const scope=r=>{const rw=ident(r.wharf),crane=root.P79TerminalRodOverview?.craneOf(r);return ident(r.workingNo)===no&&(!rw||portOf(rw)===port)&&(!/^(79|80|81)[LR]$/.test(rw)||!/^(79|80|81)[LR]$/.test(wharf)||rw===wharf);};
   const pending=[],errors=[],matched=[];let missing=0,conflicts=0,unknown=0;
   if(!stats.auditVerified)pending.push('雲端原始明細尚未驗證');
   if(!hasManifest)pending.push('缺少完整唯一的原始匯入明細索引');

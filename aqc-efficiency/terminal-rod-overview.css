@@ -71,3 +71,18 @@
 }
 #view-terminal .p79-rod-table{min-width:600px}
 #view-terminal .p79-rod-table th:last-child,#view-terminal .p79-rod-table td:last-child{color:#7754a4;font-weight:900}
+
+
+/* Three independent actual-berth cards; horizontal scroll for dense tables. */
+@media(min-width:1450px){#view-terminal .p79-rod-cards{grid-template-columns:repeat(3,minmax(0,1fr))}}
+#view-terminal .p79-rod-banner{flex-wrap:wrap}
+#view-terminal .p79-rod-port-metrics{flex-wrap:wrap;max-width:100%;margin-left:0}
+#view-terminal .p79-rod-table{min-width:430px;font-size:12px}
+#view-terminal .p79-rod-table th{padding:8px 3px}
+#view-terminal .p79-rod-table td{padding:8px 3px}
+#view-terminal .p79-ter-day-table{min-width:780px;table-layout:auto}
+#view-terminal .p79-ter-day-table th,#view-terminal .p79-ter-day-table td{width:auto!important;white-space:nowrap}
+#view-terminal #terminalShiftTableWrap table{min-width:610px;table-layout:auto}
+@media(max-width:700px){#view-terminal .p79-ter-day-table,#view-terminal #terminalShiftTableWrap table{min-width:0}}
+
+@media(min-width:701px){#view-terminal #terminalDayTableWrap,#view-terminal #terminalShiftTableWrap{overflow-x:auto!important}}

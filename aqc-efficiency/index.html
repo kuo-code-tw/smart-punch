@@ -725,7 +725,7 @@ html[data-p79-home-vessel-import="1"] #p79WorkspaceTopbar{display:none!important
                  onchange="importExcelFiles(this.files);this.value=''">
         </label>
         <button type="button" onclick="openBundleSettingsDialog()" class="btn bg-slate-600 text-white text-sm">⚙ Bundle 設定</button>
-        <button onclick="openExportDialog()" class="btn bg-indigo-600 text-white text-sm">📤 匯出船舶資料</button>
+        <button onclick="openExportDialog()" class="btn bg-indigo-600 text-white text-sm">📤 匯出船舶資料／碼頭統計</button>
 
       </div>
     </div>
@@ -1393,25 +1393,25 @@ html[data-p79-home-vessel-import="1"] #p79WorkspaceTopbar{display:none!important
     <p class="p79-ter-notice">卸／裝為 WORKING SHEET 原始量；作業量與總 Moves 按正式主檔欄位，受 Bundle、SHIFT 等口徑影響，不強制假設「卸＋裝＝作業量」。</p>
   </div>
   <h3 class="p79-ref-section">☷ 作業一覽（吊桿別）</h3>
-  <div id="terminalRodOverviewMount" aria-label="79與80碼頭作業一覽"></div>
+  <div id="terminalRodOverviewMount" aria-label="79、80、81碼頭作業一覽"></div>
   <div id="terminalReconciliationMount" role="note" aria-live="polite" aria-label="資料來源差異自動核對"></div>
   <div class="p79-ter-columns">
     <div class="p79-ter-box">
      <div class="p79-ter-box-head"><h3 class="p79-ter-box-title">📆 每日完工船舶作業量</h3><span class="p79-ter-hint">一艘船只歸完工當日｜Bundle 取自 WORKING SHEET 或船舶主檔，不以差額推定</span></div>
      <div class="p79-ter-table-wrap" id="terminalDayTableWrap">
-      <table class="p79-ter-table p79-ter-day-table"><thead><tr><th>完工日期</th><th>船數</th><th>卸船</th><th>裝船</th><th>Bundle 扣除</th><th>作業量</th><th>總 Moves</th><th>待核差額</th></tr></thead><tbody id="terminalDayBody"></tbody></table>
+      <table class="p79-ter-table p79-ter-day-table"><thead><tr><th>完工日期</th><th>碼頭</th><th>船數</th><th>卸船</th><th>裝船</th><th>Bundle 扣除</th><th>作業量</th><th>總 Moves</th><th>SHIFT</th><th>H/C</th><th>待核差額</th></tr></thead><tbody id="terminalDayBody"></tbody></table>
      </div>
      <p class="p79-ter-notice">原始卸船＋裝船－Bundle 扣除＝作業量；如欄位未提供或仍有差異，顯示「待核對」，不會自行推算成 Bundle。總 Moves 另外含 SHIFT。</p>
     </div>
     <div class="p79-ter-box">
      <div class="p79-ter-box-head"><h3 class="p79-ter-box-title">🕒 每日／早中晚班作業明細</h3><span class="p79-ter-hint">依作業日期與開始時間分班</span></div>
      <div class="p79-ter-table-wrap" id="terminalShiftTableWrap">
-      <table class="p79-ter-table"><thead><tr><th>作業日期</th><th>班別</th><th>明細筆數</th><th>回報 DISC</th><th>回報 LOAD</th><th>H/C</th><th>作業時數</th></tr></thead><tbody id="terminalShiftBody"></tbody></table>
+      <table class="p79-ter-table"><thead><tr><th>作業日期</th><th>碼頭</th><th>班別</th><th>明細筆數</th><th>回報 DISC</th><th>回報 LOAD</th><th>H/C</th><th>作業時數</th></tr></thead><tbody id="terminalShiftBody"></tbody></table>
      </div>
      <p class="p79-ter-notice">班別為早班（08–16）、中班（16–24）、晚班（24–08）；若一筆作業跨班，櫃數暫歸開始班，尚未按逐櫃時間精確拆分。AQC 明細櫃數不直接等於船舶作業量數。</p>
     </div>
     <div class="p79-ter-box p79-ter-trend-card">
-      <div class="p79-ter-box-head"><h3 class="p79-ter-box-title">📊 作業量趨勢與結構</h3><span class="p79-ter-hint">依所選月份正式完工資料</span></div>
+      <div class="p79-ter-box-head"><h3 class="p79-ter-box-title">📊 作業量趨勢與結構</h3><span class="p79-ter-hint">依所選月份 79／80／81 合計正式完工資料</span></div>
       <div id="terminalReferenceTrend" class="p79-ref-trend-body" role="group" aria-label="每日作業趨勢及卸裝櫃數占比"></div>
       <p class="p79-ref-panel-note">長條：每日正式作業量；折線：每日總 Moves；圓環：WORKING SHEET 原始卸／裝比例。此三者分別依各自欄位統計。</p>
     </div>
@@ -1440,7 +1440,7 @@ html[data-p79-home-vessel-import="1"] #p79WorkspaceTopbar{display:none!important
     </div>
    </div>
    <div class="p79-ter-table-wrap p79-stop-detail-wrap">
-    <table class="p79-ter-table p79-ter-stop-detail p79-stop-detail-table"><thead><tr><th>日期</th><th>船名</th><th>AQC</th><th>原因分類</th><th>原始 Remark／填報內容</th><th>事件時段</th><th>確認分鐘</th><th>原因分類（點選修改）</th></tr></thead><tbody id="terminalStopDetailBody"></tbody></table>
+    <table class="p79-ter-table p79-ter-stop-detail p79-stop-detail-table"><thead><tr><th>日期</th><th>碼頭</th><th>船名</th><th>AQC</th><th>原因分類</th><th>原始 Remark／填報內容</th><th>事件時段</th><th>確認分鐘</th><th>原因分類（點選修改）</th></tr></thead><tbody id="terminalStopDetailBody"></tbody></table>
    </div>
    <p class="p79-ter-notice">色卡或上方「原因分類」下拉選單都能篩選下方明細；每筆右側可手動選擇原因分類，統計卡片立即更新；手動選擇目前保存在使用中的瀏覽器。未註明起訖時間的事件只計次數、不計分鐘；H/C、OOG、單吊等正常作業不列為故障。此為各船舶／AQC 記錄之事件統計，不等於全碼頭淨停擺時間。</p>
   </div>
@@ -16280,6 +16280,10 @@ function renderExportFieldOptions(type){
 }
 
 function openExportDialog(){
+  if(!document.getElementById('view-terminal')?.classList.contains('hidden')){
+    if(window.P79TerminalOps?.exportExcel)window.P79TerminalOps.exportExcel().then(()=>toast('已匯出79、80、81碼頭統計')).catch(error=>toast(error.message||'碼頭統計匯出失敗'));
+    return;
+  }
   renderExportFieldOptions('ship');
   renderExportFieldOptions('detail');
   renderExportFieldOptions('person');
@@ -17541,14 +17545,14 @@ body[data-p79-system="efficiency"] #summaryDashboardTable :is(th,td):nth-child(1
 #view-multi-rod #multiRodToolbar input,
 #view-multi-rod #multiRodToolbar select{height:32px!important;font-size:12px!important}
 </style>
-<link rel="stylesheet" href="./terminal-rod-overview.css?v=20261111-hc-bundle-v1">
-<script src="./terminal-ops.js?v=20261208-vessel-reconcile-v1-20261228-fleet-81"></script>
-<script src="./terminal-rod-overview.js?v=20261208-vessel-reconcile-v1-20261228-fleet-81"></script>
+<link rel="stylesheet" href="./terminal-rod-overview.css?v=20261111-hc-bundle-v1-actual-berths-v2">
+<script src="./terminal-ops.js?v=20261208-vessel-reconcile-v1-20261228-fleet-81-actual-berths-v2"></script>
+<script src="./terminal-rod-overview.js?v=20261208-vessel-reconcile-v1-20261228-fleet-81-actual-berths-v2"></script>
 <link rel="stylesheet" href="./terminal-reference-layout.css?v=20261110-reference-v1">
 <link rel="stylesheet" href="./terminal-stop-redesign.css?v=20261110-stop-v1">
 <script src="./terminal-reference-layout.js?v=20261110-reference-v1"></script>
 <link rel="stylesheet" href="./terminal-data-audit.css?v=20261208-vessel-reconcile-v1">
-<script src="./terminal-data-audit.js?v=20261208-vessel-reconcile-v1-20261228-fleet-81"></script>
+<script src="./terminal-data-audit.js?v=20261208-vessel-reconcile-v1-20261228-fleet-81-actual-berths-v2"></script>
 <script defer src="../assets/port79-aqc-concurrent.js?v=20261028-ship-pair-groups-v8"></script>
 <script defer src="../assets/port79-aqc-multi-rod.js?v=20261208-menu-names-v1"></script>
 <link rel="stylesheet" href="./aqc-daily-active.css?v=20261111-daily-v1">
