@@ -1,0 +1,30 @@
+'use strict';
+const fs=require('fs'),vm=require('vm'),a=require('assert/strict'),crypto=require('crypto');
+const d0='2026-12-24',day='2026-12-25',d2='2026-12-26';
+const leave={id:'L',empId:'T',status:'已核准',startDate:d0,endDate:day};
+const plan=(id, date,planned=true)=>({id,planned,leaveId:'L',forEmpId:'T',coverDate:date,workDate:date,overtimeDate:date,category:'延',code:'延16-20'});
+const worker=id=>({empId:id,schedule:{'2026-12-23':'早',[d0]:'早',[day]:id==='A'?'中':'晚',[d2]:'早',__meta:{[d0]:{overtimeReport:plan(id+'old',d0,false)},[day]:{overtimeReport:plan(id+'plan',day)}}}});
+const roster=[worker('A'),worker('B'),{empId:'T',schedule:{}}],people=roster.map(x=>({empId:x.empId}));
+const punch=(empId,id,timeStr,status)=>({empId,id,timeStr,status});
+let official=[punch('A','Ain',day+'T15:35:00+08:00','IN'),punch('A','Aout',day+'T23:49:00+08:00','OUT'),punch('B','Bin',day+'T23:38:00+08:00','IN'),punch('B','Bout',d2+'T07:48:00+08:00','OUT')],pending=[],ver='1',scope=true,manage=true,writes=0,db=new Map();
+function sheet(){let rows=[];return {getLastRow:()=>rows.length,getRange:(r,c,n=1)=>({getValue:()=>rows[r-1],setValue:v=>rows[r-1]=v,getValues:()=>Array.from({length:n},(_,i)=>[rows[r+i-1]]),setValues:values=>{writes+=values.length;values.forEach((v,i)=>rows[r+i-1]=v[0]);}})};}
+const ss={getSheetByName:n=>db.get(n),insertSheet:n=>{let s=sheet();db.set(n,s);return s;}};
+const c=vm.createContext({console,getSpreadsheet_:()=>ss,userRequireToken_:()=>({adminRole:'admin',empId:'QA'}),hasSystemPermission_:(_s,_sys,access)=>access!=='manage'||manage,hasFinePermission_:()=>true,p79CanReadScopedEmployee_:(_s,_sys,e)=>scope||e.empId!=='A', getScheduleSyncRevision_:()=>ver,getLeaveSyncRevision_:()=>ver,getEmployeeAuthRevision_:()=>ver,getSyncRevision_:()=>ver,getAttendanceDeltaSeq_:()=>ver,
+ normalizeEmpId_:s=>String(s||'').trim().toUpperCase(),p79DateOnly_:s=>String(s||'').slice(0,10),p79GetEmployeeMasterCached_:()=>people,getSheetFast_:()=>({}),SHEET_LEAVE:'L',LEAVE_HEADERS:[],readLeaveRecords_:()=>[leave],p79ReadLeaveCoverAssignments_:()=>[{leaveId:'L',leaveEmpId:'T',startDate:d0,endDate:day,mode:'two',workerIds:['A','B']}],p79LinkedCancellationViewsV102_:()=>[],readScheduleMonthOnly_:()=>roster,p79GroupValue_:(_g,_k,f)=>f(),p79OfficialOvertimePunchesV1_:(_s,w)=>official.filter(x=>x.empId===w),p79OvertimePunchEpochV1_:r=>Date.parse(r.timeStr),attendanceRecordTypeCode_:r=>r.status,getAttendanceMonthData_:month=>({ok:true,month,availableMonths:[month],records:[...official,...pending]}),Utilities:{base64EncodeWebSafe:b=>Buffer.from(b).toString('base64url'),computeDigest:(_a,s)=>crypto.createHash('sha256').update(s).digest(),DigestAlgorithm:{SHA_256:'sha256'},Charset:{UTF_8:'utf8'}},LockService:{getScriptLock:()=>({tryLock:()=>true,releaseLock(){}})},SpreadsheetApp:{flush(){}},jsonOutput:x=>x});
+vm.runInContext(fs.readFileSync('backend/leave-overtime-receipts-v1.gs','utf8'),c);
+const read=(p={})=>c.p79ReadLeaveReceiptsV1_({token:'test',leaveIds:'["L"]',...p});
+const first=read(),key='A|'+day,other='B|'+day;
+const params={confirmNoCoverDate:day,confirmNoCoverWorker:'A',confirmNoCoverReportId:'Aplan',confirmNoCoverSignature:first.rows[0].confirmSignature,confirmNoCoverRevision:first.revision};
+a.equal(first.rows[0].states[key],'planned');
+a.equal(read(params).rows[0].states[key],'cover-waived');
+let saved=read();a.equal(saved.rows[0].states[other],'planned');a.equal(saved.rows[0].states['A|'+d0],'reported');a.equal(saved.rows[0].states[key],'cover-waived');a.equal(saved.rows[0].noCoverDates.length,0);
+let count=writes;a.equal(read(params).rows[0].states[key],'cover-waived');a.equal(writes,count);
+a.equal(roster[0].schedule.__meta[day].overtimeReport.planned,true);
+a.throws(()=>read({...params,confirmNoCoverReportId:'wrong'}));
+manage=false;a.throws(()=>read(params));manage=true;scope=false;a.throws(()=>read(params));scope=true;
+ver='2';a.equal(read().rows[0].states[key],'cover-waived','unrelated change must not lose confirmation');
+a.throws(()=>read(params),/正式資料已更新/);
+ver='3';pending=[punch('A','new',day+'T20:00:00+08:00','IN')];a.equal(read().rows[0].states[key],'planned','pending changed punch invalidates acknowledgement');
+pending=[];ver='4';const again=read();a.equal(read({...params,confirmNoCoverRevision:again.revision}).rows[0].states[key],'cover-waived');
+roster[0].schedule.__meta[day].overtimeReport.planned=false;ver='5';a.equal(read().rows[0].states[key],'reported');
+console.log('PASS individual exact plan, adjacent formal report, independent coworker, durable/idempotent receipt, source change, permissions, formal protection');
