@@ -4322,7 +4322,7 @@ function p79LeaveCoverage(leave,covers=window.p79LeaveCoverAssignments||[],cance
  if(!Number.isFinite(days)||days<1||days>62)return empty;
  const records=(covers||[]).filter(c=>String(c.leaveId)===String(leave.id));
  const revoked=(cancellations||[]).filter(c=>String(c.leaveId)===String(leave.id));
- const units=[],parts=[],restDates=[];let complete=true;
+ const units=[],parts=[],restDates=[],noCoverDates=[];let complete=true;
  for(let i=0;i<days;i++){
   const date=new Date(Date.parse(start+'T12:00:00Z')+i*86400000).toISOString().slice(0,10);
   const matches=records.flatMap(c=>{
@@ -4339,18 +4339,20 @@ function p79LeaveCoverage(leave,covers=window.p79LeaveCoverAssignments||[],cance
   const record=matches.length===1?matches[0]:null;
   const ids=Array.isArray(record?.workerIds)?record.workerIds.map(x=>String(x||'').trim()).filter(Boolean):[];
   const mode=String(record?.mode||'one');
-  const valid=!!record&&!cancelled&&ids.length===(mode==='two'?2:1)&&
+  const valid=!!record&&!cancelled&&['one','two','rest'].includes(mode)&&ids.length===(mode==='two'?2:1)&&
    new Set(ids.map(x=>x.toUpperCase())).size===ids.length&&
    ids.every(id=>id.toUpperCase()!==String(leave.empId||'').trim().toUpperCase());
   // Keep the original V178 signature and worker units for the cloud ledger.
   // A confirmed cancellation with no current assignment needs no overtime.
   const restConfirmed=!matches.length&&revoked.some(c=>p79LeaveConfirmedRestCancellation(c,leave,date));
-  if(restConfirmed)restDates.push(date);
-  if(!valid&&!restConfirmed)complete=false;
-  parts.push(date+':'+(valid?mode+'/'+ids.join(','):'incomplete'));
+  const explicitNoCover=!!record&&mode==='no-cover'&&String(leave.status)==='已核准'&&String(record.leaveEmpId||leave.empId).toUpperCase()===String(leave.empId).toUpperCase()&&Array.isArray(record.workerIds)&&record.workerIds.length===0;
+  if(explicitNoCover){noCoverDates.push(date);restDates.push(date);}
+  else if(restConfirmed)restDates.push(date);
+  if(!valid&&!restConfirmed&&!explicitNoCover)complete=false;
+  parts.push(date+':'+(explicitNoCover?'no-cover/':valid?mode+'/'+ids.join(','):'incomplete'));
   if(valid)ids.forEach(empId=>units.push({date,empId,forEmpId:leave.empId,leaveId:String(leave.id),mode}));
  }
- return {complete,units,signature:parts.join('|'),days,restDates};
+ return {complete,units,signature:parts.join('|'),days,restDates,noCoverDates};
 }
 // V102 cloud cancellations are emitted only after the authoritative no-work
 // review has read attendance and saved the cancelled cover; ordinary missing
