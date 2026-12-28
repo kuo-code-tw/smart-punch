@@ -950,7 +950,7 @@ function p79LeaveCoverage(leave,covers=window.p79LeaveCoverAssignments||[],cance
  if(!Number.isFinite(days)||days<1||days>62)return empty;
  const records=(covers||[]).filter(c=>String(c.leaveId)===String(leave.id));
  const revoked=(cancellations||[]).filter(c=>String(c.leaveId)===String(leave.id));
- const units=[],parts=[],restDates=[];let complete=true;
+ const units=[],parts=[],restDates=[],noCoverDates=[];let complete=true;
  for(let i=0;i<days;i++){
   const date=new Date(Date.parse(start+'T12:00:00Z')+i*86400000).toISOString().slice(0,10);
   const matches=records.flatMap(c=>{
@@ -967,18 +967,20 @@ function p79LeaveCoverage(leave,covers=window.p79LeaveCoverAssignments||[],cance
   const record=matches.length===1?matches[0]:null;
   const ids=Array.isArray(record?.workerIds)?record.workerIds.map(x=>String(x||'').trim()).filter(Boolean):[];
   const mode=String(record?.mode||'one');
-  const valid=!!record&&!cancelled&&ids.length===(mode==='two'?2:1)&&
+  const valid=!!record&&!cancelled&&['one','two','rest'].includes(mode)&&ids.length===(mode==='two'?2:1)&&
    new Set(ids.map(x=>x.toUpperCase())).size===ids.length&&
    ids.every(id=>id.toUpperCase()!==String(leave.empId||'').trim().toUpperCase());
   // Keep the original V178 signature and worker units for the cloud ledger.
   // A confirmed cancellation with no current assignment needs no overtime.
   const restConfirmed=!matches.length&&revoked.some(c=>p79LeaveConfirmedRestCancellation(c,leave,date));
-  if(restConfirmed)restDates.push(date);
-  if(!valid&&!restConfirmed)complete=false;
-  parts.push(date+':'+(valid?mode+'/'+ids.join(','):'incomplete'));
+  const explicitNoCover=!!record&&mode==='no-cover'&&String(leave.status)==='已核准'&&String(record.leaveEmpId||leave.empId).toUpperCase()===String(leave.empId).toUpperCase()&&Array.isArray(record.workerIds)&&record.workerIds.length===0;
+  if(explicitNoCover){noCoverDates.push(date);restDates.push(date);}
+  else if(restConfirmed)restDates.push(date);
+  if(!valid&&!restConfirmed&&!explicitNoCover)complete=false;
+  parts.push(date+':'+(explicitNoCover?'no-cover/':valid?mode+'/'+ids.join(','):'incomplete'));
   if(valid)ids.forEach(empId=>units.push({date,empId,forEmpId:leave.empId,leaveId:String(leave.id),mode}));
  }
- return {complete,units,signature:parts.join('|'),days,restDates};
+ return {complete,units,signature:parts.join('|'),days,restDates,noCoverDates};
 }
 // V102 cloud cancellations are emitted only after the authoritative no-work
 // review has read attendance and saved the cancelled cover; ordinary missing
@@ -1631,7 +1633,7 @@ function renderAdmin(){
    const activeVerified=verified?.signature===coverage.signature?verified:null;
    const overtimeComplete=coverComplete&&(restOnly||activeVerified?.complete===true||
     displayCoverage.units.length>0&&displayCoverage.units.every(u=>p79LeaveFilingComplete(activeVerified?.states?.[p79LeaveUnitKey(u)])));
-   const workerIds=displayCoverage.restDates.length?[...new Set(displayCoverage.units.map(u=>u.empId))]:Array.isArray(cover?.workerIds)?cover.workerIds.filter(Boolean):[];
+   const workerIds=displayCoverage.complete||displayCoverage.restDates.length?[...new Set(displayCoverage.units.map(u=>u.empId))]:Array.isArray(cover?.workerIds)?cover.workerIds.filter(Boolean):[];
    const workerNames=workerIds.map(id=>{
      const e=peopleIndex.get(String(id).trim().toUpperCase());
      return e?.name||String(id);
@@ -1649,7 +1651,7 @@ function renderAdmin(){
     return leaveAccess==='manage'?'<button type="button" '+attrs+' onclick="p79ReportSavedLeaveCover(this.dataset.p79LeaveId,this.dataset.p79WorkerOvertime)">'+esc(workerNames[i])+'</button>':'<span '+attrs+'>'+esc(workerNames[i])+'</span>';
    }).join('');
    const restTextOnly=!!cancelledCoverText&&cloudConfirmed&&coverage.restDates.length>0&&!/待重新安排|請核對是否需補派/.test(cancelledCoverText);
-   const restPreviewDates=displayCoverage.restDates.filter(d=>!coverage.restDates.includes(d));
+   const restPreviewDates=displayCoverage.restDates.filter(d=>!coverage.restDates.includes(d)||(coverage.noCoverDates||[]).includes(d));
    const restPreview=restPreviewDates.length?' <span class="p79-workflow-complete" style="color:#166534;background:#dcfce7;border-radius:4px;padding:2px 5px">'+esc(restPreviewDates.map(d=>d.slice(5).replace('-','/')).join('、')+' 無須代班人員')+'</span>':'';
    const coverNames=restOnly?'無須代班人員':workerNames.length&&(!cancelledCoverText||restTextOnly)?(cover?.mode==='rest'?'排休代班：':'加班代班：')+workerChips+(restTextOnly?' <span class="p79-workflow-complete" style="color:#166534;background:#dcfce7;border-radius:4px;padding:2px 5px">'+esc(cancelledCoverText)+'</span>':'')+restPreview:esc(coverText)+restPreview;
    const coverButton=String(l.status)==='已核准'&&leaveAccess==='manage'
@@ -2238,8 +2240,8 @@ async function p79ReportSavedLeaveCover(id,selectedEmpId=''){
    try{const response=await p79FetchCloudLeaveReceipts([String(id)],token);if(!active()||leaveRequestToken()!==token)return;cloudReceipt=response.rows.find(r=>String(r.leaveId)===String(id));cloudReceiptRevision=response.revision;coverWaiverSupported=response.coverWaiverV1===true;deletePendingSupported=response.deletePendingCoverV1===true;p79ApplyCloudLeaveReceipt(leave,coverage,cloudReceipt);}catch(error){p79RememberLeaveOvertime(id,coverage,{},'cloud-authoritative');console.warn('[PORT79] 明細雲端核對尚未確認',error);}
    const displayCoverage=p79LeaveNoWorkDisplay(leave,coverage);
    if(displayCoverage.complete&&displayCoverage.days>0&&displayCoverage.restDates.length===displayCoverage.days){
-    status.textContent='已核對完成｜未出勤休息，無須申報加班';
-    body.textContent=displayCoverage.restDates.map(d=>d.slice(5).replace('-','/')+' 未出勤休息（無須代班）').join('；');
+    status.textContent='已核對完成｜無須申報代班加班';
+    body.textContent=displayCoverage.restDates.map(d=>d.slice(5).replace('-','/')+((coverage.noCoverDates||[]).includes(d)?' 已指定無須代班人員':' 未出勤休息（無須代班）')).join('；');
     p79RememberLeaveOvertime(id,coverage,{},'cloud-authoritative');return;
    }
    if(!covers.length)throw Error('這筆請假目前沒有有效的已儲存代班安排');
@@ -2671,7 +2673,7 @@ function p79OpenLeaveCover(id){
  p79RefreshLeaveCoverMode();
  const saved=(window.p79LeaveCoverAssignments||[]).find(x=>String(x.leaveId)===String(id));
  if(saved){
-  document.getElementById('p79LeaveCoverMode').value=saved.mode==='two'?'two':saved.mode==='rest'?'rest':'one';
+  document.getElementById('p79LeaveCoverMode').value=saved.mode==='no-cover'?'no-cover':saved.mode==='two'?'two':saved.mode==='rest'?'rest':'one';
   p79RefreshLeaveCoverMode();
   document.getElementById('p79LeaveCoverFirst').value=saved.workerIds?.[0]||'';
   p79FilterLeaveCoverPeople();
@@ -2708,7 +2710,7 @@ function p79RefreshLeaveCoverMode(){
  $('p79LeaveCoverFirstWrap').hidden=noCover;
  $('p79LeaveCoverSecondWrap').hidden=mode!=='two';
  $('p79LeaveCoverNoWorkHint').hidden=!noCover;
- $('p79LeaveCoverSave').textContent=noCover?'儲存確認':'儲存並同步排班';
+ $('p79LeaveCoverSave').textContent='儲存並同步排班';
 }
 // Use the same authenticated permanent no-work receipt as the overtime detail.
 // No original assignment, roster, punch or official report is changed.
@@ -2741,7 +2743,9 @@ async function p79BuildLeaveCoverWorkdayEntries(leaveId,leaveEmpId,assignments){
  if(!token)throw Error('代班工作日期核對缺少有效登入');
  for(const item of assignments){
   const coverDate=String(item.date||''),ids=(item.workerIds||[]).map(String),mode=item.mode||'one';
-  if(!/^\d{4}-\d{2}-\d{2}$/.test(coverDate)||!ids.length)throw Error('代班日期或人員無效');
+  if(!/^\d{4}-\d{2}-\d{2}$/.test(coverDate))throw Error('代班日期無效');
+  if(mode==='no-cover'&&ids.length===0)continue;
+  if(!ids.length)throw Error('代班人員無效');
   // Every newly prepared two-person cover uses the approved leave day.
   // Final submission still verifies official leave, candidate and punches.
   const leaveShift='';
@@ -2759,22 +2763,18 @@ async function p79BuildLeaveCoverWorkdayEntries(leaveId,leaveEmpId,assignments){
 async function p79SaveLeaveCover(){
  const btn=document.getElementById('p79LeaveCoverSave');
  if(btn.disabled||leaveAccess!=='manage')return;
- if($('p79LeaveCoverMode').value==='no-cover'){
-  const id=$('p79LeaveCoverId').value,token=leaveRequestToken();
-  btn.disabled=true;btn.textContent='雲端核對中…';
-  try{
-   await p79ConfirmNoCoverFromAssignment(id,token);
-   p79DiscardLeaveHandoff(id);p79CloseLeaveCover();
-   setStatus('✅ 已確認｜無須代班人員','success');renderAdmin();
-  }catch(error){alert('未確認無須代班：'+String(error.message||error));}
-  finally{btn.disabled=false;p79RefreshLeaveCoverMode();}
-  return;
- }
  let daily;try{daily=window.P79ApprovedCoverAuto?.collect()||null;}catch(error){return alert(error.message)}
+ if(!daily&&$('p79LeaveCoverMode').value==='no-cover'){
+  const leave=leaveRecords.find(l=>String(l.id)===String($('p79LeaveCoverId').value));
+  if(!leave)return alert('請假單尚未讀回');
+  const dates=window.P79ApprovedCoverAuto?.days(normalizeLeaveFilterDate(leave.startTime||leave.startDate),normalizeLeaveFilterDate(leave.endTime||leave.endDate||leave.startTime||leave.startDate))||[];
+  if(!dates.length)return alert('請假日期無效');
+  daily=dates.map(date=>({date,mode:'no-cover',workerIds:[]}));
+ }
  const mode=daily?daily[0].mode:document.getElementById('p79LeaveCoverMode').value;
  const first=daily?daily[0].workerIds[0]:document.getElementById('p79LeaveCoverFirst').value;
  const second=daily?daily[0].workerIds[1]||'':document.getElementById('p79LeaveCoverSecond').value;
- if(!first)return alert('請選擇代班人員');
+ if(!daily&&!first)return alert('請選擇代班人員');
  if(!daily&&mode==='two'&&(!second||first===second))return alert('請選擇兩位不同的代班人員');
  btn.disabled=true;btn.textContent='雲端保存中…';
  let coverSaved=false;
@@ -2784,11 +2784,14 @@ async function p79SaveLeaveCover(){
   if(!fresh?.ok||!Array.isArray(fresh.leaveRecords)||!Array.isArray(fresh.leaveCoverAssignments))throw new Error(fresh?.error||'無法確認雲端代班安排，請稍後重試');
   const requestedLeave=fresh.leaveRecords.find(l=>String(l.id)===String(requestedId));
   if(!requestedLeave||String(requestedLeave.status)!=='已核准')throw new Error('請假單不存在或尚未核准，請重新整理');
-  const plan=p79PlanLeaveCoverRequest(fresh.leaveRecords,fresh.leaveCoverAssignments,{id:requestedId,empId:requestedLeave.empId,leaveType:requestedLeave.leaveType,startDate:normalizeLeaveFilterDate(requestedLeave.startTime||requestedLeave.startDate),endDate:normalizeLeaveFilterDate(requestedLeave.endTime||requestedLeave.endDate||requestedLeave.startTime||requestedLeave.startDate),mode,workerIds:daily?daily[0].workerIds:mode==='two'?[first,second]:[first],...(daily?{dailyAssignments:daily}:{})});
-  if(!plan.covered){const saved=await postCloud({action:'saveLeaveCoverAssignment',leaveId:plan.leaveId,mode,workerIds:daily?daily[0].workerIds:mode==='two'?[first,second]:[first],...(daily?{dailyAssignments:daily}:{})});if(daily&&saved.dailyAssignmentsSaved!==true)throw Error('雲端未確認逐日代班安排，請核對後重試');coverSaved=true;}
+  const plan=daily?{leaveId:String(requestedId),covered:false}:p79PlanLeaveCoverRequest(fresh.leaveRecords,fresh.leaveCoverAssignments,{id:requestedId,empId:requestedLeave.empId,leaveType:requestedLeave.leaveType,startDate:normalizeLeaveFilterDate(requestedLeave.startTime||requestedLeave.startDate),endDate:normalizeLeaveFilterDate(requestedLeave.endTime||requestedLeave.endDate||requestedLeave.startTime||requestedLeave.startDate),mode,workerIds:daily?daily[0].workerIds:mode==='two'?[first,second]:[first],...(daily?{dailyAssignments:daily}:{})});
+  if(!plan.covered){const saved=await postCloud({action:'saveLeaveCoverAssignment',leaveId:plan.leaveId,mode,workerIds:daily?daily[0].workerIds:mode==='two'?[first,second]:[first],...(daily?{dailyAssignments:daily}:{})});if(daily&&saved.dailyAssignmentsSaved!==true)throw Error('雲端未確認逐日代班安排，請核對後重試');coverSaved=true;
+   if(daily){const readback=await p79ReadCurrentLeaveCoverState();const same=daily.every(a=>{const matches=(readback.leaveCoverAssignments||[]).filter(c=>String(c.leaveId)===String(requestedId)&&c.startDate<=a.date&&a.date<=c.endDate);return matches.length===1&&matches[0].mode===a.mode&&JSON.stringify(matches[0].workerIds||[])===JSON.stringify(a.workerIds);});if(!same)throw Error('逐日安排尚未完成雲端讀回');plan.covered=saved.duplicate===true;}
+  }
   p79CloseLeaveCover();
   if(plan.covered){
-   p79DiscardLeaveHandoff(plan.leaveId);
+   if(daily){p79DiscardLeaveHandoff(plan.leaveId,new Set(daily.filter(a=>a.mode==='no-cover').map(a=>a.date)));}
+   else p79DiscardLeaveHandoff(plan.leaveId);
    setStatus('✅ 原代班安排與排班資料已存在，不重複建立待申報加班','success');
    void loadCloud(false,true);
    return;
@@ -2802,6 +2805,8 @@ async function p79SaveLeaveCover(){
      assignments.push({date,mode:actual?.mode||mode,workerIds:actual?.workerIds||(mode==='two'?[first,second]:[first])});
     }
     const entries=await p79BuildLeaveCoverWorkdayEntries(leaveId,leave.empId,assignments);
+    if(daily?.some(a=>a.mode==='no-cover'))p79DiscardLeaveHandoff(leaveId,new Set(daily.filter(a=>a.mode==='no-cover').map(a=>a.date)));
+    if(!entries.length){setStatus('✅ 已確認｜無須代班人員','success');void loadCloud(false,true);return;}
     p79AppendLeaveHandoffEntries(entries.map(e=>({...e,leaveId})));
   p79ActivateLeaveHandoff();
    await p79OpenLeaveOvertimeHandoff();
@@ -3330,7 +3335,7 @@ if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',
 <div id="p79LeaveCoverDefaultWorkers">
 <label for="p79LeaveCoverMode">代班方式</label>
 <select id="p79LeaveCoverMode" onchange="P79ApprovedCoverAuto?.manual();p79RefreshLeaveCoverMode()"><option value="one">一位代班8小時</option><option value="two">兩位各代班4小時</option><option value="rest">排休人員代班</option><option value="no-cover">無須代班人員</option></select>
-<p id="p79LeaveCoverNoWorkHint" class="note" hidden>雲端確認無出勤後完成，保留原安排與報單。</p>
+<p id="p79LeaveCoverNoWorkHint" class="note" hidden>明確指定無須代班，不建立代班加班待辦；若已有正式或關聯報單，須先核對，原紀錄保留。</p>
 <div id="p79LeaveCoverFirstWrap"><label for="p79LeaveCoverJob">第一位代班人員職稱</label><select id="p79LeaveCoverJob" onchange="P79ApprovedCoverAuto?.manual();p79FilterLeaveCoverPeople()"></select>
 <label for="p79LeaveCoverFirst">代班人員</label><select id="p79LeaveCoverFirst" onchange="P79ApprovedCoverAuto?.manual();p79FilterLeaveCoverPeople()"></select></div>
 <div id="p79LeaveCoverSecondWrap"><label for="p79LeaveCoverSecondJob">第二位代班人員職稱</label><select id="p79LeaveCoverSecondJob" onchange="P79ApprovedCoverAuto?.manual();p79FilterLeaveCoverPeople()"></select><label for="p79LeaveCoverSecond">第二位代班人員</label><select id="p79LeaveCoverSecond" onchange="P79ApprovedCoverAuto?.manual()"></select></div>
@@ -3340,8 +3345,8 @@ if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',
 <p style="margin-top:10px;font-size:12px">僅可安排同單位、未核准請假的人員；選擇「排休代班」會由雲端確認請假日期均為排休。</p>
 <div class="cover-actions"><button type="button" onclick="p79CloseLeaveCover()">取消</button><button type="button" id="p79LeaveCoverSave" onclick="p79SaveLeaveCover()">儲存並同步排班</button></div>
 </div></div>
-<script src="../assets/port79-smart-cover-picker.js?v=20261116-sameday-4h-stroke-v1&officialUnit=20261211-v1&shiftSlots=20261213-v1"></script>
-<script src="../assets/port79-approved-cover-auto.js?v=20261116-sameday-4h-stroke-v1&officialUnit=20261211-v1&shiftSlots=20261213-v1"></script>
+<script src="../assets/port79-smart-cover-picker.js?v=20261228-no-cover-v200"></script>
+<script src="../assets/port79-approved-cover-auto.js?v=20261228-no-cover-v200"></script>
 
 <style id="p79-leave-create-layout-v91">
 #adminCreateLeaveDialog [hidden]{display:none!important}
@@ -3936,10 +3941,10 @@ function p79ActivateLeaveHandoff(){
  const h=p79GetLeaveHandoff();
  p79CurrentHandoff=h?String(h.id)+'|'+h.createdAt:'';
 }
-function p79DiscardLeaveHandoff(leaveId){
+function p79DiscardLeaveHandoff(leaveId,dates=null){
  const h=p79GetLeaveHandoff();
  if(h){
-  const remaining=h.entries.filter(e=>String(e.leaveId||h.id)!==String(leaveId));
+  const remaining=h.entries.filter(e=>String(e.leaveId||h.id)!==String(leaveId)||(dates&&(!dates.has(String(e.coverDate||e.overtimeDate||e.date))||!!e.pendingDraft?.id)));
   if(remaining.length)sessionStorage.setItem(P79_HANDOFF_KEY,JSON.stringify({...h,id:remaining[0].leaveId||h.id,entries:remaining}));
   else{sessionStorage.removeItem(P79_HANDOFF_KEY);p79CurrentHandoff='';}
  }
