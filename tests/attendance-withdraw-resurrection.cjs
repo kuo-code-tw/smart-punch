@@ -44,5 +44,8 @@ function tab(){
  allowRead({timeStr:item.payload.originalTimeStr,status:'上班'});
  await assert.rejects(inflight,/待同步修改已變更/);
  assert.equal(posts,0);assert.equal(a.readQueue().length,0);
+ // A legacy explicitly restored draft lacks a new creation generation.
+ local.setItem(archive,JSON.stringify([{...backup,state:'restored',restoredAt:backup.withdrawnAt+1}]));
+ a.saveQueue([item]);assert.deepEqual(snapshot(a.readQueue()),[item],'legacy intentional restore preserved');
  console.log('PASS readonly iframe inert; durable withdrawal across stale session, memory and writes; unrelated edits preserved; explicit restore; preflight cancellation; no production calls');
 })().catch(e=>{console.error(e);process.exitCode=1});

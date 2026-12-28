@@ -105,7 +105,9 @@ function p79ExcludeWithdrawnQueueItems(q){
       for(const saved of archive){
         if(!['withdrawn','cloud-confirmed','restored'].includes(saved?.state)||!saved.item?.key||!saved.item?.payload)continue;
         const at=Number(saved.withdrawnAt);
-        if(!(at>0))continue;
+        // Older releases restored with the original createdAt. Preserve such
+        // explicitly restored drafts rather than treating them as withdrawn.
+        if(!(at>0)||(saved.state==='restored'&&!(Number(saved.restoredGeneration)>at)))continue;
         const key=saved.item.key+'|'+JSON.stringify(saved.item.payload);
         index.set(key,Math.max(at,index.get(key)||0));
       }
@@ -558,7 +560,7 @@ function p79RestoreWithdrawnAttendanceDraft(backupId){
  const q=readQueue();if(q.some(x=>x.key===saved.item.key))throw new Error('這筆已有待同步修改，請先核對，不會覆蓋');
  const item={...saved.item,createdAt:Math.max(Date.now(),Number(saved.withdrawnAt||0)+1),paused:true,state:'paused',nextRetryAt:Number.MAX_SAFE_INTEGER,lastError:'由撤回備份恢復，等待核對；不會自動送出'};
  if(!saveQueue([...q,item])){saveQueue(q);throw new Error('無法保存恢復的草稿，備份仍保留');}
- saved.state='restored';saved.restoredAt=Date.now();
+ saved.state='restored';saved.restoredAt=Date.now();saved.restoredGeneration=item.createdAt;
  try{localStorage.setItem(WITHDRAWN_DRAFTS_KEY,JSON.stringify(archive));}catch(e){/* The queued copy and original backup both remain recoverable. */}
  updateUi();return {ok:true};
 }
