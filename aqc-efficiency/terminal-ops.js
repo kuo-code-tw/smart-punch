@@ -166,6 +166,7 @@ function stopEventsForRecord(r){
 
 function shipBundleMetrics(ship){
  const ws=ship.workingSheetSource||{};
+ const pending=!!(ship.bundlePending||ws.bundlePending||ship.bundleAudit?.unresolvedSource?.length||ws.bundleAudit?.unresolvedSource?.length);
  const master=measure(ship.bundleDeduct),sheet=measure(ws.bundleDeduct),audit=measure(ship.importAudit?.bundleDeduct);
  const hasManual=!!(ship.manualOverrides&&Object.prototype.hasOwnProperty.call(ship.manualOverrides,'bundleDeduct'));
  const direct=hasManual?master:(master===0&&sheet!==null&&sheet>0?sheet:measure(master,sheet,audit));
@@ -173,8 +174,8 @@ function shipBundleMetrics(ship){
  const detail=Array.isArray(ship.bundleInfo)?ship.bundleInfo:Array.isArray(ws.bundleInfo)?ws.bundleInfo:[];
  const fromDetail=detail.reduce((sum,x)=>sum+Math.max(0,(measure(x.fl,x.FL)||0)-(measure(x.bn,x.BN)||0)),0);
  const calculated=bn!==null&&fl!==null?Math.max(0,fl-bn):detail.length?fromDetail:null;
- const bundle=hasManual?direct:(direct!==null&&direct>0?direct:(calculated!==null&&calculated>0?calculated:direct??calculated));
- return {bundle,bn,fl,declared:bundle!==null};
+ const bundle=pending&&!hasManual&&!(direct>0)?null:hasManual?direct:(direct!==null&&direct>0?direct:(calculated!==null&&calculated>0?calculated:direct??calculated));
+ return {bundle,bn,fl,declared:bundle!==null,pending};
 }
 const REASON_OVERRIDE_KEY='p79_terminal_reason_overrides_v1';
 let cachedReasonOverrides=null;
@@ -268,7 +269,7 @@ function build(month,ships,rows){
     const disc=measure(ws.disc,s.importAudit?.disc,s.disc),load=measure(ws.load,s.importAudit?.load,s.load);
     const bill=measure(s.totalContainers,ws.totalContainers),moves=measure(s.totalMoves,ws.totalMoves);
     const shift=measure(s.shiftMoves,ws.shiftMoves),hc=measure(s.hatches,ws.hatches);
-    const {bundle,bn,fl,declared}=shipBundleMetrics(s);
+    const {bundle,bn,fl,declared,pending}=shipBundleMetrics(s);
     // Attribute the deduction only to the vessel's berth; never distribute a monthly Bundle total across ports.
     if(bundle!==null&&bundle>0)bundleByShip.push({workingNo:no,vessel:String(s.vessel||''),wharf,bundle});
     const rawDiff=disc!==null&&load!==null&&bill!==null?Math.round((disc+load-bill)*100)/100:null;
@@ -278,7 +279,7 @@ function build(month,ships,rows){
       target.ships++;target.disc+=(disc||0);target.load+=(load||0);target.billed+=(bill||0);
       target.moves+=(moves||0);target.shift+=(shift||0);target.hc+=(hc||0);
       if(declared){target.bundle+=bundle;target.bundleKnown++;}
-      else if(rawDiff!==null&&Math.abs(rawDiff)>0.01)target.bundleUnknown++;
+      if(pending||(!declared&&rawDiff!==null&&Math.abs(rawDiff)>0.01))target.bundleUnknown++;
       if(bundleDifference!==null&&Math.abs(bundleDifference)>0.01){target.bundleMismatch++;target.bundleUnexplained+=bundleDifference;}
     };
     add(vesselTotals);

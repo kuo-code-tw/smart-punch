@@ -4253,9 +4253,11 @@ function renderDashboard(){
     const bundleDeduct=num(x.bundleDeduct);
     const vesselBundleRows=recordsForVessel(x.workingNo,x.vessel,x).filter(r=>num(effectiveBundleRecord(r).bundleDeduct)>0);
     const bundleUnit=vesselBundleRows.map(r=>effectiveBundleRecord(r).bundleInfo?.[0]?.unit).find(Boolean)||'FR/FL';
-    const bundleDisplay=(x.bundlePresent||bundleDeduct>0||bundleBn>0||bundleFl>0)
+    const pendingBundleRows=recordsForVessel(x.workingNo,x.vessel,x).map(r=>effectiveBundleRecord(r)).filter(b=>b.pending);
+    const unresolvedBundle=x.bundleAudit?.unresolvedSource||x.workingSheetSource?.bundleAudit?.unresolvedSource||[];
+    const bundleDisplay=(pendingBundleRows.length||unresolvedBundle.length)?esc(pendingBundleRows.map(bundleDisplayLabel).join('；')||unresolvedBundle.map(u=>Object.entries(u.counts||{}).map(([code,qty])=>qty+code).join(' / ')).join('；'))+'（待核對）':(x.bundlePresent||bundleDeduct>0||bundleBn>0||bundleFl>0)
       ? ((bundleBn>0||bundleFl>0)
-          ? `<span class="font-black text-fuchsia-700">${bundleBn}BN / ${bundleFl}${bundleUnit}</span><span class="block text-[9px] text-fuchsia-500 mt-0.5">扣 ${bundleDeduct} = ${bundleFl} − ${bundleBn}</span>`
+          ? `<span class="font-black text-fuchsia-700">${esc(bundleDisplayLabel({bundleInfo:bundleItems,bundleBn,bundleFl})||bundleBn+'BN / '+bundleFl+bundleUnit)}</span><span class="block text-[9px] text-fuchsia-500 mt-0.5">扣 ${bundleDeduct} = ${bundleFl} − ${bundleBn}</span>`
           : `<span class="font-black text-fuchsia-700">扣 ${bundleDeduct}</span><span class="block text-[9px] text-slate-400 mt-0.5">舊資料無 BN / FR/FL 明細</span>`)
       : '—';
     const gph=`<span class="inline-flex rounded-lg bg-emerald-100 px-2 py-1 font-black text-emerald-800">${num(x.gph).toFixed(2)}</span>`;
@@ -4869,8 +4871,8 @@ function renderRecords(){
       ? `<div class="font-black">${load}</div><div class="text-[9px] text-slate-400">原 ${rawLoad}</div>`
       : `${load}`;
 
-    const bundleDisplay=bundleDeduct>0
-      ? `<div class="font-black text-fuchsia-700">${bundleBn||'—'}BN / ${bundleFl||'—'}FR</div><div class="text-[9px] text-fuchsia-500">扣 ${bundleDeduct}</div>`
+    const bundleDisplay=bundleMeta.pending?esc(bundleDisplayLabel(bundleMeta)):bundleDeduct>0
+      ? `<div class="font-black text-fuchsia-700">${esc(bundleDisplayLabel(bundleMeta))}</div><div class="text-[9px] text-fuchsia-500">扣 ${bundleDeduct}</div>`
       : '<span class="text-slate-300">—</span>';
 
     return `<tr>
@@ -7431,6 +7433,8 @@ function workloadSheetAudit(master,rows){
     ? Math.abs(totals.rawDisc-rawDisc)<=0.01&&Math.abs(totals.rawLoad-rawLoad)<=0.01 : true;
   const complete=!!ws&&[bill,shift,moves,hc,bundle].every(v=>v!==null);
   const reasons=[];
+  const bundlePending=!!(master?.bundleAudit?.status==='pending-review'&&master?.bundleAudit?.unresolvedCodes?.length)||!!ws?.bundlePending||(rows||[]).some(r=>effectiveBundleRecord(r).pending);
+  if(bundlePending)reasons.push('Bundle 類型換算待核對');
   if(!complete)reasons.push('未取得完整 WORKING SHEET，請重新匯入原始檔');
   if(!(rows||[]).length)reasons.push('缺少 WORKING REPORT 司機明細');
   if(complete&&(rows||[]).length){
@@ -7440,7 +7444,7 @@ function workloadSheetAudit(master,rows){
     if(!mathOk)reasons.push('司機原始櫃數與 Bundle 扣除計算不一致');
     if(!splitOk)reasons.push('DISC／LOAD 分項不一致');
   }
-  const status=!complete||!(rows||[]).length?'pending':reasons.length?'mismatch':'match';
+  const status=bundlePending||!complete||!(rows||[]).length?'pending':reasons.length?'mismatch':'match';
   return {...totals,containers,bill,shift,moves,sheetHc:hc,diff,status,reasons};
 }
 function renderWorkloadSheetAudit(scopeRows,allRows){
@@ -10811,6 +10815,9 @@ function parseBundleRemark(text){
     .trim();
 
   const items=[];
+  const unresolved=[];
+  const pendingCounts=Object.create(null);
+  const addCount=(target,code,qty)=>{target[code]=(target[code]||0)+qty;};
   const seenOccurrence=new Set();
   const usedRanges=[];
   const pushItem=(size,bn,fl,unit,raw,key)=>{
@@ -10849,6 +10856,45 @@ function parseBundleRemark(text){
       occurrence:occurrenceKey
     });
   };
+
+
+  // Read a complete quantity/code chain before any of the historical pair
+  // regexes. FR and FL are the only established container codes; FE and
+  // other codes are counted separately, not implicitly assigned a ratio.
+  const chain=/(?:^|[^A-Z0-9.])((?:\d+(?:\.\d+)?\s*[A-Z]{2,8})(?:\s*\/\s*\d+(?:\.\d+)?\s*[A-Z]{2,8})+)(?![A-Z0-9.])/gi;
+  let chainMatch;
+  while((chainMatch=chain.exec(s))){
+    const raw=chainMatch[1],at=chainMatch.index+chainMatch[0].indexOf(raw);
+    const tokens=Array.from(raw.matchAll(/(\d+(?:\.\d+)?)\s*([A-Z]{2,8})/gi),m=>({qty:Number(m[1]),code:m[2].toUpperCase(),raw:m[0],at:at+m.index}));
+    if(!tokens.some(t=>t.code==='BN'))continue;
+    // Leave sized inputs such as 40' 1BN/4FR to the legacy size parser.
+    if(tokens.length===2&&tokens.every(t=>/^(BN|FR|FL)$/.test(t.code))&&/\b(?:20|40|45)\s*'?\s*\*?\s*$/.test(s.slice(0,at)))continue;
+    const counts=Object.create(null);
+    tokens.forEach(t=>addCount(counts,t.code,t.qty));
+    const bn=counts.BN||0,fl=(counts.FR||0)+(counts.FL||0);
+    const unknown=Object.keys(counts).filter(c=>!['BN','FR','FL'].includes(c));
+    if(unknown.length||!bn||fl<bn||!tokens.every(t=>Number.isFinite(t.qty)&&t.qty>=0)){
+      unresolved.push({raw,counts,unknownCodes:unknown,reason:unknown.length?'unknown-code':'invalid-pair'});
+      Object.entries(counts).forEach(([code,qty])=>addCount(pendingCounts,code,qty));
+      usedRanges.push([at,at+raw.length]);
+      continue;
+    }
+    const pairs=[];
+    for(let i=0;i+1<tokens.length;i+=2){
+      const [a,b]=tokens.slice(i,i+2),group=a.code==='BN'?a:b,container=a.code==='BN'?b:a;
+      if(group.code!=='BN'||!['FR','FL'].includes(container.code)||container.qty<group.qty)break;
+      pairs.push({group,container,from:a.at,to:b.at+b.raw.length});
+    }
+    if(pairs.length*2===tokens.length){
+      pairs.forEach(({group,container,from,to})=>pushItem('',group.qty,container.qty,container.code,s.slice(from,to),'C:'+from+':'+s.slice(from,to)));
+    }else{
+      // A single explicit list can distribute its BN across FR and FL.
+      // Both use the existing FL/FR minus BN rule; retain exact code counts.
+      pushItem('',bn,fl,counts.FR&&counts.FL?'FR/FL':counts.FR?'FR':'FL',raw,'C:'+at+':'+raw);
+      const item=items[items.length-1];
+      if(item&&item.occurrence==='C:'+at+':'+raw)item.counts=counts;
+    }
+  }
 
   // 格式 1：2BN/7FR、5BN/20FL（舊有格式）
   const normal=/(?:^|[^0-9])(?:(20|40|45)\s*'?\s*\*?\s*)?(\d+(?:\.\d+)?)\s*BN\s*(?:\/|\s+)\s*(\d+(?:\.\d+)?)\s*(FR|FL)/gi;
@@ -10927,7 +10973,13 @@ function parseBundleRemark(text){
   const fl=items.reduce((a,x)=>a+num(x.fl),0);
   const bn=items.reduce((a,x)=>a+num(x.bn),0);
 
-  return {items,deduct,fl,bn};
+  const counts=Object.create(null);
+  items.forEach(item=>{
+    if(item.counts)Object.entries(item.counts).forEach(([code,qty])=>addCount(counts,code,qty));
+    else{addCount(counts,'BN',item.bn);addCount(counts,item.unit,item.fl);}
+  });
+  Object.entries(pendingCounts).forEach(([code,qty])=>addCount(counts,code,qty));
+  return {items,deduct,fl,bn,counts,unresolved,pending:unresolved.length>0};
 }
 
 
@@ -10945,7 +10997,9 @@ function readBundleFormatRules(){
 // override a recognised legacy notation or change the persisted source note.
 function normalizeConfiguredBundleRemark(value,rules){
   const source=String(value??'').trim();
-  if(!source||parseBundleRemark(source).items.length)return source;
+  if(!source)return source;
+  const parsed=parseBundleRemark(source);
+  if(parsed.items.length&&!parsed.pending)return source;
   const key=bundleFormatRuleKey(source);
   const rule=(rules||readBundleFormatRules()).find(r=>bundleFormatRuleKey(r.text)===key);
   return rule?rule.bn+'BN/'+rule.fl+'FL':source;
@@ -10960,7 +11014,8 @@ function previewBundleFormat(){
   const value=document.getElementById('bundleSettingsExample').value;
   const normalized=normalizeConfiguredBundleRemark(value);
   const result=parseBundleRemark(normalized);
-  document.getElementById('bundleSettingsPreview').textContent=result.items.length?
+  document.getElementById('bundleSettingsPreview').textContent=result.pending?
+    '待核對：'+Object.entries(result.counts).map(([code,qty])=>qty+code).join(' / ')+'；尚未設定換算，不自動扣除':result.items.length?
     '辨識 '+result.items.length+' 項｜組數 '+result.bn+'｜櫃數 '+result.fl+'｜應扣 '+result.deduct+' Moves':
     '尚未辨識到 Bundle；可為此特殊備註新增對照規則。';
 }
@@ -10994,7 +11049,7 @@ function saveBundleFormatRule(){
   if(!text||text.length>500||/[\r\n｜]/.test(text)||!Number.isSafeInteger(bn)||!Number.isSafeInteger(fl)||bn<=0||fl<bn){
     toast('請填寫一筆完整備註及正確組數、櫃數（櫃數不得少於組數）');return;
   }
-  if(parseBundleRemark(text).items.length){toast('此格式已自動辨識，不需另設規則');return;}
+  if(parseBundleRemark(text).items.length&&!parseBundleRemark(text).pending){toast('此格式已自動辨識，不需另設規則');return;}
   const rules=readBundleFormatRules().filter(r=>bundleFormatRuleKey(r.text)!==bundleFormatRuleKey(text));
   rules.push({text,bn,fl});
   try{localStorage.setItem('p79_bundle_format_rules_v1',JSON.stringify(rules));}
@@ -11022,7 +11077,7 @@ function scanWorkbookBundleEvidence(book){
       // 即使 parser 解析失敗，也要列為 suspicious，不能靜默忽略。
       const normalized=rules.length&&remarkColumns.includes(ci)?normalizeConfiguredBundleRemark(s,rules):s;
       const parsed=parseBundleRemark(normalized);
-      const looksBundle=parsed.items.length>0||(/BN/i.test(s)&&/(FR|FL|\d\s*[／/∕⁄])/i.test(s));
+      const looksBundle=parsed.pending||parsed.items.length>0||(/BN/i.test(s)&&/(FR|FL|\d\s*[／/∕⁄])/i.test(s));
       if(!looksBundle)return;
 
       const key=`${ri+1}|${s.toUpperCase().replace(/\s+/g,' ')}`;
@@ -11030,6 +11085,7 @@ function scanWorkbookBundleEvidence(book){
       seen.add(key);
 
       // A parsed 1BN/1FL is valid evidence with zero deduction, not a parse failure.
+      if(parsed.pending)result.suspicious.push({row:ri+1,col:ci+1,text:s,counts:parsed.counts,unknownCodes:parsed.unresolved.flatMap(x=>x.unknownCodes)});
       if(parsed.items.length>0){
         result.hits.push({
           row:ri+1,col:ci+1,text:s,
@@ -11038,7 +11094,7 @@ function scanWorkbookBundleEvidence(book){
         result.reportDeduct+=num(parsed.deduct);
         result.reportBn+=num(parsed.bn);
         result.reportFl+=num(parsed.fl);
-      }else{
+      }else if(!parsed.pending){
         result.suspicious.push({row:ri+1,col:ci+1,text:s});
       }
     });
@@ -11055,6 +11111,7 @@ function buildBundleImportAudit(book,summary,imported){
   const sheetDeduct=num(summary?.bundleDeduct);
   const errors=[];
 
+  if(summary?.bundlePending)errors.push('WORKING SHEET Bundle 類型換算未定義，保留原始資料待核對');
   if(scan.suspicious.length){
     errors.push(
       `WORKING REPORT 有 ${scan.suspicious.length} 筆疑似 Bundle 無法解析：`+
@@ -11069,7 +11126,8 @@ function buildBundleImportAudit(book,summary,imported){
   }
 
   return {
-    ok:errors.length===0,errors,scan,sheetDeduct,detailDeduct,detailBn,detailFl
+    ok:errors.length===0,errors,scan,sheetDeduct,detailDeduct,detailBn,detailFl,
+    sheetUnresolved:summary?.importAudit?.bundleUnresolved||[]
   };
 }
 
@@ -11089,6 +11147,8 @@ function buildBundleImportAuditMetadata(audit){
     unassignedDeduct:Math.max(0,difference),
     excessDeduct:Math.max(0,-difference),
     hitCount:Array.isArray(audit?.scan?.hits)?audit.scan.hits.length:0,
+    unresolvedCodes:[...new Set([...(audit?.scan?.suspicious||[]).flatMap(x=>x.unknownCodes||[]),...(audit?.sheetUnresolved||[]).flatMap(x=>x.unknownCodes||[])])],
+    unresolvedSource:[...(audit?.scan?.suspicious||[]).filter(x=>x.counts),...(audit?.sheetUnresolved||[])].slice(0,30),
     errors:Array.isArray(audit?.errors)?audit.errors.slice(0,30):[]
   };
 }
@@ -11113,11 +11173,23 @@ function workingSheetBundleInfo(ws){
   // 例如 1 / 2 => 扣 1；4 / 16 => 扣 12。
   const items=[];
 
+  const unresolved=[];
+  const seenCells=new Set();
+  let foundGroupRow=false;
+  const scanBundleCell=(value,r,c)=>{
+    if(seenCells.has(r+'|'+c))return;
+    seenCells.add(r+'|'+c);
+    const result=parseBundleRemark(value);
+    if(result.pending)unresolved.push(...result.unresolved.map(x=>({...x,row:r+1,col:c+1})));
+    items.push(...result.items.map(x=>({...x,source:'WORKING SHEET'})));
+  };
   // 在 Bundle 起始列後 1~5 列尋找「組數/櫃數」資料列。
   for(let r=bundleRow+1;r<Math.min(rows.length,bundleRow+7);r++){
     const row=rows[r]||[];
     const label=row.map(v=>String(v||'').replace(/\s+/g,'')).join('|');
     if(!/組數.*櫃數|組數\/櫃數|組數／櫃數/.test(label))continue;
+    foundGroupRow=true;
+    row.forEach((v,c)=>scanBundleCell(v,r,c));
 
     // 找前一列/前兩列的尺寸標題，依相鄰兩格數值判讀。
     // 不硬綁固定欄位，避免不同船公司範本欄位略有位移。
@@ -11142,10 +11214,16 @@ function workingSheetBundleInfo(ws){
     break;
   }
 
+  if(!foundGroupRow){
+    // Variant templates may place explicit text directly on the Bundle row
+    // or the following row (not the unrelated totals farther down).
+    for(let r=bundleRow;r<Math.min(rows.length,bundleRow+2);r++)
+      (rows[r]||[]).forEach((v,c)=>scanBundleCell(v,r,c));
+  }
   const deduct=items.reduce((a,x)=>a+num(x.deduct),0);
   const fl=items.reduce((a,x)=>a+num(x.fl),0);
   const bn=items.reduce((a,x)=>a+num(x.bn),0);
-  return {items,deduct,fl,bn};
+  return {items,deduct,fl,bn,pending:unresolved.length>0,unresolved};
 }
 
 function applyBundleDeductionToWorkingReport(discValue,loadValue,remarkText){
@@ -11153,6 +11231,9 @@ function applyBundleDeductionToWorkingReport(discValue,loadValue,remarkText){
   const rawLoad=Math.max(0,num(loadValue));
   const info=parseBundleRemark(remarkText);
 
+  if(info.pending){
+    return {disc:rawDisc,load:rawLoad,rawDisc,rawLoad,bundleDeduct:null,bundleInfo:info};
+  }
   if(!info.deduct){
     return {
       disc:rawDisc,load:rawLoad,
@@ -11210,7 +11291,7 @@ function bundleRemarkTextFromRecord(r){
   ]
     .map(v=>String(v||'').trim())
     .filter(Boolean)
-    .filter(v=>parseBundleRemark(v).deduct>0);
+    .filter(v=>{const p=parseBundleRemark(v);return p.deduct>0||p.pending;});
 
   return [...new Set(parts)].join('｜');
 }
@@ -11225,7 +11306,7 @@ function canonicalBundleRemark(bundleInfo){
     if(!(fl>0||bn>0))return;
     // v9.3：保留相同數值 Bundle 的「筆數」。
     // 不再以 bn/fl 內容去重，避免不同艙位的 1BN/4FR 被合併成一筆。
-    out.push(`${bn}BN/${fl}${unit}${size?`(${size}')`:''}`);
+    out.push(x.counts?Object.entries(x.counts).map(([code,qty])=>qty+code).join('/'):`${bn}BN/${fl}${unit}${size?`(${size}')`:''}`);
   });
   return out.join('；');
 }
@@ -11257,6 +11338,11 @@ function effectiveBundleRecord(r){
   // 已經是「多個時段的累加值」時，必須優先保留結構化 Bundle 明細，不可被去重後的文字覆蓋。
   const existingDeduct=num(r?.bundleDeduct);
   const existingInfo=Array.isArray(r?.bundleInfo)?r.bundleInfo:[];
+  if(parsed.pending){
+    return {detected:true,pending:true,remark,rawDisc,rawLoad,disc:currentDisc,load:currentLoad,
+      bundleDeduct:existingDeduct>0?existingDeduct:null,bundleBn:num(r?.bundleBn)||num(parsed.counts.BN),
+      bundleFl:num(r?.bundleFl),bundleInfo:existingInfo.length?existingInfo:parsed.items,counts:parsed.counts,unresolved:parsed.unresolved};
+  }
   const rawSum=rawDisc+rawLoad;
   const currentDeduct=Math.max(0,rawSum-currentSum);
   const existingBn=num(r?.bundleBn);
@@ -11400,6 +11486,19 @@ function effectiveBundleRecord(r){
   };
 }
 
+
+function bundleDisplayLabel(b){
+  if(!b)return '';
+  if(b.pending)return Object.entries(b.counts||{}).map(([code,qty])=>qty+code).join(' / ')+'（換算待核對）';
+  const counts={};
+  for(const item of b.bundleInfo||[]){
+    const values=item.counts||{BN:num(item.bn),[item.unit||'FR']:num(item.fl)};
+    for(const [code,qty] of Object.entries(values))counts[code]=(counts[code]||0)+num(qty);
+  }
+  if(Object.keys(counts).length)return Object.entries(counts).map(([code,qty])=>qty+code).join(' / ');
+  return num(b.bundleBn)||num(b.bundleFl)?num(b.bundleBn)+'BN / '+num(b.bundleFl)+'FR/FL':'';
+}
+
 function repairBundleRecordsFromRemarks(){
   let changed=0;
 
@@ -11407,7 +11506,7 @@ function repairBundleRecordsFromRemarks(){
     if(String(r?.source||'')!=='working-report')return;
 
     const x=effectiveBundleRecord(r);
-    if(!x.detected || x.bundleDeduct<=0)return;
+    if(!x.detected || x.pending || x.bundleDeduct<=0)return;
 
     const before=[
       num(r.disc),num(r.load),num(r.bundleDeduct),
@@ -12482,7 +12581,9 @@ function parseWorkingSheetSummary(book){
     crossMonth:operationDateInfo.crossMonth,
     bundleDeduct:num(bundleInfo.deduct),
     bundleInfo:bundleInfo.items||[],
+    bundlePending:!!bundleInfo.pending,
     importAudit:{
+      bundlePending:!!bundleInfo.pending,bundleUnresolved:bundleInfo.unresolved||[],
       moveSource:moveTable.ok?moveTable.source:'fixed-cell fallback',
       disc:operationScope?.detail.disc??directDisc,load:directLoad,inHatch:directInHatch,shiftRaw:directShift,
       operationScope,
@@ -13620,6 +13721,7 @@ async function importExcel(file) {
       totalMoves:num(summary.totalMoves),
       bundleDeduct:num(summary.bundleDeduct),
       bundlePresent:Array.isArray(summary.bundleInfo)&&summary.bundleInfo.length>0,
+      bundlePending:!!summary.bundlePending,
       bundleInfo:Array.isArray(summary.bundleInfo)?summary.bundleInfo:[],
       bundleBn:(summary.bundleInfo||[]).reduce((sum,item)=>sum+num(item?.bn),0),
       bundleFl:(summary.bundleInfo||[]).reduce((sum,item)=>sum+num(item?.fl),0),
@@ -13656,6 +13758,7 @@ async function importExcel(file) {
         hatches:num(summary.hatches),
         bundleDeduct:num(summary.bundleDeduct),
         bundlePresent:Array.isArray(summary.bundleInfo)&&summary.bundleInfo.length>0,
+      bundlePending:!!summary.bundlePending,
         bundleInfo:Array.isArray(summary.bundleInfo)?summary.bundleInfo:[],
         bundleBn:(summary.bundleInfo||[]).reduce((sum,item)=>sum+num(item?.bn),0),
         bundleFl:(summary.bundleInfo||[]).reduce((sum,item)=>sum+num(item?.fl),0),
@@ -16055,8 +16158,8 @@ function renderVesselDetailRows(){
     const group=groupName(personGroupId(p)),stop=num(r.deduct1)+num(r.deduct2)+num(r.deduct3)+num(r.deduct4);
     const mv=recoveredMoveSplit(r),b=effectiveBundleRecord(r);
     const unit=b.bundleInfo?.[0]?.unit||'FR/FL';
-    const bundleText=num(b.bundleDeduct)>0
-      ? `${num(b.bundleBn)}BN/${num(b.bundleFl)}${unit}<br><span class="text-[9px] text-fuchsia-500">扣 ${num(b.bundleDeduct)}</span>`
+    const bundleText=b.pending?esc(bundleDisplayLabel(b)):num(b.bundleDeduct)>0
+      ? `${esc(bundleDisplayLabel(b))}<br><span class="text-[9px] text-fuchsia-500">扣 ${num(b.bundleDeduct)}</span>`
       : '—';
     const gph=c.statHours>0?(num(mv.disc)+num(mv.load)+num(r.hatches))/c.statHours:num(r.gph||c.effDeduct);
     return `<tr><td>${esc(r.workDate)}</td><td class="font-bold">${esc(normalizeAqcNo(r.number||r.gcNo))}</td><td class="font-bold">${esc(r.name)}</td><td>${esc(group)}</td><td>${esc(r.startTime)}</td><td>${esc(r.endTime)}</td><td>${c.statHours.toFixed(2)}</td><td>${esc(r.shift)}</td><td>${num(mv.disc)}</td><td>${num(mv.load)}</td><td class="font-black text-fuchsia-700">${bundleText}</td><td>${num(r.hatches)}</td><td class="font-black">${num(mv.disc)+num(mv.load)}</td><td>${num(gph).toFixed(2)}</td><td>${stop.toFixed(1)}</td><td>${esc(r.note)}</td></tr>`;
@@ -16067,12 +16170,12 @@ function shipSummaryExportRows(){return vesselJobRows().map(x=>[x.workingNo,x.ve
 function operationExportRows(list){return [...(list||[])].sort(compareWorkingReportChronology).map(r=>{
   const c=calc(r),p=people().find(x=>x.empId===String(r.empId||''))||people().find(x=>samePersonName(x.name,r.name))||{empId:r.empId,name:r.name};
   const mv=recoveredMoveSplit(r),b=effectiveBundleRecord(r);
-  const bundle=num(b.bundleDeduct)>0?`${num(b.bundleBn)}BN/${num(b.bundleFl)}${b.bundleInfo?.[0]?.unit||'FR/FL'}`:'';
+  const bundle=(b.pending||num(b.bundleDeduct)>0)?bundleDisplayLabel(b):'';
   const gph=c.statHours>0?(num(mv.disc)+num(mv.load)+num(r.hatches))/c.statHours:num(r.gph||c.effDeduct);
   return [
     r.workingNo||'',r.shipName||r.vessel||'',r.voyageI||'',r.voyageE||r.voyage||'',r.wharf||'',
     r.workDate,normalizeAqcNo(r.number||r.gcNo),r.name,groupName(personGroupId(p)),r.startTime,r.endTime,c.statHours,r.shift||'',
-    num(b.rawDisc),num(b.rawLoad),bundle,num(b.bundleDeduct),num(mv.disc),num(mv.load),num(r.hatches),
+    num(b.rawDisc),num(b.rawLoad),bundle,b.pending&&b.bundleDeduct==null?'待核對':num(b.bundleDeduct),num(mv.disc),num(mv.load),num(r.hatches),
     num(mv.disc)+num(mv.load),num(gph),num(r.deduct1)+num(r.deduct2)+num(r.deduct3)+num(r.deduct4),r.note||''
   ];
 });}
@@ -16374,10 +16477,10 @@ function buildDetailExportRows(){
       hours:round(c.statHours,2),
       rawDisc:num(effectiveBundleRecord(r).rawDisc),
       rawLoad:num(effectiveBundleRecord(r).rawLoad),
-      bundle:num(effectiveBundleRecord(r).bundleDeduct)>0
-        ? `${num(effectiveBundleRecord(r).bundleBn)}BN/${num(effectiveBundleRecord(r).bundleFl)}${effectiveBundleRecord(r).bundleInfo?.[0]?.unit||'FR/FL'}`
+      bundle:(effectiveBundleRecord(r).pending||num(effectiveBundleRecord(r).bundleDeduct)>0)
+        ? bundleDisplayLabel(effectiveBundleRecord(r))
         : '',
-      bundleDeduct:num(effectiveBundleRecord(r).bundleDeduct),
+      bundleDeduct:effectiveBundleRecord(r).pending&&effectiveBundleRecord(r).bundleDeduct==null?'待核對':num(effectiveBundleRecord(r).bundleDeduct),
       disc:mv.disc,
       load:mv.load,
       hc:num(r.hatches),
@@ -16498,8 +16601,8 @@ async function exportExcel() {
  const s=summaryRows(),detail=records.map(r=>{
    const c=calc(r),p=people().find(x=>x.empId===String(r.empId||''))||{empId:r.empId,name:r.name},d=['gc-driver-efficiency','working-report'].includes(String(r.source||''));
    const mv=d?recoveredMoveSplit(r):{disc:num(r.containers),load:0},b=effectiveBundleRecord(r);
-   const bundle=num(b.bundleDeduct)>0?`${num(b.bundleBn)}BN/${num(b.bundleFl)}${b.bundleInfo?.[0]?.unit||'FR/FL'}`:'';
-   return [groupName(personGroupId(p)),r.name,r.number,r.vessel,r.workDate,d?r.tfcCodeI:'',d?r.tfcCodeE:'',r.startTime,r.endTime,num(b.rawDisc),num(b.rawLoad),bundle,num(b.bundleDeduct),num(mv.disc),num(mv.load),num(r.hatches),c.statHours,c.effDeduct,num(r.deduct1),r.stopItem1||'',r.stopRemark1||'',num(r.deduct2),r.stopItem2||'',r.stopRemark2||'',num(r.deduct3),r.stopItem3||'',r.stopRemark3||'',r.note];
+   const bundle=(b.pending||num(b.bundleDeduct)>0)?bundleDisplayLabel(b):'';
+   return [groupName(personGroupId(p)),r.name,r.number,r.vessel,r.workDate,d?r.tfcCodeI:'',d?r.tfcCodeE:'',r.startTime,r.endTime,num(b.rawDisc),num(b.rawLoad),bundle,b.pending&&b.bundleDeduct==null?'待核對':num(b.bundleDeduct),num(mv.disc),num(mv.load),num(r.hatches),c.statHours,c.effDeduct,num(r.deduct1),r.stopItem1||'',r.stopRemark1||'',num(r.deduct2),r.stopItem2||'',r.stopRemark2||'',num(r.deduct3),r.stopItem3||'',r.stopRemark3||'',r.note];
  });
  const wb=XLSX.utils.book_new();
  XLSX.utils.book_append_sheet(wb,XLSX.utils.aoa_to_sheet([['組別','姓名','統計時數','櫃數','艙蓋數','效率','櫃數排名','效率排名'],...s.map(x=>[groupName(x.groupId),x.name,x.totalHours,x.containers,x.hatches,x.efficiency,x.containerRank,x.effRank])]),'個人效率總表');
@@ -17552,13 +17655,13 @@ body[data-p79-system="efficiency"] #summaryDashboardTable :is(th,td):nth-child(1
 #view-multi-rod #multiRodToolbar select{height:32px!important;font-size:12px!important}
 </style>
 <link rel="stylesheet" href="./terminal-rod-overview.css?v=20261111-hc-bundle-v1-actual-berths-v2">
-<script src="./terminal-ops.js?v=20261208-vessel-reconcile-v1-20261228-fleet-81-actual-berths-v2"></script>
-<script src="./terminal-rod-overview.js?v=20261208-vessel-reconcile-v1-20261228-fleet-81-actual-berths-v2"></script>
+<script src="./terminal-ops.js?v=20261208-vessel-reconcile-v1-20261228-fleet-81-actual-berths-v2&bundle=20261229-v1"></script>
+<script src="./terminal-rod-overview.js?v=20261208-vessel-reconcile-v1-20261228-fleet-81-actual-berths-v2&bundle=20261229-v1"></script>
 <link rel="stylesheet" href="./terminal-reference-layout.css?v=20261110-reference-v1">
 <link rel="stylesheet" href="./terminal-stop-redesign.css?v=20261110-stop-v1">
 <script src="./terminal-reference-layout.js?v=20261110-reference-v1"></script>
 <link rel="stylesheet" href="./terminal-data-audit.css?v=20261208-vessel-reconcile-v1">
-<script src="./terminal-data-audit.js?v=20261208-vessel-reconcile-v1-20261228-fleet-81-actual-berths-v2"></script>
+<script src="./terminal-data-audit.js?v=20261208-vessel-reconcile-v1-20261228-fleet-81-actual-berths-v2&bundle=20261229-v1"></script>
 <script defer src="../assets/port79-aqc-concurrent.js?v=20261028-ship-pair-groups-v8"></script>
 <script defer src="../assets/port79-aqc-multi-rod.js?v=20261208-menu-names-v1"></script>
 <link rel="stylesheet" href="./aqc-daily-active.css?v=20261111-daily-v1">

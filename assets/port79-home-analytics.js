@@ -44,6 +44,9 @@ function parseBundleRemark(text){
     .trim();
 
   const items=[];
+  const unresolved=[];
+  const pendingCounts=Object.create(null);
+  const addCount=(target,code,qty)=>{target[code]=(target[code]||0)+qty;};
   const seenOccurrence=new Set();
   const usedRanges=[];
   const pushItem=(size,bn,fl,unit,raw,key)=>{
@@ -82,6 +85,45 @@ function parseBundleRemark(text){
       occurrence:occurrenceKey
     });
   };
+
+
+  // Read a complete quantity/code chain before any of the historical pair
+  // regexes. FR and FL are the only established container codes; FE and
+  // other codes are counted separately, not implicitly assigned a ratio.
+  const chain=/(?:^|[^A-Z0-9.])((?:\d+(?:\.\d+)?\s*[A-Z]{2,8})(?:\s*\/\s*\d+(?:\.\d+)?\s*[A-Z]{2,8})+)(?![A-Z0-9.])/gi;
+  let chainMatch;
+  while((chainMatch=chain.exec(s))){
+    const raw=chainMatch[1],at=chainMatch.index+chainMatch[0].indexOf(raw);
+    const tokens=Array.from(raw.matchAll(/(\d+(?:\.\d+)?)\s*([A-Z]{2,8})/gi),m=>({qty:Number(m[1]),code:m[2].toUpperCase(),raw:m[0],at:at+m.index}));
+    if(!tokens.some(t=>t.code==='BN'))continue;
+    // Leave sized inputs such as 40' 1BN/4FR to the legacy size parser.
+    if(tokens.length===2&&tokens.every(t=>/^(BN|FR|FL)$/.test(t.code))&&/\b(?:20|40|45)\s*'?\s*\*?\s*$/.test(s.slice(0,at)))continue;
+    const counts=Object.create(null);
+    tokens.forEach(t=>addCount(counts,t.code,t.qty));
+    const bn=counts.BN||0,fl=(counts.FR||0)+(counts.FL||0);
+    const unknown=Object.keys(counts).filter(c=>!['BN','FR','FL'].includes(c));
+    if(unknown.length||!bn||fl<bn||!tokens.every(t=>Number.isFinite(t.qty)&&t.qty>=0)){
+      unresolved.push({raw,counts,unknownCodes:unknown,reason:unknown.length?'unknown-code':'invalid-pair'});
+      Object.entries(counts).forEach(([code,qty])=>addCount(pendingCounts,code,qty));
+      usedRanges.push([at,at+raw.length]);
+      continue;
+    }
+    const pairs=[];
+    for(let i=0;i+1<tokens.length;i+=2){
+      const [a,b]=tokens.slice(i,i+2),group=a.code==='BN'?a:b,container=a.code==='BN'?b:a;
+      if(group.code!=='BN'||!['FR','FL'].includes(container.code)||container.qty<group.qty)break;
+      pairs.push({group,container,from:a.at,to:b.at+b.raw.length});
+    }
+    if(pairs.length*2===tokens.length){
+      pairs.forEach(({group,container,from,to})=>pushItem('',group.qty,container.qty,container.code,s.slice(from,to),'C:'+from+':'+s.slice(from,to)));
+    }else{
+      // A single explicit list can distribute its BN across FR and FL.
+      // Both use the existing FL/FR minus BN rule; retain exact code counts.
+      pushItem('',bn,fl,counts.FR&&counts.FL?'FR/FL':counts.FR?'FR':'FL',raw,'C:'+at+':'+raw);
+      const item=items[items.length-1];
+      if(item&&item.occurrence==='C:'+at+':'+raw)item.counts=counts;
+    }
+  }
 
   // 格式 1：2BN/7FR、5BN/20FL（舊有格式）
   const normal=/(?:^|[^0-9])(?:(20|40|45)\s*'?\s*\*?\s*)?(\d+(?:\.\d+)?)\s*BN\s*(?:\/|\s+)\s*(\d+(?:\.\d+)?)\s*(FR|FL)/gi;
@@ -160,7 +202,13 @@ function parseBundleRemark(text){
   const fl=items.reduce((a,x)=>a+num(x.fl),0);
   const bn=items.reduce((a,x)=>a+num(x.bn),0);
 
-  return {items,deduct,fl,bn};
+  const counts=Object.create(null);
+  items.forEach(item=>{
+    if(item.counts)Object.entries(item.counts).forEach(([code,qty])=>addCount(counts,code,qty));
+    else{addCount(counts,'BN',item.bn);addCount(counts,item.unit,item.fl);}
+  });
+  Object.entries(pendingCounts).forEach(([code,qty])=>addCount(counts,code,qty));
+  return {items,deduct,fl,bn,counts,unresolved,pending:unresolved.length>0};
 }
 
 function applyBundleDeductionToWorkingReport(discValue,loadValue,remarkText){
@@ -168,6 +216,9 @@ function applyBundleDeductionToWorkingReport(discValue,loadValue,remarkText){
   const rawLoad=Math.max(0,num(loadValue));
   const info=parseBundleRemark(remarkText);
 
+  if(info.pending){
+    return {disc:rawDisc,load:rawLoad,rawDisc,rawLoad,bundleDeduct:null,bundleInfo:info};
+  }
   if(!info.deduct){
     return {
       disc:rawDisc,load:rawLoad,
@@ -225,7 +276,7 @@ function bundleRemarkTextFromRecord(r){
   ]
     .map(v=>String(v||'').trim())
     .filter(Boolean)
-    .filter(v=>parseBundleRemark(v).deduct>0);
+    .filter(v=>{const p=parseBundleRemark(v);return p.deduct>0||p.pending;});
 
   return [...new Set(parts)].join('｜');
 }
@@ -240,7 +291,7 @@ function canonicalBundleRemark(bundleInfo){
     if(!(fl>0||bn>0))return;
     // v9.3：保留相同數值 Bundle 的「筆數」。
     // 不再以 bn/fl 內容去重，避免不同艙位的 1BN/4FR 被合併成一筆。
-    out.push(`${bn}BN/${fl}${unit}${size?`(${size}')`:''}`);
+    out.push(x.counts?Object.entries(x.counts).map(([code,qty])=>qty+code).join('/'):`${bn}BN/${fl}${unit}${size?`(${size}')`:''}`);
   });
   return out.join('；');
 }
@@ -272,6 +323,11 @@ function effectiveBundleRecord(r){
   // 已經是「多個時段的累加值」時，必須優先保留結構化 Bundle 明細，不可被去重後的文字覆蓋。
   const existingDeduct=num(r?.bundleDeduct);
   const existingInfo=Array.isArray(r?.bundleInfo)?r.bundleInfo:[];
+  if(parsed.pending){
+    return {detected:true,pending:true,remark,rawDisc,rawLoad,disc:currentDisc,load:currentLoad,
+      bundleDeduct:existingDeduct>0?existingDeduct:null,bundleBn:num(r?.bundleBn)||num(parsed.counts.BN),
+      bundleFl:num(r?.bundleFl),bundleInfo:existingInfo.length?existingInfo:parsed.items,counts:parsed.counts,unresolved:parsed.unresolved};
+  }
   const rawSum=rawDisc+rawLoad;
   const currentDeduct=Math.max(0,rawSum-currentSum);
   const existingBn=num(r?.bundleBn);
@@ -415,7 +471,6 @@ function effectiveBundleRecord(r){
   };
 }
 
- // Homepage read-only WR/WS audit. Scope and de-duplication follow vessel operations.
 function vesselWorkingReportAudit(master,masters,allRows,month){
  const PERSON_NAME_ALIAS_GROUPS=[['張嘉誠','張家誠']];
  const round=(v,n=2)=>Number.isFinite(v)?Number(v.toFixed(n)):0;
@@ -553,6 +608,7 @@ function vesselWorkingReportAudit(master,masters,allRows,month){
  }
  const selected=canonicalOperationalRecords(scoped.rows);
  // Missing legacy DISC/LOAD split cannot be reconstructed safely from a monthly snapshot.
+ if(selected.some(r=>effectiveBundleRecord(r).pending))return pending('Bundle 類型換算待核對');
  if(selected.some(r=>!effectiveBundleRecord(r).detected&&!num(r.disc)&&!num(r.load)&&num(r.containers)>0))return pending('司機 DISC／LOAD 分項尚未取得完整');
  const workloadRecordMetrics=r=>{
   const b=effectiveBundleRecord(r);
@@ -832,13 +888,13 @@ function recordIsCurrentShipDetail(r,index){
  const hours=r=>{if(['working-report','gc-driver-efficiency'].includes(r.source)&&num(r.timeHours))return Math.round(num(r.timeHours)*100)/100;const min=t=>{const m=String(t||'').match(/^(\d{1,2}):(\d{2})/);return m?Number(m[1])*60+Number(m[2]):null;};const a=min(r.startTime),b=min(r.endTime);const h=a===null||b===null?0:((b-a+1440)%1440)/60;const adjusted=['working-report','gc-driver-efficiency'].includes(r.source)?h:Math.max(0,h-[r.deduct1,r.deduct2,r.deduct3,r.deduct4].reduce((s,v)=>s+num(v),0)/60);return Math.round(adjusted*100)/100;};
  const monthRows=dated.filter(r=>recordCompletionMonth(r,completionIndex)===month),todayRows=dated.filter(r=>r.date===today);
  const todayKeys=new Set(todayRows.map(key));masters.filter(s=>iso(s.firstDate)&&iso(s.firstDate)<=today&&iso(s.lastDate)&&iso(s.lastDate)>=today).forEach(s=>todayKeys.add(key(s)));
- const jobs=[...todayKeys].map(k=>{const rs=todayRows.filter(r=>key(r)===k),m=byNo.get(k)||rs[0]||{},hs=rs.reduce((s,r)=>s+hours(r),0),qty=rs.reduce((s,r)=>s+moves(r),0);return {shipGph:num(m.gph)||null,vessel:m.shipName||m.vessel||'未命名',voyage:m.voyageE||m.voyageI||m.voyage||'—',volume:rs.length,containers:qty,people:new Set(rs.map(r=>String(r.empId||r.name||'')).filter(Boolean)).size,efficiency:hs?qty/hs:null,status:m.status||'已載入'};});
+ const jobs=[...todayKeys].map(k=>{const rs=todayRows.filter(r=>key(r)===k),m=byNo.get(k)||rs[0]||{},hs=rs.reduce((s,r)=>s+hours(r),0),qty=rs.reduce((s,r)=>s+moves(r),0);return {shipGph:num(m.gph)||null,vessel:m.shipName||m.vessel||'未命名',voyage:m.voyageE||m.voyageI||m.voyage||'—',volume:rs.length,containers:qty,people:new Set(rs.map(r=>String(r.empId||r.name||'')).filter(Boolean)).size,efficiency:hs?qty/hs:null,status:rs.some(r=>effectiveBundleRecord(r).pending)||m.bundlePending||m.bundleAudit?.unresolvedSource?.length?'Bundle 待核對':m.status||'已載入'};});
  const weeks=Array.from({length:Math.ceil(new Date(Number(month.slice(0,4)),Number(month.slice(5)),0).getDate()/7)},()=>({volume:0,containers:0,hours:0,moves:0,shipGph:[]}));
  monthRows.forEach(r=>{const w=weeks[r.date<month+'-01'?0:Math.min(weeks.length-1,Math.floor((Number(r.date.slice(8))-1)/7))];w.volume++;w.containers+=moves(r);w.hours+=hours(r);w.moves+=moves(r)+num(r.hatches);});
  const sum=k=>weeks.reduce((s,w)=>s+w[k],0),monthJobs=masters.filter(s=>(completionIndex.get(String(s.workingNo||'').trim())?.month||finish(s).slice(0,7))===month);
  monthJobs.forEach(s=>{const date=finish(s),gph=num(s.gph),w=weeks[Math.floor((Number(date.slice(8))-1)/7)];if(w&&gph>0&&num(s.totalContainers||s.totalMoves)>0)w.shipGph.push({gph,quantity:num(s.totalContainers||s.totalMoves)});});
  const eff=monthJobs.filter(s=>num(s.gph)>0&&num(s.totalContainers||s.totalMoves)>0),personalHours=sum('hours');const shipQuantity=eff.reduce((s,r)=>s+num(r.totalContainers||r.totalMoves),0),shipHours=eff.reduce((s,r)=>s+num(r.totalContainers||r.totalMoves)/num(r.gph),0);
- const pending=monthJobs.filter(s=>/待審|待核|pending/i.test(String(s.status||''))).map(s=>({name:s.vessel||s.shipName||'未命名船舶',voyage:s.voyageE||s.voyageI||'—',description:s.reviewReason||s.note||'船舶作業待核對',date:finish(s),status:s.status,kind:'vessel'}));
+ const pending=monthJobs.filter(s=>s.bundlePending||s.bundleAudit?.unresolvedSource?.length||s.workingSheetSource?.bundlePending||monthRows.some(r=>key(r)===key(s)&&effectiveBundleRecord(r).pending)||/待審|待核|pending/i.test(String(s.status||''))).map(s=>({name:s.vessel||s.shipName||'未命名船舶',voyage:s.voyageE||s.voyageI||'—',description:s.reviewReason||s.note||'船舶作業待核對',date:finish(s),status:s.status||'Bundle 待核對',kind:'vessel'}));
  return {pending,jobs,todayShips:todayKeys.size,todayVolume:todayRows.length,todayContainers:todayRows.reduce((s,r)=>s+moves(r),0),monthVolume:monthRows.length,monthContainers:sum('containers'),billingContainers:monthJobs.reduce((s,r)=>s+num(r.totalContainers),0),shipEfficiency:shipHours?shipQuantity/shipHours:null,personEfficiency:personalHours?sum('moves')/personalHours:null,weeks,recordCount:rows.length,masterCount:masters.length};
 }
 // GAS snapshot routes share a server lock. Read them one at a time and publish each result.
