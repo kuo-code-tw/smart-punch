@@ -5,7 +5,7 @@ for(const f of ['rest-allocation','rest-attendance','monthly-rest-overtime','sch
 const month='2026-12',days=Array.from({length:31},(_,i)=>month+'-'+String(i+1).padStart(2,'0'));
 const json=v=>JSON.parse(JSON.stringify(v));
 for(const role of ['AQC','ARMG','F/L','領班','組長','指揮手']){
- const emp={empId:'E1',id:'E1',name:'測試',role},leave=[days[4],days[6]],roster={...Object.fromEntries(days.map((d,i)=>[d,[1,2,8,9,15,21,22,28,29].includes(i+1)?'休':'早'])),__meta:{}};
+ const emp={empId:'E1',id:'E1',name:'測試',role},leave=[days[4],days[6]],roster={...Object.fromEntries(days.map((d,i)=>[d,[1,2,8,9,15,21,22,25,28].includes(i+1)?'休':'早'])),__meta:{}};
  leave.forEach(d=>delete roster[d]);
  const before=JSON.stringify(roster),snapshot={leaveDates:leave.map(d=>'E1|'+d),attendanceEvidence:{complete:false}};
  const result=c.P79MonthlyRest.balance(emp,roster,month,snapshot,'');

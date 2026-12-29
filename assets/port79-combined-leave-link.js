@@ -14,6 +14,8 @@ function resolve(input){
  const requester=x=>norm(x?.empId||x?.employeeId);
  const recordId=x=>String(x?.id||'').trim();
  const recordName=x=>String(x?.name||x?.employeeName||'').trim();
+ const approved=l=>['已核准','已核準'].includes(String(l?.status||''));
+ const overlaps=(l,item)=>{const start=iso(l.startTime||l.startDate),end=iso(l.endTime||l.endDate);return !!(start&&end&&start<=item.end&&end>=item.start);};
  const pending=[];
  for(const a of assignments){
   if(!a||date<iso(a.startDate)||date>iso(a.endDate))continue;
@@ -30,11 +32,11 @@ function resolve(input){
  const linked=[];
  for(const item of pending){
   let targetId=item.targetId;
-  const matchedById=item.leaveId?leaves.filter(l=>recordId(l)===item.leaveId&&String(l.status||'')==='已核准'):[];
+  const matchedById=item.leaveId?leaves.filter(l=>recordId(l)===item.leaveId&&approved(l)):[];
   // A mismatched reference must never silently attribute someone else's leave.
-  const conflict=matchedById.some(l=>targetId&&requester(l)&&requester(l)!==targetId);
-  const candidates=conflict?[]:matchedById.length?matchedById:leaves.filter(l=>{
-   if(String(l?.status||'')!=='已核准'||!targetId||requester(l)!==targetId)return false;
+  const conflict=matchedById.some(l=>!overlaps(l,item)||targetId&&requester(l)!==targetId);
+  const candidates=conflict?[]:item.leaveId?matchedById:leaves.filter(l=>{
+   if(!approved(l)||!targetId||requester(l)!==targetId)return false;
    const start=iso(l.startTime||l.startDate),end=iso(l.endTime||l.endDate);
    return Boolean(start&&end&&start<=item.end&&end>=item.start);
   });
@@ -50,13 +52,48 @@ function resolve(input){
   if(linked.some(v=>v.key===key))continue;
   linked.push({key,targetId,name:name||'姓名未確認',source:item.source,status,
     leaveType:record?String(record.leaveType||record.type||record.category||'請假'):'',
-    leaveStart:record?iso(record.startTime||record.startDate):'',
-    leaveEnd:record?iso(record.endTime||record.endDate):'',
-    coverStart:item.start,coverEnd:item.end});
+    leaveStart:record?String(record.startTime||record.startDate||''):'',
+    leaveEnd:record?String(record.endTime||record.endDate||''):'',
+    approvalStatus:record?String(record.status):'',coverStart:item.start,coverEnd:item.end});
  }
  const distinct=[...new Set(linked.map(x=>x.targetId).filter(Boolean))];
  return {links:linked,conflict:distinct.length>1||linked.some(x=>x.status.includes('不一致'))};
 }
-root.P79CombinedLeaveLink={resolve};
-if(typeof module!=='undefined'&&module.exports)module.exports={resolve};
+// One report may be mirrored on its work and credit dates. Preserve its ID,
+// suppress confirmed revocations, and never turn a raw timed code into a filing.
+function indexReports(rows){
+ const byDay=new Map(),revoked=new Set();
+ for(const m of Object.values(rows||{})){
+  for(const r of m?.overtimeRevocations||[])if(r?.confirmed===true)revoked.add(String(r.reportId));
+  if(m?.overtimeExcluded===true)for(const r of [m.overtimeReport,...(m.overtimeReports||[])])if(r?.id)revoked.add(String(r.id));
+ }
+ for(const [storedDate,m] of Object.entries(rows||{})){
+  if(m?.overtimeExcluded===true)continue;
+  for(const report of [m?.overtimeReport,...(m?.overtimeReports||[])]){
+   const id=String(report?.id||'').trim();
+   if(!id||revoked.has(id))continue;
+   for(const date of new Set([storedDate,report.workDate,report.overtimeDate].filter(Boolean))){
+    if(!byDay.has(date))byDay.set(date,new Map());
+    const seen=byDay.get(date);
+    if(!seen.has(id)||storedDate===(report.workDate||report.overtimeDate))seen.set(id,{report,storedDate});
+   }
+  }
+ }
+ return new Map([...byDay].map(([date,reports])=>[date,[...reports.values()]]));
+}
+function reportsForDate(rows,date){return indexReports(rows).get(date)||[];}
+function labels({reports=[],ownLeave=false,worker=false,pending=false}={}){
+ const result=new Set();
+ if(worker)result.add('代班');
+ if(ownLeave)result.add('請假');
+ for(const {report:r} of reports){
+  const label=/颱/.test(String(r.typeName||'')+String(r.code||'').slice(0,1))?'颱風加班':/選舉|投票|^選/.test(String(r.typeName||'')+String(r.code||'').slice(0,1))?'選舉加班':({'代':'代班','休':'未休加班','例':'例假加班','國':'國假加班','延':'延長加班','颱':'颱風加班','選':'選舉加班'})[r.category];
+  if(label)result.add(label);
+  if(r.planned===true)result.add('預排加班');
+ }
+ if(pending)result.add('待核對');
+ return [...result];
+}
+root.P79CombinedLeaveLink={resolve,indexReports,reportsForDate,labels};
+if(typeof module!=='undefined'&&module.exports)module.exports={resolve,indexReports,reportsForDate,labels};
 })(typeof window!=='undefined'?window:globalThis);
