@@ -9525,7 +9525,7 @@ async function p79SaveScheduleOvertimeDraft(draft){
       const total=typhoonSet.size;
       // Reconcile by employee/work-date before counting any category. A
       // confirmed report's credit-day label is an alias, not another report.
-      const kinds=['例','休','國'],daily=new Map(),aliases=new Map(),reportIds=new Map(),issues=new Set();
+      const kinds=['例','休','國'],daily=new Map(),aliases=new Map(),reportIds=new Map(),issues=new Set(),invalidNationalDates=new Set();
       const seenFormal=new Map(kinds.map(c=>[c,new Set()]));
       const ledgerRows=ledger?.ledger||[];
       const consuming=['off','reserved','reported','reportedPendingAttendance','coverReported','coverPendingAttendance'];
@@ -9535,6 +9535,8 @@ async function p79SaveScheduleOvertimeDraft(draft){
         (noWork.has(date)?noWork.get(date)===category:!p79RestElectionQuotaExcluded(date,reportRoster,metadata[date]||{}));
       const put=(date,category,priority)=>{
         if(!kinds.includes(category)||!usable(date,category))return;
+        // Legacy 国 holiday labels in a zero-quota month are audit-only, not an entitlement that displaces valid rest.
+        if(category==='國'&&(Number.isFinite(ledger?.quota?.國)?ledger.quota.國:quota.國)===0){invalidNationalDates.add(date);return;}
         const old=daily.get(date);
         if(old&&old.category!==category&&old.priority>=2&&priority>=2)issues.add(date+' 假別不一致（'+old.category+'／'+category+'）');
         if(!old||priority>old.priority)daily.set(date,{category,priority});
@@ -9612,7 +9614,7 @@ async function p79SaveScheduleOvertimeDraft(draft){
         // Keep confirmed hidden quota usage, but never let a verified ledger
         // hide genuine visible over-allocation (e.g. 5 rest days vs quota 4).
         // Zero-national-quota months retain the existing invalid-label guard.
-        const invalidNationalCount=category==='國'&&limit===0?categoryDates.length:0;
+        const invalidNationalCount=category==='國'&&limit===0?invalidNationalDates.size:0;
         const detailedCount=quotaLedgerDates.length;
         const legacyAggregate=issues.size||aliases.size||detailedCount>=(ledgerUsed??0)?0:(ledgerUsed??0);
         const count=category==='國'&&limit===0?0:Math.max(categoryDates.length,legacyAggregate);
