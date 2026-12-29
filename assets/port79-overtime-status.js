@@ -309,6 +309,13 @@ function showBatchCancelProgress(parent,total){
  update('正在核對雲端班表與考勤，尚未撤銷任何資料。',0,0,0);
  return {update,finish};
 }
+function notifyConfirmedRevocationReceipts(months){
+ if(!months.size)return;
+ // The verified receipt is evidence of a mutation, not of successful roster
+ // restoration. Preserve IndexedDB rows; mark only their verification stale.
+ try{g.sessionStorage?.setItem('port79_cache_mutated_at',String(Date.now()));}catch(_){}
+ for(const month of months)try{g.localStorage?.setItem('p79_schedule_overtime_changed_v1',JSON.stringify({month,at:Date.now(),source:'revocation-receipt-confirmed'}));}catch(_){}
+}
 function open(options={}){
  const ctx=g.p79OvertimeStatusContext;if(!ctx?.canOpen())return alert('沒有加班申報查看權限');
  const initialState=['all','attention','amended','revoked','review','unverified'].includes(options.state)?options.state:'attention';
@@ -468,7 +475,7 @@ function open(options={}){
   link.click();setTimeout(()=>URL.revokeObjectURL(url),1000);
  };
  q('#osRevoke').onclick=async()=>{if(busy||reading||!loaded||data?.limited===true||!ctx.canRevoke()||identity()!==account)return;const picked=data.rows.filter(r=>selected.has(r.id)&&selectableQuotaRow(r)).sort((a,b)=>b.date.localeCompare(a.date)||a.empId.localeCompare(b.empId)||a.id.localeCompare(b.id));if(!picked.length)return;if(picked.some(r=>r.manualRevocation)&&!confirm('勾選包含已出勤、已過日期或已正式申報的加班。撤銷將使原申報不再有效，可能影響加班費；請先確認是錯誤申報且依法應付工時已另行處理。保留原始打卡與撤銷歷程，不修改核准或已結算紀錄。確定撤銷所選項目？'))return;if(picked.some(r=>r.manualCorrection)&&!confirm('所勾選包含已開始的原排工作班。整月其他已休及正式申報已占滿額度；此操作只取消與原班相同的未正式申報預排，不刪除打卡。請先確認不應列為未休假加班。確定繼續？'))return;if(!confirm('確認撤銷以下 '+picked.length+' 筆候選申報？每筆會重新核對，超額解除後不再撤銷其他候選。\n'+picked.map(r=>r.name+' '+r.date+' '+r.type+' '+r.period).join('\n')+'\n原申報與撤銷紀錄會保留；不刪除打卡。'))return;
-  lock(true);let done=0,skipped=0,checked=0,progress=null,reuseReadback=false,notifySource=null;
+  lock(true);let done=0,skipped=0,checked=0,progress=null,reuseReadback=false,notifySource=null;const acknowledgedMonths=new Set();
   const updateProgress=text=>{message(text);progress?.update(text,checked,done,skipped);};
   try{
    progress=showBatchCancelProgress(el,picked.length);
@@ -501,6 +508,7 @@ function open(options={}){
     },load,attempt=>updateProgress(label+'｜班表版本已更新，重新核對原申報及整月額度 '+attempt+'/2'));
     if(receipt===null){skipped++;checked++;updateProgress(label+'｜無須處理或不再符合安全取消條件');continue;}
     if(receipt?.revocationVerified!==true||receipt.revocation?.reportId!==current.id)throw Error('撤銷回條未確認');
+    acknowledgedMonths.add(current.date.slice(0,7));
     updateProgress(label+'｜已取得回條，正在讀回核對');await load();
      let state=revocationRosterState(loaded,current,expectedOriginal);
      if(!state.cancelled||!data.rows.some(r=>r.id===current.id&&r.empId===current.empId&&r.date===current.date&&status(r)==='revoked'))throw Error('撤銷已確認，但畫面讀回未完成，請重新讀取核對');
@@ -529,7 +537,11 @@ function open(options={}){
     message('已確認撤銷 '+done+' 筆；其餘未確認：'+e.message+'。請重新讀取核對，勿連續重送。');
    progress?.finish(checked,done,skipped,e.message||String(e));
   }finally{
-   if(notifySource){try{await g.p79MonthlyRestContext?.syncRepairRoster?.(q('#osMonth').value,notifySource);}catch(e){console.warn('批次撤銷後同步通知失敗',e);message('已確認撤銷 '+done+' 筆；其他頁面同步通知未完成，請重新整理。');}}
+   let notified=false;
+   if(notifySource&&typeof g.p79MonthlyRestContext?.syncRepairRoster==='function'){try{await g.p79MonthlyRestContext.syncRepairRoster(q('#osMonth').value,notifySource);notified=true;}catch(e){console.warn('批次撤銷後同步通知失敗',e);message('已確認撤銷 '+done+' 筆；其他頁面同步通知未完成，請重新整理。');}}
+   // A verified receipt may exist even if the follow-up roster read failed.
+   // The usual verified roster notification handles successful batches.
+   if(!notified)notifyConfirmedRevocationReceipts(acknowledgedMonths);
    lock(false);
   }
  };

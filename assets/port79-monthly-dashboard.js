@@ -347,7 +347,8 @@ function analyzeAttendance(data,month,boundaryRecords,reviewOptions={}){
   else if(/下班|簽退|clock.?out|check.?out/i.test(status))punchOut++;
   else other++;
  }
- const reviewShifts=root.P79AttendanceV6?.buildShifts?root.P79AttendanceV6.buildShifts(Array.isArray(boundaryRecords)&&boundaryRecords.length?records.concat(boundaryRecords):records).filter(s=>{
+ const adjacent=boundaryRecords||data.boundaryRecords;
+ const reviewShifts=root.P79AttendanceV6?.buildShifts?root.P79AttendanceV6.buildShifts(Array.isArray(adjacent)&&adjacent.length?records.concat(adjacent):records).filter(s=>{
   const date=String(s.accountingDateKey||s.dateKey||'').replaceAll('/','-');
   if(!date.startsWith(month+'-')||date>today||s.clockIn&&s.clockOut&&!s.timePrecisionIssue)return false;
    if(s.clockIn&&!s.clockOut&&!s.timePrecisionIssue&&p79HomePendingTiming(s,date,reviewOptions.scheduleData,now).stillWorking)return false;
@@ -482,7 +483,7 @@ if(typeof module==='object'&&module.exports)module.exports=api;
 root.P79MonthlyDashboard=api;
 if(!root.document)return;
 let overtimeDisplayMode='actual',lastOvertimeData=null;
-let vesselRefreshEpoch=0,overtimeRefreshEpoch=0;
+let vesselRefreshEpoch=0,overtimeRefreshEpoch=0,attendanceRefreshEpoch=0;
 let homeOvertimeOrgSource=null,homeOvertimeOrgTimer=0,homeOvertimeOrgFlight=null,homeOvertimeOrgDirty=false,homeOvertimeOrgGeneration=0;
 const homeOvertimeOrgEvents=new Set();
 let loadedKey='',loading=false,sessionStamp='',pendingReviewItems=null,pendingReviewMonth='',pendingReviewDialog=null,pendingReviewSelection=-1,lastPendingReadAt=0,pendingReviewRefreshing=false,pendingReviewError='',pendingReviewVerifiedAt='';
@@ -698,13 +699,15 @@ async function refreshPendingReviewFromCloud(){
  if(!token||!empId){pendingReviewError='管理員登入資料不足';renderPendingReview();return;}
  pendingReviewRefreshing=true;pendingReviewError='';renderPendingReview();
  try{
-  const data=await request('attendance',ym,token,true);
-  if(!pendingReviewDialog.open||month()!==ym||session()?.empId!==empId||
+  const epoch=attendanceRefreshEpoch;
+  const data=await requestHomeAttendance(ym,token);
+  if(epoch!==attendanceRefreshEpoch||!pendingReviewDialog.open||month()!==ym||session()?.empId!==empId||
     (root.sessionStorage.getItem('port79_user_token')||root.sessionStorage.getItem('port79_admin_token')||'')!==token||!permissions().attendance)return;
   if(!Array.isArray(data.records))throw Error('雲端考勤明細格式不完整');
   const scheduleData=permissions().schedule?await request('schedule',ym,token,true).catch(()=>null):null;
   const leaveData=await requestApprovedLeave(token).catch(()=>null);
   const checked=await verifyAttendancePendingWithOfficial(data,ym,token,scheduleData);
+  if(epoch!==attendanceRefreshEpoch||month()!==ym||homeOvertimeToken()!==token)return;
   showAttendance(checked);
   await renderVerifiedHomePunch(checked.boundaryError?null:data,scheduleData,ym,leaveData,token);
   if(scheduleData)enrichPendingReview(scheduleData);
@@ -859,8 +862,7 @@ async function requestHomeCurrentSchedule(ym,token,timeoutMs=25000){
 // Let the current month's live roster and an explicitly provisional historical
 // roster race, rather than waiting for two consecutive network timeouts.
 function pendingAuditSchedule(ym,token){
- if(ym!==taipeiDay().slice(0,7))
-  return {initial:request('schedule',ym,token,true,13000),live:null};
+ 
  const live=requestHomeCurrentSchedule(ym,token,12000);
  const historical=request('schedule',ym,token,false,13000).then(data=>({
   ...data,p79HomeScheduleSource:'history-fallback',
@@ -869,7 +871,7 @@ function pendingAuditSchedule(ym,token){
  return {initial:Promise.any([live,historical]),live};
 }
 async function requestHomeOvertimeSchedule(ym,token,forceCloud=false,timeoutMs=90000){
- if(ym!==taipeiDay().slice(0,7))return request('schedule',ym,token,forceCloud,timeoutMs);
+ 
  try{return await requestHomeCurrentSchedule(ym,token,Math.min(25000,timeoutMs));}
  catch(error){
   // 即時來源失敗時保留歷史月份唯讀備援，但不允許把快照零筆說成當月確定無加班。
@@ -903,7 +905,7 @@ function reconcilePendingAgainstOfficial(summary,officialRecords){
  });
  return {...summary,pendingDetails:details,pendingShifts:details.length,verifiedFromOfficial:true};
 }
-async function requestOfficialAttendanceAudit(action,ym,token){
+async function requestOfficialAttendanceAudit(action,ym,token,timeoutMs=25000){
  const base=String(root.sessionStorage.getItem('port79_gas_url')||'').trim();
  if(!/^https:\/\/script\.google\.com\/macros\/s\/[\w-]+\/exec$/.test(base))throw Error('無法驗證正式考勤資料服務網址');
  const url=new URL(base);
@@ -911,11 +913,62 @@ async function requestOfficialAttendanceAudit(action,ym,token){
  url.searchParams.set('token',token);url.searchParams.set('gcToken',token);
  url.searchParams.set('fresh','1');
  if(!root.P79HistoryRead?.read)throw Error('正式考勤唯讀模組未載入');
- const data=await root.P79HistoryRead.read(url.toString(),{forceCloud:true});
+ const data=await root.P79HistoryRead.read(url.toString(),{forceCloud:true,timeoutMs});
  if(!Array.isArray(data.records)||data.month&&String(data.month)!==ym)throw Error('正式考勤回傳資料不完整或月份不符');
  return data;
 }
+// Only reuse an in-flight or just-completed formal read for the same identity,
+// selected physical month and mutation generation; do not promote a history snapshot.
+const homeOfficialReads=new Map();
+function homeOfficialMonth(ym,token){
+ const identity=homeCountIdentity(),key=JSON.stringify([identity,ym,attendanceRefreshEpoch]);
+ const prior=homeOfficialReads.get(key);
+ if(prior&&(!prior.finished||Date.now()-prior.finished<10000))return prior.promise;
+ const entry={finished:0,promise:null};
+ entry.promise=Promise.all([
+  requestOfficialAttendanceAudit('getAttendanceMainDirect',ym,token),
+  requestOfficialAttendanceAudit('getAttendanceMonthRaw',ym,token)
+ ]).then(([main,raw])=>{
+  if(identity!==homeCountIdentity()||key!==JSON.stringify([identity,ym,attendanceRefreshEpoch]))throw Error('資料版本或登入範圍已變更');
+  // Main/direct is the official version of a conflicting same-ID event.
+  // Preserve genuinely distinct raw events and all correction lineage.
+  const rows=new Map();
+  for(const r of [...raw.records,...main.records]){
+   if(!r||typeof r!=='object')continue;
+   const day=attendanceDate(r);if(day&&!day.startsWith(ym+'-'))continue;
+   const id=String(r.id??'').trim();
+   const person=String(r.empId||r.employeeId||r.attNo||r.attendanceNo||'').trim().toUpperCase();
+   const key=id?'id:'+person+'|'+id:'record:'+JSON.stringify(r);
+   rows.set(key,r);
+  }
+  entry.finished=Date.now();
+  return {month:ym,records:[...rows.values()],main,raw};
+ }).catch(error=>{if(homeOfficialReads.get(key)===entry)homeOfficialReads.delete(key);throw error;});
+ homeOfficialReads.set(key,entry);
+ if(homeOfficialReads.size>12)homeOfficialReads.delete(homeOfficialReads.keys().next().value);
+ return entry.promise;
+}
+function offsetHomeMonth(ym,offset){
+ return new Date(Date.UTC(Number(ym.slice(0,4)),Number(ym.slice(5,7))-1+offset,1)).toISOString().slice(0,7);
+}
+async function requestHomeAttendance(ym,token){
+ const current=await homeOfficialMonth(ym,token),boundaryRecords=[],errors=[];
+ const previousDay=new Date(Date.UTC(Number(ym.slice(0,4)),Number(ym.slice(5,7))-1,0)).toISOString().slice(0,10);
+ const next=offsetHomeMonth(ym,1),neighbors=[];
+ if(current.records.some(r=>attendanceDate(r)===ym+'-01'&&/下班|簽退|clock.?out|check.?out/i.test(String(first(r,['type','action','status'])||''))))
+  neighbors.push([offsetHomeMonth(ym,-1),previousDay]);
+ if(next<=taipeiDay().slice(0,7))neighbors.push([next,next+'-01']);
+ await Promise.all(neighbors.map(async ([m,d])=>{
+  try{const data=await homeOfficialMonth(m,token);boundaryRecords.push(...data.records.filter(r=>attendanceDate(r)===d));}
+  catch(error){errors.push(m+'：'+String(error?.message||error));}
+ }));
+ return {...current,official:true,boundaryRecords,boundaryError:errors.join('；')};
+}
 async function verifyAttendancePendingWithOfficial(data,ym,token,scheduleData){
+ if(data.official){
+  const summary=analyzeAttendance(data,ym,null,{scheduleData});
+  return data.boundaryError?{...summary,pendingDetails:null,pendingShifts:null,boundaryError:data.boundaryError}:summary;
+ }
  let result=await reconcileAttendanceBoundary(data,ym,token,true,scheduleData);
  if(result.pendingShifts===0)return result;
  // 歷史資料快取可能保留已補卡前的舊結果。再讀「正式主表」無快取核對。
@@ -985,19 +1038,11 @@ async function verifiedHomeRestEvidence(scheduleData,ym,token){
   shiftForSession:row=>root.P79SchedulePunchRestore.displayShiftFromClockIn(row.clockIn,row.clockOut),
   now:()=>Date.now(),update:()=>{},
   read:async month=>{
-   const [main,raw]=await Promise.allSettled([
-    requestOfficialAttendanceAudit('getAttendanceMainDirect',month,token),
-    requestOfficialAttendanceAudit('getAttendanceMonthRaw',month,token)
-   ]);
+   const {main,raw}=await homeOfficialMonth(month,token);
    if(authenticated()!==token)throw Error('核對期間登入身分已改變');
-   if(main.status!=='fulfilled'&&raw.status!=='fulfilled')
-    throw Error('正式考勤與原始打卡來源皆未讀齊');
-   const rawOk=raw.status==='fulfilled'&&raw.value.records.length>0;
-   if(main.status!=='fulfilled'||main.value.records.length===0&&rawOk)
-    return {...raw.value,absenceReferenceRecords:null,
-     absenceReferenceError:'正式主表未完整取得，原始資料僅能依完整度核實'};
-   return {...main.value,absenceReferenceRecords:raw.status==='fulfilled'?raw.value.records:null,
-    absenceReferenceError:raw.status==='fulfilled'?'':'原始打卡來源未完整取得'};
+   if(main.records.length===0&&raw.records.length>0)
+    return {...raw,absenceReferenceRecords:null,absenceReferenceError:'正式主表未完整取得，原始資料僅能依完整度核實'};
+   return {...main,absenceReferenceRecords:raw.records,absenceReferenceError:''};
   }
  });
  try{
@@ -1010,7 +1055,7 @@ async function renderVerifiedHomePunch(attendance,schedule,ym,leaveData,token){
  if(month()!==ym||!session()||!permissions().attendance||!permissions().schedule)return;
  if((root.sessionStorage.getItem('port79_user_token')||
      root.sessionStorage.getItem('port79_admin_token')||'')!==token)return;
- root.P79HomeEarlyPunchAlert?.render(attendance,schedule,ym,{leaveData,resolveRestEvidence:()=>verifiedHomeRestEvidence(schedule,ym,token)});
+ root.P79HomeEarlyPunchAlert?.render(attendance,schedule,ym,{leaveData,preview:!!attendance?.boundaryError,provisionalReason:attendance?.boundaryError,resolveRestEvidence:()=>verifiedHomeRestEvidence(schedule,ym,token)});
 }
 async function refreshImportedVessels(){
  const s=session(),p=permissions();if(!s||!p.vessel||!$('systems')?.classList.contains('show'))return;
@@ -1074,14 +1119,14 @@ function failHomeOvertimeCount(key,data={}){
  }else homeCountBackoffUntil=Date.now()+60000;
 }
 function homeOvertimeListUrl(countOnly){
- const url='./work-hours/?p79HomeOvertimeList=1&p79HomeOvertimeMonth='+encodeURIComponent(month())+'&homeCount=20261210-v2&deviceIsolation=20261210-v1&countRecovery=20261227-v1'+(countOnly?'&p79HomeOvertimeCountOnly=1':'');
+ const url='./work-hours/?p79HomeOvertimeList=1&p79HomeOvertimeMonth='+encodeURIComponent(month())+'&homeCount=20261210-v2&deviceIsolation=20261210-v1&countRecovery=20261227-v1&formalRefresh=20261229-v1'+(countOnly?'&p79HomeOvertimeCountOnly=1':'');
  return typeof root.buildSsoHref==='function'?root.buildSsoHref(url):url;
 }
 function startHomeOvertimeCount(force=false,retry=false){
  if(!homeOvertimeAllowed()||!homeOvertimeToken()){
   stopHomeOvertimeCount(true);homeCountLast=null;setHomeOvertimeReportCount('denied');return;
  }
- if(root.document.visibilityState==='hidden'||$('p79HomeOvertimeListDialog')?.open)return;
+ if(root.document.visibilityState==='hidden'||$('p79HomeOvertimeListDialog')?.open||(typeof homeRevisionRunning!=='undefined'&&(homeRevisionRunning||homeRevisionDirty)))return;
  const key=homeCountIdentity();
  if(homeCountCycleKey!==key){stopHomeOvertimeCount(true);homeCountCycleKey=key;if(homeCountLast?.key!==key)homeCountLast=null;}
  // One reader per account/month. A manual refresh joins a running reader.
@@ -1150,7 +1195,7 @@ function closeHomeOvertime(){
  dialog.close();
  if(frame){frame.style.visibility='hidden';frame.removeAttribute('src');}
  homeOvertimeIdentity='';
- if(homeOvertimeAllowed()){startHomeOvertimeCount(true);void refreshHomeOvertimeAfterSave();}
+ if(homeOvertimeAllowed()&&!homeRevisionRunning&&!homeRevisionDirty){startHomeOvertimeCount(true);void refreshHomeOvertimeAfterSave();}
 }
 function bindHomeOvertimeList(){
  const dialog=$('p79HomeOvertimeListDialog'),frame=homeOvertimeFrame();
@@ -1182,7 +1227,7 @@ function bindHomeOvertimeList(){
    }catch(_){}
    return;
   }
-  if(event.data?.type==='p79-home-overtime-saved'){displayHomeCount('updating');void refreshHomeOvertimeAfterSave();}
+  if(event.data?.type==='p79-home-overtime-saved'){queueHomeFormalRefresh();}
  });
 }
 
@@ -1284,6 +1329,88 @@ async function refreshHomeOvertimeAfterSave(){
   publishHomeOvertimeSource(data,ym,token);
  }catch(error){/* hours and actionable count have independent sources */}
 }
+let homeRevisionTimer=0,homeRevisionRunning=false,homeRevisionDirty=false;
+function queueHomeFormalRefresh(){
+ if(!$('systems')?.classList.contains('show')||!homeOvertimeToken())return;
+ ++attendanceRefreshEpoch;++overtimeRefreshEpoch;
+ homeOfficialReads.clear();homeRevisionDirty=true;homeVersionProbe=null;
+ stopHomeOvertimeCount(true);
+ if(homeOvertimeAllowed())displayHomeCount('updating');
+ if(permissions().attendance){
+  setPendingReviewVisualState('unverified');setMetric('p79DashAnomalies','—');
+  pendingReviewItems=null;
+  root.P79HomeEarlyPunchAlert?.unavailable('正在重新核對正式考勤異動…');
+ }
+ if(homeRevisionTimer||homeRevisionRunning||root.document.visibilityState==='hidden')return;
+ homeRevisionTimer=root.setTimeout(runHomeFormalRefresh,350);
+}
+async function runHomeFormalRefresh(){
+ homeRevisionTimer=0;
+ if(!homeRevisionDirty||homeRevisionRunning||root.document.visibilityState==='hidden')return;
+ homeRevisionDirty=false;homeRevisionRunning=true;
+ const ym=month(),token=homeOvertimeToken(),identity=homeCountIdentity(),epoch=attendanceRefreshEpoch,p=permissions();
+ const valid=()=>epoch===attendanceRefreshEpoch&&identity===homeCountIdentity()&&$('systems')?.classList.contains('show');
+ try{
+  if(!valid())return;
+  const attendance=p.attendance?retryHomeRead(()=>requestHomeAttendance(ym,token),valid):Promise.resolve(null);
+  const schedule=p.schedule?retryHomeRead(()=>requestHomeCurrentSchedule(ym,token,25000),valid):Promise.resolve(null);
+  const leave=p.attendance&&p.schedule?retryHomeRead(()=>requestApprovedLeave(token,25000),valid):Promise.resolve(null);
+  const [a,b,c]=await Promise.allSettled([attendance,schedule,leave]);
+  if(!valid())return;
+  if(b.status==='fulfilled'&&b.value&&p.schedule){publishHomeOvertimeSource(b.value,ym,token);root.P79ReferenceDashboard?.setGroupRoster(b.value,ym);}
+  if(c.status==='fulfilled'&&c.value&&root.P79ApprovedLeaveSummary?.aggregate)root.P79ReferenceDashboard?.setLeaveReport(root.P79ApprovedLeaveSummary.aggregate({...c.value,month:ym}));
+  if(a.status==='fulfilled'&&a.value&&p.attendance){
+   const snapshot=a.value,roster=b.status==='fulfilled'?b.value:null;
+   const checked=await verifyAttendancePendingWithOfficial(snapshot,ym,token,roster);
+   if(!valid())return;
+   showAttendance(checked);if(roster)enrichPendingReview(roster);
+   if(roster&&c.status==='fulfilled'&&c.value)await renderVerifiedHomePunch(snapshot,roster,ym,c.value,token);
+   else if(p.schedule)root.P79HomeEarlyPunchAlert?.unavailable('正式班表或核准請假尚未核對');
+  }else if(p.attendance)root.P79HomeEarlyPunchAlert?.unavailable('正式考勤異動核對未完成');
+ }catch(error){
+  if(valid()&&p.attendance)root.P79HomeEarlyPunchAlert?.unavailable('正式來源異動核對未完成：'+String(error?.message||error));
+ }finally{
+  homeRevisionRunning=false;
+  if(homeRevisionDirty){if(root.document.visibilityState!=='hidden')homeRevisionTimer=root.setTimeout(runHomeFormalRefresh,350);}
+  else if(valid()){startHomeOvertimeCount(true);void checkHomeFormalVersion();}else startHomeOvertimeCount();
+ }
+}
+function onHomeFormalNotice(event){
+ const e=event?.data||event;
+ if(!e||!Number.isFinite(Number(e.at))||Math.abs(Date.now()-Number(e.at))>3600000)return;
+ if(e.month&&/^\d{4}-\d{2}$/.test(e.month)&&![month(),offsetHomeMonth(month(),-1),offsetHomeMonth(month(),1)].includes(e.month))return;
+ queueHomeFormalRefresh();
+}
+const homeFormalNoticeIds=new Set();
+function onHomeManagementNotice(event){
+ const e=event?.data||event;
+ onHomeOvertimeOrganizationChange(e);
+ if(e?.v===1&&typeof e.id==='string'&&e.id.length<150&&Array.isArray(e.topics)&&e.topics.some(t=>['attendance','schedule','overtime','leave','cover'].includes(t))&&!homeFormalNoticeIds.has(e.id)){
+  homeFormalNoticeIds.add(e.id);if(homeFormalNoticeIds.size>128)homeFormalNoticeIds.delete(homeFormalNoticeIds.values().next().value);onHomeFormalNotice(e);
+ }
+}
+let homeVersionProbe=null,homeVersionFlight=null;
+async function checkHomeFormalVersion(){
+ if(!homeOvertimeAllowed()||!permissions().schedule||!permissions().attendance||root.document.visibilityState==='hidden'||homeRevisionRunning||homeRevisionDirty)return;
+ const identity=homeCountIdentity(),now=Date.now();
+ if(homeVersionFlight||homeVersionProbe?.identity===identity&&now-homeVersionProbe.at<30000)return;
+ const viewer=root.Port79DataCache?.viewerKey?.()?.split('@')[0];
+ if(!viewer)return;
+ const base=String(root.sessionStorage.getItem('port79_gas_url')||'').trim();
+ if(!/^https:\/\/script\.google\.com\/macros\/s\/[\w-]+\/exec$/.test(base))return;
+ const url=new URL(base);url.searchParams.set('action','getOvertimeReportCacheMeta');url.searchParams.set('month',month());
+ url.searchParams.set('token',homeOvertimeToken());url.searchParams.set('gcToken',homeOvertimeToken());url.searchParams.set('_',String(now));
+ const ctl=new AbortController(),timer=root.setTimeout(()=>ctl.abort(),12000),epoch=attendanceRefreshEpoch;
+ const previous=homeVersionProbe?.identity===identity?homeVersionProbe:null;
+ homeVersionFlight=ctl;
+ try{
+  const response=await root.fetch(url.toString(),{cache:'no-store',signal:ctl.signal}),data=await response.json();
+  if(identity!==homeCountIdentity()||epoch!==attendanceRefreshEpoch||!response.ok||data?.ok!==true||data.viewer!==viewer||data.month!==month()||data.cacheSchemaVersion!==1||typeof data.version!=='string'||!data.version)return;
+  homeVersionProbe={identity,at:Date.now(),version:data.version};
+  if(previous&&previous.version!==data.version)queueHomeFormalRefresh();
+ }catch(_){/* Metadata alone never promotes or changes the last verified count. */}
+ finally{root.clearTimeout(timer);if(homeVersionFlight===ctl)homeVersionFlight=null;}
+}
 function onHomeVesselImportComplete(event){if(event?.detail?.kinds?.includes('vessel'))void refreshImportedVessels();}
 // Only retry transient read failures; never retry authorization or invalid data.
 async function retryHomeRead(read,valid){
@@ -1314,17 +1441,19 @@ async function load(forceCloud=false){
  const failures=[];
  let scheduleSnapshot=null,attendanceSnapshot=null,leaveSnapshot=null,attendanceBoundaryError='';
  let authoritativePunchRendered=false;
- const validHomeRun=()=>month()===ym&&String(session()?.empId||'')===String(s.empId||'')&&
+ const attendanceEpoch=attendanceRefreshEpoch,runIdentity=homeCountIdentity();
+ const validAttendanceRun=()=>attendanceEpoch===attendanceRefreshEpoch&&validHomeRun();
+ const validHomeRun=()=>runIdentity===homeCountIdentity()&&month()===ym&&String(session()?.empId||'')===String(s.empId||'')&&
    (root.sessionStorage.getItem('port79_user_token')||root.sessionStorage.getItem('port79_admin_token')||'')===token&&
    $('systems')?.classList.contains('show');
- const validPunchRun=()=>validHomeRun()&&permissions().attendance&&permissions().schedule;
+ const validPunchRun=()=>validAttendanceRun()&&permissions().attendance&&permissions().schedule;
  // Start all mandatory sources at the same time. Previously the audit card
  // waited behind the entire vessel->attendance->schedule reporting sequence,
  // including 90-second official reads and cross-month reconciliation.
  // The independent audit cannot leave the operator staring at a dash forever.
  const attendanceAuditPromise=p.attendance?
-  retryHomeRead(attempt=>request('attendance',ym,token,true,attempt===0?18000:30000),
-   ()=>validHomeRun()&&permissions().attendance):Promise.reject(Error('缺少正式考勤檢視權限'));
+  retryHomeRead(attempt=>requestHomeAttendance(ym,token),
+   ()=>validAttendanceRun()&&permissions().attendance):Promise.reject(Error('缺少正式考勤檢視權限'));
  const rosterChecks=p.schedule?pendingAuditSchedule(ym,token):null;
  const scheduleAuditPromise=rosterChecks?rosterChecks.initial:Promise.reject(Error('缺少正式班表檢視權限'));
  const liveRosterRetry=rosterChecks?.live?rosterChecks.live.catch(error=>{
@@ -1336,18 +1465,18 @@ async function load(forceCloud=false){
  // Attendance totals and leave reporting do not depend on vessel reads or on
  // the much slower cross-month missing-punch audit.
  void attendanceAuditPromise.then(data=>{
-  if(!validHomeRun()||!permissions().attendance||!Array.isArray(data?.records))return;
+  if(!validAttendanceRun()||!permissions().attendance||!Array.isArray(data?.records))return;
   const totals=analyzeAttendance(data,ym);
   showAttendance({...totals,pendingDetails:null,pendingShifts:null,boundaryError:'出勤人數及人日已讀取；待核班次另行核對'});
  }).catch(error=>{
-  if(validHomeRun()&&permissions().attendance)statusText('p79DashAttendanceSource','考勤讀取未完成：'+String(error?.message||error));
+  if(validAttendanceRun()&&permissions().attendance)statusText('p79DashAttendanceSource','考勤讀取未完成：'+String(error?.message||error));
  });
  void leavePromise.then(data=>{
-  if(!validHomeRun())return;
+  if(!validAttendanceRun())return;
   root.P79ReferenceDashboard?.setLeaveReport(root.P79ApprovedLeaveSummary.aggregate({...data,month:ym}));
   leaveSnapshot=data;
  }).catch(error=>{
-  if(validHomeRun())root.P79ReferenceDashboard?.setLeaveReport({month:ym,error:'核准請假資料未完成核對：'+String(error?.message||error)});
+  if(validAttendanceRun())root.P79ReferenceDashboard?.setLeaveReport({month:ym,error:'核准請假資料未完成核對：'+String(error?.message||error)});
  });
  // Overtime must not be stranded on the first (possibly historical) roster.
  // Keep the audit's fast preview independent of the authoritative overtime report.
@@ -1379,6 +1508,14 @@ async function load(forceCloud=false){
    if(overtimeSnapshot)publishOvertime(overtimeSnapshot);
   }).catch(()=>{});
  }
+ const pendingAuditResult=Promise.allSettled([attendanceAuditPromise,scheduleAuditPromise]).then(async ([a,b])=>{
+  if(a.status!=='fulfilled')throw a.reason;
+  const roster=b.status==='fulfilled'?b.value:null;
+  const checked=await verifyAttendancePendingWithOfficial(a.value,ym,token,roster);
+  if(validAttendanceRun()&&permissions().attendance){showAttendance(checked);if(roster)enrichPendingReview(roster);}
+  return checked;
+ });
+ void pendingAuditResult.catch(()=>{});
  const checkPromise=Promise.allSettled([attendanceAuditPromise,scheduleAuditPromise,leavePromise]);
  let auditDeadlineTimer=0;
  auditDeadlineTimer=root.setTimeout(()=>{
@@ -1404,10 +1541,11 @@ async function load(forceCloud=false){
   const schedule=results[1].status==='fulfilled'&&Array.isArray(results[1].value?.schedules)?results[1].value:null;
   const leave=results[2].status==='fulfilled'&&Array.isArray(results[2].value?.leaveRecords)?results[2].value:null;
   if(attendance&&schedule){
-   const fallback=schedule.p79HomeScheduleSource==='history-fallback',provisional=fallback||!leave;
+   const fallback=schedule.p79HomeScheduleSource==='history-fallback',provisional=fallback||!leave||!!attendance.boundaryError;
    const reasons=[];
    if(fallback)reasons.push('即時班表尚未核對，使用歷史備援班表');
    if(!leave)reasons.push('核准請假未核實');
+   if(attendance.boundaryError)reasons.push(attendance.boundaryError);
    if(errors.length)reasons.push(errors.join('；'));
    root.P79HomeEarlyPunchAlert?.render(attendance,schedule,ym,{
     leaveData:leave||{leaveRecords:[]},resolveRestEvidence:()=>validPunchRun()?verifiedHomeRestEvidence(schedule,ym,token):null,
@@ -1420,7 +1558,7 @@ async function load(forceCloud=false){
      if(!validPunchRun())return;
      root.P79HomeEarlyPunchAlert?.render(attendance,live,ym,{
       leaveData:leave||{leaveRecords:[]},resolveRestEvidence:()=>validPunchRun()?verifiedHomeRestEvidence(live,ym,token):null,
-      preview:!leave,provisionalReason:leave?'':'核准請假未核實'
+      preview:!leave||!!attendance.boundaryError,provisionalReason:attendance.boundaryError||(!leave?'核准請假未核實':'')
      });
     }).catch(()=>{});
    }
@@ -1444,7 +1582,7 @@ async function load(forceCloud=false){
  ]).then(([a,b,l])=>{
   const valid=month()===ym&&session()?.empId===s.empId&&
    (root.sessionStorage.getItem('port79_user_token')||root.sessionStorage.getItem('port79_admin_token')||'')===token&&
-   permissions().attendance&&permissions().schedule&&!authoritativePunchRendered;
+   permissions().attendance&&permissions().schedule&&validAttendanceRun()&&!authoritativePunchRendered;
   if(!valid)return;
   const att=a.status==='fulfilled'?a.value:null;
   const schedule=b.status==='fulfilled'?b.value:null;
@@ -1459,7 +1597,7 @@ async function load(forceCloud=false){
    try{
     const data=kind==='schedule'?(scheduleSnapshot||await scheduleAuditPromise):kind==='attendance'?await attendanceAuditPromise:await request(kind,ym,token,forceCloud);
     if(month()!==ym||!$('systems')?.classList.contains('show')||!permissions()[kind])return;
-    if(kind==='vessel'&&vesselEpochAtStart!==vesselRefreshEpoch)continue;
+    if(kind==='vessel'&&vesselEpochAtStart!==vesselRefreshEpoch||kind==='schedule'&&!validOvertimeRun()||kind==='attendance'&&!validAttendanceRun())continue;
     if(kind==='vessel'&&Array.isArray(data.shipMasters)){
      const report=analyzeVessels(data),range=weeklyWindow(ym);
      if(!range.future&&range.start.slice(0,7)!==ym){
@@ -1473,11 +1611,10 @@ async function load(forceCloud=false){
       if(p.schedule&&!scheduleSnapshot){
        try{scheduleSnapshot=await scheduleAuditPromise;}catch(_){scheduleSnapshot=null;}
       }
-      const checked=await verifyAttendancePendingWithOfficial(data,ym,token,scheduleSnapshot);
-      if(month()!==ym||!$('systems')?.classList.contains('show')||!permissions().attendance)return;
+      const checked=await pendingAuditResult;
+      if(!validAttendanceRun()||!permissions().attendance)continue;
       attendanceSnapshot=data;attendanceBoundaryError=String(checked.boundaryError||'');
-      render(checked);
-      if(scheduleSnapshot)enrichPendingReview(scheduleSnapshot);
+      // Pending audit already published independently; do not repaint old results.
     }
     else if(kind==='schedule'&&Array.isArray(data.schedules)){
       scheduleSnapshot=data;
@@ -1487,23 +1624,23 @@ async function load(forceCloud=false){
       root.P79ReferenceDashboard?.setGroupRoster(data,ym);
     }
     else throw Error('該月份資料結構不完整');
-   }catch(error){if(kind==='vessel'&&vesselEpochAtStart!==vesselRefreshEpoch)continue;const message=error?.message||String(error);failures.push((kind==='vessel'?'船舶':kind==='schedule'?'加班':'考勤')+'：'+message);statusText(captionId,'無法載入：'+message);if(kind==='schedule'&&validOvertimeRun()&&!overtimeSnapshot){root.P79ReferenceDashboard?.setOvertimeReport({month:ym,error:'加班申報資料讀取失敗：'+message});renderHomeOvertimeList(null);} }
+   }catch(error){if(kind==='vessel'&&vesselEpochAtStart!==vesselRefreshEpoch||kind==='attendance'&&!validAttendanceRun()||kind==='schedule'&&!validOvertimeRun())continue;const message=error?.message||String(error);failures.push((kind==='vessel'?'船舶':kind==='schedule'?'加班':'考勤')+'：'+message);statusText(captionId,'無法載入：'+message);if(kind==='schedule'&&validOvertimeRun()&&!overtimeSnapshot){root.P79ReferenceDashboard?.setOvertimeReport({month:ym,error:'加班申報資料讀取失敗：'+message});renderHomeOvertimeList(null);} }
   }
   try{
    const data=await leavePromise;
-   if(month()!==ym||session()?.empId!==s.empId||(root.sessionStorage.getItem('port79_user_token')||root.sessionStorage.getItem('port79_admin_token')||'')!==token)return;
+   if(!validAttendanceRun()||month()!==ym||session()?.empId!==s.empId||(root.sessionStorage.getItem('port79_user_token')||root.sessionStorage.getItem('port79_admin_token')||'')!==token)return;
    if(!leaveSnapshot){
     root.P79ReferenceDashboard?.setLeaveReport(root.P79ApprovedLeaveSummary.aggregate({...data,month:ym}));
     leaveSnapshot=data;
    }
    // Overtime HR enrichment is handled independently above; never restore the audit's older snapshot here.
-  }catch(error){if(month()===ym)root.P79ReferenceDashboard?.setLeaveReport({month:ym,error:'核准請假資料未完成核對：'+String(error.message||error)});}
+  }catch(error){if(validAttendanceRun())root.P79ReferenceDashboard?.setLeaveReport({month:ym,error:'核准請假資料未完成核對：'+String(error.message||error)});}
   // The independent bounded audit above owns this card; do not overwrite a
   // confirmed result with this reporting loop's unrelated boundary error.
   loadedKey=ym;
   const visibleFailures=failures.filter(message=>message!=='考勤：歷史資料讀取逾時，尚未取得完整資料；請稍後重新讀取。');
   statusText('p79DashMessage',failures.length?visibleFailures.join('；'):'已讀取 '+selectedMonthTitle()+' 的可用歷史資料。');
- }finally{loading=false;if(button)button.disabled=false;if(month()!==ym&&$('systems')?.classList.contains('show')){loadedKey='';root.setTimeout(()=>load(false).catch(()=>{}),0);}}
+ }finally{loading=false;if(button)button.disabled=false;if(runIdentity!==homeCountIdentity()&&$('systems')?.classList.contains('show')){loadedKey='';root.setTimeout(()=>load(false).catch(()=>{}),0);}}
 }
 function showWhenAdmin(){
  const reportButton=$('p79HomeOvertimeReport');if(reportButton){reportButton.disabled=!homeOvertimeAllowed()||homeOvertimeOpening;reportButton.title=homeOvertimeAllowed()?'在首頁開啟原工時加班申報清單':'需要工時加班查看權限';}
@@ -1513,14 +1650,15 @@ function showWhenAdmin(){
  if(root.document.visibilityState==='hidden')return;
  startHomeOvertimeCount();
  const can=permissions();
- if(sessionStamp&&sessionStamp!==String(s.empId||'')){loadedKey='';reset();}
+ const identity=homeCountIdentity();
+ if(sessionStamp&&sessionStamp!==identity){++attendanceRefreshEpoch;homeOfficialReads.clear();loadedKey='';reset();}
  if(!can.attendance||!can.schedule){
   root.P79HomeEarlyPunchAlert?.unavailable(
    '資料權限不足：需要歷史查詢的考勤檢視與班表檢視權限。請由權限管理員確認。');
  }
- if(sessionStamp===String(s.empId||'')&&loadedKey===month())return;
- sessionStamp=String(s.empId||'');
- if(!loadedKey){root.setTimeout(()=>load(false).catch(e=>{statusText('p79DashMessage',String(e?.message||e))}),150);}
+ if(sessionStamp===identity&&loadedKey===month())return;
+ sessionStamp=identity;
+ if(!loadedKey){void checkHomeFormalVersion();root.setTimeout(()=>load(false).catch(e=>{statusText('p79DashMessage',String(e?.message||e))}),150);}
 }
 function init(){
  if(!$('p79Dashboard'))return;
@@ -1530,16 +1668,16 @@ function init(){
   if(target)setOvertimeDisplayMode(target.dataset.overtimeMode);
  });
  root.P79HomeEarlyPunchAlert?.bind(async()=>{
-  const ym=checkMonth(),p=permissions(),account=String(session()?.empId||'');
+  const ym=checkMonth(),p=permissions(),account=String(session()?.empId||''),epoch=attendanceRefreshEpoch;
   const token=root.sessionStorage.getItem('port79_user_token')||root.sessionStorage.getItem('port79_admin_token')||'';
   if(!p.attendance||!p.schedule||!token)throw Error('沒有正式考勤與排班的完整檢視權限');
   const [attendance,schedule,leaveData]=await Promise.all([
-   request('attendance',ym,token,true),
+   requestHomeAttendance(ym,token),
    requestHomeOvertimeSchedule(ym,token,true),
    requestApprovedLeave(token)
   ]);
   const currentToken=root.sessionStorage.getItem('port79_user_token')||root.sessionStorage.getItem('port79_admin_token')||'';
-  if(month()!==ym||String(session()?.empId||'')!==account||token!==currentToken||!permissions().attendance||!permissions().schedule)
+  if(epoch!==attendanceRefreshEpoch||month()!==ym||String(session()?.empId||'')!==account||token!==currentToken||!permissions().attendance||!permissions().schedule)
     throw Error('月份或登入身分已變更，請重新開啟警示');
   // Live records are sufficient to show the real punch pairs immediately.
   // A slow full-month rest audit must never blank the operator's table.
@@ -1550,24 +1688,24 @@ function init(){
  root.addEventListener?.('p79-home-import-complete',onHomeVesselImportComplete);
  // The existing management bus emits only confirmed write acknowledgments.
  // Broadcast and storage can arrive twice; the event ID deduplicates them.
- root.addEventListener?.('storage',event=>{if(event.key==='p79-management-revision-v1'&&event.newValue)try{onHomeOvertimeOrganizationChange(JSON.parse(event.newValue));}catch(_){}});
+ root.addEventListener?.('storage',event=>{try{if(event.key==='p79-management-revision-v1'&&event.newValue)onHomeManagementNotice(JSON.parse(event.newValue));else if(['port79_attendance_sync_notice_v1','p79_schedule_month_saved_v1','p79_schedule_overtime_changed_v1'].includes(event.key)&&event.newValue)onHomeFormalNotice(JSON.parse(event.newValue));}catch(_){}});
  try{if(typeof root.BroadcastChannel==='function'){
   const channel=new root.BroadcastChannel('p79-management-revision-v1');
-  channel.onmessage=onHomeOvertimeOrganizationChange;
+  channel.onmessage=onHomeManagementNotice;
   root.addEventListener?.('pagehide',event=>{if(!event.persisted)channel.close();});
  }}catch(_){}
  root.document.addEventListener('visibilitychange',()=>{
   if(root.document.visibilityState==='hidden'){if(homeCountStartTimer||homeCountRetryTimer)stopHomeOvertimeCount(true); // A read already in flight may finish once; no duplicate restart.
   }
-  else{showWhenAdmin();scheduleHomeOvertimeOrgRefresh();}
+  else{showWhenAdmin();scheduleHomeOvertimeOrgRefresh();void checkHomeFormalVersion();if(homeRevisionDirty&&!homeRevisionRunning&&!homeRevisionTimer)homeRevisionTimer=root.setTimeout(runHomeFormalRefresh,350);}
  });
  root.addEventListener?.('pagehide',()=>{if(homeCountFrame||homeCountStartTimer||homeCountRetryTimer)stopHomeOvertimeCount(true);});
  root.addEventListener?.('online',()=>{if(homeCountBackoffUntil!==Infinity&&!homeCountFrame&&homeCountKey!==homeCountIdentity())startHomeOvertimeCount(true);});
  root.addEventListener?.('pageshow',event=>{if(event.persisted){startHomeOvertimeCount(true);void refreshImportedVessels();scheduleHomeOvertimeOrgRefresh();}});
  ensurePendingReview();
  statusText('p79DashMonthLabel',selectedMonthTitle());statusText('p79DashMonthLabel2',selectedMonthTitle());
- selector?.addEventListener('change',()=>{loadedKey='';reset();statusText('p79DashMessage','正在準備所選月份資料…');statusText('p79DashMonthLabel',selectedMonthTitle());statusText('p79DashMonthLabel2',selectedMonthTitle());showWhenAdmin()});
- $('p79DashRefresh')?.addEventListener('click',()=>{startHomeOvertimeCount(true);loadedKey='';load(true).catch(e=>statusText('p79DashMessage',String(e?.message||e)))});
+ selector?.addEventListener('change',()=>{++attendanceRefreshEpoch;homeOfficialReads.clear();loadedKey='';reset();statusText('p79DashMessage','正在準備所選月份資料…');statusText('p79DashMonthLabel',selectedMonthTitle());statusText('p79DashMonthLabel2',selectedMonthTitle());showWhenAdmin()});
+ $('p79DashRefresh')?.addEventListener('click',()=>{++attendanceRefreshEpoch;homeOfficialReads.clear();stopHomeOvertimeCount(true);startHomeOvertimeCount(true);loadedKey='';load(true).catch(e=>statusText('p79DashMessage',String(e?.message||e)))});
  const el=$('systems');if(el&&root.MutationObserver){const obs=new root.MutationObserver(showWhenAdmin);obs.observe(el,{attributes:true,attributeFilter:['class']})}
  showWhenAdmin();
 }

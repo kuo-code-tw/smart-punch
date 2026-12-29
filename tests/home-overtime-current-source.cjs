@@ -51,25 +51,28 @@ async function readCurrent(reader,archive,ym='2026-11'){
  assert.equal(live.data.p79HomeScheduleSource,'live');
  assert.deepEqual(live.actions,['getScheduleDataSecure']);
  assert.equal(api.analyzeOvertime(live.data,'2026-11').count,2);
- const past=await readCurrent(async()=>{throw Error('past month must not call live API')},
-  async()=>({month:'2026-10',schedules:[]}), '2026-10');
- assert.deepEqual(past.actions,['historyGetMonthData']);
+ const past=await readCurrent(async()=>({ok:true,json:async()=>({ok:true,month:'2026-10',schedules:[]})}),
+  async()=>{throw Error('archive must not replace the formal historical roster');}, '2026-10');
+ assert.deepEqual(past.actions,['getScheduleDataSecure']);
+ assert.equal(past.data.p79HomeScheduleSource,'live');
  const fallback=await readCurrent(async()=>{throw Error('live unavailable')},
   async()=>({month:'2026-11',schedules:[]}));
  assert.equal(fallback.data.p79HomeScheduleSource,'history-fallback');
  assert.match(fallback.data.p79HomeLiveWarning,/live unavailable/);
  assert.deepEqual(fallback.actions,['getScheduleDataSecure','historyGetMonthData']);
- const nodes=new Map();
+ const nodes=new Map(),listeners=new Map();
  function node(id){
   if(!nodes.has(id))nodes.set(id,{id,innerHTML:'',textContent:'',value:id==='p79DashMonth'?'2026-11':'',
-   classList:{add(){}},style:{setProperty(){}}});
+   classList:{add(){}},style:{setProperty(){}},firstChild:{textContent:''},insertAdjacentHTML(){},addEventListener(type,fn){listeners.set(id+':'+type,fn)}});
   return nodes.get(id);
  }
- const document={readyState:'loading',getElementById:id=>nodes.get(id)||null,addEventListener(){}};
- for(const id of ['p79DashMonth','p79DashAttendanceBars','p79DashAttendanceChartTitle','p79DashChartPage','p79DashChartPrevious','p79DashChartNext'])node(id);
+ const document={readyState:'loading',body:{classList:{contains:()=>false}},querySelectorAll:()=>[],getElementById:id=>nodes.get(id)||null,addEventListener(type,fn){listeners.set(type,fn)}};
+ for(const id of ['p79Dashboard','p79dShipHeading','p79dAttendanceHeading','p79DashMonth','p79DashAttendanceBars','p79DashAttendanceChartTitle','p79DashChartPage','p79DashChartPrevious','p79DashChartNext'])node(id);
  const window={document};
- vm.runInNewContext(uiSrc,{window});
+ vm.runInNewContext(uiSrc,{window,MutationObserver:class {observe(){}}});
+ listeners.get('DOMContentLoaded')();
  window.P79ReferenceDashboard.reset();
+ listeners.get('p79DashChartNext:click')();
  window.P79ReferenceDashboard.setOvertimeReport({month:'2026-11',count:2,hours:6,rows:[{title:'未設定職稱',count:2,hours:6}]});
  assert.match(node('p79DashAttendanceBars').innerHTML,/已讀取 2 筆加班申報/,'known reports must not be labeled missing');
  window.P79ReferenceDashboard.setOvertimeReport({month:'2026-11',count:0,hours:0,rows:[],sourceWarning:'live unavailable'});

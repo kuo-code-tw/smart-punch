@@ -33,7 +33,7 @@ function create(destination='.'){
   const host=path.resolve(destination,folder,'index.html');
   if(!fs.existsSync(host))continue;
   const before=fs.readFileSync(host,'utf8');
-  const after=before.replace(/(port79-(?:overtime-report|overtime-monthly-matrix|attendance-core)\.js)(\?[^"'\s<>]*)?(?=["'])/g,
+  const after=before.replace(/(port79-(?:overtime-report|overtime-monthly-matrix|attendance-core|workhours-cache|overtime-status)\.js)(\?[^"'\s<>]*)?(?=["'])/g,
    (_,asset,query)=>asset+(query||'?v=1').replace(/&releaseCommit=[a-f0-9]{40}/g,'')+'&releaseCommit='+commit);
   if(after!==before)fs.writeFileSync(host,after,'utf8');
  }
