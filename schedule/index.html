@@ -38,8 +38,8 @@
 @media print{.p79-audit-marker,#p79CompactAuditTooltip{display:none!important}}
 </style>
 <script src="../assets/port79-overtime-reason.js?v=20261030-readonly-audit-v4"></script>
-<script src="../assets/port79-monthly-rest-overtime.js?v=20261123-true-simple-official-v2&fullRoster=20261124-v21&reconcile=20261028-shared-v2&exempt=20261028-typhoon-v3&tdz=20261030-options-v1&noWork=20261106&result=20261125-confirmed-popup-v1&electionGuard=20261127-v1&leaveQuota=20261127-v139&actualElection=20261129-v140b&electionQuota=20261129-v141&absenceAudit=20261129-v1&manualDateRange=20261130-v2&manualFormalDate=20261130-v1&approvedLeave=20261202-v1&coverSource=20261215-v1&openNationalRestPreplan=20261224-v2&specialRuleIsolation=20261226-v2&normalShiftAudit=20261227-v1&inferredRest=20261227-v1"></script>
-<script src="../assets/port79-schedule-rest-summary.js?v=20261030-confirmed-rest-count&leaveQuota=20261127-v139"></script>
+<script src="../assets/port79-monthly-rest-overtime.js?v=20261123-true-simple-official-v2&sourceDateAudit=20261229-v2&fullRoster=20261124-v21&reconcile=20261028-shared-v2&exempt=20261028-typhoon-v3&tdz=20261030-options-v1&noWork=20261106&result=20261125-confirmed-popup-v1&electionGuard=20261127-v1&leaveQuota=20261127-v139&actualElection=20261129-v140b&electionQuota=20261129-v141&absenceAudit=20261129-v1&manualDateRange=20261130-v2&manualFormalDate=20261130-v1&approvedLeave=20261202-v1&coverSource=20261215-v1&openNationalRestPreplan=20261224-v2&specialRuleIsolation=20261226-v2&normalShiftAudit=20261227-v1&inferredRest=20261227-v1"></script>
+<script src="../assets/port79-schedule-rest-summary.js?v=20261030-confirmed-rest-count&leaveQuota=20261127-v139&restWorkDate=20261229-v2"></script>
 <script src="../assets/port79-schedule-rest-evidence.js?v=20261227-normal-shift-audit&inferredRest=20261227-v1"></script>
 <script src="../assets/port79-schedule-transfer-roles.js?v=20261125-export-overtime-option-v1"></script>
 <script id="p79-default-light-v20261001">
@@ -95,6 +95,7 @@
 
 /* V10.34：所有單位縮短休假統計及班別格內空白 */
 #app-main-container .p79-rest-count-compact{width:46px!important;min-width:46px!important;max-width:46px!important;padding:1px 2px!important;white-space:nowrap!important;line-height:20px!important;font-size:11px!important}
+#app-main-container .p79-rest-count-compact.p79-rest-overquota{background:#fee2e2!important;color:#991b1b!important;box-shadow:inset 0 0 0 1px #ef4444!important;font-weight:900!important}
 #app-main-container .p79-rest-deficit{display:block!important;font-size:10px!important;line-height:11px!important;color:#b45309!important;font-weight:900!important}
 #app-main-container .p79-rest-election{background:#eef2ff!important;color:#4338ca!important;font-weight:900!important}
 #app-main-container .p79-rest-pending-quota{background:#fffbeb!important;color:#92400e!important}
@@ -9522,36 +9523,77 @@ async function p79SaveScheduleOvertimeDraft(draft){
       const leaveBlocksReport=day=>leaveBlockedDates.has(day)||window.P79MonthlyRest?.leaveOverlapQuotaState?.(reportSnapshot,emp.id,day,reportRoster)==='excluded';
       const nationalDuplicates=dates('國').filter(day=>protectedTyphoonSet.has(day)).length;
       const total=typhoonSet.size;
-      const quotaCells=['例','休','國'].map(category=>{
-        // A confirmed cloud declaration consumes its original 例/休/國
-        // category even when the date cell subsequently shows actual shift.
-        // Deduplicate it with visible dated labels; do not count local drafts.
-        const shownDates=dates(category).filter(day=>!protectedTyphoonSet.has(day));
-        const reportedDates=typeof window!=='undefined' ? window.P79ScheduleRestSummary?.confirmedDates?.(emp,month,category,reportSnapshot,reportRoster)||[] : [];
-        // A cloud report may arrive in the verified quota ledger and monthly
-        // roster before the summary receipt cache is rebuilt. Read those
-        // same already-confirmed records as well; never infer a report from an
-        // unsaved local draft, bare overtime flag or ordinary punch.
-        const ledgerReportDates=(ledger?.ledger||[]).filter(item=>
-          item?.category===category&&['reported','reportedPendingAttendance','coverReported','coverPendingAttendance'].includes(item.kind)&&
-          /^\d{4}-\d{2}-\d{2}$/.test(String(item.date||''))
-        ).map(item=>item.date);
-        const formalMetaDates=typeof monthlyScheduleMeta!=='undefined'&&
-          typeof p79ScheduleHasOfficialData==='function'&&p79ScheduleHasOfficialData()&&
-          typeof port79ScheduleDirty!=='undefined'&&!port79ScheduleDirty
-          ?Object.entries(monthlyScheduleMeta[emp.id]||{}).filter(([date,meta])=>{
+      // Reconcile by employee/work-date before counting any category. A
+      // confirmed report's credit-day label is an alias, not another report.
+      const kinds=['例','休','國'],daily=new Map(),aliases=new Map(),reportIds=new Map(),issues=new Set();
+      const seenFormal=new Map(kinds.map(c=>[c,new Set()]));
+      const ledgerRows=ledger?.ledger||[];
+      const consuming=['off','reserved','reported','reportedPendingAttendance','coverReported','coverPendingAttendance'];
+      const isDate=d=>/^\d{4}-\d{2}-\d{2}$/.test(String(d||''));
+      const noWork=new Map(ledgerRows.filter(x=>x.kind==='off'&&x.verifiedNoWorkRest===true).map(x=>[x.date,x.category]));
+      const usable=(date,category)=>isDate(date)&&eligible(date)&&!protectedTyphoonSet.has(date)&&
+        (noWork.has(date)?noWork.get(date)===category:!p79RestElectionQuotaExcluded(date,reportRoster,metadata[date]||{}));
+      const put=(date,category,priority)=>{
+        if(!kinds.includes(category)||!usable(date,category))return;
+        const old=daily.get(date);
+        if(old&&old.category!==category&&old.priority>=2&&priority>=2)issues.add(date+' 假別不一致（'+old.category+'／'+category+'）');
+        if(!old||priority>old.priority)daily.set(date,{category,priority});
+      };
+      const addFormal=(entry,category)=>{
+        const date=entry.date,reportId=String(entry.reportId||'').trim();
+        if(!isDate(date)||leaveBlocksReport(date)||!usable(date,category))return;
+        let canonical=date;
+        if(reportId&&reportIds.has(reportId)){
+          const first=reportIds.get(reportId);
+          canonical=first.date;
+          if(first.category!==category||first.date!==date)issues.add(date+' 申報編號重複或歸屬不一致');
+          aliases.set(category+'|'+date,canonical);
+          if(isDate(entry.accountingDate)&&entry.accountingDate!==date)aliases.set(category+'|'+entry.accountingDate,canonical);
+          return;
+        }
+        if(reportId)reportIds.set(reportId,{date,category});
+        if(isDate(entry.accountingDate)&&entry.accountingDate!==date)aliases.set(category+'|'+entry.accountingDate,canonical);
+        seenFormal.get(category).add(canonical);
+        put(canonical,category,3);
+      };
+      for(const category of kinds){
+        const entries=window.P79ScheduleRestSummary?.confirmedEntries?.(emp,month,category,reportSnapshot,reportRoster)||[];
+        for(const entry of entries)addFormal(entry,category);
+        for(const item of ledgerRows.filter(x=>x.category===category&&consuming.includes(x.kind)&&x.kind!=='off'&&x.kind!=='reserved')){
+          const report=metadata[item.date]?.overtimeReport;
+          addFormal({date:item.date,reportId:item.reportId,accountingDate:report&&String(report.id)===String(item.reportId)?report.overtimeDate:item.date},category);
+        }
+        // Compatibility for deployments with the earlier receipt-cache API.
+        for(const date of window.P79ScheduleRestSummary?.confirmedDates?.(emp,month,category,reportSnapshot,reportRoster)||[]){
+          if(entries.some(x=>x.date===date)||seenFormal.get(category).has(date)||aliases.has(category+'|'+date))continue;
+          const report=metadata[date]?.overtimeReport;
+          addFormal({date,reportId:report?.id,accountingDate:report?.overtimeDate},category);
+        }
+        // Only a live, clean official snapshot may supplement the receipt cache.
+        if(typeof p79ScheduleHasOfficialData==='function'&&p79ScheduleHasOfficialData()&&
+           typeof port79ScheduleDirty!=='undefined'&&!port79ScheduleDirty)
+          for(const [date,meta] of Object.entries(metadata)){
             const report=meta?.overtimeReport;
-            return /^\d{4}-\d{2}-\d{2}$/.test(date)&&String(report?.id||'').trim()&&
-              report.category===category&&meta?.overtimeExcluded!==true&&
-              !(meta?.overtimeRevocations||[]).some(item=>
-                item?.confirmed===true&&String(item.reportId)===String(report.id));
-          }).map(([date])=>date):[];
-        const reportDates=[...reportedDates,...ledgerReportDates,...formalMetaDates].filter(day=>!leaveBlocksReport(day));
-        const verifiedNoWorkDates=new Map((ledger?.ledger||[]).filter(x=>x.kind==='off'&&x.verifiedNoWorkRest===true).map(x=>[x.date,x.category]));
-        const categoryDates=[...new Set([...shownDates,...reportDates,...[...verifiedNoWorkDates].filter(([,kind])=>kind===category).map(([day])=>day)])]
-          .filter(day=>day.startsWith(month+'-')&&!protectedTyphoonSet.has(day)&&
-            (verifiedNoWorkDates.has(day)?verifiedNoWorkDates.get(day)===category:
-              !p79RestElectionQuotaExcluded(day,reportRoster,metadata[day]||{}))).sort();
+            if(report?.category===category&&String(report.id||'').trim()&&meta.overtimeExcluded!==true&&
+               !(meta.overtimeRevocations||[]).some(x=>x?.confirmed===true&&String(x.reportId)===String(report.id)))
+              addFormal({date,reportId:report.id,accountingDate:report.overtimeDate},category);
+          }
+      }
+      for(const category of kinds)for(const date of dates(category)){
+        const original=aliases.get(category+'|'+date);
+        if(original&&original!==date)continue;
+        put(date,category,2);
+      }
+      for(const item of ledgerRows.filter(x=>['off','reserved'].includes(x.kind))){
+        if(aliases.has(item.category+'|'+item.date)&&String(item.reportId||'').trim())continue;
+        put(item.date,item.category,noWork.has(item.date)?4:1);
+      }
+      const quotaCells=kinds.map(category=>{
+        const shownDates=dates(category).filter(day=>!protectedTyphoonSet.has(day));
+        const reportedDates=[...seenFormal.get(category)];
+        const ledgerReportDates=ledgerRows.filter(x=>x.category===category&&consuming.includes(x.kind)&&x.reportId).map(x=>x.date);
+        const formalMetaDates=reportedDates;
+        const categoryDates=[...daily.entries()].filter(([,x])=>x.category===category).map(([day])=>day).sort();
         const extraReportedDates=categoryDates.filter(day=>!shownDates.includes(day));
         const displayDates=categoryDates.map(day=>day.slice(-2));
         const limit=Number.isFinite(ledger?.quota?.[category])?ledger.quota[category]:quota[category];
@@ -9571,15 +9613,19 @@ async function p79SaveScheduleOvertimeDraft(draft){
         // hide genuine visible over-allocation (e.g. 5 rest days vs quota 4).
         // Zero-national-quota months retain the existing invalid-label guard.
         const invalidNationalCount=category==='國'&&limit===0?categoryDates.length:0;
-        const count=category==='國'&&limit===0?0:Math.max(categoryDates.length,ledgerUsed??0);
+        const detailedCount=quotaLedgerDates.length;
+        const legacyAggregate=issues.size||aliases.size||detailedCount>=(ledgerUsed??0)?0:(ledgerUsed??0);
+        const count=category==='國'&&limit===0?0:Math.max(categoryDates.length,legacyAggregate);
         const verified=Number.isFinite(ledger?.remaining?.[category]);
         // Counter and remainder share the actual date cells for this one render.
         // Official reports on OTHER dates consume quota once without double counting.
         const rest=Math.max(0,limit-count),extra=Math.max(0,count-limit);
         const officialRemaining=verified?Math.max(0,ledger.remaining[category]):null;
-        const color=category==='例'?'p79-rest-example bg-purple-50 text-purple-800':category==='休'?'p79-rest-break bg-blue-50 text-blue-800':'p79-rest-national bg-green-50 text-green-800';
+        const abnormal=extra>0||invalidNationalCount>0||issues.size>0||ledger?.quotaAudit?.sourceAuditBlocked===true;
+        const color=abnormal?'p79-rest-overquota bg-red-100 text-red-800':category==='例'?'p79-rest-example bg-purple-50 text-purple-800':category==='休'?'p79-rest-break bg-blue-50 text-blue-800':'p79-rest-national bg-green-50 text-green-800';
         // Numbers only: actual allocated days / still available days.
-        const auditNotes=[];
+        const auditNotes=[...issues,...(ledger?.quotaAudit?.sourceConflicts||[])];
+        if(ledger?.quotaAudit?.rawTotalExcess>0)auditNotes.push('整月排班／申報超出額度 ' + ledger.quotaAudit.rawTotalExcess+' 天，待核對。');
         const excludedLeavePlans=[...new Set([...reportedDates,...ledgerReportDates,...formalMetaDates,...leaveBlockedDates])].filter(day=>leaveBlocksReport(day)&&metadata[day]?.overtimeReport?.category===category);
         if(excludedLeavePlans.length)auditNotes.push('請假重疊預排不占額度：'+excludedLeavePlans.join('、')+'；原紀錄保留待核');
         if(invalidNationalCount)auditNotes.push('本月國定假日額度0；仍有'+invalidNationalCount+'筆歷史國假標記或正式申報須管理員核對。原始報單未修改。');
@@ -9588,7 +9634,7 @@ async function p79SaveScheduleOvertimeDraft(draft){
         if(extra)auditNotes.push('實際排班／已確認紀錄 '+count+' 日，超出額度 '+extra+' 日；不增加可申報額度。');
         if(verified&&officialRemaining!==rest)auditNotes.push('尚未安排 '+rest+' 日；目前可新增申報 '+officialRemaining+' 日（仍有額度防護或考勤待核）');
         const evidence=reportSnapshot.attendanceEvidence;
-        const auditDates=[...new Set([...categoryDates,...quotaLedgerDates.map(item=>item.date)])];
+        const auditDates=categoryDates;
         const actualAudit=window.P79NormalShiftAudit?.monthly(invalidNationalCount?[]:auditDates,day=>{
           const key=String(emp.id).trim().toUpperCase()+'|'+day;
           const snapshot={attendanceEvidence:evidence};
@@ -9602,7 +9648,7 @@ async function p79SaveScheduleOvertimeDraft(draft){
         // a second-row "超休" label or a taller calendar row.
         return '<td data-rest-category="'+category+'"'+invalidNote+
           ' class="p79-rest-count-compact text-center font-bold border-r text-xs '+color+
-          '"><span>'+count+'/'+rest+'</span></td>';
+          '"><span>'+count+'/'+rest+'</span>'+(abnormal?'<span class="text-red-700" aria-label="額度異常">⚠</span>':'')+'</td>';
       }).join('');
       const days=[...typhoonSet].sort().map(date=>date.slice(-2)).join('、')||'無';
       const typhoonCell=special.typhoon?'<td data-rest-category="颱" class="p79-rest-count-compact p79-rest-typhoon text-center font-bold border-r text-xs" title="'+

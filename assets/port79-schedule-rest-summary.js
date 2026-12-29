@@ -21,7 +21,7 @@ function acceptRows(rows,month=null){
 }
 // A cloud-accepted report ID is authoritative for the monthly category count.
 // A local draft or bare historical overtime flag must never inflate it.
-function confirmedDates(emp,month,category,snapshot=null,roster={}){
+function confirmedEntries(emp,month,category,snapshot=null,roster={}){
  if(!ready.has(month)||!['例','休','國'].includes(category))return [];
  const employee=id(emp?.id||emp?.empId||emp),dates=[];
  for(const [key,report] of reports){
@@ -31,9 +31,12 @@ function confirmedDates(emp,month,category,snapshot=null,roster={}){
      flags?.excluded||flags?.revoked)continue;
   const meta={...(roster.__meta?.[date]||{}),overtimeReport:report};
   if(g.P79MonthlyRest?.leaveOverlapQuotaState?.(snapshot,employee,date,roster,meta,report)==='excluded')continue;
-  dates.push(date);
+  dates.push({date,reportId:String(report.id),category,accountingDate:String(report.overtimeDate||date)});
  }
- return [...new Set(dates)].sort();
+ return dates.sort((a,b)=>a.date.localeCompare(b.date));
+}
+function confirmedDates(emp,month,category,snapshot=null,roster={}){
+ return [...new Set(confirmedEntries(emp,month,category,snapshot,roster).map(x=>x.date))].sort();
 }
 function summary(emp,schedule,allocated,month,snapshot,start=''){
  const roster={...schedule,__meta:JSON.parse(JSON.stringify(allocated||{}))};
@@ -53,5 +56,5 @@ function summary(emp,schedule,allocated,month,snapshot,start=''){
   return{quota,remaining:null,error:String(error.message||error)};
  }
 }
-g.P79ScheduleRestSummary={clear,acceptRows,summary,confirmedDates};
+g.P79ScheduleRestSummary={clear,acceptRows,summary,confirmedDates,confirmedEntries};
 })(window);
