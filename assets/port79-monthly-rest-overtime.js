@@ -436,7 +436,9 @@ function balance(emp,roster,month,snapshot=null,employmentStart=null){
   const fixed=code==='例'?'例':code==='國'&&counts.國>0?'國':'';
   const preferred=cats.includes(m.restCategory)&&counts[m.restCategory]>0?m.restCategory:'';
   const gap=c=>counts[c]>off[c]+reserved[c]+reported[c];
-  const category=fixed||(['例','休','國'].find(c=>gap(c)&&c===preferred)||['例','休','國'].find(gap)||'休');
+  const nationalEligible=g.p79RestQuota(month).slots.some(slot=>slot.category==='國'&&(typeof g.p79NationalRestSourceEligible==='function'?g.p79NationalRestSourceEligible(d,slot,m):d===slot.sourceDate||m.restCategory==='國'&&m.restCategoryLocked===true&&m.restSourceDate===slot.sourceDate));
+  const eligible=['例','休',...(nationalEligible?['國']:[])];
+  const category=fixed||(eligible.find(c=>gap(c)&&c===preferred)||eligible.find(gap)||'休');
   const kind=actual==='open'||d>today()?'reserved':'off';
   (kind==='off'?off:reserved)[category]++;
   ledger.push({date:d,kind,category,actual,statusNote:'原排休且考勤已讀取；補列原額度帳本漏計日期'});

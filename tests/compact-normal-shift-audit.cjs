@@ -26,6 +26,6 @@ assert.match(s,/'"><span>'\+count\+'\/'\+rest\+'<\/span><\/td>'/);
 assert.match(s,/auditNotes\.push\('出勤 '\+actualAudit\.worked/);
 assert.match(a,/rosterRest\.counts\[kind\]\[0\]\+'\/'\+rosterRest\.counts\[kind\]\[1\]\+'<\/span>'/);
 assert.match(a,/無出勤已核 '\+x\.noWork/);
-assert.match(s,/p79-combined-dot no-print/);
+assert.match(s,/p79-cell-status no-print/);assert.doesNotMatch(s,/p79-combined-dot no-print/);
 assert.match(s,/onchange="updateDailyShift/);
-console.log('PASS compact audit marker, numeric summary, existing red dot and editor, calculation calls retained');
+console.log('PASS compact audit marker, numeric summary, classified text markers and editor, calculation calls retained');

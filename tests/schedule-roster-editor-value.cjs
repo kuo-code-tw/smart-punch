@@ -18,10 +18,12 @@ assert(html.includes('data-p79-roster-value='));
 assert(html.includes('if(!personnelChange)p79ApplyRosterEditorValue(el,editable)'));
 assert(html.includes("const previewDifference=showRosterDifference?'原排：'+editorRosterValue+'｜目前：'+selected.visibleCode:'';"));
 assert(html.includes("const cellTitle=[p79ShortScheduleDayTitle(selected,"));
-assert(html.includes("[previewDifference,'加班／休假明細']"));
-const markerLine=html.split('\n').find(line=>line.includes('${showRosterDifference&&!combinedMarker?'));
-assert(markerLine,'all roster differences must use a hover marker');
-const renderMarker=vm.runInNewContext('(showRosterDifference,combinedMarker,cellTitle,scheduleEscapeHtml)=>`'+markerLine.trim()+'`');
+assert(html.includes('p79-cell-status no-print'));
+assert(html.includes('onclick="p79ShowCombinedShiftInfo(this)"'));
+const markerStart=html.indexOf('          const combinedMarker=statusLabels.length?');
+const markerEnd=html.indexOf('          const compactAudit=',markerStart);
+assert(markerStart>=0&&markerEnd>markerStart);
+const renderMarker=vm.runInNewContext('(statusLabels,emp,dayStr,cellTitle,scheduleEscapeHtml)=>{'+html.slice(markerStart,markerEnd)+';return combinedMarker;}');
 const titleStart=html.indexOf('    function p79ShortScheduleDayTitle(');
 const titleEnd=html.indexOf('    function scheduleEscapeHtml(',titleStart);
 assert(titleStart>=0&&titleEnd>titleStart);
@@ -29,13 +31,13 @@ const title=vm.runInNewContext('('+html.slice(titleStart,titleEnd).trim()+')');
 assert.equal(title({rosterShift:'中',visibleCode:'休'}),'班別：休｜原排：中');
 const esc=s=>String(s).replace(/&/g,'&amp;').replace(/"/g,'&quot;').replace(/</g,'&lt;');
 for(const label of ['預排中｜休','預排中｜休16-24','預排早｜晚']){
- const marker=renderMarker(true,'',label,esc);
- assert.match(marker,/p79-combined-dot/);
+ const marker=renderMarker(['待核對','代班'],{id:'E1'},'2026-12-25',label,esc);
+ assert.match(marker,/p79-cell-status-list/);
  assert(marker.includes('title="'+label+'"'));
- assert(marker.endsWith('>●</span>'));
+ assert(marker.includes('>待核對</button>'));assert(marker.includes('>代班</button>'));
+ assert.doesNotMatch(marker,/●/);
 }
-assert.equal(renderMarker(false,'','',esc),'');
-assert.equal(renderMarker(true,'existing-marker','預排中｜休16-24',esc),'','Never overlap an existing red marker');
+assert.equal(renderMarker([],{id:'E1'},'2026-12-25','',esc),'');
 
 for(const m of html.matchAll(/<script\b([^>]*)>([\s\S]*?)<\/script>/g))if(!/\bsrc=|application\/json|importmap/.test(m[1]))new vm.Script(m[2]);
 console.log('PASS separate stored roster edit selection, rest/attendance/overtime display, redraw, lock mode, and heartbeat');

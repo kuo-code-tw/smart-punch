@@ -24,7 +24,8 @@ r=run({例:[],休:[d(21),d(22)],國:[]},[{date:d(21),kind:'reported',category:'�
 assert.equal(r.counts.休,'1/3');assert(r.h.includes('額度異常'),'ambiguous stored duplicate retained for review');
 reportEntries=[];r=run({例:[6,12,19,26].map(d),休:[5,13,20,22,25].map(d),國:[27].map(d)});
 assert.deepEqual(r.counts,{例:'4/0',休:'5/0',國:'1/0'});assert(r.h.includes('p79-rest-overquota'));assert(r.h.includes('額度異常'));
-assert(html.includes('.p79-rest-count-compact.p79-rest-overquota{background:#fee2e2!important'));
+assert(!html.includes('.p79-rest-count-compact.p79-rest-overquota{background:#fee2e2!important'));
+assert(html.includes('.p79-frozen-stat'));assert(html.includes('p79-rest-count-compact::after{content:none!important}'));
 // Real receipt cache and actual shared ledger, no production data or writes.
 const g={window:null,Date,Intl,console};g.window=g;vm.createContext(g);
 for(const file of ['rest-allocation','rest-attendance','overtime-reason','monthly-rest-overtime','schedule-rest-summary'])vm.runInContext(fs.readFileSync('assets/port79-'+file+'.js','utf8'),g);

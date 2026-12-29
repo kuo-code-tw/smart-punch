@@ -68,6 +68,13 @@ function p79RestVisibleCategory(month,category) {
   return category==='國'&&!p79RestQuota(month).slots.some(slot=>slot.category==='國')?'休':category;
 }
 
+// A generated allocation is not proof of a holiday transfer. Only an
+// explicitly locked source-date assignment can authorize a different date.
+function p79NationalRestSourceEligible(date,slot,meta={}){
+  return slot.category==='國'&&(date===slot.sourceDate||
+    (meta.restCategory==='國'&&meta.restCategoryLocked===true&&meta.restSourceDate===slot.sourceDate));
+}
+
 function p79RestWeekStart(date,anchor=''){
   const day=Date.parse(String(date)+'T00:00:00Z');
   if(!Number.isFinite(day))return '';
@@ -185,7 +192,7 @@ function p79AllocateRestMonth(schedule,meta,month,excludedDates=[],employmentSta
   }
   // Remove only fields owned by this allocator; preserve manual overtime and substitutions.
   for(const date of dates) {
-    const item=result[date];if(!item||!['auto-v1','auto-excess-v1','roster'].includes(item.restAllocationSource))continue;
+    const item=result[date];if(!item||!['auto-v1','auto-excess-v1','roster'].includes(item.restAllocationSource)||item.restAllocationLocked||item.restCategoryLocked||item.overtimeReport||item.overtimeReports?.length||item.overtime||item.forEmpId)continue;
     for(const field of ['restCategory','restSourceDate','restHolidayName','restQuotaOvertime','restAllocationSource'])delete item[field];
     if(!Object.keys(item).length)delete result[date];
   }
@@ -291,8 +298,11 @@ function p79AllocateRestMonth(schedule,meta,month,excludedDates=[],employmentSta
     if(!item||typhoonProtected.has(date)||quotaExempt.has(date))continue;
     if(verifiedRestReport(item)){
       const category=item.overtimeReport.category;
-      let index=slots.findIndex(s=>s.category===category&&
-        (!item.restSourceDate||s.sourceDate===item.restSourceDate));
+      const explicitSource=item.restSourceDate||(category==='國'&&slots.some(s=>s.category==='國'&&s.sourceDate===date)?date:'');
+      let index=explicitSource?slots.findIndex(s=>s.category===category&&s.sourceDate===explicitSource):-1;
+      // For a legacy report without a source, retain its category but do not
+      // consume an actual off-day's eligible source when another slot exists.
+      if(index<0&&category==='國')index=slots.findIndex(s=>s.category===category&&!available.includes(s.sourceDate));
       if(index<0)index=slots.findIndex(s=>s.category===category);
       // Existing over-quota reports are audited by balance(); never invent
       // another slot and never overwrite or silently revoke the report.
@@ -302,18 +312,20 @@ function p79AllocateRestMonth(schedule,meta,month,excludedDates=[],employmentSta
     }
     const fixedCategory=fixedRosterRest(date);
     const reservedCategory=fixedCategory||(movableExample(date)?'':item.restCategory);
-    if(!reservedCategory||item.restAllocationSource==='auto-v1'&&!fixedCategory||
+    if(!reservedCategory||item.restAllocationSource==='auto-v1'&&!fixedCategory&&!item.restCategoryLocked&&!item.restAllocationLocked||
        flexible.has(date)&&!fixedCategory||excluded.has(date)||
        item.restQuotaOvertime||!(isRestCandidate(date)||fixedCategory))continue;
     // The visible original code is authoritative for a fixed date. A stale
     // non-formal restCategory must not reserve a different quota in parallel.
     const sourceDate=fixedCategory&&fixedCategory!==item.restCategory?'':item.restSourceDate;
     let index=slots.findIndex(s=>s.category===reservedCategory&&
-      (!sourceDate||s.sourceDate===sourceDate));
+      (!sourceDate||s.sourceDate===sourceDate)&&
+      (reservedCategory!=='國'||p79NationalRestSourceEligible(date,s,item)));
     if(index<0){
       // A wrong old source-date does not invalidate the entire employee's
       // monthly calculation. Reserve one category slot and flag its origin.
-      index=slots.findIndex(s=>s.category===reservedCategory);
+      index=slots.findIndex(s=>s.category===reservedCategory&&
+        (reservedCategory!=='國'||p79NationalRestSourceEligible(date,s,item)));
       if(index>=0)conflicts.push({date,category:reservedCategory,reason:'來源日期不符',sourceDate:sourceDate||''});
     }
     if(index<0){
@@ -339,11 +351,12 @@ function p79AllocateRestMonth(schedule,meta,month,excludedDates=[],employmentSta
       ...(preference?{restPreferredCategory:preference}:{})};
     used.add(date);
   };
-  const priority=Object.fromEntries(p79RestCategoryPriority().map((c,i)=>[c,i]));
+  // Reserve the scarce actual holiday candidate before flexible weekly slots.
+  const priority={'國':0,'例':1,'休':2};
   slots.sort((a,b)=>priority[a.category]-priority[b.category]||a.sourceDate.localeCompare(b.sourceDate));
   for(const slot of slots){
     const pool=available.filter(date=>!used.has(date)&&
-      (slot.category!=='國'||!nationalBlocked.has(date)));
+      (slot.category!=='國'||!nationalBlocked.has(date)&&p79NationalRestSourceEligible(date,slot,result[date])));
     pool.sort((a,b)=>{
       const pref=date=>result[date]?.restPreferredCategory==='休'||
         result[date]?.restAllocationSource==='manual'&&result[date]?.restCategory==='休';
