@@ -2178,7 +2178,16 @@
   return {manualSelection:true,date:String(date||''),empId:String(empId||''),
    category:rule?.[0]||'',code:rule?.[1]||'',preferredType:String(type||''),note:String(note||'')};
  }
+ function reportDialogDraftKey(prefill){
+  if(prefill.attendanceOpenPlan!==true&&prefill.attendancePlanReview!==true)return KEY;
+  // Keep unrelated unsynced filings intact, and isolate each attendance scope.
+  const credentials=auth();let hash=2166136261;
+  for(const ch of credentials.token){hash=Math.imul(hash^ch.charCodeAt(0),16777619);}
+  return KEY+':attendance:'+JSON.stringify([credentials.url,hash>>>0,prefill.empId,prefill.date,prefill.attendanceOpenPlan?'plan':'review']);
+ }
  async function openReport(prefill={}){
+  const attendanceBound=prefill.attendanceOpenPlan===true||prefill.attendancePlanReview===true;
+  const KEY=reportDialogDraftKey(prefill);
   const editingOriginal=Boolean(prefill.lockOriginal&&prefill.savedReport&&prefill.reportId);
   const compactLeaveReview=!!(prefill.compactLeaveReview===true&&editingOriginal&&prefill.plannedReview===true&&(prefill.leaveHandoffId||prefill.leaveIndependentPlanReview===true&&prefill.independentOvertime===true)&&prefill.editPlannedOnly!==true);
   const title=compactLeaveReview?'確認正式申報':prefill.editPlannedOnly===true?'修改加班預排':editingOriginal?'修改加班申報':prefill.manualPlan===true?'新增預排（未正式申報）':'申報加班';
@@ -2692,7 +2701,7 @@
     select.value=previous!==''&&choices.some(item=>String(item.index)===previous)?previous:'';
     preview();
    };
-   function preview(){const r=selectedRow();const emptyLeave=forSelect.options?.[0];if(emptyLeave?.value===''&&!prefill.independentOvertime&&!prefill.leaveHandoffId&&!editingOriginal)emptyLeave.textContent=r?.[0]==='代'?'請選擇已核准請假人員':'無請假人員（自行延時加班）';syncSelectedLeaveWorkDate(r);const originalLocked=!!(prefill.lockOriginal&&prefill.savedReport&&prefill.reportId);for(const field of [kind,select,el.querySelector('#p79OtPreview')]){field.setAttribute?.('data-ot-category',r?.[0]||'');field.setAttribute?.('data-ot-special',r?specialColorKind(r[1],ruleType(r)):specialColorKind('',kind.value));}refreshPairPeople();forSelect.disabled=originalLocked||!!prefill.independentOvertime||(!canChooseManual&&(!!prefill.leaveHandoffId||!['代','延'].includes(r?.[0])));empSelect.disabled=originalLocked||!!prefill.leaveHandoffId&&r?.[0]==='代'&&!(prefill.allowedEmpIds?.length>1);if(empSelect.disabled)empSelect.value=String(prefill.empId||'');el.querySelector('#p79OtForWrap').style.display=prefill.independentOvertime?'none':canChooseManual||['代','延'].includes(r?.[0])?'flex':'none';if(prefill.independentOvertime)forSelect.value='';else if(prefill.leaveHandoffId||originalLocked)forSelect.value=String(prefill.forEmpId||'');else if(!['代','延'].includes(r?.[0]))forSelect.value='';el.querySelector('#p79OtPreview').textContent=r&&matches(r)?'出勤時段 '+displayPeriodCode(r)+(r[0]==='延'?'｜正常班 '+r[4]+'-'+r[5]:'')+'｜申報 '+r[2]+' 小時｜換算 '+(r[3]===''?'未設定':r[3]+' 小時'):(!typeOptions(dialogRuleConfig(),rows).length?'雲端尚未新增加班類型，請先按「＋新增／管理加班類型與時段」新增類型及時段':!kind.value?'請先選擇加班類型':rows.some(matches)?'尚未選定出勤時段，請核對班表或實際打卡':'此加班類型尚未建立出勤時段，請先到加班選項管理新增');if(r?.[0]==='代'){const worker=people.find(e=>String(e.empId)===String(empSelect.value)),target=people.find(e=>String(e.empId)===String(forSelect.value));el.querySelector('#p79OtPreview').textContent+='｜代班：'+(worker?.name||'未選擇')+'｜請假：'+(target?.name||'未選擇');}}
+   function preview(){const r=selectedRow();const emptyLeave=forSelect.options?.[0];if(emptyLeave?.value===''&&!prefill.independentOvertime&&!prefill.leaveHandoffId&&!editingOriginal)emptyLeave.textContent=r?.[0]==='代'?'請選擇已核准請假人員':'無請假人員（自行延時加班）';syncSelectedLeaveWorkDate(r);const originalLocked=!!(prefill.lockOriginal&&prefill.savedReport&&prefill.reportId);for(const field of [kind,select,el.querySelector('#p79OtPreview')]){field.setAttribute?.('data-ot-category',r?.[0]||'');field.setAttribute?.('data-ot-special',r?specialColorKind(r[1],ruleType(r)):specialColorKind('',kind.value));}refreshPairPeople();forSelect.disabled=originalLocked||!!prefill.independentOvertime||(!canChooseManual&&(!!prefill.leaveHandoffId||!['代','延'].includes(r?.[0])));empSelect.disabled=attendanceBound||originalLocked||!!prefill.leaveHandoffId&&r?.[0]==='代'&&!(prefill.allowedEmpIds?.length>1);if(empSelect.disabled)empSelect.value=String(prefill.empId||'');el.querySelector('#p79OtForWrap').style.display=prefill.independentOvertime?'none':canChooseManual||['代','延'].includes(r?.[0])?'flex':'none';if(prefill.independentOvertime)forSelect.value='';else if(prefill.leaveHandoffId||originalLocked)forSelect.value=String(prefill.forEmpId||'');else if(!['代','延'].includes(r?.[0]))forSelect.value='';el.querySelector('#p79OtPreview').textContent=r&&matches(r)?'出勤時段 '+displayPeriodCode(r)+(r[0]==='延'?'｜正常班 '+r[4]+'-'+r[5]:'')+'｜申報 '+r[2]+' 小時｜換算 '+(r[3]===''?'未設定':r[3]+' 小時'):(!typeOptions(dialogRuleConfig(),rows).length?'雲端尚未新增加班類型，請先按「＋新增／管理加班類型與時段」新增類型及時段':!kind.value?'請先選擇加班類型':rows.some(matches)?'尚未選定出勤時段，請核對班表或實際打卡':'此加班類型尚未建立出勤時段，請先到加班選項管理新增');if(r?.[0]==='代'){const worker=people.find(e=>String(e.empId)===String(empSelect.value)),target=people.find(e=>String(e.empId)===String(forSelect.value));el.querySelector('#p79OtPreview').textContent+='｜代班：'+(worker?.name||'未選擇')+'｜請假：'+(target?.name||'未選擇');}}
    const refreshTypes=()=>{const previous=kind.value,options=typeOptions(dialogRuleConfig(),rows);kind.innerHTML=(options.length?'':'<option value="">尚未新增任何加班類型</option>')+options.map(x=>'<option data-ot-category="'+x.category+'" data-ot-special="'+specialColorKind('',x.name)+'" value="'+esc(x.name)+'">'+esc(x.name)+'</option>').join('');if(options.some(x=>x.name===previous))kind.value=previous;refresh();};
    function syncApprovedLeaveDate(){
     const forId=String(forSelect.value||'');
@@ -3004,11 +3013,12 @@
    global.addEventListener?.('p79-overtime-options-saved',optionsSaved);
    el.p79Cleanup=()=>global.removeEventListener?.('p79-overtime-options-saved',optionsSaved);
    el.onclose=()=>{el.p79Cleanup();el.remove();};
+   if(attendanceBound){dateInput.value=prefill.date;dateInput.min=prefill.date;dateInput.max=prefill.date;dateInput.readOnly=true;empSelect.disabled=true;roleSelect.disabled=true;}
    if(prefill.manualPlan===true){
     el.querySelector('#p79OtStage').textContent='儲存預排';
     if(calendarRange){dateInput.min=calendarRange.min;dateInput.max=calendarRange.max;updateManualCalendarHint();}
     else{
-     if(prefill.editPlannedOnly!==true&&!prefill.manualDateMonth&&!prefill.monthlyRestPlanMonth)dateInput.min=planToday();
+     if(!attendanceBound&&prefill.editPlannedOnly!==true&&!prefill.manualDateMonth&&!prefill.monthlyRestPlanMonth)dateInput.min=planToday();
      const month=String(prefill.manualDateMonth||prefill.monthlyRestPlanMonth||'');
      if(/^\\d{4}-(0[1-9]|1[0-2])$/.test(month)){const [y,m]=month.split('-').map(Number);dateInput.min=month+'-01';dateInput.max=month+'-'+String(new Date(y,m,0).getDate()).padStart(2,'0');}
     }
@@ -3080,6 +3090,7 @@
     try{
      let date=el.querySelector('#p79OtDate').value;const empId=el.querySelector('#p79OtEmp').value;
      if(!/^\d{4}-\d{2}-\d{2}$/.test(date)||!empId)throw Error('請選擇員工與日期');
+     if(attendanceBound&&(date!==prefill.date||String(empId)!==String(prefill.empId)))throw Error('正式打卡綁定員工及工作日，請重新開啟');
      const calendarIssue=manualPlanDateIssue(date,calendarRange,planToday());
      if(calendarIssue){updateManualCalendarHint();throw Error(calendarIssue);}
      let manualMonthlyFormal=!!calendarRange&&date<planToday();
@@ -3138,7 +3149,7 @@
      // Existing independent planned-review edits can be durably staged
      // BEFORE network validation. Leave-linked, cross-date and manual monthly
      // plans keep their original synchronous validation/handoff workflow.
-     if(!prefill.leaveIndependentPlanReview&&!isElectionRule(chosen)&&!manualCoverage&&global.P79OvertimeUploadQueue?.available?.()&&prefill.savedReport&&prefill.reportId&&prefill.plannedReview===true&&
+     if(!prefill.leaveIndependentPlanReview&&!isElectionRule(chosen)&&!attendanceBound&&!manualCoverage&&global.P79OvertimeUploadQueue?.available?.()&&prefill.savedReport&&prefill.reportId&&prefill.plannedReview===true&&
         !prefill.leaveHandoffId&&!prefill.forEmpId&&(chosen[0]!=='延'||!forSelect.value)&&!prefill.monthlyRestPlanMonth&&prefill.manualPlan!==true&&
         String(prefill.empId)===String(empId)&&String(prefill.date)===date&&
         validationRequest.overtimeDate===date&&validationRequest.coverDate===date&&['休','例','國','延'].includes(chosen[0])){
@@ -3255,9 +3266,10 @@
      if(manualMonthlyFormal&&!formalNote)throw Error('缺少正式補報歸屬月份，未送出');
      const enteredNote=el.querySelector('#p79OtNote').value;
      const draft=Object.assign(validationRequest,{monthlyRestEightHour:prefill.monthlyRestEightHour===true||!!prefill.monthlyRestPlanMonth||manualMonthlyFormal,id:editingExisting?String(prefill.reportId):crypto.randomUUID(),manualPlan:prefill.manualPlan===true&&!manualMonthlyFormal,manualMonthlyFormal,editPlannedOnly:prefill.editPlannedOnly===true,manualReviewCoverage:manualCoverage,preventReplace:editingExisting,plannedReview:editingExisting&&prefill.plannedReview===true,leaveIndependentPlanReview:prefill.leaveIndependentPlanReview===true,expectedOriginalCode:editingOriginal?String(prefill.originalReportCode||''):'',expectedOriginalCategory:editingOriginal?String(prefill.originalReportCategory||''):'',expectedPunchStart:editingOriginal?Number(prefill.attendance?.start):null,expectedPunchEnd:editingOriginal?Number(prefill.attendance?.end):null,empId,date,rule:report(chosen),...pair,note:manualMonthlyFormal?[formalNote,enteredNote&&enteredNote!==prefill.note?enteredNote:''].filter(Boolean).join('／'):enteredNote||(independentFiling&&prefill.leaveHandoffId?'本人加班（非代班）':''),createdAt:Date.now(),gasUrl:auth().url,autoSave:true,leaveHandoffId:validationRequest.leaveHandoffId});
+     if(attendanceBound)Object.assign(draft,{attendanceOpenPlan:prefill.attendanceOpenPlan===true,attendancePlanReview:prefill.attendancePlanReview===true,expectedInId:prefill.expectedInId,expectedOutId:prefill.expectedOutId,expectedPunchStart:prefill.attendanceOpenPlan===true?prefill.expectedPunchStart:draft.expectedPunchStart});
      try{
       const pending=editingExisting?null:JSON.parse(sessionStorage.getItem(KEY)||'null');
-      const matches=prior=>prior&&(!prior.gasUrl||prior.gasUrl===draft.gasUrl)&&
+      const matches=prior=>prior&&(!attendanceBound||prior.attendanceOpenPlan===draft.attendanceOpenPlan&&prior.expectedInId===draft.expectedInId)&&(!prior.gasUrl||prior.gasUrl===draft.gasUrl)&&
        String(prior.empId)===String(draft.empId)&&String(prior.date)===String(draft.date)&&
        String(prior.forEmpId||'')===String(draft.forEmpId||'')&&
        String(prior.note||'')===String(draft.note||'')&&
@@ -3267,7 +3279,8 @@
       // workers have used the single-form draft storage slot.
       const saved=matches(pending)?pending:matches(prefill.pendingDraft)?prefill.pendingDraft:null;
       if(saved?.id){draft.id=saved.id;draft.createdAt=saved.createdAt;}
-     }catch(ignore){}
+      if(attendanceBound&&pending?.id&&!saved)throw Error('仍有未確認的預排，請先以原內容核對，避免重複申報');
+     }catch(error){if(attendanceBound)throw error;}
      sessionStorage.setItem(KEY,JSON.stringify(draft));
      if(typeof global.p79OvertimeContext?.saveReport==='function'){
       const button=stageButton;button.disabled=true;el.querySelector('#p79OtStatus').textContent='正在確認出勤時段並儲存加班…';
@@ -3327,6 +3340,7 @@
        verifySavedReport(draft,result);
        if(draft.overtimeDate!==draft.date&&!formalIndependentReceipt(draft,result?.report)&&String(result?.report?.overtimeDate||'')!==draft.overtimeDate)
         throw Error('雲端未確認加班歸屬日 '+draft.overtimeDate+'；保留待核對，不可當作已申報。');
+       if(draft.attendanceOpenPlan===true&&result?.report?.planned!==true)throw Error('雲端未確認預排，保留原申報內容。');
        if(draft.editPlannedOnly===true&&result?.report?.planned!==true)throw Error('雲端尚未確認仍為預排，請重新核對。');
        if(manualMonthlyFormal&&result?.report?.planned!==false)throw Error('雲端未確認為正式補報，請核對原申報編號，勿重複送出');
        if(draft.plannedReview===true&&result?.report?.planned!==false)throw Error('雲端仍顯示預排，尚未確認轉為正式申報；請重新核對。');

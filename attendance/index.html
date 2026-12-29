@@ -10,9 +10,9 @@
 .p79-audit-marker[data-tone="rest"]{color:#be123c}
 .p79-audit-marker:focus-visible,[data-p79-compact-tip]:focus-visible{outline:2px solid #2563eb;outline-offset:0}
 @media print{.p79-audit-marker,#p79CompactAuditTooltip{display:none!important}}
-</style><style id="p79-attendance-compact-audit-position">.p79-attendance-audit-status{position:relative!important}.p79-attendance-audit-status .p79-audit-marker{left:auto;right:4px;bottom:1px}</style><script src="../assets/port79-overtime-report.js?v=20261109-confirmed-auto-close-v1&electionPunch=20261129-v142&ruleAudit=v164&mixedDisplay=v172&manualDateRange=20261130-v2&manualPreplanShift=20261130-v1&manualFormalDate=20261130-v1&sharedSpecialState=20261130-v2&roundedCoverage=20261207-v1&shortExtension=20261214-v1&coverOverride=20261214-v1&coverWorkDate=20261214-v1&coverCredit=20261214-v1&crossDateReceipt=20261214-v1&legacyReceipt=20261214-v2&manualSelection=20261214-v1&manualRelation=20261214-v2&coverIntegrity=20261215-v1&plainMessages=20261215-v1&dialogFont=20261215-v1&specialRuleIsolation=20261226-v2&attendanceTypeSwitch=20261227-v1"></script>
+</style><style id="p79-attendance-compact-audit-position">.p79-attendance-audit-status{position:relative!important}.p79-attendance-audit-status .p79-audit-marker{left:auto;right:4px;bottom:1px}</style><script src="../assets/port79-overtime-report.js?v=20261109-confirmed-auto-close-v1&electionPunch=20261129-v142&ruleAudit=v164&mixedDisplay=v172&manualDateRange=20261130-v2&manualPreplanShift=20261130-v1&manualFormalDate=20261130-v1&sharedSpecialState=20261130-v2&roundedCoverage=20261207-v1&shortExtension=20261214-v1&coverOverride=20261214-v1&coverWorkDate=20261214-v1&coverCredit=20261214-v1&crossDateReceipt=20261214-v1&legacyReceipt=20261214-v2&manualSelection=20261214-v1&manualRelation=20261214-v2&coverIntegrity=20261215-v1&plainMessages=20261215-v1&dialogFont=20261215-v1&specialRuleIsolation=20261226-v2&attendanceTypeSwitch=20261227-v1&openPunchPlan=20261229-v1"></script>
 <script src="../assets/port79-overtime-shift-match.js?v=20261027-attendance-report-display"></script>
-<script src="../assets/port79-attendance-overtime.js?v=20261127-active-reports-only&formalOnly=20261201-review-busy-retry&noteSync=20261209-v1&specialRuleIsolation=20261226-v2&attendanceTypeSwitch=20261227-v1"></script><script src="../assets/port79-official-calendar.js?v=20261023-special-overtime"></script><script src="../assets/port79-special-overtime.js?v=20261023-date-editor&election=20261129-v140b&specialRuleIsolation=20261226-v2"></script><script>window.P79ManagementOptimizationMode=true;</script><script src="../assets/port79-attendance-edit-compare.js?v=20261021-shared-conflict"></script>
+<script src="../assets/port79-attendance-overtime.js?v=20261127-active-reports-only&formalOnly=20261201-review-busy-retry&noteSync=20261209-v1&specialRuleIsolation=20261226-v2&attendanceTypeSwitch=20261227-v1&openPunchPlan=20261229-v1"></script><script src="../assets/port79-official-calendar.js?v=20261023-special-overtime"></script><script src="../assets/port79-special-overtime.js?v=20261023-date-editor&election=20261129-v140b&specialRuleIsolation=20261226-v2"></script><script>window.P79ManagementOptimizationMode=true;</script><script src="../assets/port79-attendance-edit-compare.js?v=20261021-shared-conflict"></script>
 <style id="p79-employee-management-chrome-guard">html:not(.p79-attendance-management-chrome) #p79SevenTop{display:none!important}</style>
 <script src="../assets/port79-messages.js?v=20261018-chinese"></script>
 <!-- PORT79 V6.0.22 GPS-PRECISE-RETRY：快速定位在範圍外時等待精確定位；裝置驗證例外釋放打卡狀態。 -->
@@ -16520,21 +16520,42 @@ async function p79TimingPrepare(shifts){const c=await p79LoadTimingConfig();if(!
             return allReady ? 'none' : 'pending';
         }
 
+        // A single active plan may be reviewed after OUT; all relevant report
+        // dates must be authoritative and no other segment may exist.
+        function p79AttendanceReviewPlan(row,employee,view){
+            if(!row.clockIn?.id||!row.clockOut?.id||row.overlapIssue||row.pairingIssue||!employee?.empId)return null;
+            const date=p79AttendanceOvertimeDate(row),token=view?.token||getAttendanceEmployeeMasterToken();
+            const days=[...new Set([date,attendanceRowDateIso(row),...p79AttendanceSpecialParts(row,view).map(p=>p.date)].filter(Boolean))];
+            let plan=null;
+            for(const day of days){
+                const month=day.slice(0,7),state=p79AttendanceOvertimeMonths.get(month);
+                if(!state?.ready||state.token!==token||state.source==='2026-10-provisional')return null;
+                const meta=p79AttendanceRosterRows(state,String(employee.empId).trim().toUpperCase(),view)[0]?.schedule?.__meta?.[day]||{};
+                const active=[meta.overtimeReport,...(meta.overtimeReports||[])].filter(r=>window.P79Overtime.activeSavedOvertimeReport(r,meta));
+                if(!active.length)continue;
+                if(day!==date||plan)return null;
+                plan=window.P79AttendanceOvertime.singlePlan(meta);
+                if(!plan)return null;
+            }
+            return plan;
+        }
         let p79AdminAttendanceReportRows = [];
         function p79OpenAdminAttendanceOvertime(index) {
             const row = p79AdminAttendanceReportRows[index];
             if (!row || !p79CanReportOvertime()) return showToast('目前沒有加班申報權限，請重新登入或確認權限', 'warning');
             if (row.overlapIssue) return showToast('此員工有重疊出勤班次，請先核對原始打卡與人工補卡後再申報加班', 'warning');
-            if (!row.clockIn || !row.clockOut) return showToast('此班次尚未完成上下班打卡，不能直接申報加班', 'warning');
-            const date = attendanceRowDateIso(row);
+            if (!row.clockIn?.id) return showToast('沒有正式上班打卡，不能預排或申報加班', 'warning');
+            const date = row.clockOut ? attendanceRowDateIso(row) : p79AttendanceOvertimeDate(row);
             const employee = findEmployeeForAttendanceIdentity(row, getAdminVisibleEmployees());
             if (!employee?.empId || !/^\d{4}-\d{2}-\d{2}$/.test(date)) {
                 return showToast('無法核對員工或班次日期，請先重新讀取考勤', 'warning');
             }
+            let plan=null;
             if (p79AttendanceOvertimeSubmissionState(row, employee) !== 'none') {
-                return showToast('已有加班申報或申報資料尚未核對，請先確認原申報已刪除', 'warning');
+                plan=p79AttendanceReviewPlan(row,employee);
+                if(!plan)return showToast('已有加班申報或申報資料尚未核對，請核對原申報', 'warning');
             }
-            void window.P79AttendanceOvertime.open({row,employee,date});
+            void window.P79AttendanceOvertime.open({row,employee,date:plan?p79AttendanceOvertimeDate(row):date,plan});
         }
 
         let p79LastManualRecoveryCheckAt = 0;
@@ -17293,8 +17314,10 @@ async function p79TimingPrepare(shifts){const c=await p79LoadTimingConfig();if(!
                 const shortAttendanceTitle = '已有加班紀錄，但實際出勤未滿8小時（'+formatDurationMinutes(attendanceMinutes || 0)+'），請核對；提醒不代表已核准，不改動原申報';
                 const canReportThisRow = p79CanReportOvertime()
                     && !row.overlapIssue
-                    && !!(row.clockIn && row.clockOut && reportEmployee?.empId
-                        && /^\d{4}-\d{2}-\d{2}$/.test(attendanceRowDateIso(row)));
+                    && !!(row.clockIn?.id && reportEmployee?.empId
+                        && /^\d{4}-\d{2}-\d{2}$/.test(row.clockOut?attendanceRowDateIso(row):p79AttendanceOvertimeDate(row)));
+                const reviewPlan=canReportThisRow&&overtimeSubmissionState==='reported'?p79AttendanceReviewPlan(row,reportEmployee,overtimeView):null;
+                const planCheck=reviewPlan?window.P79AttendanceOvertime.completedPlanCheck({row,employee:reportEmployee,date:p79AttendanceOvertimeDate(row),plan:reviewPlan}):null;
                 // V5.10.3：顯示單位／職稱時每列直接用考勤號查員工主檔。
                 // 不相信舊考勤 record 的 empId，避免 empId 污染造成 -- 或套到別人。
                 const displayEmp = findEmployeeForAttendanceDisplay(row, visibleEmployees)
@@ -17399,7 +17422,7 @@ async function p79TimingPrepare(shifts){const c=await p79LoadTimingConfig();if(!
                         <td data-p79-side="OUT" class="px-2 py-3 text-center font-mono text-[11px] whitespace-nowrap">${outTime}</td>
                         <td data-p79-attendance-hours data-p79-short-reported="${shortReportedAttendance ? '1' : '0'}" class="px-2 py-3 text-center font-semibold whitespace-nowrap ${shortReportedAttendance ? shortAttendanceClass : 'text-teal-700 dark:text-teal-300'}" ${shortReportedAttendance ? 'title="'+escapeHtml(shortAttendanceTitle)+'"' : ''}>${attendanceRowAttendanceText(row)}</td>
                         <td data-p79-overtime-hours data-p79-short-reported="${shortReportedAttendance ? '1' : '0'}" tabindex="0" onclick="this.focus()" title="${shortReportedAttendance ? escapeHtml(shortAttendanceTitle)+'；' : ''}滑鼠移入或點選顯示其他加班資訊" class="px-2 py-3 text-center font-black whitespace-nowrap ${shortReportedAttendance ? shortAttendanceClass : 'text-indigo-700 dark:text-indigo-300'}">${overtimeHoursHtml}</td>
-                        <td class="px-2 py-3 text-center whitespace-nowrap">${overtimeSubmissionState === 'none' ? `<button type="button" onclick="p79OpenAdminAttendanceOvertime(${rowIndex})" ${canReportThisRow ? '' : 'disabled'} class="inline-flex items-center justify-center rounded-lg border border-sky-300 bg-sky-50 px-2.5 py-1.5 text-xs font-bold text-sky-800 hover:bg-sky-100 hover:border-sky-500 disabled:opacity-50 disabled:cursor-not-allowed" title="${canReportThisRow ? '帶入員工與班次日期，開啟正式加班申報' : !p79CanReportOvertime() ? '目前帳號沒有申報加班權限' : !row.clockIn || !row.clockOut ? '尚未完成上下班打卡' : '無法核對員工或日期'}">＋ 申報加班</button>` : ''}</td>
+                        <td class="px-2 py-3 text-center whitespace-nowrap">${overtimeSubmissionState === 'none' ? `<button type="button" onclick="p79OpenAdminAttendanceOvertime(${rowIndex})" ${canReportThisRow ? '' : 'disabled'} class="inline-flex items-center justify-center rounded-lg border border-sky-300 bg-sky-50 px-2.5 py-1.5 text-xs font-bold text-sky-800 hover:bg-sky-100 hover:border-sky-500 disabled:opacity-50 disabled:cursor-not-allowed" title="${canReportThisRow ? (row.clockOut?'帶入員工與班次日期，開啟正式加班申報':'有上班卡，可預排；簽退後才核對正式申報') : !p79CanReportOvertime() ? '目前帳號沒有申報加班權限' : !row.clockIn ? '尚無上班打卡' : '無法核對員工或日期'}">＋ 申報加班</button>` : reviewPlan ? `<button type="button" onclick="p79OpenAdminAttendanceOvertime(${rowIndex})" ${planCheck?.status==='pending'?'disabled':''} class="inline-flex items-center justify-center rounded-lg border border-sky-300 bg-sky-50 px-2.5 py-1.5 text-xs font-bold text-sky-800 disabled:opacity-50" title="${escapeHtml(planCheck?.issue||'完整簽退後核對原預排，不新增申報')}">${planCheck?.status==='pending'?'核對中':'核對申報'}</button>` : ''}</td>
                         <td class="px-2 py-3 text-center whitespace-nowrap p79-attendance-audit-status" ${nightWorkdayNote ? `title="${nightWorkdayTooltip}" aria-label="${nightWorkdayTooltip}"` : ''}>${nightWorkdayBadge}<span data-p79-effective-status>${statusBadge}</span>${normalShiftBadge}${crossMonthBadge}${extraChecks}</td>
                         <td data-p79-schedule-rest data-p79-compact-tip tabindex="0" class="px-2 py-3 text-center whitespace-nowrap min-w-[260px]" title="${escapeHtml(rosterRestTitle)}">${rosterRestHtml}</td>
                         <td class="px-2 py-3 text-center">
