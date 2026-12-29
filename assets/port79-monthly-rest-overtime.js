@@ -449,7 +449,7 @@ function balance(emp,roster,month,snapshot=null,employmentStart=null){
   off[category]++;
   ledger.push({date,kind:'off',category,actual:'rest',verifiedNoWorkRest:true,statusNote:'雙來源核對整班無卡；推定休息配對，非正式核准假別'});
  }
- for(const date of inference.excess)ledger.push({date,kind:'inferredRest',category:'',actual:'rest',verifiedNoWorkRest:true,statusNote:'雙來源核對整班無卡；推定休息，無可配對額度'});
+ for(const date of inference.excess)ledger.push({date,kind:'inferredRest',category:'',actual:'rest',verifiedNoWorkRest:true,statusNote:'雙來源核對整班無卡；推定休息，無可配對額度，列入排班異常待核，不是正式核准休假'});
  // Supplement the shared schedule allocation with actual, non-leave no-card days.
  for(const c of ['例','休','國']){const n=Math.min(extraRestDates.length,Math.max(0,counts[c]-off[c]-reserved[c]-reported[c]));for(const date of extraRestDates.splice(0,n)){off[c]++;ledger.push({date,kind:'off',category:c,actual:'rest'});}}
  for(const date of extraRestDates)ledger.push({date,kind:'excessRest',category:'',actual:'rest'});
@@ -504,10 +504,15 @@ function balance(emp,roster,month,snapshot=null,employmentStart=null){
   if(kind&&!(code!==kind&&creditAlias.has(kind+'|'+d)))rawOccupied.add(d);
  }
  for(const source of sourceById.values())rawOccupied.add(source.date);
+ // An elapsed, dual-source confirmed no-work day that could not be matched
+ // to a quota still appears as rest in the grid. Audit the distinct date,
+ // but never create a formal entitlement or feed auto-revocation candidates.
+ const inferredExcessDates=[...new Set(inference.excess)].sort();
+ for(const date of inferredExcessDates)rawOccupied.add(date);
  const rawTotalExcess=Math.max(0,rawOccupied.size-totalQuota);
- const sourceAuditBlocked=sourceConflicts.length>0||(evidenceReady&&rawTotalExcess>0);
- const quotaAudit={evidenceReady,totalQuota,totalOccupied,totalExcess,categoryExcess,quotaBlocked,absenceReviewPending,missingRest,excessPlanIds:[],manualCorrectionPlanIds:[],excessPlanBlockReasons:{},rawTotalOccupied:rawOccupied.size,rawTotalExcess,sourceAuditBlocked,sourceConflicts};
- if(sourceAuditBlocked)conflicts.push({date:'',reason:'排班／正式申報日期核對異常，暫停新增額度；'+(rawTotalExcess?'原排班及申報合計超出 '+rawTotalExcess+' 天；':'')+sourceConflicts.join('；')+'原正式紀錄不更動'});
+ const sourceAuditBlocked=sourceConflicts.length>0||(evidenceReady&&(rawTotalExcess>0||inferredExcessDates.length>0));
+ const quotaAudit={evidenceReady,totalQuota,totalOccupied,totalExcess,categoryExcess,quotaBlocked,absenceReviewPending,missingRest,excessPlanIds:[],manualCorrectionPlanIds:[],excessPlanBlockReasons:{},rawTotalOccupied:rawOccupied.size,rawTotalExcess,sourceAuditBlocked,sourceConflicts,inferredExcessDates};
+ if(sourceAuditBlocked)conflicts.push({date:'',reason:'排班／正式申報日期核對異常，暫停新增額度；'+(rawTotalExcess?'原排班及申報合計超出 '+rawTotalExcess+' 天；':'')+(inferredExcessDates.length?'雙來源無卡且無可配額：'+inferredExcessDates.join('、')+'；':'')+sourceConflicts.join('；')+'原正式紀錄不更動'});
  if(quotaBlocked&&!totalExcess)conflicts.push({date:'',reason:'單一假別已超額，暫停新增未休假預排；正式出勤申報須核對原假別及完整出勤'});
  if(quotaBlocked){
   if(totalExcess)conflicts.push({date:'',reason:'整月已休、預排休與既有申報合計超出額度 '+totalExcess+' 天；不得再補位，既有申報集中待核'});
