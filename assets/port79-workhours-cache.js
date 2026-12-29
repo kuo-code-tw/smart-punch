@@ -183,8 +183,10 @@ function load(month,options={}){
    let sharedRoster=null;
    if(!reuse.roster)try{sharedRoster=await context()?.recentRoster?.(month,s.token,s.stamp);}catch(_){}
    assert(s);
+   // Only a same-scope candidate may seed the server's delta protocol.
+   const candidate=attemptCandidate?.meta?.revisions?.scope===before.revisions.scope&&attemptCandidate?.meta?.revisions?.employees===before.revisions.employees?attemptCandidate:null;
    const roster=reuse.roster?copy(attemptCandidate.roster):sharedRoster?.ok===true&&sharedRoster.month===month&&sharedRoster.revision===expectedRosterRevision&&Array.isArray(sharedRoster.employees)&&Array.isArray(sharedRoster.schedules)
-    ? sharedRoster : await request(s,'getScheduleDataSecure',month,attemptCandidate?.meta?.revisions?.scope===before.revisions.scope&&attemptCandidate?.meta?.revisions?.employees===before.revisions.employees?attemptCandidate?.roster:null);
+    ? sharedRoster : await request(s,'getScheduleDataSecure',month,candidate?.roster);
    assert(s);
    // Authenticated roster rows can be displayed before the cross-month raw
    // punches finish. They remain a preview until the final version check.

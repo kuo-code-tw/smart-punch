@@ -538,7 +538,7 @@ function open(options={}){
    progress?.finish(checked,done,skipped,e.message||String(e));
   }finally{
    let notified=false;
-   if(notifySource&&typeof g.p79MonthlyRestContext?.syncRepairRoster==='function'){try{await g.p79MonthlyRestContext.syncRepairRoster(q('#osMonth').value,notifySource);notified=true;}catch(e){console.warn('批次撤銷後同步通知失敗',e);message('已確認撤銷 '+done+' 筆；其他頁面同步通知未完成，請重新整理。');}}
+   if(notifySource&&typeof g.p79MonthlyRestContext?.syncRepairRoster==='function'){try{await g.p79MonthlyRestContext?.syncRepairRoster?.(q('#osMonth').value,notifySource);notified=true;}catch(e){console.warn('批次撤銷後同步通知失敗',e);message('已確認撤銷 '+done+' 筆；其他頁面同步通知未完成，請重新整理。');}}
    // A verified receipt may exist even if the follow-up roster read failed.
    // The usual verified roster notification handles successful batches.
    if(!notified)notifyConfirmedRevocationReceipts(acknowledgedMonths);
