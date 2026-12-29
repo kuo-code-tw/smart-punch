@@ -170,18 +170,22 @@ function load(month,options={}){
   verifiedMemo.delete(key(s,month));
   // A scope/HR revision change must immediately stop showing old scoped data.
   if(candidate&&candidate.meta?.revisions?.scope!==before.revisions.scope)publish(k,'onInvalidate',month);
+  let attemptCandidate=candidate;
   for(let attempt=0;attempt<2;attempt++){
    // GAS can hold a shared document lock for schedule reads. Fetching the roster,
    // multiple raw months and config together can exhaust its 8-second lock wait.
    // Start with the roster and then read at most two other resources concurrently.
-   const months=monthsFor(month),reuse=reusableParts(candidate,before,s,month);if(options.force)reuse.raw=false;
+   const months=monthsFor(month),reuse=reusableParts(attemptCandidate,before,s,month);if(options.force&&attempt===0)reuse.raw=false;
    // Reuse a just-finished authenticated roster request already made by the
    // visible overtime page. This removes a duplicate GAS sheet read, not its
    // version, identity or per-scope verification.
+   const expectedRosterRevision=[before.revisions.schedule,before.revisions.leave,before.revisions.employees,month].join(':');
    let sharedRoster=null;
    if(!reuse.roster)try{sharedRoster=await context()?.recentRoster?.(month,s.token,s.stamp);}catch(_){}
    assert(s);
-   const roster=reuse.roster?copy(candidate.roster):sharedRoster?.ok===true&&sharedRoster.month===month&&Array.isArray(sharedRoster.employees)&&Array.isArray(sharedRoster.schedules)
+   // Only a same-scope candidate may seed the server's delta protocol.
+   const candidate=attemptCandidate?.meta?.revisions?.scope===before.revisions.scope&&attemptCandidate?.meta?.revisions?.employees===before.revisions.employees?attemptCandidate:null;
+   const roster=reuse.roster?copy(attemptCandidate.roster):sharedRoster?.ok===true&&sharedRoster.month===month&&sharedRoster.revision===expectedRosterRevision&&Array.isArray(sharedRoster.employees)&&Array.isArray(sharedRoster.schedules)
     ? sharedRoster : await request(s,'getScheduleDataSecure',month,candidate?.roster);
    assert(s);
    // Authenticated roster rows can be displayed before the cross-month raw
@@ -192,7 +196,7 @@ function load(month,options={}){
     const group=await Promise.all(months.slice(offset,offset+2).map(m=>readAttendanceSources(s,m,month)));
     batches.push(...group);assert(s);
    }
-   const raw=reuse.raw?copy(candidate.raw):Object.fromEntries(months.map((m,i)=>[m,batches[i]]));
+   const raw=reuse.raw?copy(attemptCandidate.raw):Object.fromEntries(months.map((m,i)=>[m,batches[i]]));
    if(Array.isArray(roster.employees))Object.values(raw).forEach(d=>{if(Array.isArray(d.records)&&context().scopeRecords){
     const beforeCount=d.records.length,oldRows=d.records;
     d.records=context().scopeRecords(d.records,roster.employees);
@@ -216,7 +220,7 @@ function load(month,options={}){
    const b={schema:1,attendanceSourcesVersion:7,month,viewer:s.viewer,url:s.url,localScope:s.scope,version:before.version,roster,raw,config,meta:before};
    if(!valid(b,month,s))throw Error('完整班表或跨月考勤尚未讀齊，未覆蓋原快取');
    const after=await meta(s,month,true);assert(s);
-   if(before.version!==after.version||!compatible(b,after)){before=after;continue;}
+   if(before.version!==after.version||!compatible(b,after)){if(before.revisions.scope!==after.revisions.scope||before.revisions.employees!==after.revisions.employees||before.revisions.viewer!==after.revisions.viewer)publish(k,'onInvalidate',month);attemptCandidate=b;before=after;continue;}
    b.meta=after;b.savedAt=Date.now();b.source=reuse.roster||reuse.raw?'雲端異動已同步，未變更資料沿用本機':'雲端已核對，已保存本機';b.preview=false;remember(key(s,month),b);verifiedMemo.set(key(s,month),{version:b.version,token:s.token,stamp:s.stamp});
    const row={key:key(s,month),kind:'system',system:'workhours',month,savedAt:b.savedAt,size:JSON.stringify(b).length,data:copy(b),...(s.scope?{displayScope:s.scope,cacheEndpoint:s.url}:{})};
    // Cache/disk failures cannot hold the rendered result hostage. Account/scope

@@ -88,8 +88,9 @@ function analyze(attendanceData,scheduleData,month,options={}){
  if(typeof build!=='function')
   return {count:null,details:null,unknownDays:0,reason:'打卡配對資料尚未準備完成'};
  const now=Number.isFinite(options.now)?options.now:Date.now(),today=taipeiToday(now);
- const punches=build(attendanceData.records),coverage=new Set();
- for(const p of attendanceData.records){
+ const sourceRows=[...attendanceData.records,...(Array.isArray(attendanceData.boundaryRecords)?attendanceData.boundaryRecords:[])];
+ const punches=build(sourceRows),coverage=new Set();
+ for(const p of sourceRows){
   const d=dateKey(p?.timeStr||p?.['出勤時間']||p?.datetime);
   if(d)coverage.add(d);
  }
@@ -261,7 +262,7 @@ async function recheck(){
  const next=await refresh();
  if(!next||!Array.isArray(next.attendance?.records)||!Array.isArray(next.schedule?.schedules)||!Array.isArray(next.leaveData?.leaveRecords))
   throw Error('正式考勤、排班或核准請假資料未讀齊');
- render(next.attendance,next.schedule,next.month,{leaveData:next.leaveData,restEvidence:next.restEvidence,resolveRestEvidence:next.resolveRestEvidence,preview:next.schedule.p79HomeScheduleSource==='history-fallback',provisionalReason:next.schedule.p79HomeLiveWarning});
+ render(next.attendance,next.schedule,next.month,{leaveData:next.leaveData,restEvidence:next.restEvidence,resolveRestEvidence:next.resolveRestEvidence,preview:!!next.attendance.boundaryError||next.schedule.p79HomeScheduleSource==='history-fallback',provisionalReason:next.attendance.boundaryError||next.schedule.p79HomeLiveWarning});
  status(last?.preview||last?.count===null||last?.unknownDays?last?.reason||'':'');
 }
 
