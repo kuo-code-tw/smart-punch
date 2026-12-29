@@ -36,7 +36,11 @@ assert.equal(one.code,'休08-16');
 assert.equal(one.state,'tentative');
 assert.equal(one.confirmed,false,'one punch cannot approve formal correction');
 assert(schedule.includes("localStorage.setItem('port79_schedule_month_saved_v1'"),'confirmed roster save must broadcast');
-assert(schedule.includes('p79MarkScheduleCloudWriteConfirmed(snapshotVersion);'),'broadcast follows an acknowledged GAS save');
+const confirmAt=schedule.indexOf('p79MarkScheduleCloudWriteConfirmed(version);',schedule.indexOf('function p79ScheduleAcceptMergedSave('));
+const saveAt=schedule.indexOf('const savedCloudRead=await p79ScheduleVerifyAfterWrite(yearMonth,schedules);');
+const acceptAt=schedule.indexOf('p79ScheduleAcceptMergedSave(savedCloudRead,localSnapshot,yearMonth,snapshotVersion,scope',saveAt);
+const broadcastAt=schedule.indexOf("localStorage.setItem('port79_schedule_month_saved_v1'",saveAt);
+assert(confirmAt>0&&saveAt>0&&acceptAt>saveAt&&broadcastAt>acceptAt,'broadcast follows verified official GAS readback and identity-scoped confirmation');
 assert(html.includes("'port79_schedule_month_saved_v1','p79_schedule_overtime_changed_v1'"),'work-hours listens for both saved rosters and corrected report notifications');
 assert(html.includes('p79WorkOvertimeMonths.delete(key)'),'old roster month is invalidated');
 assert(html.includes('p79LoadWorkOvertimeMonths(records,key,true)'),'new official schedule is fetched');
@@ -64,3 +68,4 @@ assert(html.includes('尚未簽退，不代表已完成'),'incomplete punch cann
 const scripts=[...html.matchAll(/<script\b([^>]*)>([\s\S]*?)<\/script>/g)];
 for(const m of scripts)if(!/\bsrc=|application\/json|importmap/.test(m[1]))new vm.Script(m[2]);
 console.log('PASS all employee shifts / types, overnight and configured periods; partial punch safeguards; schedule save notifications and live view refresh');
+

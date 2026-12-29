@@ -20,12 +20,12 @@ assert.throws(()=>merge([active],[{empId:'BAD',month,schedule:null}],month),/格
 let posted,queued=0;const emp={id:'A',name:'在職',role:'AQC',group:'B組',lockType:'ROTATION',order:10};
 const c={console,JSON,Set,Object,Array,String,Date,Promise,Error,
  employees:[emp],monthlyScheduleData:{A:{[day]:'中'}},monthlyScheduleMeta:{A:{}},
- p79ScheduleCloudRows:[hidden],schedulePersonnelOverrides:{[month]:{}},
+ p79ScheduleCloudRows:[hidden],p79ScheduleEditBaseRows:null,p79ScheduleEditOfficialBaseRows:null,schedulePersonnelOverrides:{[month]:{}},
  currentScheduleMonthKey:()=>month,currentPort79SsoToken:()=> 'test',
  requireScheduleEditLock:()=>true,p79EnsureGroupEdit:async()=>true,
  scheduleEditLockState:{mine:true},p79ScheduleGroupHistoryUnverifiedMonth:'',
  p79ApplyNoPunchRestFromOfficial:async()=>{},p79ApplyAutomaticRestMetadata(){},approvedLeaveForEmployee:()=>null,p79LeaveCoverOnDay:()=>[],
- p79ScheduleSourceState:{month,kind:'live'},p79ScheduleBaseDigest:'',p79ScheduleGroupHistoryCache:new Map(),p79ScheduleBulkOverwriteStats:()=>({dangerous:false}),p79ScheduleVerifyBeforeWrite:async()=>{},p79ScheduleVerifyAfterWrite:async()=>({rows:posted.schedules,digest:''}),p79ScheduleLocalMutationVersion:7,scheduleRoleGroupList:()=>['B組','不分組'],scheduleOrderNumber:x=>x,
+ p79ScheduleSourceState:{month,kind:'live'},p79ScheduleBaseDigest:'',p79SchedulePreviewEpoch:1,GAS_URL:'offline-test',getScheduleClientId:()=> 'client',p79ScheduleHasOfficialData:()=>true,p79ScheduleGroupHistoryCache:new Map(),p79ScheduleBulkOverwriteStats:()=>({dangerous:false}),p79ScheduleReadGuardMonth:async()=>({rows:[hidden],revision:'new-revision',digest:'a'.repeat(64)}),p79ScheduleVerifyAfterWrite:async()=>({rows:posted.schedules,digest:''}),p79ScheduleLocalMutationVersion:7,scheduleRoleGroupList:()=>['B組','不分組'],scheduleOrderNumber:x=>x,
  nextScheduleOrder:()=>20,saveAllDataToLocalStorage(){},queuePersonnelCloudSave(){queued++;},buildRoleTabsAndRender(){},
  p79CreateScheduleSaveRequestId:()=> 'request123',cloudPost:async payload=>{posted=plain(payload);return {ok:true};},
  p79BuildScheduleOvertimeMeta(){throw Error('hidden row must not enter editable overtime validation');},
@@ -39,11 +39,13 @@ for(const [a,b] of [
  ['    async function updateEmpGroupAndResort(','    async function updateEmpRoleAndResort('],
  ['    function p79PreserveHiddenScheduleRows(','    function p79ApplySchedulePayload('],
  ['    function p79PreserveLinkedScheduleDays(','    function p79PreserveHiddenScheduleRows('],
- ['    async function saveScheduleMonthToCloud(','    async function saveScheduleEmployeesToCloud(']
+ ['    function p79ScheduleStableObject(','    function p79ScheduleBulkOverwriteStats('],
+ ['    async function p79ScheduleVerifyBeforeWrite(','    async function p79ScheduleVerifyAfterWrite('],
+ ['    function p79ScheduleBuildLocalRows(','    async function saveScheduleEmployeesToCloud(']
 ])vm.runInContext(block(a,b),c);
 (async()=>{
  await c.updateEmpGroupAndResort('A','不分組');assert.equal(queued,1);assert.equal(emp.group,'不分組');assert.equal(c.schedulePersonnelOverrides[month].A.groupExplicit,true);
- assert.equal(await c.saveScheduleMonthToCloud(false),true);assert.equal(posted.expectedEmployeeCount,2);
+ assert.equal(await c.saveScheduleMonthToCloud(false),true);assert.equal(posted.expectedEmployeeCount,2);assert.equal(posted.expectedRosterRevision,'new-revision');assert.equal(posted.expectedScheduleDigest,'a'.repeat(64));
  assert.deepEqual(posted.schedules.find(r=>r.empId==='LEFT'),hidden);
  const saved=posted.schedules.find(r=>r.empId==='A');assert.equal(saved.group,'不分組');assert.equal(saved.schedule.__personnel.groupExplicit,true);
  // Use the actual reload/inheritance functions to verify the explicit setting wins.
@@ -53,3 +55,4 @@ for(const [a,b] of [
  reload.applySchedulePersonnelOverrides(month);assert.equal(reload.employees[0].group,'不分組');
  console.log('PASS hidden historic roster/audit preservation, month/ID isolation, immutable snapshots, real group edit/save payload and explicit ungrouping after reload');
 })().catch(e=>{console.error(e);process.exitCode=1;});
+
