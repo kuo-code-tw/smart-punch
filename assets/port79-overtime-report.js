@@ -2183,7 +2183,7 @@
   // Keep unrelated unsynced filings intact, and isolate each attendance scope.
   const credentials=auth();let hash=2166136261;
   for(const ch of credentials.token){hash=Math.imul(hash^ch.charCodeAt(0),16777619);}
-  return KEY+':attendance:'+JSON.stringify([credentials.url,hash>>>0,prefill.empId,prefill.date]);
+  return KEY+':attendance:'+JSON.stringify([credentials.url,hash>>>0,prefill.empId,prefill.date,prefill.attendanceOpenPlan?'plan':'review']);
  }
  async function openReport(prefill={}){
   const attendanceBound=prefill.attendanceOpenPlan===true||prefill.attendancePlanReview===true;

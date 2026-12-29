@@ -6,14 +6,13 @@ function context(){
  return {config:()=>sysConfig,gasUrl:()=>getActiveGasUrl(),token:()=>getAttendanceEmployeeMasterToken(),employees:()=>getAdminVisibleEmployees(),canReport:()=>p79CanReportOvertime(),canEditRules:()=>p79CanManageOvertime(),persistConfig:()=>saveConfig(),saveReport:save};
 }
 async function request(action,payload=null){
- const token=getAttendanceEmployeeMasterToken();if(!token||!p79CanReportOvertime())throw Error('沒有加班申報權限，請重新登入核對');
+ const token=getAttendanceEmployeeMasterToken(),url=getActiveGasUrl();if(!token||!p79CanReportOvertime())throw Error('沒有加班申報權限，請重新登入核對');
  const controller=new AbortController(),timer=setTimeout(()=>controller.abort(),45000);
  try{
-  const url=getActiveGasUrl();
   const response=await fetch(url,payload?{method:'POST',headers:{'Content-Type':'text/plain;charset=utf-8'},body:JSON.stringify({action,token,gcToken:token,...payload}),signal:controller.signal}:{cache:'no-store',signal:controller.signal});
   const result=await response.json();
   if(!response.ok||result.ok!==true)throw Error(result.error||'雲端核對未完成');
-  if(getAttendanceEmployeeMasterToken()!==token)throw Error('登入狀態已變更，請重新開啟申報');
+  if(getAttendanceEmployeeMasterToken()!==token||getActiveGasUrl()!==url||!p79CanReportOvertime())throw Error('登入或資料來源已變更，請重新開啟申報');
   return result;
  }finally{clearTimeout(timer)}
 }
@@ -58,7 +57,7 @@ function activeReports(meta={}){
 }
 function singlePlan(meta={}){
  const active=activeReports(meta),r=active[0];
- return active.length===1&&r===meta.overtimeReport&&r.planned===true&&!r.approved&&!r.approvedAt&&!r.approvalId?r:null;
+ return active.length===1&&r===meta.overtimeReport&&r.planned===true&&!r.approved&&!r.approvalId&&!['approvalStatus','approvedBy','approvedAt','reviewedBy','reviewedAt'].some(k=>String(r[k]??'').trim()!=='')?r:null;
 }
 function verifyPlanPair(cloud,empId,date,visible,roster,saved){
  const pair=p79OfficialOvertimePair(cloud,empId,date,visible,roster,saved);
@@ -71,7 +70,7 @@ function verifyPlanPair(cloud,empId,date,visible,roster,saved){
 // renders and bound concurrency; never write, promote, revoke or scan months here.
 const reviewChecks=new Map(),reviewQueue=[];let reviewRunning=0;
 function completedPlanCheck({row,employee,date,plan}){
- if(!row.clockIn?.id||!row.clockOut?.id||!plan?.id||!p79CanReportOvertime())return null;
+ if(!row.clockIn?.id||!row.clockOut?.id||!plan?.id||!p79CanReportOvertime()||!getAdminVisibleEmployees().some(e=>id(e.empId)===id(employee.empId)))return null;
  const token=getAttendanceEmployeeMasterToken(),url=getActiveGasUrl();
  const key=JSON.stringify([token,url,id(employee.empId),date,plan,row.clockIn.id,row.clockOut.id,getAttendanceTimestamp(row.clockIn),getAttendanceTimestamp(row.clockOut)]);
  let state=reviewChecks.get(key);if(state)return state;
@@ -113,6 +112,7 @@ async function save(draft){
  // Monthly quota or linked/split review must stay on its existing specialised route.
  const monthly=g.P79MonthlyRest;
  if(plan||review){
+  if(!monthly?.monthlyQuotaRequiresCheck)throw Error('加班額度核對模組尚未載入');
   const issue=monthly?.monthlyRestDraftHoursIssue?.(draft,meta)||monthly?.electionMonthlyRestWriteIssue?.(draft,meta);
   if(issue)throw Error(issue);
   if(monthly?.monthlyQuotaRequiresCheck?.(draft,meta,cloud)||draft.monthlyRestEightHour||draft.monthlyRestPlanMonth)throw Error('此筆涉及未休假額度，請於工時管理原預排流程核對');
@@ -195,13 +195,14 @@ async function open({row,employee,date,plan:requestedPlan}){
  if(opening)return;opening=true;
  try{
   if(row?.overlapIssue)throw Error('此員工有同時段重疊班次，請先核對原始考勤再申報加班');
-  if(!p79CanReportOvertime())throw Error('沒有加班申報權限');
+  if(!p79CanReportOvertime()||!getAdminVisibleEmployees().some(e=>id(e.empId)===id(employee.empId)))throw Error('沒有此人員加班申報權限');
   g.p79OvertimeContext=context();
   const loading=P79Overtime.showReportLoading();
   let cloud,options;
   try{[cloud,options]=await Promise.all([readContext(employee.empId,date),P79Overtime.loadRules(),refreshSpecialDates()]);}
   finally{loading.close?.();loading.remove?.();}
   Object.assign(sysConfig,options.config);
+  const verifiedOvertimeRules={source:'getOvertimeConfig',checkedAt:Date.now(),token:getAttendanceEmployeeMasterToken(),url:getActiveGasUrl(),config:options.config,rows:options.rows};
   const roster=cloud.schedules?.find(r=>id(r.empId)===id(employee.empId))?.schedule||{},saved=roster.__meta?.[date]?.overtimeReport;
   const meta=roster.__meta?.[date]||{},active=activeReports(meta);
   if(!cloud.schedules?.some(r=>id(r.empId)===id(employee.empId))||cloud.revision==null)throw Error('正式班表版本尚未確認');
@@ -209,7 +210,7 @@ async function open({row,employee,date,plan:requestedPlan}){
    if(active.length)throw Error('已有有效預排或申報，請核對原申報');
    const punch=openPunch(cloud,employee.empId,date,row.clockIn?.id,null);
    const category=['國','休','例'].includes(roster[date])?roster[date]:'延';
-   await P79Overtime.openReport({empId:String(employee.empId),date,roster,manualPlan:true,attendanceOpenPlan:true,
+   await P79Overtime.openReport({empId:String(employee.empId),date,roster,verifiedOvertimeRules,manualPlan:true,attendanceOpenPlan:true,
     expectedInId:String(punch.row.clockIn.id),expectedPunchStart:punch.start,category,requirePeriodSelection:true,
     periodHint:'正式簽到已確認；請選預計加班時段。儲存仍為預排，簽退後核對才可正式申報。'});
    return;
@@ -223,7 +224,7 @@ async function open({row,employee,date,plan:requestedPlan}){
    const election=P79Overtime.plannedElectionReview?.(pair.start,pair.end,date,roster,options.rows);
    const matched=g.P79OvertimeShiftMatch?.resolve?.({date,roster,report:plan,rules:options.rows,start:pair.start,end:pair.end,attendanceIssue:false});
    const suggested=election?election.rule:matched?.confirmed&&matched.state==='completed'?options.rows.find(r=>r[0]===matched.suggested.category&&r[1]===matched.suggested.code&&String(r[6])===String(matched.suggested.overtimeStart)&&String(r[7])===String(matched.suggested.overtimeEnd)):null;
-   await P79Overtime.openReport({empId:String(employee.empId),date,roster,savedReport:true,reportId:String(plan.id),lockOriginal:true,plannedReview:true,attendancePlanReview:true,
+   await P79Overtime.openReport({empId:String(employee.empId),date,roster,verifiedOvertimeRules,savedReport:true,reportId:String(plan.id),lockOriginal:true,plannedReview:true,attendancePlanReview:true,
     expectedInId:String(pair.row.clockIn.id),expectedOutId:String(pair.row.clockOut.id),originalReportCode:plan.code,originalReportCategory:plan.category,
     attendance:{start:pair.start,end:pair.end},code:suggested?.[1]||'',category:suggested?.[0]||plan.category,
     preferredType:suggested?P79Overtime.ruleType(suggested):plan.typeName,note:plan.note||'',requirePeriodSelection:!suggested,
@@ -239,7 +240,7 @@ async function open({row,employee,date,plan:requestedPlan}){
   // ordinary 國/休/例 shifts that are not typhoon or election special days.
   const dayCategory=String(roster?.[date]||'').trim();
   const rosterCategory=['國','休','例'].includes(dayCategory)?dayCategory:'';
-  await P79Overtime.openReport({empId:String(employee.empId),date,roster,savedReport:!!saved,attendanceTypeAutoSelect:!saved,attendance:{start,end},code:saved?.code||inferred?.[1]||'',category:saved?.category||inferred?.[0]||rosterCategory||(parts.length?'國':'延'),preferredType:saved?.typeName||(inferred?P79Overtime.ruleType(inferred):''),requirePeriodSelection:!saved&&!inferred,periodHint:'依排定班別起算，下班分鐘達45分（含）即進位。尚無相符時段，請新增或核對出勤時段。'});
+  await P79Overtime.openReport({empId:String(employee.empId),date,roster,verifiedOvertimeRules,savedReport:!!saved,attendanceTypeAutoSelect:!saved,attendance:{start,end},code:saved?.code||inferred?.[1]||'',category:saved?.category||inferred?.[0]||rosterCategory||(parts.length?'國':'延'),preferredType:saved?.typeName||(inferred?P79Overtime.ruleType(inferred):''),requirePeriodSelection:!saved&&!inferred,periodHint:'依排定班別起算，下班分鐘達45分（含）即進位。尚無相符時段，請新增或核對出勤時段。'});
  }catch(error){showToast('申報未開啟：'+String(error.message||error),'warning');}
  finally{opening=false;}
 }
