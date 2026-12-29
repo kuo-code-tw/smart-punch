@@ -475,7 +475,39 @@ function balance(emp,roster,month,snapshot=null,employmentStart=null){
     ['rest','unknown'].includes(g.P79RestAttendance?.state(snapshot,emp.empId,d))&&
     !verifiedOrdinaryOff.has(d)&&!exemptReportDates.has(d)));
  if(absenceReviewPending)conflicts.push({date:'',reason:'有原排工作日的無卡狀態尚未完成正式核對，暫停新增未休假加班'});
- const quotaAudit={evidenceReady,totalQuota,totalOccupied,totalExcess,categoryExcess,quotaBlocked,absenceReviewPending,missingRest,excessPlanIds:[],manualCorrectionPlanIds:[],excessPlanBlockReasons:{}};
+ // Independent raw-roster safety audit: the allocator may use only its
+ // available slots, so it must not conceal a tenth statutory day. Keep this
+ // guard separate from cancellation candidates and the formal ledger.
+ const sourceById=new Map(),creditAlias=new Map(),sourceConflicts=[];
+ for(const d of dates){
+  if(nonQuotaDates.has(d)||leaveBlockedReports.includes(d))continue;
+  const m=roster.__meta?.[d]||{};
+  const reports=[m.overtimeReport,...(Array.isArray(m.overtimeReports)?m.overtimeReports:[])].filter(r=>confirmedReport(m,r)&&cats.includes(r.category));
+  if(new Set(reports.map(r=>r.category)).size>1)sourceConflicts.push(d+' 同日正式申報假別不一致');
+  for(const r of reports){
+   const key=String(r.id),prior=sourceById.get(key);
+   if(prior&&(prior.date!==d||prior.category!==r.category))sourceConflicts.push(d+' 正式申報編號重複或工作日期不一致');
+   if(!prior)sourceById.set(key,{date:d,category:r.category});
+   if(/^\d{4}-\d{2}-\d{2}$/.test(String(r.overtimeDate||''))&&r.overtimeDate!==d)creditAlias.set(r.category+'|'+r.overtimeDate,d);
+  }
+ }
+ const sourceDates=new Set([...sourceById.values()].map(x=>x.date));
+ const rawOccupied=new Set(occupied.filter(x=>{
+  const code=String(roster[x.date]||'').trim();
+  return !(['off','reserved'].includes(x.kind)&&!sourceDates.has(x.date)&&code!==x.category&&/^([例休國])[0-9]/.test(code)&&creditAlias.has(code[0]+'|'+x.date));
+ }).map(x=>x.date));
+ for(const d of dates){
+  if(nonQuotaDates.has(d)||approvedLeaveSet.has(d)||leaveBlockedReports.includes(d)||g.P79RestAttendance?.isLeaveDay(snapshot,emp.empId,d,roster))continue;
+  const code=String(roster[d]||'').trim(),kind=/^([例休國])(?=$|[0-9])/.exec(code)?.[1];
+  // Generic rest cells may be allocated to a different statutory category.
+  // Count the distinct date, not the raw category; leave allocation unchanged.
+  if(kind&&!(code!==kind&&creditAlias.has(kind+'|'+d)))rawOccupied.add(d);
+ }
+ for(const source of sourceById.values())rawOccupied.add(source.date);
+ const rawTotalExcess=Math.max(0,rawOccupied.size-totalQuota);
+ const sourceAuditBlocked=sourceConflicts.length>0||(evidenceReady&&rawTotalExcess>0);
+ const quotaAudit={evidenceReady,totalQuota,totalOccupied,totalExcess,categoryExcess,quotaBlocked,absenceReviewPending,missingRest,excessPlanIds:[],manualCorrectionPlanIds:[],excessPlanBlockReasons:{},rawTotalOccupied:rawOccupied.size,rawTotalExcess,sourceAuditBlocked,sourceConflicts};
+ if(sourceAuditBlocked)conflicts.push({date:'',reason:'排班／正式申報日期核對異常，暫停新增額度；'+(rawTotalExcess?'原排班及申報合計超出 '+rawTotalExcess+' 天；':'')+sourceConflicts.join('；')+'原正式紀錄不更動'});
  if(quotaBlocked&&!totalExcess)conflicts.push({date:'',reason:'單一假別已超額，暫停新增未休假預排；正式出勤申報須核對原假別及完整出勤'});
  if(quotaBlocked){
   if(totalExcess)conflicts.push({date:'',reason:'整月已休、預排休與既有申報合計超出額度 '+totalExcess+' 天；不得再補位，既有申報集中待核'});
@@ -545,7 +577,7 @@ function balance(emp,roster,month,snapshot=null,employmentStart=null){
   for(const x of ordinaryCorrection){if(quotaAudit.excessPlanIds.includes(String(x.reportId))||quotaAudit.excessPlanIds.length+quotaAudit.manualCorrectionPlanIds.length>=totalExcess)continue;quotaAudit.manualCorrectionPlanIds.push(String(x.reportId));}
  }
  // A category mismatch cannot manufacture an additional day beyond the total.
- let available=quotaBlocked||absenceReviewPending?0:evidenceReady?totalRemaining:Infinity;
+ let available=quotaBlocked||absenceReviewPending||sourceAuditBlocked?0:evidenceReady?totalRemaining:Infinity;
  const remaining={};
  for(const c of ['例','休','國']){remaining[c]=Math.min(available,Math.max(0,counts[c]-off[c]-reported[c]-reserved[c]));available-=remaining[c];}
  const unused=Object.fromEntries(cats.map(c=>[c,Math.max(0,counts[c]-off[c]-reserved[c])]));
@@ -1212,7 +1244,7 @@ function monthlyQuotaWriteIssue(snapshot,emp,month,category,date,reportId,formal
  let b;try{b=balance(emp,roster,month,snapshot);}catch(e){return String(e.message||e);}
  if(verifiedActualRestFiling(snapshot,emp,roster,b,month,category,date,reportId,formalRule))return '';
  if(b.quotaAudit?.absenceReviewPending)return '原排工作日無卡狀態尚未完成正式核對，不再新增預排；正式申報須核對原假別及完整實際出勤';
- if(b.quotaAudit?.quotaBlocked)return '已有例／休／國超額，停止新增預排；正式申報須核對原假別及完整實際出勤';
+ if(b.quotaAudit?.quotaBlocked||b.quotaAudit?.sourceAuditBlocked)return '已有例／休／國超額，停止新增預排；正式申報須核對原假別及完整實際出勤';
  // A valid reservation consumes its own slot; do not require a second slot.
  if(existing?.planned===true&&String(existing.id)===String(reportId)&&existing.category===category){
   if(b.ledger.some(x=>x.date===date&&x.reportId===existing.id&&x.kind==='reportedPendingAttendance'))return '';
@@ -1264,7 +1296,7 @@ function manualRestPlanIssue(snapshot,emp,month,date,rule,asOf=today(),cutoff=''
  const eligibilityIssue=futureRestEligibilityIssue(weeklyRoster(snapshot,emp.empId,roster),date,month,person,category,snapshot);
  if(eligibilityIssue)return eligibilityIssue;
  let b;try{b=balance(person,roster,month,snapshot);}catch(e){return String(e.message||e);}
- if(b.quotaAudit?.quotaBlocked||b.quotaAudit?.absenceReviewPending)return '本月額度或先前無卡紀錄尚待核對';
+ if(b.quotaAudit?.quotaBlocked||b.quotaAudit?.sourceAuditBlocked||b.quotaAudit?.absenceReviewPending)return '本月額度或先前無卡紀錄尚待核對';
  if(!b.dates.includes(date)||b.typhoonDates.includes(date)||!(b.remaining[category]>0))return '該日不在可用額度或本月已無此假別缺額';
  return '';
 }
