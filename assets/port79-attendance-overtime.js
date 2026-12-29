@@ -144,13 +144,15 @@ async function save(draft){
  if(plan||review)P79Overtime.verifySavedReport(draft,result);
  if(!authorized())return result;
  const month=draft.date.slice(0,7),prior=p79AttendanceOvertimeMonths.get(month);
- if(prior?.token===token&&prior.ready===true&&prior.source!=='2026-10-provisional'){
-  const rows=JSON.parse(JSON.stringify(prior.rows||[])),savedRow=rows.find(r=>id(r.empId)===id(draft.empId));
-  if(savedRow){
-   savedRow.schedule=savedRow.schedule||{};savedRow.schedule.__meta=savedRow.schedule.__meta||{};
-   savedRow.schedule.__meta[draft.date]={...(roster.__meta?.[draft.date]||{}),overtimeReport:result.report,forEmpId:draft.forEmpId||''};
-   p79AttendanceOvertimeMonths.set(month,{...prior,rows});
-  }
+ if(prior?.token===token&&!prior.pending&&!prior.auditPending&&prior.source!=='2026-10-provisional'){
+  const rows=JSON.parse(JSON.stringify(prior.rows||[]));
+  let savedRow=rows.find(r=>id(r.empId)===id(draft.empId));
+  if(!savedRow){savedRow=JSON.parse(JSON.stringify(cloud.schedules.find(r=>id(r.empId)===id(draft.empId))));rows.push(savedRow);}
+  savedRow.schedule=savedRow.schedule||{};savedRow.schedule.__meta=savedRow.schedule.__meta||{};
+  savedRow.schedule.__meta[draft.date]={...(roster.__meta?.[draft.date]||{}),overtimeReport:result.report,forEmpId:draft.forEmpId||''};
+  // Preserve the existing completeness flag. A scoped read cannot make an
+  // unverified month ready, and other staff's cached records remain intact.
+  p79AttendanceOvertimeMonths.set(month,{...prior,rows});
  }
  try{localStorage.setItem('p79_schedule_overtime_changed_v1',JSON.stringify({month:draft.date.slice(0,7),empId:draft.empId,date:draft.date,at:Date.now()}));}catch(_){}
  const table=document.getElementById('adminRecordsTableContainer'),scrollTop=table?.scrollTop,scrollLeft=table?.scrollLeft;
