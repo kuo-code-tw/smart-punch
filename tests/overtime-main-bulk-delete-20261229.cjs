@@ -1,7 +1,7 @@
 'use strict';
 const fs=require('node:fs'),assert=require('node:assert/strict'),vm=require('node:vm');
 const html=fs.readFileSync('work-hours/index.html','utf8');
-const a=html.indexOf('        // Selection is scoped to the authenticated, filtered formal ledger.'),b=html.indexOf('        async function p79DeleteWorkOvertimeRow(',a);
+const a=html.indexOf('        // Selection is scoped to the authenticated, filtered formal ledger.'),b=html.indexOf('        function p79WorkOvertimeRoster(',a);
 assert(a>=0&&b>a);
 const date='2026-12-27',date2='2026-11-30';
 const clone=value=>JSON.parse(JSON.stringify(value));
@@ -43,4 +43,4 @@ async function scenario(mode){
  else if(mode==='locked'){assert.equal(writes.length,0);assert.equal(run.results.filter(r=>r.ok).length,0);}
  else{assert.equal(writes.length,1,'unknown write is not repeated or followed by another mutation');assert.equal(run.results.filter(r=>r.ok).length,mode==='lost-response'?1:0);if(mode==='readback-timeout')assert.equal(run.latestByMonth.size,0);}
 }
-(async()=>{for(const m of ['success','locked','timeout','lost-response','readback-timeout'])await scenario(m);assert(html.includes('p79MainDeleteCheckbox(row,rowIndex)'));assert(html.includes('p79QueueConfirmedRosterRecheck(month)'));console.log('PASS multi-select all pages, exact formal IDs, preserved plans/unselected, CAS read-back, lock, partial failure and unknown POST safety');})().catch(e=>{console.error(e);process.exitCode=1;});
+(async()=>{for(const m of ['success','locked','timeout','lost-response','readback-timeout'])await scenario(m);assert(html.includes('p79MainDeleteCheckbox(row,rowIndex)'));assert(html.includes('p79QueueConfirmedRosterRecheck(month)'));assert(html.includes("if(changes.length)try{localStorage.setItem('p79_schedule_overtime_changed_v1'"));console.log('PASS multi-select all pages, exact formal IDs, preserved plans/unselected, CAS read-back, lock, partial failure and unknown POST safety');})().catch(e=>{console.error(e);process.exitCode=1;});

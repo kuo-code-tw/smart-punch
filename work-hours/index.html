@@ -13902,211 +13902,6 @@ async function loadAttendanceCoreSyncData(showMessage = false) {
                 !row.coverCandidate&&!row.coverAlreadyArranged&&!row.forEmpId&&!row.p79ArrangedCovers?.length&&
                 (Number(row.overtimeMinutes)>0||Number(row.specialOvertimeMinutes)>0);
         }
-        // Selection is scoped to the authenticated, filtered formal ledger.
-        const p79MainDeleteSelected=new Map();
-        let p79MainDeleteScope='',p79MainDeleteAvailable=new Map(),p79MainDeleteBusy=false;
-        const p79MainDeleteIdentity=(empId,date,id)=>JSON.stringify([String(empId||'').trim().toUpperCase(),date,String(id||'').trim()]);
-        function p79MainDeleteFingerprint(report){
-            // Compare the actual saved record, not the compact/mixed display label.
-            // Mixed-link bookkeeping can change after removing a sibling report.
-            const keys=['id','category','code','typeName','planned','status','workDate','overtimeDate','coverDate','forEmpId','leaveId','declaredHours','convertedHours','normalStart','normalEnd','overtimeStart','overtimeEnd','note','attendanceInId','attendanceOutId','createdAt','updatedAt','amendments'];
-            const stable=value=>Array.isArray(value)?value.map(stable):value&&typeof value==='object'?Object.fromEntries(Object.keys(value).sort().map(k=>[k,stable(value[k])])):value;
-            return JSON.stringify(stable(Object.fromEntries(keys.map(k=>[k,report[k]??null]))));
-        }
-        function p79MainDeleteReport(payload,item){
-            const rows=(payload?.schedules||[]).filter(r=>String(r.empId||'').trim().toUpperCase()===item.empId);
-            if(rows.length!==1)return null;
-            const meta=rows[0].schedule?.__meta?.[item.date],reports=[meta?.overtimeReport,...(meta?.overtimeReports||[])].filter(r=>String(r?.id||'').trim()===item.reportId);
-            return {meta,reports,roster:rows[0]};
-        }
-        function p79MainDeleteCandidates(row){
-            if(!row?.reportVerified||p79WorkOvertimeIsUnconfirmedPlan(row)||!p79CanDeleteOvertime())return [];
-            const date=String(row.rosterDate||normalizeScheduleDateKey(row.dateKey)||'');
-            const empId=String(row.empId||'').trim().toUpperCase(),month=date.slice(0,7);
-            if(!empId||!/^\d{4}-\d{2}-\d{2}$/.test(date)||!p79WorkOvertimeMonthVerified(month))return [];
-            const state=p79WorkOvertimeMonths.get(month);
-            if(state?.canDelete!==true)return [];
-            const shown=row.collapsedOvertimeReports?.length?row.collapsedOvertimeReports:[row.overtimeReport];
-            const items=new Map();
-            for(const report of shown){
-                const reportId=String(report?.id||'').trim();
-                if(!reportId||report.planned===true)continue;
-                const key=p79MainDeleteIdentity(empId,date,reportId);
-                const item={key,empId,date,month,reportId,name:row.name||empId};
-                const found=p79MainDeleteReport({schedules:state.rows},item),saved=found?.reports[0];
-                if(found?.reports.length!==1||!p79WorkOvertimeOfficialReport(saved,found.meta)||saved.planned===true||saved.workDate&&saved.workDate!==date)continue;
-                items.set(key,{...item,code:String(saved.code||saved.category||''),fingerprint:p79MainDeleteFingerprint(saved)});
-            }
-            // Collapsed rows explicitly select all their verified formal reports.
-            return [...items.values()];
-        }
-        function p79MainDeleteFilterKey(){
-            return JSON.stringify([currentPort79SsoToken(),getActiveGasUrl(),...['overtimeMonthFilter','overtimeDeptFilter','overtimeJobTitleFilter','overtimeEmployeeFilter','overtimeSourceFilter'].map(id=>document.getElementById(id)?.value||'ALL')]);
-        }
-        function p79MainDeleteSync(rows){
-            if(p79MainDeleteBusy)return;
-            const scope=p79MainDeleteFilterKey();
-            if(scope!==p79MainDeleteScope){p79MainDeleteSelected.clear();p79MainDeleteScope=scope;}
-            p79MainDeleteAvailable=new Map(rows.flatMap(p79MainDeleteCandidates).map(item=>[item.key,item]));
-            for(const [key,item] of p79MainDeleteSelected){
-                const current=p79MainDeleteAvailable.get(key);
-                if(!current||current.fingerprint!==item.fingerprint)p79MainDeleteSelected.delete(key);
-            }
-            p79MainDeleteControls();
-        }
-        function p79MainDeleteControls(){
-            const area=document.getElementById('p79MainDeleteActions'),all=document.getElementById('p79MainDeleteAll'),button=document.getElementById('p79MainDeleteButton');
-            if(!area||!all||!button)return;
-            const permitted=p79CanDeleteOvertime(),busy=p79MainDeleteBusy||p79PlannedBulkBusy;
-            if(!permitted&&!p79MainDeleteBusy)p79MainDeleteSelected.clear();
-            area.hidden=!permitted&&!p79MainDeleteBusy;
-            const count=p79MainDeleteSelected.size,available=p79MainDeleteAvailable.size;
-            all.checked=available>0&&count===available;all.indeterminate=count>0&&count<available;all.disabled=!permitted||busy||!available;
-            button.disabled=!permitted||busy||!count;button.textContent=p79MainDeleteBusy?'批次刪除中…':'批次刪除（'+count+' 筆）';
-            for(const input of document.querySelectorAll('[data-p79-main-delete-row]')){
-                const row=p79WorkOvertimeDisplayedRows[Number(input.dataset.p79MainDeleteRow)];
-                const items=p79MainDeleteCandidates(row),n=items.filter(item=>p79MainDeleteSelected.has(item.key)).length;
-                input.checked=items.length>0&&n===items.length;input.indeterminate=n>0&&n<items.length;input.disabled=busy||!items.length;
-            }
-        }
-        function p79MainDeleteSelectRow(index,checked){
-            if(p79MainDeleteBusy||p79PlannedBulkBusy||!p79CanDeleteOvertime()||p79MainDeleteScope!==p79MainDeleteFilterKey())return;
-            for(const item of p79MainDeleteCandidates(p79WorkOvertimeDisplayedRows[index])){
-                if(!p79MainDeleteAvailable.has(item.key))continue;
-                if(checked)p79MainDeleteSelected.set(item.key,item);else p79MainDeleteSelected.delete(item.key);
-            }
-            p79MainDeleteControls();
-        }
-        function p79MainDeleteSelectAll(checked){
-            if(p79MainDeleteBusy||p79PlannedBulkBusy||!p79CanDeleteOvertime()||p79MainDeleteScope!==p79MainDeleteFilterKey())return;
-            p79MainDeleteSelected.clear();
-            if(checked)for(const [key,item] of p79MainDeleteAvailable)p79MainDeleteSelected.set(key,item);
-            p79MainDeleteControls();
-        }
-        function p79MainDeleteCheckbox(row,index){
-            const items=p79MainDeleteCandidates(row);
-            if(!items.length)return '';
-            return '<input type="checkbox" data-p79-main-delete-row="'+index+'" '+(items.every(item=>p79MainDeleteSelected.has(item.key))?'checked ':'')+
-                (p79MainDeleteBusy||p79PlannedBulkBusy?'disabled ':'')+'onchange="p79MainDeleteSelectRow('+index+',this.checked)" aria-label="'+escapeHtml('選取 '+row.name+' '+items[0].date+' 共 '+items.length+' 筆正式加班')+'" title="'+escapeHtml(items.map(item=>item.code+' ['+item.reportId+']').join('；'))+'" class="mr-2 align-middle shrink-0">';
-        }
-        function p79MainDeleteConfirmed(payload,item){
-            const found=p79MainDeleteReport(payload,item);
-            return !!found&&found.reports.length===0&&(found.meta?.overtimeRevocations||[]).some(x=>x?.confirmed===true&&String(x.reportId)===item.reportId&&String(x.empId||'').trim().toUpperCase()===item.empId&&x.date===item.date);
-        }
-        // One fresh monthly read supplies both a verified result and the next
-        // CAS revision. The existing GAS endpoint does not return a revision,
-        // so a secure read between writes is mandatory; never replay unknown POSTs.
-        async function p79MainDeleteRun(items,api){
-            items=[...items].sort((a,b)=>a.month.localeCompare(b.month));
-            const results=[],latestByMonth=new Map(),touched=new Set();
-            let locked=false,halt=false;
-            try{
-                await api.acquire();locked=true;
-                for(const item of items){
-                    if(halt){results.push({item,ok:false,reason:'前筆未確認，未送出'});continue;}
-                    if(!api.guard()){halt=true;results.push({item,ok:false,reason:'登入或權限已變更，未送出'});continue;}
-                    api.progress(item,results.length,items.length);
-                    let latest=latestByMonth.get(item.month);
-                    try{
-                        if(!latest){latest=await api.read(item.month);latestByMonth.set(item.month,latest);}
-                        if(!latest.revision||latest.overtimeLinkedDelete!==true)throw Error('雲端安全刪除未開放或缺少正式版本');
-                        const found=p79MainDeleteReport(latest,item),saved=found?.reports[0];
-                        if(found?.reports.length!==1||!p79WorkOvertimeOfficialReport(saved,found.meta)||saved.planned===true||saved.workDate&&saved.workDate!==item.date||p79MainDeleteFingerprint(saved)!==item.fingerprint){
-                            results.push({item,ok:false,reason:'原申報已變更、撤銷或不再符合，未送出'});continue;
-                        }
-                        if(!api.guard())throw Error('登入或權限已變更');
-                        touched.add(item.month);
-                        // One original ID, work date, and current revision per mutation.
-                        let writeError=null;
-                        latestByMonth.delete(item.month); // never reuse a pre-write snapshot after an uncertain response
-                        try{await api.remove(item,latest.revision);}catch(error){writeError=error;}
-                        const fresh=await api.read(item.month);latestByMonth.set(item.month,fresh);
-                        if(p79MainDeleteConfirmed(fresh,item)){
-                            results.push({item,ok:true});
-                            if(writeError)halt=true; // confirmed, but do not continue after an ambiguous transport.
-                        }else{
-                            results.push({item,ok:false,reason:writeError?String(writeError.message||writeError):'雲端尚未讀回原申報撤銷，未確認成功'});halt=true;
-                        }
-                    }catch(error){results.push({item,ok:false,reason:String(error?.message||error)});halt=true;}
-                }
-            }catch(error){for(const item of items.slice(results.length))results.push({item,ok:false,reason:String(error?.message||error)});}
-            finally{if(locked)try{await api.release();}catch(_){}}
-            return {results,latestByMonth,touched};
-        }
-        async function p79MainDeleteSubmit(){
-            if(p79MainDeleteBusy||p79PlannedBulkBusy||!p79CanDeleteOvertime()||p79MainDeleteScope!==p79MainDeleteFilterKey())return;
-            if(document.getElementById('p79DeleteOvertimeProgress')?.dataset.active==='true')return showToast('單筆刪除中，請稍候','warning');
-            const items=[...p79MainDeleteSelected.values()].filter(item=>p79MainDeleteAvailable.get(item.key)?.fingerprint===item.fingerprint);
-            if(!items.length)return;
-            if(!confirm('確認撤銷選取的 '+items.length+' 筆正式加班申報（含跨分頁）？\n'+items.map(item=>item.name+' '+item.date+' '+item.code+' ['+item.reportId+']').join('\n')+'\n原始打卡、請假與其他未勾選申報保留。未確認的請勿重複送出。'))return;
-            const token=currentPort79SsoToken(),url=getActiveGasUrl(),clientId='overtime-bulk-delete-'+crypto.randomUUID();
-            const guard=()=>currentPort79SsoToken()===token&&getActiveGasUrl()===url&&p79CanDeleteOvertime();
-            const status=document.getElementById('p79MainDeleteStatus'),say=message=>{if(status)status.textContent=message;};
-            const rpc=async(action,payload={})=>{
-                const body=JSON.stringify({action,token,gcToken:token,scheduleClientId:clientId,...payload});
-                for(let i=0;i<4;i++){
-                    if(action!=='scheduleReleaseEditLock'&&!guard())throw Error('登入或刪除權限已變更');
-                    const ctl=new AbortController(),timer=setTimeout(()=>ctl.abort(),45000);
-                    let data,res;
-                    try{
-                        res=await fetch(url,{method:'POST',headers:{'Content-Type':'text/plain;charset=utf-8'},body,signal:ctl.signal});data=await res.json();
-                        if(res.ok!==false&&data?.ok===true&&!data.queued&&!data.localOnly)return data;
-                        if(!(res.ok!==false&&data?.ok===false&&data.retryable===true&&data.rejectedBeforeWrite===true&&!data.queued&&!data.localOnly)||i===3)throw Error(data?.error||'雲端未確認，停止後續刪除');
-                    }finally{clearTimeout(timer);}
-                    await new Promise(resolve=>setTimeout(resolve,Math.min(8000,Math.max(1500,Number(data.retryAfterMs)||1500)*(i+1))));
-                }
-            };
-            const read=async month=>{
-                for(let i=0;i<3;i++){
-                    if(!guard())throw Error('登入或刪除權限已變更');
-                    const ctl=new AbortController(),timer=setTimeout(()=>ctl.abort(),15000);
-                    try{
-                        const res=await fetch(url+'?action=getScheduleDataSecure&gcToken='+encodeURIComponent(token)+'&month='+encodeURIComponent(month)+'&_='+Date.now(),{cache:'no-store',signal:ctl.signal});
-                        const data=await res.json();
-                        if(res.ok!==false&&data?.ok===true&&!data.queued&&!data.localOnly&&Array.isArray(data.schedules)&&data.revision)return data;
-                        throw Error(data?.error||'正式班表讀回失敗');
-                    }catch(error){if(i===2)throw error;}finally{clearTimeout(timer);}
-                    await new Promise(resolve=>setTimeout(resolve,1500*(i+1)));
-                }
-            };
-            p79MainDeleteBusy=true;p79PlannedBulkBusy=true;p79OvertimeWritePriority++;p79MainDeleteControls();p79RefreshMainBulkReport(p79WorkOvertimeFilteredRows);
-            say('正在取得雲端刪除權限…');
-            let outcome;
-            try{
-                outcome=await p79MainDeleteRun(items,{guard,read,progress:(item,index,total)=>say('刪除核對 '+(index+1)+'／'+total+'｜'+item.name+' '+item.date+' '+item.code),
-                    acquire:async()=>{const lock=await rpc('scheduleAcquireEditLock');if(!lock.mine)throw Error('班表由其他管理員編輯，未執行刪除');},
-                    release:()=>rpc('scheduleReleaseEditLock'),
-                    remove:(item,revision)=>rpc('deleteOvertimeAssignment',{empId:item.empId,date:item.date,expectedRevision:revision,expectedReportId:item.reportId})});
-            }finally{
-                p79MainDeleteBusy=false;p79PlannedBulkBusy=false;p79OvertimeWritePriority=Math.max(0,p79OvertimeWritePriority-1);
-                if(outcome&&guard()){
-                    const {results,latestByMonth,touched}=outcome;
-                    for(const result of results)if(result.ok)p79MainDeleteSelected.delete(result.item.key);
-                    for(const month of touched){
-                        const fresh=latestByMonth.get(month),old=p79WorkOvertimeMonths.get(month);
-                        const changes=results.filter(r=>r.ok&&r.item.month===month).map(r=>({empId:r.item.empId,date:r.item.date,reportId:r.item.reportId}));
-                        if(fresh&&old?.token===token){
-                            // Replace the verified monthly view (not unsynced attendance).
-                            // A separate fresh scoped recheck below recomputes evidence once.
-                            const state={...old,officialPayload:fresh,canDelete:fresh.overtimeLinkedDelete===true,appliedCacheBundle:null,rows:fresh.schedules,covers:fresh.leaveCoverAssignments||[],leaveRecords:fresh.leaveRecords||[],revision:fresh.revision,at:Date.now(),pending:false,ready:true,error:'',cachePreview:false,previewInvalidated:false,source:'official-roster',restEvidenceLoaded:false,restEvidencePending:false,attendanceEvidence:{complete:false,days:{}}};
-                            p79WorkOvertimeMonths.set(month,state);
-                            const affected=new Set(changes.map(x=>x.empId));
-                            for(const r of schedules||[])if(normalizeScheduleMonthKey(r.month)===month&&affected.has(String(r.empId||'').trim().toUpperCase())){
-                                const canonical=fresh.schedules.find(v=>String(v.empId||'').trim().toUpperCase()===String(r.empId||'').trim().toUpperCase());
-                                if(canonical)r.schedule=JSON.parse(JSON.stringify(canonical.schedule||{}));
-                            }
-                        }
-                        try{localStorage.setItem('p79_schedule_overtime_changed_v1',JSON.stringify({month,changes,at:Date.now(),source:'main-bulk-delete-verified'}));}catch(_){}
-                        p79QueueConfirmedRosterRecheck(month);
-                    }
-                    p79OvertimeCalculationCache=null;
-                    try{renderOvertimeStats();}catch(error){console.warn('批次刪除畫面重新核對',error);}
-                    const done=results.filter(r=>r.ok).length;
-                    say('批次刪除已完成核對：成功 '+done+'／'+items.length+' 筆；未確認 '+(items.length-done)+' 筆。'+results.filter(r=>!r.ok).map(r=>'\n'+r.item.name+' '+r.item.date+' '+r.item.code+'：'+r.reason).join(''));
-                }else say('批次刪除結果需重新登入核對，請勿重複送出。');
-                p79MainDeleteControls();p79RefreshMainBulkReport(p79WorkOvertimeFilteredRows);
-            }
-        }
         async function p79DeleteWorkOvertimeRow(index,button){
             const row=p79WorkOvertimeDisplayedRows[index];
             const choices=row?.collapsedOvertimeReports;
@@ -14318,6 +14113,211 @@ async function p79ExportOvertimeComparison(printMode){
  renderOvertimeStats();const rows=[['上班日期','姓名','單位','職稱','上班時間','下班時間','出勤時數','出勤時段','加班時數','申報時數','換算時數','資料狀態'],...p79WorkOvertimeFilteredRows.map(r=>[r.rosterDate||r.dateKey,r.name,p79OvertimeUnitForRow(r),r.jobTitle,r.clockIn?.timeStr||'',r.clockOut?.timeStr||'',r.totalMinutes/60,r.overtimeReport?.code||'',r.overtimeMinutes/60,(r.reportVerified?(r.overtimeReport?.declaredHours??''):''),(r.reportVerified&&!p79WorkOvertimeIsUnconfirmedPlan(r)?(r.overtimeReport?.convertedHours??''):''),(p79WorkOvertimeIsUnconfirmedPlan(r)?'已儲存申報／預排（不計正式時數）':r.attendanceIssue||'已申報')])];
  try{await p79ComparisonOutput('加班比對表',rows,printMode)}catch(e){alert(e.message)}
 }
+        // Selection is scoped to the authenticated, filtered formal ledger.
+        const p79MainDeleteSelected=new Map();
+        let p79MainDeleteScope='',p79MainDeleteAvailable=new Map(),p79MainDeleteBusy=false;
+        const p79MainDeleteIdentity=(empId,date,id)=>JSON.stringify([String(empId||'').trim().toUpperCase(),date,String(id||'').trim()]);
+        function p79MainDeleteFingerprint(report){
+            // Compare the actual saved record, not the compact/mixed display label.
+            // Mixed-link bookkeeping can change after removing a sibling report.
+            const keys=['id','category','code','typeName','planned','status','workDate','overtimeDate','coverDate','forEmpId','leaveId','declaredHours','convertedHours','normalStart','normalEnd','overtimeStart','overtimeEnd','note','attendanceInId','attendanceOutId','createdAt','updatedAt','amendments'];
+            const stable=value=>Array.isArray(value)?value.map(stable):value&&typeof value==='object'?Object.fromEntries(Object.keys(value).sort().map(k=>[k,stable(value[k])])):value;
+            return JSON.stringify(stable(Object.fromEntries(keys.map(k=>[k,report[k]??null]))));
+        }
+        function p79MainDeleteReport(payload,item){
+            const rows=(payload?.schedules||[]).filter(r=>String(r.empId||'').trim().toUpperCase()===item.empId);
+            if(rows.length!==1)return null;
+            const meta=rows[0].schedule?.__meta?.[item.date],reports=[meta?.overtimeReport,...(meta?.overtimeReports||[])].filter(r=>String(r?.id||'').trim()===item.reportId);
+            return {meta,reports,roster:rows[0]};
+        }
+        function p79MainDeleteCandidates(row){
+            if(!row?.reportVerified||p79WorkOvertimeIsUnconfirmedPlan(row)||!p79CanDeleteOvertime())return [];
+            const date=String(row.rosterDate||normalizeScheduleDateKey(row.dateKey)||'');
+            const empId=String(row.empId||'').trim().toUpperCase(),month=date.slice(0,7);
+            if(!empId||!/^\d{4}-\d{2}-\d{2}$/.test(date)||!p79WorkOvertimeMonthVerified(month))return [];
+            const state=p79WorkOvertimeMonths.get(month);
+            if(state?.canDelete!==true)return [];
+            const shown=row.collapsedOvertimeReports?.length?row.collapsedOvertimeReports:[row.overtimeReport];
+            const items=new Map();
+            for(const report of shown){
+                const reportId=String(report?.id||'').trim();
+                if(!reportId||report.planned===true)continue;
+                const key=p79MainDeleteIdentity(empId,date,reportId);
+                const item={key,empId,date,month,reportId,name:row.name||empId};
+                const found=p79MainDeleteReport({schedules:state.rows},item),saved=found?.reports[0];
+                if(found?.reports.length!==1||!p79WorkOvertimeOfficialReport(saved,found.meta)||saved.planned===true||saved.workDate&&saved.workDate!==date)continue;
+                items.set(key,{...item,code:String(saved.code||saved.category||''),fingerprint:p79MainDeleteFingerprint(saved)});
+            }
+            // Collapsed rows explicitly select all their verified formal reports.
+            return [...items.values()];
+        }
+        function p79MainDeleteFilterKey(){
+            return JSON.stringify([currentPort79SsoToken(),getActiveGasUrl(),...['overtimeMonthFilter','overtimeDeptFilter','overtimeJobTitleFilter','overtimeEmployeeFilter','overtimeSourceFilter'].map(id=>document.getElementById(id)?.value||'ALL')]);
+        }
+        function p79MainDeleteSync(rows){
+            if(p79MainDeleteBusy)return;
+            const scope=p79MainDeleteFilterKey();
+            if(scope!==p79MainDeleteScope){p79MainDeleteSelected.clear();p79MainDeleteScope=scope;}
+            p79MainDeleteAvailable=new Map(rows.flatMap(p79MainDeleteCandidates).map(item=>[item.key,item]));
+            for(const [key,item] of p79MainDeleteSelected){
+                const current=p79MainDeleteAvailable.get(key);
+                if(!current||current.fingerprint!==item.fingerprint)p79MainDeleteSelected.delete(key);
+            }
+            p79MainDeleteControls();
+        }
+        function p79MainDeleteControls(){
+            const area=document.getElementById('p79MainDeleteActions'),all=document.getElementById('p79MainDeleteAll'),button=document.getElementById('p79MainDeleteButton');
+            if(!area||!all||!button)return;
+            const permitted=p79CanDeleteOvertime(),busy=p79MainDeleteBusy||p79PlannedBulkBusy;
+            if(!permitted&&!p79MainDeleteBusy)p79MainDeleteSelected.clear();
+            area.hidden=!permitted&&!p79MainDeleteBusy;
+            const count=p79MainDeleteSelected.size,available=p79MainDeleteAvailable.size;
+            all.checked=available>0&&count===available;all.indeterminate=count>0&&count<available;all.disabled=!permitted||busy||!available;
+            button.disabled=!permitted||busy||!count;button.textContent=p79MainDeleteBusy?'批次刪除中…':'批次刪除（'+count+' 筆）';
+            for(const input of document.querySelectorAll('[data-p79-main-delete-row]')){
+                const row=p79WorkOvertimeDisplayedRows[Number(input.dataset.p79MainDeleteRow)];
+                const items=p79MainDeleteCandidates(row),n=items.filter(item=>p79MainDeleteSelected.has(item.key)).length;
+                input.checked=items.length>0&&n===items.length;input.indeterminate=n>0&&n<items.length;input.disabled=busy||!items.length;
+            }
+        }
+        function p79MainDeleteSelectRow(index,checked){
+            if(p79MainDeleteBusy||p79PlannedBulkBusy||!p79CanDeleteOvertime()||p79MainDeleteScope!==p79MainDeleteFilterKey())return;
+            for(const item of p79MainDeleteCandidates(p79WorkOvertimeDisplayedRows[index])){
+                if(!p79MainDeleteAvailable.has(item.key))continue;
+                if(checked)p79MainDeleteSelected.set(item.key,item);else p79MainDeleteSelected.delete(item.key);
+            }
+            p79MainDeleteControls();
+        }
+        function p79MainDeleteSelectAll(checked){
+            if(p79MainDeleteBusy||p79PlannedBulkBusy||!p79CanDeleteOvertime()||p79MainDeleteScope!==p79MainDeleteFilterKey())return;
+            p79MainDeleteSelected.clear();
+            if(checked)for(const [key,item] of p79MainDeleteAvailable)p79MainDeleteSelected.set(key,item);
+            p79MainDeleteControls();
+        }
+        function p79MainDeleteCheckbox(row,index){
+            const items=p79MainDeleteCandidates(row);
+            if(!items.length)return '';
+            return '<input type="checkbox" data-p79-main-delete-row="'+index+'" '+(items.every(item=>p79MainDeleteSelected.has(item.key))?'checked ':'')+
+                (p79MainDeleteBusy||p79PlannedBulkBusy?'disabled ':'')+'onchange="p79MainDeleteSelectRow('+index+',this.checked)" aria-label="'+escapeHtml('選取 '+row.name+' '+items[0].date+' 共 '+items.length+' 筆正式加班')+'" title="'+escapeHtml(items.map(item=>item.code+' ['+item.reportId+']').join('；'))+'" class="mr-2 align-middle shrink-0">';
+        }
+        function p79MainDeleteConfirmed(payload,item){
+            const found=p79MainDeleteReport(payload,item);
+            return !!found&&found.reports.length===0&&(found.meta?.overtimeRevocations||[]).some(x=>x?.confirmed===true&&String(x.reportId)===item.reportId&&String(x.empId||'').trim().toUpperCase()===item.empId&&x.date===item.date);
+        }
+        // One fresh monthly read supplies both a verified result and the next
+        // CAS revision. The existing GAS endpoint does not return a revision,
+        // so a secure read between writes is mandatory; never replay unknown POSTs.
+        async function p79MainDeleteRun(items,api){
+            items=[...items].sort((a,b)=>a.month.localeCompare(b.month));
+            const results=[],latestByMonth=new Map(),touched=new Set();
+            let locked=false,halt=false;
+            try{
+                await api.acquire();locked=true;
+                for(const item of items){
+                    if(halt){results.push({item,ok:false,reason:'前筆未確認，未送出'});continue;}
+                    if(!api.guard()){halt=true;results.push({item,ok:false,reason:'登入或權限已變更，未送出'});continue;}
+                    api.progress(item,results.length,items.length);
+                    let latest=latestByMonth.get(item.month);
+                    try{
+                        if(!latest){latest=await api.read(item.month);latestByMonth.set(item.month,latest);}
+                        if(!latest.revision||latest.overtimeLinkedDelete!==true)throw Error('雲端安全刪除未開放或缺少正式版本');
+                        const found=p79MainDeleteReport(latest,item),saved=found?.reports[0];
+                        if(found?.reports.length!==1||!p79WorkOvertimeOfficialReport(saved,found.meta)||saved.planned===true||saved.workDate&&saved.workDate!==item.date||p79MainDeleteFingerprint(saved)!==item.fingerprint){
+                            results.push({item,ok:false,reason:'原申報已變更、撤銷或不再符合，未送出'});continue;
+                        }
+                        if(!api.guard())throw Error('登入或權限已變更');
+                        touched.add(item.month);
+                        // One original ID, work date, and current revision per mutation.
+                        let writeError=null;
+                        latestByMonth.delete(item.month); // never reuse a pre-write snapshot after an uncertain response
+                        try{await api.remove(item,latest.revision);}catch(error){writeError=error;}
+                        const fresh=await api.read(item.month);latestByMonth.set(item.month,fresh);
+                        if(p79MainDeleteConfirmed(fresh,item)){
+                            results.push({item,ok:true});
+                            if(writeError)halt=true; // confirmed, but do not continue after an ambiguous transport.
+                        }else{
+                            results.push({item,ok:false,reason:writeError?String(writeError.message||writeError):'雲端尚未讀回原申報撤銷，未確認成功'});halt=true;
+                        }
+                    }catch(error){results.push({item,ok:false,reason:String(error?.message||error)});halt=true;}
+                }
+            }catch(error){for(const item of items.slice(results.length))results.push({item,ok:false,reason:String(error?.message||error)});}
+            finally{if(locked)try{await api.release();}catch(_){}}
+            return {results,latestByMonth,touched};
+        }
+        async function p79MainDeleteSubmit(){
+            if(p79MainDeleteBusy||p79PlannedBulkBusy||!p79CanDeleteOvertime()||p79MainDeleteScope!==p79MainDeleteFilterKey())return;
+            if(document.getElementById('p79DeleteOvertimeProgress')?.dataset.active==='true')return showToast('單筆刪除中，請稍候','warning');
+            const items=[...p79MainDeleteSelected.values()].filter(item=>p79MainDeleteAvailable.get(item.key)?.fingerprint===item.fingerprint);
+            if(!items.length)return;
+            if(!confirm('確認撤銷選取的 '+items.length+' 筆正式加班申報（含跨分頁）？\n'+items.map(item=>item.name+' '+item.date+' '+item.code+' ['+item.reportId+']').join('\n')+'\n原始打卡、請假與其他未勾選申報保留。未確認的請勿重複送出。'))return;
+            const token=currentPort79SsoToken(),url=getActiveGasUrl(),clientId='overtime-bulk-delete-'+crypto.randomUUID();
+            const guard=()=>currentPort79SsoToken()===token&&getActiveGasUrl()===url&&p79CanDeleteOvertime();
+            const status=document.getElementById('p79MainDeleteStatus'),say=message=>{if(status)status.textContent=message;};
+            const rpc=async(action,payload={})=>{
+                const body=JSON.stringify({action,token,gcToken:token,scheduleClientId:clientId,...payload});
+                for(let i=0;i<4;i++){
+                    if(action!=='scheduleReleaseEditLock'&&!guard())throw Error('登入或刪除權限已變更');
+                    const ctl=new AbortController(),timer=setTimeout(()=>ctl.abort(),45000);
+                    let data,res;
+                    try{
+                        res=await fetch(url,{method:'POST',headers:{'Content-Type':'text/plain;charset=utf-8'},body,signal:ctl.signal});data=await res.json();
+                        if(res.ok!==false&&data?.ok===true&&!data.queued&&!data.localOnly)return data;
+                        if(!(res.ok!==false&&data?.ok===false&&data.retryable===true&&data.rejectedBeforeWrite===true&&!data.queued&&!data.localOnly)||i===3)throw Error(data?.error||'雲端未確認，停止後續刪除');
+                    }finally{clearTimeout(timer);}
+                    await new Promise(resolve=>setTimeout(resolve,Math.min(8000,Math.max(1500,Number(data.retryAfterMs)||1500)*(i+1))));
+                }
+            };
+            const read=async month=>{
+                for(let i=0;i<3;i++){
+                    if(!guard())throw Error('登入或刪除權限已變更');
+                    const ctl=new AbortController(),timer=setTimeout(()=>ctl.abort(),15000);
+                    try{
+                        const res=await fetch(url+'?action=getScheduleDataSecure&gcToken='+encodeURIComponent(token)+'&month='+encodeURIComponent(month)+'&_='+Date.now(),{cache:'no-store',signal:ctl.signal});
+                        const data=await res.json();
+                        if(res.ok!==false&&data?.ok===true&&!data.queued&&!data.localOnly&&Array.isArray(data.schedules)&&data.revision)return data;
+                        throw Error(data?.error||'正式班表讀回失敗');
+                    }catch(error){if(i===2)throw error;}finally{clearTimeout(timer);}
+                    await new Promise(resolve=>setTimeout(resolve,1500*(i+1)));
+                }
+            };
+            p79MainDeleteBusy=true;p79PlannedBulkBusy=true;p79OvertimeWritePriority++;p79MainDeleteControls();p79RefreshMainBulkReport(p79WorkOvertimeFilteredRows);
+            say('正在取得雲端刪除權限…');
+            let outcome;
+            try{
+                outcome=await p79MainDeleteRun(items,{guard,read,progress:(item,index,total)=>say('刪除核對 '+(index+1)+'／'+total+'｜'+item.name+' '+item.date+' '+item.code),
+                    acquire:async()=>{const lock=await rpc('scheduleAcquireEditLock');if(!lock.mine)throw Error('班表由其他管理員編輯，未執行刪除');},
+                    release:()=>rpc('scheduleReleaseEditLock'),
+                    remove:(item,revision)=>rpc('deleteOvertimeAssignment',{empId:item.empId,date:item.date,expectedRevision:revision,expectedReportId:item.reportId})});
+            }finally{
+                p79MainDeleteBusy=false;p79PlannedBulkBusy=false;p79OvertimeWritePriority=Math.max(0,p79OvertimeWritePriority-1);
+                if(outcome&&guard()){
+                    const {results,latestByMonth,touched}=outcome;
+                    for(const result of results)if(result.ok)p79MainDeleteSelected.delete(result.item.key);
+                    for(const month of touched){
+                        const fresh=latestByMonth.get(month),old=p79WorkOvertimeMonths.get(month);
+                        const changes=results.filter(r=>r.ok&&r.item.month===month).map(r=>({empId:r.item.empId,date:r.item.date,reportId:r.item.reportId}));
+                        if(fresh&&old?.token===token){
+                            // Replace the verified monthly view (not unsynced attendance).
+                            // A separate fresh scoped recheck below recomputes evidence once.
+                            const state={...old,officialPayload:fresh,canDelete:fresh.overtimeLinkedDelete===true,appliedCacheBundle:null,rows:fresh.schedules,covers:fresh.leaveCoverAssignments||[],leaveRecords:fresh.leaveRecords||[],revision:fresh.revision,at:Date.now(),pending:false,ready:true,error:'',cachePreview:false,previewInvalidated:false,source:'official-roster',restEvidenceLoaded:false,restEvidencePending:false,attendanceEvidence:{complete:false,days:{}}};
+                            p79WorkOvertimeMonths.set(month,state);
+                            const affected=new Set(changes.map(x=>x.empId));
+                            for(const r of schedules||[])if(normalizeScheduleMonthKey(r.month)===month&&affected.has(String(r.empId||'').trim().toUpperCase())){
+                                const canonical=fresh.schedules.find(v=>String(v.empId||'').trim().toUpperCase()===String(r.empId||'').trim().toUpperCase());
+                                if(canonical)r.schedule=JSON.parse(JSON.stringify(canonical.schedule||{}));
+                            }
+                        }
+                        if(changes.length)try{localStorage.setItem('p79_schedule_overtime_changed_v1',JSON.stringify({month,changes,at:Date.now(),source:'main-bulk-delete-verified'}));}catch(_){}
+                        p79QueueConfirmedRosterRecheck(month);
+                    }
+                    p79OvertimeCalculationCache=null;
+                    try{renderOvertimeStats();}catch(error){console.warn('批次刪除畫面重新核對',error);}
+                    const done=results.filter(r=>r.ok).length;
+                    say('批次刪除已完成核對：成功 '+done+'／'+items.length+' 筆；未確認 '+(items.length-done)+' 筆。'+results.filter(r=>!r.ok).map(r=>'\n'+r.item.name+' '+r.item.date+' '+r.item.code+'：'+r.reason).join(''));
+                }else say('批次刪除結果需重新登入核對，請勿重複送出。');
+                p79MainDeleteControls();p79RefreshMainBulkReport(p79WorkOvertimeFilteredRows);
+            }
+        }
         function p79WorkOvertimeRoster(empId,date){
             const id=String(empId).trim().toUpperCase(),month=date.slice(0,7),state=p79WorkOvertimeMonths.get(month);
             if(state?.ready&&state.token===currentPort79SsoToken())return state.rows.find(r=>String(r.empId).trim().toUpperCase()===id)?.schedule||{};
