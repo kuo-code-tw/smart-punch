@@ -9565,10 +9565,13 @@ async function p79SaveScheduleOvertimeDraft(draft){
           item.category===category&&['off','reserved','reported','reportedPendingAttendance'].includes(item.kind)):[];
         const plannedDates=quotaLedgerDates.filter(item=>item.kind==='reportedPendingAttendance'&&
           (metadata[item.date]?.overtimeReport?.planned===true||/預排/.test(String(item.statusNote||'')))).map(item=>item.date);
-        // Do not count stale saved/report labels as national leave when quota=0.
-        // Retain those original reports and expose the discrepancy in the tooltip.
+        // The formal quota ledger is an authorization guard, not a cap on
+        // the number of distinct roster/report dates shown on this calendar.
+        // Keep confirmed hidden quota usage, but never let a verified ledger
+        // hide genuine visible over-allocation (e.g. 5 rest days vs quota 4).
+        // Zero-national-quota months retain the existing invalid-label guard.
         const invalidNationalCount=category==='國'&&limit===0?categoryDates.length:0;
-        const count=category==='國'&&limit===0?0:verifiedLedger?ledgerUsed:categoryDates.length;
+        const count=category==='國'&&limit===0?0:Math.max(categoryDates.length,ledgerUsed??0);
         const verified=Number.isFinite(ledger?.remaining?.[category]);
         // Counter and remainder share the actual date cells for this one render.
         // Official reports on OTHER dates consume quota once without double counting.
@@ -9582,9 +9585,11 @@ async function p79SaveScheduleOvertimeDraft(draft){
         if(invalidNationalCount)auditNotes.push('本月國定假日額度0；仍有'+invalidNationalCount+'筆歷史國假標記或正式申報須管理員核對。原始報單未修改。');
         if(extraReportedDates.length)auditNotes.push('雲端已確認'+category+'加班：'+extraReportedDates.join('、'));
         if(verifiedLedger){auditNotes.push('已休 '+ledger.off[category]+' 日；已申報 '+ledger.reported[category]+' 日；已保留額度 '+ledger.reserved[category]+' 日；尚未安排 '+rest+' 日');if(plannedDates.length)auditNotes.push('已儲存加班預排：'+[...new Set(plannedDates)].sort().join('、')+'（尚非正式出勤）');}
+        if(extra)auditNotes.push('實際排班／已確認紀錄 '+count+' 日，超出額度 '+extra+' 日；不增加可申報額度。');
         if(verified&&officialRemaining!==rest)auditNotes.push('尚未安排 '+rest+' 日；目前可新增申報 '+officialRemaining+' 日（仍有額度防護或考勤待核）');
         const evidence=reportSnapshot.attendanceEvidence;
-        const actualAudit=window.P79NormalShiftAudit?.monthly(invalidNationalCount?[]:verifiedLedger?quotaLedgerDates.map(item=>item.date):categoryDates,day=>{
+        const auditDates=[...new Set([...categoryDates,...quotaLedgerDates.map(item=>item.date)])];
+        const actualAudit=window.P79NormalShiftAudit?.monthly(invalidNationalCount?[]:auditDates,day=>{
           const key=String(emp.id).trim().toUpperCase()+'|'+day;
           const snapshot={attendanceEvidence:evidence};
           if(evidence?.complete===true&&(evidence.workCalendarDays?.[key]===true||window.P79RestAttendance.state(snapshot,emp.id,day)==='worked'))return 'worked';
