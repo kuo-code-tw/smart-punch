@@ -37,7 +37,7 @@ test('night shift requires next-year shift end and verified dual proof',()=>{
  assert(c.P79RestAttendance.inferredRestCandidate(snapshot,'E1',day,roster));
  e.checkedAt=Date.parse('2027-01-01T07:59:00+08:00');assert(!c.P79RestAttendance.inferredRestCandidate(snapshot,'E1',day,roster));
 });
-test('ordinary days never take national slots even if monthly quota remains',()=>{
+test('verified rest on any date can fill a remaining national slot',()=>{
  const alloc=c.p79AllocateInferredRest(month,[date(26)],[],{例:0,休:0,國:1},date(1));
- assert.equal(alloc.assigned[date(26)],undefined);assert.equal(alloc.excess[0],date(26));
+ assert.equal(alloc.assigned[date(26)],'國');assert.equal(alloc.excess.length,0);
 });

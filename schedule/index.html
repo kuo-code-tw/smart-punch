@@ -28,7 +28,7 @@
 <!-- PORT79 2026-10-04 SCHEDULE-COLOR-RESTORE：恢復原班別顏色＋放大字體/格子＋交錯列辨識。 -->
 <!-- PORT79 2026-10-04 TOP-LAYOUT-FINAL：系統名左／七大置中／功能選單右／狀態列下方。 -->
 
-<script src="../assets/port79-rest-allocation.js?v=20261116-manual-example-v4&cycle=20261124-v21&reconcile=20261028-shared-v2&exempt=20261028-typhoon-v3&electionQuota=20261129-v141&approvedLeave=20261202-v1&inferredRest=20261227-v1&annual=20261227&quota=20261230-national-actual-day-v3"></script>
+<script src="../assets/port79-rest-allocation.js?v=20261116-manual-example-v4&cycle=20261124-v21&reconcile=20261028-shared-v2&exempt=20261028-typhoon-v3&electionQuota=20261129-v141&approvedLeave=20261202-v1&inferredRest=20261227-v1&annual=20261227&quota=20261230-flexible-month-v4"></script>
 <script src="../assets/port79-rest-attendance.js?v=20261101-official-accounting-day-v1&noWork=20261106&inferredRest=20261227-v1"></script><script src="../assets/port79-normal-shift-audit.js?v=20261227-1"></script><script src="../assets/port79-compact-audit-ui.js?v=20261227-1"></script><style id="p79-compact-audit-display-v1">
 /* Status markers must never participate in table width or row height. */
 .p79-audit-marker{position:absolute!important;left:2px;bottom:1px;z-index:3;display:inline-block!important;max-width:calc(100% - 4px);height:11px;line-height:11px!important;font-size:9px!important;font-weight:800;white-space:nowrap!important;overflow:hidden;text-overflow:clip;cursor:help;margin:0!important;padding:0 1px!important;border-radius:2px;background:#fff;color:#92400e}
@@ -38,7 +38,7 @@
 @media print{.p79-audit-marker,#p79CompactAuditTooltip{display:none!important}}
 </style>
 <script src="../assets/port79-overtime-reason.js?v=20261030-readonly-audit-v4"></script>
-<script src="../assets/port79-monthly-rest-overtime.js?v=20261123-true-simple-official-v2&sourceDateAudit=20261229-v3&fullRoster=20261124-v21&reconcile=20261028-shared-v2&exempt=20261028-typhoon-v3&tdz=20261030-options-v1&noWork=20261106&result=20261125-confirmed-popup-v1&electionGuard=20261127-v1&leaveQuota=20261127-v139&actualElection=20261129-v140b&electionQuota=20261129-v141&absenceAudit=20261129-v1&manualDateRange=20261130-v2&manualFormalDate=20261130-v1&approvedLeave=20261202-v1&coverSource=20261215-v1&openNationalRestPreplan=20261224-v2&specialRuleIsolation=20261226-v2&normalShiftAudit=20261227-v1&inferredRest=20261227-v1&quota=20261230-national-actual-day-v3"></script>
+<script src="../assets/port79-monthly-rest-overtime.js?v=20261123-true-simple-official-v2&sourceDateAudit=20261229-v3&fullRoster=20261124-v21&reconcile=20261028-shared-v2&exempt=20261028-typhoon-v3&tdz=20261030-options-v1&noWork=20261106&result=20261125-confirmed-popup-v1&electionGuard=20261127-v1&leaveQuota=20261127-v139&actualElection=20261129-v140b&electionQuota=20261129-v141&absenceAudit=20261129-v1&manualDateRange=20261130-v2&manualFormalDate=20261130-v1&approvedLeave=20261202-v1&coverSource=20261215-v1&openNationalRestPreplan=20261224-v2&specialRuleIsolation=20261226-v2&normalShiftAudit=20261227-v1&inferredRest=20261227-v1&quota=20261230-flexible-month-v4"></script>
 <script src="../assets/port79-schedule-rest-summary.js?v=20261030-confirmed-rest-count&leaveQuota=20261127-v139&restWorkDate=20261229-v2"></script>
 <script src="../assets/port79-schedule-rest-evidence.js?v=20261227-normal-shift-audit&inferredRest=20261227-v1"></script>
 <script src="../assets/port79-schedule-transfer-roles.js?v=20261125-export-overtime-option-v1"></script>
@@ -7955,7 +7955,7 @@ async function p79SaveScheduleOvertimeDraft(draft){
                     <i class="fa-solid fa-floppy-disk"></i> 儲存排班
                   </button>
                   <button onclick="p79AuditAllRestQuota()" class="px-4 py-2.5 text-xs bg-white text-sky-800 font-bold rounded-xl border border-sky-400" title="只核對本月所有員工，不修改班表">全員例／休／國檢查</button>
-                  <button onclick="p79AutoAllocateRest()" class="px-4 py-2.5 text-xs bg-sky-700 text-white font-bold rounded-xl" title="依例→休→國順序重新配對所有員工；保留手動指定、請假及正式申報">全員自動配對例／休／國</button>
+                  <button onclick="p79AutoAllocateRest()" class="px-4 py-2.5 text-xs bg-sky-700 text-white font-bold rounded-xl" title="依本月例休國額度配對符合條件的休息日期；保留鎖定、請假及正式申報">全員自動配對例／休／國</button>
                   <button onclick="autoScheduleCurrentTab()" class="px-4 py-2.5 text-xs bg-indigo-600 hover:bg-indigo-700 text-white font-bold rounded-xl shadow-md transition flex items-center gap-1.5">
                     <i class="fa-solid fa-wand-magic-sparkles"></i> 接續上月班表（先預覽）
                   </button>
@@ -7978,7 +7978,7 @@ async function p79SaveScheduleOvertimeDraft(draft){
           <div class="p79-roster-bottom-scroll" id="p79RosterBottomScroll" aria-label="班表左右移動橫條"><div id="p79RosterBottomWidth"></div></div>\n          <div class="p79-roster-body-shell" id="p79RosterBodyShell">
             <div class="p79-roster-frozen-people" id="p79RosterPinnedPeople"><div class="p79-roster-frozen-inner" id="p79RosterPinnedInner"></div></div>
             <div class="p79-roster-scroll custom-scrollbar" id="p79RosterScroll">
-            <table class="p79-month-schedule-table w-full text-xs text-left border-collapse">
+            <table class="p79-month-schedule-table w-full text-xs text-left border-collapse" style="--p79-roster-table-width:${120+3*34+(specialSummaryColumns.typhoon?64:0)+(specialSummaryColumns.election?64:0)+visibleDays.length*60+56}px">
               <thead class="bg-slate-100/90 text-slate-700 font-bold border-b border-slate-300">
                 <tr>
                   <th class="p79-person-header sticky-col-left-header border-r border-b text-slate-800">姓名</th>
@@ -9288,6 +9288,7 @@ async function p79SaveScheduleOvertimeDraft(draft){
         (['例','休','國'].includes(allocatedOffKind)?allocatedOffKind:'休');
       let dayMeta=noPunchRest?{...(automaticRestMeta[dayStr]||{}),
         restCategory:noPunchRestKind,
+        ...(inferredRest?.restSourceDate?{restSourceDate:inferredRest.restSourceDate}:{}),
         restQuotaOvertime:false}:hasOfficialOvertimeReport
           ?{...(automaticRestMeta[dayStr]||{}),...originalMeta,...(unworkedOvertime?{overtimeExcluded:true}: {})}
           :automaticRestMeta[dayStr]||{};
@@ -11543,8 +11544,15 @@ html.dark #app-main-container .p79-day-cell{border-color:#64748b!important}
 <script src="../assets/port79-full-refresh.js?v=20261018.1"></script>
 <script src="../assets/port79-combined-leave-link.js?v=20261229-status-v2"></script>
 <style id="p79-schedule-frozen-quota-status-20261229">
-#app-main-container .p79-rest-quota-head,#app-main-container .p79-rest-count-compact[data-rest-category="例"],#app-main-container .p79-rest-count-compact[data-rest-category="休"],#app-main-container .p79-rest-count-compact[data-rest-category="國"]{width:46px!important;min-width:46px!important;max-width:46px!important;background:#f4f7fc!important;color:#334155!important;box-shadow:none!important;border-color:#e2e8f0!important;white-space:nowrap!important}
+#app-main-container .p79-rest-quota-head,#app-main-container .p79-rest-count-compact[data-rest-category="例"],#app-main-container .p79-rest-count-compact[data-rest-category="休"],#app-main-container .p79-rest-count-compact[data-rest-category="國"]{width:34px!important;min-width:34px!important;max-width:34px!important;padding:0 2px!important;background:#f4f7fc!important;color:#334155!important;box-shadow:none!important;border-color:#e2e8f0!important;white-space:nowrap!important}
 #app-main-container .p79-rest-count-compact::after{content:none!important}
+#app-main-container #p79RosterScroll .p79-month-schedule-table{width:var(--p79-roster-table-width)!important;min-width:var(--p79-roster-table-width)!important;max-width:var(--p79-roster-table-width)!important;table-layout:fixed!important}
+#app-main-container #p79RosterScroll .p79-month-schedule-table :is(.p79-person-cell,.p79-person-header){width:120px!important;min-width:120px!important;max-width:120px!important;box-sizing:border-box!important}
+#app-main-container #p79RosterScroll .p79-month-schedule-table :is(.p79-day-cell,.p79-day-head){width:60px!important;min-width:60px!important;max-width:60px!important}
+#app-main-container #p79RosterScroll .p79-month-schedule-table .p79-attendance-total{width:56px!important;min-width:56px!important;max-width:56px!important}
+#app-main-container .p79-frozen-name .p79-person-name{font-size:13px!important;flex:0 1 auto!important;min-width:0!important}
+#app-main-container .p79-frozen-name .p79-person-group{font-size:9px!important;flex:0 0 auto!important}
+
 #app-main-container .p79-roster-frozen-label{padding:0!important;gap:0!important;border-right:0!important}
 #app-main-container .p79-roster-frozen-label>span{flex:none;text-align:center;box-sizing:border-box}
 #app-main-container .p79-roster-frozen-label>span:first-child{text-align:left;padding-left:8px}

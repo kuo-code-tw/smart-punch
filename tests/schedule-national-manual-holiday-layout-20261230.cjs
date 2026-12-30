@@ -26,7 +26,8 @@ r=fixture();r.__meta[d(12)]={restCategory:'國',restCategoryLocked:true,restSour
 a=g.p79AllocateRestMonth(r,r.__meta,month);assert.equal(a.meta[d(12)].restCategory,'國');assert.notEqual(a.meta[d(25)].restCategory,'國');
 r=fixture();r.__meta[d(25)]={manualRosterShift:'休',restCategory:'例',restAllocationSource:'auto-v1'};
 a=g.p79AllocateRestMonth(r,r.__meta,month);assert.equal(a.meta[d(25)].restCategory,'國');
-// A non-holiday cannot acquire national entitlement merely from excess rest.
+// Alternate dates use an existing source quota only after weekly slots;
+// with too few eligible off-days there is still an unresolved quota.
 r=fixture();r[d(25)]='早';delete r.__meta[d(25)];a=g.p79AllocateRestMonth(r,r.__meta,month);assert(a.unresolved.some(x=>x.category==='國'));
 const html=fs.readFileSync('schedule/index.html','utf8');
 assert(html.includes("clone.appendChild(stats);")&&html.includes("clone.appendChild(handle);"));

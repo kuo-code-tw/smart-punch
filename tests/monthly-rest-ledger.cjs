@@ -54,17 +54,16 @@ for(let m=1;m<=12;m++)for(let rests=0;rests<=12;rests++)for(let reports=0;report
  ds.forEach((d,i)=>ev.days['A|'+d]={state:i<rests?'rest':'worked'});
  r[ds[rests]]='年';ev.days['A|'+ds[rests]]={state:'rest'};
  const cap={...q.counts};
- // Only actual holiday dates among these generic off-days can consume a national slot.
+ // Actual holiday dates get first choice, then weekly slots, then remaining national quota.
  const eligibleNational=q.slots.filter(slot=>slot.category==='國'&&ds.slice(0,rests).includes(slot.sourceDate)).length;
  cap.國-=eligibleNational;
- for(let i=eligibleNational;i<rests;i++)for(const cat of ['例','休'])if(cap[cat]>0){cap[cat]--;break;}
+ for(let i=eligibleNational;i<rests;i++)for(const cat of ['例','休','國'])if(cap[cat]>0){cap[cat]--;break;}
  let expectedReports=0;for(const d of ds.slice(rests+1,rests+1+reports)){const cat=['國','休','例'].find(cat=>cap[cat]>0);if(cat){r.__meta[d]={overtimeReport:{id:'R'+d,category:cat}};cap[cat]--;expectedReports++;}}
  const b=api.balance({empId:'A',name:'測試'},r,mo,{attendanceEvidence:ev,leaveDates:['OTHER|'+ds[0]]});
  const formal=Object.fromEntries(['例','休','國'].map(cat=>[cat,Object.values(r.__meta).filter(x=>x.overtimeReport.category===cat).length]));
  const remainingNational=Math.max(0,q.counts.國-formal.國);
- const nationalOff=Math.min(remainingNational,eligibleNational);
  const weeklyCapacity=q.counts.例+q.counts.休-formal.例-formal.休;
- const expectedRemaining=remainingNational-nationalOff+Math.max(0,weeklyCapacity-(rests-nationalOff));
+ const expectedRemaining=Math.max(0,remainingNational+weeklyCapacity-rests);
  assert.equal(Object.values(b.remaining).reduce((a,b)=>a+b,0),expectedRemaining,mo+' eligible quota conservation');
  assert.equal(b.ledger.filter(x=>x.kind==='leave').length,1);assert.equal(b.conflicts.length,0);
 }
