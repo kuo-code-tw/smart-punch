@@ -10,8 +10,8 @@ const style=()=>({values:{},setProperty(k,v,p){this.values[k]=[v,p]}}),headCells
 let widths=[144,84,84,84,...Array(30).fill(60),56];
 const sourceCells=widths.map((_,i)=>({getBoundingClientRect:()=>({width:widths[i]})}));
 const stats=sourceCells.slice(1,4);stats.forEach((cell,i)=>cell.dataset={restCategory:['例','休','國'][i]});
-const nameClone={style:{}},statClones=stats.map(()=>({style:{}}));
-const row={cells:sourceCells,querySelectorAll:()=>stats,getBoundingClientRect:()=>({top:100,height:50})},source=sourceCells[0],clone={style:{},querySelector:()=>nameClone,querySelectorAll:()=>statClones};
+const nameClone={style:{}},dragClone={style:{}},statClones=stats.map(()=>({style:{}}));
+const row={cells:sourceCells,querySelectorAll:()=>stats,getBoundingClientRect:()=>({top:100,height:50})},source=sourceCells[0],clone={style:{},querySelector:(selector)=>selector==='.p79-frozen-drag'?dragClone:nameClone,querySelectorAll:()=>statClones};
 const fixedLabel={style:{},children:[],get childElementCount(){return this.children.length},replaceChildren(...children){this.children=children;}};
 const headTable={style:style(),querySelectorAll:()=>headCells};const main={isConnected:true,clientWidth:1100,clientTop:0,scrollTop:0,scrollLeft:250,getBoundingClientRect:()=>({top:100})};
 const header={style:style(),scrollLeft:0,querySelector:()=>headTable},bar={scrollLeft:0},fixedInner={style:{}};
@@ -20,7 +20,7 @@ const geometry=html.slice(html.indexOf('      const updateGeometry=()=>{'),html.
 vm.runInContext(geometry+';this.update=updateGeometry;',g);
 for(const quotaWidths of [[84,84,84],[64,64,64],[84.25,92.5,84]]){
  widths.splice(1,3,...quotaWidths);main.clientWidth-=10;g.update();a.deepEqual(headCells.map(x=>Number.parseFloat(x.style.values.width[0])),widths);a.equal(Number.parseFloat(headTable.style.values.width[0]),widths.reduce((a,b)=>a+b));a.equal(header.style.values.width[0],main.clientWidth+'px');a.equal(header.scrollLeft,250);a.equal(bar.scrollLeft,250);
- const frozenWidth=widths.slice(0,4).reduce((a,b)=>a+b);a.equal(parseFloat(g.fixed.style.width),frozenWidth);a.equal(parseFloat(fixedLabel.style.width),frozenWidth);a.deepEqual(statClones.map(x=>parseFloat(x.style.width)),quotaWidths);a.equal(parseFloat(nameClone.style.width),144);
+ const frozenWidth=widths.slice(0,4).reduce((a,b)=>a+b);a.equal(parseFloat(g.fixed.style.width),frozenWidth);a.equal(parseFloat(fixedLabel.style.width),frozenWidth);a.deepEqual(statClones.map(x=>parseFloat(x.style.width)),quotaWidths);a.equal(parseFloat(nameClone.style.width),118);a.deepEqual(fixedLabel.children.map(c=>c.textContent),['姓名','例','休','國','']);a.deepEqual(fixedLabel.children.map(c=>parseFloat(c.style.width)),[118,...quotaWidths,26]);
  // Every date boundary must align, not only the first day.
  let body=0,head=0;for(let i=0;i<widths.length;i++){a.equal(head,body);body+=widths[i];head+=Number.parseFloat(headCells[i].style.values.width[0]);}
 }
