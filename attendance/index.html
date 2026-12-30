@@ -789,7 +789,7 @@ html.dark #p79UnifiedShellV103,html[data-theme="dark"] #p79UnifiedShellV103{--p7
 </style>
 <style id="p79-year-menu-only-style">#port79CalendarModeBox{display:none!important}</style>
 
-<script src="/smart-punch/assets/port79-data-cache.js?v=20261123-quick-preload-shared-v1&bg=20261123-progress-v1&attendance=20261125-local-preview-v1&rowDelta=20261127-v1&toolbarBell=20261127-v1&localResume=20261208-v3&monthVersions=20261208-v1"></script>
+<script src="/smart-punch/assets/port79-data-cache.js?v=20261123-quick-preload-shared-v1&bg=20261123-progress-v1&attendance=20261125-local-preview-v1&rowDelta=20261127-v1&toolbarBell=20261127-v1&localResume=20261208-v3&monthVersions=20261208-v1&exportDelta=20261230-v1"></script>
 <script src="../assets/port79-ui-trim.js?v=20261025-zh-import-export"></script>
 
 <style id="p79-attendance-workhours-split-css">
@@ -2246,10 +2246,10 @@ html.dark body[data-p79-system="attendance"] #adminRecordsTableBody tr td[data-p
             <div class="p79-export-section p79-export-options border border-indigo-100 dark:border-indigo-900">
                 <label><input id="exportPreferCache" type="checkbox" checked class="w-4 h-4">優先使用本機快取</label>
                 <label><input id="exportIncludeSchedule" type="checkbox" class="w-4 h-4">一併匯出正式排班表</label>
-                <p class="p79-export-note text-slate-500 dark:text-slate-400" style="grid-column:1/-1;margin:0">需要最新考勤時取消快取勾選；正式排班表一律讀取最新雲端資料。</p>
+                <p class="p79-export-note text-slate-500 dark:text-slate-400" style="grid-column:1/-1;margin:0">勾選快取仍會核對最新正式考勤，僅傳輸異動；取消勾選則直接讀取雲端。排班表一律讀取最新正式資料。</p>
                 <details class="p79-export-explain text-slate-500 dark:text-slate-400">
                     <summary>資料來源與匯出說明</summary>
-                    <p>本機快取包含已連接的電腦資料夾，須通過完整性及異動檢查，缺少才向雲端讀取；快取時間另列於工作表。排班表採正式排班系統完整時段與整月欄位（工號、姓名、職稱、組別、排班屬性及每日班別）。</p>
+                    <p>本機快取包含已連接的電腦資料夾，匯出前與正式雲端逐筆增量核對；若無法核對，不會匯出舊資料。核對時間另列於工作表。排班表採正式排班系統完整時段與整月欄位（工號、姓名、職稱、組別、排班屬性及每日班別）。</p>
                 </details>
             </div>
             <div class="p79-export-company">
@@ -23555,20 +23555,49 @@ function p79EmployeeDateEligible(emp,date) {
         async function p79ReadAttendanceExportSource(action,month,options={}) {
             const cache=typeof window!=='undefined'?window.Port79DataCache:null;
             const viewer=cache?.viewerKey?.(),credential=getAttendanceEmployeeMasterToken(),readAt=Date.now();
+            const endpoint=getActiveGasUrl(),scope=JSON.stringify(window.p79OrgScope?.selection?.()||{}),stamp=cache?.startupContext?.()?.stamp;
+            const assertContext=()=>{
+                if(credential!==getAttendanceEmployeeMasterToken()||(cache&&viewer!==cache.viewerKey())||endpoint!==getActiveGasUrl()||
+                   scope!==JSON.stringify(window.p79OrgScope?.selection?.()||{})||stamp!==cache?.startupContext?.()?.stamp)
+                    throw Error('登入狀態、權限或考勤資料已變更，請重新匯出');
+            };
+            const validateRaw=data=>{
+                if(data?.ok!==true||String(data.month||'')!==month||!Array.isArray(data.records)||
+                    data.provisional===true||data.partial===true||data.complete===false||data.retryable===true||
+                    data.records.some(row=>!row||typeof row!=='object'||Array.isArray(row)))
+                    throw Error(month+' 正式考勤核對未完成或資料格式不符，未產生檔案');
+                return data;
+            };
             if(options.preferCache&&cache?.getExportSnapshot){
-                const hit=await cache.getExportSnapshot(action,month);
+                const hit=await cache.getExportSnapshot(action,month,{versionCheckOnly:action==='getAttendanceMonthRaw'});
                 if(hit){
-                    if(credential!==getAttendanceEmployeeMasterToken()||viewer!==cache.viewerKey())throw Error('登入狀態已變更，請重新匯出');
-                    // A zero-row or malformed cached month is not proof that the cloud has no punches.
-                    const usable=action==='getAttendanceMonthRaw'
-                        ?hit.data?.ok===true&&Array.isArray(hit.data.records)&&hit.data.records.length>0&&String(hit.data.month||'')===month
-                        :hit.data?.ok===true&&Array.isArray(hit.data.schedules)&&hit.data.schedules.length>0&&String(hit.data.month||'')===month;
-                    if(usable){options.sources?.push({action,month,source:'本機快取',savedAt:hit.savedAt});return hit.data;}
-                    options.onFallback?.(month,'本機快取無有效資料，改讀雲端');
+                    assertContext();
+                    // A non-empty local month is only a baseline, never proof of
+                    // freshness. The authenticated row-delta endpoint returns the
+                    // entire authoritative membership (unchanged rows by index),
+                    // so additions, corrections AND deletions are reconciled.
+                    const usable=action==='getAttendanceMonthRaw'&&hit.data?.ok===true&&Array.isArray(hit.data.records)&&
+                        hit.data.records.length>0&&String(hit.data.month||'')===month;
+                    if(usable&&typeof cache.readMonthDelta==='function'){
+                        options.onFallback?.(month,'正在以本機快取與正式雲端增量核對');
+                        const delta=await cache.readMonthDelta(action,month,hit.data,{url:endpoint,credential});
+                        assertContext();
+                        if(delta!=null){
+                            validateRaw(delta);
+                            const verifiedAt=Date.now();
+                            options.sources?.push({action,month,source:'雲端增量核對',savedAt:verifiedAt,cacheSavedAt:hit.savedAt});
+                            if(cache.storeExportSnapshot)void cache.storeExportSnapshot(action,month,delta,viewer,credential,readAt).catch(error=>console.warn('匯出快取保存失敗',error));
+                            return delta;
+                        }
+                    }
+                    // Unsupported/legacy delta or no usable baseline: use one
+                    // explicit authoritative read. Never silently export stale rows.
+                    options.onFallback?.(month,usable?'增量核對未支援，改讀正式雲端':'本機快取無有效資料，改讀雲端');
                 }
             }
-            const url=new URL(getActiveGasUrl());
-            const token=getAttendanceEmployeeMasterToken();
+            assertContext();
+            const url=new URL(endpoint);
+            const token=credential;
             url.searchParams.set('action',action);url.searchParams.set('month',month);
             url.searchParams.set('token',token);url.searchParams.set('gcToken',token);url.searchParams.set('t',String(Date.now()));
             let data;
@@ -23578,13 +23607,14 @@ function p79EmployeeDateEligible(emp,date) {
                 throw error;
             }
             if(!data?.ok)throw Error(data?.error||'匯出資料未讀取完成');
-            if(action!=='getScheduleDataSecure'&&(!Array.isArray(data.records)||(data.month&&String(data.month)!==month)))throw Error('匯出考勤月份或資料格式不符');
+            if(action==='getAttendanceMonthRaw')validateRaw(data);
+            else if(action!=='getScheduleDataSecure'&&(!Array.isArray(data.records)||(data.month&&String(data.month)!==month)))throw Error('匯出考勤月份或資料格式不符');
             if(action==='getScheduleDataSecure'){
                 if(!Array.isArray(data.schedules))throw Error('排班資料格式不符，未產生不完整報表');
                 if((data.month&&String(data.month)!==month)||!data.schedules.some(row=>String(row.month||'').trim()===month))throw Error('雲端未回傳 '+month+' 的正式排班，已停止匯出，避免混入其他月份');
             }
-            if(credential!==getAttendanceEmployeeMasterToken()||(cache&&viewer!==cache.viewerKey()))throw Error('登入狀態已變更，請重新匯出');
-            options.sources?.push({action,month,source:'雲端讀取',savedAt:readAt});
+            assertContext();
+            options.sources?.push({action,month,source:'雲端讀取',savedAt:Date.now()});
             if(cache?.storeExportSnapshot)void cache.storeExportSnapshot(action,month,data,viewer,credential,readAt).catch(error=>console.warn('匯出快取保存失敗',error));
             return data;
         }
@@ -23770,10 +23800,10 @@ function p79EmployeeDateEligible(emp,date) {
             const includeSchedule=document.getElementById('exportIncludeSchedule')?.checked===true;
             if(includeSchedule&&!p79RequireScheduleExport())return;
             const preferCache=document.getElementById('exportPreferCache')?.checked!==false,sources=[];
-            const exportCredential=getAttendanceEmployeeMasterToken(),exportViewer=window.Port79DataCache?.viewerKey?.(),exportScopeKey=JSON.stringify(window.p79OrgScope?.selection?.()||{}),exportSuper=isCurrentViewerSuperAdmin(),exportLoggedIn=isAdminLoggedIn;
-            const guard=()=>{if(exportCredential!==getAttendanceEmployeeMasterToken()||exportViewer!==window.Port79DataCache?.viewerKey?.()||exportScopeKey!==JSON.stringify(window.p79OrgScope?.selection?.()||{})||exportSuper!==isCurrentViewerSuperAdmin()||exportLoggedIn!==isAdminLoggedIn||!requireAdminAction('attendanceExport','匯出考勤')||(includeSchedule&&!p79RequireScheduleExport()))throw Error('登入、權限或篩選條件已變更，請重新匯出');};
+            const exportCredential=getAttendanceEmployeeMasterToken(),exportViewer=window.Port79DataCache?.viewerKey?.(),exportStamp=window.Port79DataCache?.startupContext?.()?.stamp,exportScopeKey=JSON.stringify(window.p79OrgScope?.selection?.()||{}),exportSuper=isCurrentViewerSuperAdmin(),exportLoggedIn=isAdminLoggedIn;
+            const guard=()=>{if(exportCredential!==getAttendanceEmployeeMasterToken()||exportViewer!==window.Port79DataCache?.viewerKey?.()||exportStamp!==window.Port79DataCache?.startupContext?.()?.stamp||exportScopeKey!==JSON.stringify(window.p79OrgScope?.selection?.()||{})||exportSuper!==isCurrentViewerSuperAdmin()||exportLoggedIn!==isAdminLoggedIn||!requireAdminAction('attendanceExport','匯出考勤')||(includeSchedule&&!p79RequireScheduleExport()))throw Error('登入、權限或篩選條件已變更，請重新匯出');};
             const readOptions={preferCache,sources,start,end,onMonth:(key,count)=>update('已讀取 '+key+'：'+count+' 筆（'+(sources.find(item=>item.month===key)?.source||'考勤')+'），正在準備其餘資料…'),onPairing:count=>update('正在建立跨日考勤配對：'+count+' 筆原始打卡…'),onFallback:(key,reason)=>update(key+' '+reason+'…')};
-            update((preferCache?'正在優先讀取本機快取，缺少資料才讀取雲端：':'正在讀取雲端最新資料：')+exportMonth+' 考勤'+(includeSchedule?'與排班':'')+'（連線逾時會顯示錯誤，不會無限等待）…');
+            update((preferCache?'正在利用本機快取增量核對正式雲端考勤：':'正在讀取雲端最新資料：')+exportMonth+' 考勤'+(includeSchedule?'與排班':'')+'（連線逾時會顯示錯誤，不會無限等待）…');
             let [exportScope]=await Promise.all([
                 p79ReadAttendanceExportScope(exportMonth,readOptions),
                 window.p79LoadXlsxLibrary()
@@ -23781,14 +23811,8 @@ function p79EmployeeDateEligible(emp,date) {
             if(!window.XLSX?.utils)throw Error('試算表 元件未成功載入，請再試一次');
             if (!requireAdminAction('attendanceExport', '匯出考勤')) return;
             guard();
-            // If cached punches produced no selected shifts, verify the requested
-            // range once against fresh cloud data; never manufacture missing punches.
-            if(!exportScope.records.length&&sources.some(item=>item.source==='本機快取')){
-                update('本機資料未配對出所選日期的考勤，正在重新核對雲端…');
-                sources.length=0;
-                exportScope=await p79ReadAttendanceExportScope(exportMonth,{...readOptions,preferCache:false});
-                guard();
-            }
+            // Cached rows have already been reconciled against the official
+            // membership. An empty selection is not a reason to re-read a month.
             if(!exportScope.records.length&&!includeSchedule){
                 const detail='未產生檔案：'+start+' 至 '+end+'｜當月原始考勤 '+exportScope.centerCount+' 筆（含跨月邊界共 '+exportScope.source.length+' 筆）｜所選日期配對後 0 筆。'+(exportScope.centerCount?'請核對日期範圍及原始打卡的身分、狀態與配對。':'雲端未回傳當月考勤，請核對月份及考勤來源。');
                 update(detail);showToast('所選日期無可匯出考勤，請查看視窗內的資料核對說明','warning');return;
@@ -23840,10 +23864,11 @@ function p79EmployeeDateEligible(emp,date) {
                 auditSheet['!cols']=[10,15,14,22,14,22,30,40,24].map(wch=>({wch}));
                 XLSX.utils.book_append_sheet(workbook,auditSheet,'考勤缺漏核對');
             }
-            if(sources.some(item=>item.source==='本機快取')){
-                const rows=[['資料','月份','來源','資料保存時間（台北）'],...sources.map(item=>[item.action==='getScheduleDataSecure'?'排班':'考勤',item.month,item.source,new Intl.DateTimeFormat('sv-SE',{timeZone:'Asia/Taipei',dateStyle:'short',timeStyle:'medium'}).format(new Date(item.savedAt))])];
-                if(includeSchedule)rows.push(['正式排班',exportMonth,'排班系統最新雲端資料','考勤可能為較早的本機快取；以各列來源時間為準']);
-                const sheet=XLSX.utils.aoa_to_sheet(rows);sheet['!cols']=[12,12,16,24].map(wch=>({wch}));XLSX.utils.book_append_sheet(workbook,sheet,'資料來源與快取時間');
+            if(sources.some(item=>item.source==='本機快取'||item.source==='雲端增量核對')){
+                const fmt=at=>new Intl.DateTimeFormat('sv-SE',{timeZone:'Asia/Taipei',dateStyle:'short',timeStyle:'medium'}).format(new Date(at));
+                const rows=[['資料','月份','來源','資料核對時間（台北）','原本機快取時間（台北）'],...sources.map(item=>[item.action==='getScheduleDataSecure'?'排班':'考勤',item.month,item.source,fmt(item.savedAt),item.cacheSavedAt?fmt(item.cacheSavedAt):''])];
+                if(includeSchedule)rows.push(['正式排班',exportMonth,'排班系統最新雲端資料','', '']);
+                const sheet=XLSX.utils.aoa_to_sheet(rows);sheet['!cols']=[12,12,18,24,24].map(wch=>({wch}));XLSX.utils.book_append_sheet(workbook,sheet,'資料來源與快取時間');
             }
             update('正在產生 Excel 檔案（'+visibleRecords.length+' 筆，資料整理已完成）…');
             await new Promise(resolve=>setTimeout(resolve,0));guard();
