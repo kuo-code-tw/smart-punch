@@ -28,7 +28,7 @@
 <!-- PORT79 2026-10-04 SCHEDULE-COLOR-RESTORE：恢復原班別顏色＋放大字體/格子＋交錯列辨識。 -->
 <!-- PORT79 2026-10-04 TOP-LAYOUT-FINAL：系統名左／七大置中／功能選單右／狀態列下方。 -->
 
-<script src="../assets/port79-rest-allocation.js?v=20261116-manual-example-v4&cycle=20261124-v21&reconcile=20261028-shared-v2&exempt=20261028-typhoon-v3&electionQuota=20261129-v141&approvedLeave=20261202-v1&inferredRest=20261227-v1&annual=20261227&quota=20261229-safe-national-v2"></script>
+<script src="../assets/port79-rest-allocation.js?v=20261116-manual-example-v4&cycle=20261124-v21&reconcile=20261028-shared-v2&exempt=20261028-typhoon-v3&electionQuota=20261129-v141&approvedLeave=20261202-v1&inferredRest=20261227-v1&annual=20261227&quota=20261230-national-actual-day-v3"></script>
 <script src="../assets/port79-rest-attendance.js?v=20261101-official-accounting-day-v1&noWork=20261106&inferredRest=20261227-v1"></script><script src="../assets/port79-normal-shift-audit.js?v=20261227-1"></script><script src="../assets/port79-compact-audit-ui.js?v=20261227-1"></script><style id="p79-compact-audit-display-v1">
 /* Status markers must never participate in table width or row height. */
 .p79-audit-marker{position:absolute!important;left:2px;bottom:1px;z-index:3;display:inline-block!important;max-width:calc(100% - 4px);height:11px;line-height:11px!important;font-size:9px!important;font-weight:800;white-space:nowrap!important;overflow:hidden;text-overflow:clip;cursor:help;margin:0!important;padding:0 1px!important;border-radius:2px;background:#fff;color:#92400e}
@@ -38,7 +38,7 @@
 @media print{.p79-audit-marker,#p79CompactAuditTooltip{display:none!important}}
 </style>
 <script src="../assets/port79-overtime-reason.js?v=20261030-readonly-audit-v4"></script>
-<script src="../assets/port79-monthly-rest-overtime.js?v=20261123-true-simple-official-v2&sourceDateAudit=20261229-v3&fullRoster=20261124-v21&reconcile=20261028-shared-v2&exempt=20261028-typhoon-v3&tdz=20261030-options-v1&noWork=20261106&result=20261125-confirmed-popup-v1&electionGuard=20261127-v1&leaveQuota=20261127-v139&actualElection=20261129-v140b&electionQuota=20261129-v141&absenceAudit=20261129-v1&manualDateRange=20261130-v2&manualFormalDate=20261130-v1&approvedLeave=20261202-v1&coverSource=20261215-v1&openNationalRestPreplan=20261224-v2&specialRuleIsolation=20261226-v2&normalShiftAudit=20261227-v1&inferredRest=20261227-v1&quota=20261229-safe-national-v2"></script>
+<script src="../assets/port79-monthly-rest-overtime.js?v=20261123-true-simple-official-v2&sourceDateAudit=20261229-v3&fullRoster=20261124-v21&reconcile=20261028-shared-v2&exempt=20261028-typhoon-v3&tdz=20261030-options-v1&noWork=20261106&result=20261125-confirmed-popup-v1&electionGuard=20261127-v1&leaveQuota=20261127-v139&actualElection=20261129-v140b&electionQuota=20261129-v141&absenceAudit=20261129-v1&manualDateRange=20261130-v2&manualFormalDate=20261130-v1&approvedLeave=20261202-v1&coverSource=20261215-v1&openNationalRestPreplan=20261224-v2&specialRuleIsolation=20261226-v2&normalShiftAudit=20261227-v1&inferredRest=20261227-v1&quota=20261230-national-actual-day-v3"></script>
 <script src="../assets/port79-schedule-rest-summary.js?v=20261030-confirmed-rest-count&leaveQuota=20261127-v139&restWorkDate=20261229-v2"></script>
 <script src="../assets/port79-schedule-rest-evidence.js?v=20261227-normal-shift-audit&inferredRest=20261227-v1"></script>
 <script src="../assets/port79-schedule-transfer-roles.js?v=20261125-export-overtime-option-v1"></script>
@@ -7520,6 +7520,10 @@ async function p79SaveScheduleOvertimeDraft(draft){
             stats.appendChild(copy);
           });
           clone.appendChild(stats);
+          // Move the existing drag handle out of the name box; the three
+          // quota values now directly follow the name, before the handle.
+          const handle=nameBox.querySelector('.p79-drag-handle');
+          if(handle){handle.classList.add('p79-frozen-drag');clone.appendChild(handle);}
         }
         fragments.appendChild(clone);
         pairs.push({row,source,clone});
@@ -7557,14 +7561,15 @@ async function p79SaveScheduleOvertimeDraft(draft){
         const widths=sourceCells?.length===headCells.length?Array.from(sourceCells,cell=>cell.getBoundingClientRect().width):null;
         setStyle(fixed,'width',frozenWidth+'px');
         setStyle(fixedLabel,'width',frozenWidth+'px');
-        const headerText=['姓名',...statCells.map(c=>c.dataset.restCategory)];
-        const headerWidths=[personWidth,...statWidths];
+        const dragWidth=26,nameWidth=Math.max(0,personWidth-dragWidth);
+        const headerText=['姓名',...statCells.map(c=>c.dataset.restCategory),''];
+        const headerWidths=[nameWidth,...statWidths,dragWidth];
         if(fixedLabel.childElementCount!==headerText.length){
           fixedLabel.replaceChildren(...headerText.map(label=>{const el=document.createElement('span');el.textContent=label;return el;}));
         }
         Array.from(fixedLabel.children).forEach((cell,i)=>setStyle(cell,'width',headerWidths[i]+'px'));
         pairs.forEach(({clone})=>{
-          setStyle(clone.querySelector('.p79-frozen-name'),'width',personWidth+'px');
+          setStyle(clone.querySelector('.p79-frozen-name'),'width',(clone.querySelector('.p79-frozen-drag')?nameWidth:personWidth)+'px');
           clone.querySelectorAll('.p79-frozen-stat').forEach((cell,i)=>setStyle(cell,'width',statWidths[i]+'px'));
         });
         pairs.forEach((item,index)=>{
@@ -8125,19 +8130,25 @@ async function p79SaveScheduleOvertimeDraft(draft){
             ...physical.overtime.filter(o=>o.creditOnly&&o.credit!==dayStr).map(o=>o.label+'｜加班歸屬 '+o.credit+'｜'+o.status),
             ...physical.leaves.map(l=>l.label+'｜'+l.type+'｜歸屬 '+l.credit+(l.conflict?'｜出勤重疊待核':'')),
             specialLate?'特殊日遲到｜預定 '+specialStart:'',pendingSpecialText?'待申報 '+pendingSpecialText:''].filter(Boolean).join('\n');
+          // A dual-source verified rest is not a pending punch or a
+          // roster-difference warning. Keep true report/leave conflicts visible.
+          const resolvedRest=['休','例','國'].includes(shownShift)&&!selected.punchPending&&!selected.normalAbsence&&!unworkedOvertime&&
+            (selected.verifiedNoWork===true||['休','例','國'].includes(rosterShift));
           const statusLabels=window.P79CombinedLeaveLink?.labels({
             reports:reportIndex.get(dayStr)||[],ownLeave:!!ownApprovedLeave||physical.leaves.length>0,
             worker:!!coverRecord||!!dayMeta.forEmpId,
-            pending:(showRosterDifference&&!['auto-v1','auto-excess-v1'].includes(dayMeta.restAllocationSource))||selected.punchPending||selected.normalAbsence||unworkedOvertime||
+            pending:(!resolvedRest&&((showRosterDifference&&!['auto-v1','auto-excess-v1'].includes(dayMeta.restAllocationSource))||selected.punchPending||selected.normalAbsence))||unworkedOvertime||
               !!selected.overtimeRuleAudit||pendingSpecial.length>0||pendingDetails.length>0||
               physical.leaves.some(l=>l.conflict)
           })||[];
+          const longShiftLabel=visibleSubstituteLabel&&!earlyExtensionWithRegularShift&&visibleSubstituteLabel.length>7;
           const combinedMarker=statusLabels.length?`<div class="p79-cell-status-list">${statusLabels.map(label=>
             `<button type="button" class="p79-cell-status no-print" data-combined-emp="${scheduleEscapeHtml(emp.id)}" data-combined-date="${dayStr}" title="${scheduleEscapeHtml(cellTitle)}" aria-label="查看${label}明細" onclick="p79ShowCombinedShiftInfo(this)">${label}</button>`).join('')}</div>`:'';
           const compactAudit=window.P79CompactAuditUI?.marker(selected.normalShiftAudit,selected.normalAbsence,selected.punchPending);
-          const compactAuditMarker=compactAudit?`<span class="p79-audit-marker" data-tone="${compactAudit.tone}" data-p79-compact-tip tabindex="0" title="${scheduleEscapeHtml(cellTitle)}" aria-label="${scheduleEscapeHtml(cellTitle)}">${compactAudit.text}</span>`:'';
+          const compactAuditMarker=compactAudit&&(!resolvedRest||compactAudit.tone==='worked')?`<span class="p79-audit-marker" data-tone="${compactAudit.tone}" data-p79-compact-tip tabindex="0" title="${scheduleEscapeHtml(cellTitle)}" aria-label="${scheduleEscapeHtml(cellTitle)}">${compactAudit.text}</span>`:'';
           cellsHtml += `
             <td data-display-shift="${scheduleEscapeHtml(shownShift)}" data-rest-date="${dayStr}" data-rest-visible="${visibleRestKind}" data-typhoon-count="${typhoonCounted?(typhoonWorked?'work':'off'):''}" data-display-overtime="${visibleSubstituteLabel&&!selected.specialAttendancePreview&&!selected.mixedRestPreview ? '1' : '0'}" class="p79-day-cell border-r text-center align-top" title="${scheduleEscapeHtml(cellTitle)}">
+              ${longShiftLabel?'<div class="p79-shift-label-wrap p79-shift-label-wrapped">':''}
               <select onchange="updateDailyShift('${emp.id}', '${dayStr}', this.value)" ${(ownApprovedLeave||p79LeaveCoverOnDay(emp.id,dayStr).length)?'disabled data-p79-leave-locked="1" title="請假鎖定｜先解除連動"':''} ${scheduleCanEditNow() ? '' : 'disabled'}
                 data-p79-roster-value="${scheduleEscapeHtml(editorRosterValue)}"
                 data-p79-roster-edit-title="${scheduleEscapeHtml(cellTitle)}"
@@ -8157,6 +8168,7 @@ async function p79SaveScheduleOvertimeDraft(draft){
                 ${p79EditorLeaveKinds.map(type=>`<option value="${type}" ${!visibleSubstituteLabel&&shownShift===type?'selected':''}>${type}</option>`).join('')}
                 <option value="離" ${!visibleSubstituteLabel && !approvedLeaveCode && (approvedLeaveCode ? approvedLeaveCode==='離' : shiftVal==='離')?'selected':''}>離</option>
               </select>
+              ${longShiftLabel?'<span class="p79-shift-long-text" aria-hidden="true">'+scheduleEscapeHtml(visibleSubstituteLabel)+'</span></div>':''}
               ${earlyExtensionWithRegularShift?
                 '<span class="block text-[9px] font-bold text-indigo-700 leading-tight" title="延04–08｜早08–16｜已核對">延04-08</span>':''}
               ${selected.specialAttendanceLabel&&!selected.specialAttendancePreview&&!/^[選颱]/.test(visibleSubstituteLabel)?`<span class="block text-[9px] font-bold text-indigo-700" title="特殊日實際出勤">${scheduleEscapeHtml(selected.specialAttendanceLabel)}</span>`:''}
@@ -11539,8 +11551,17 @@ html.dark #app-main-container .p79-day-cell{border-color:#64748b!important}
 #app-main-container .p79-roster-frozen-people .p79-fixed-person-row.p79-draggable-employee{display:flex!important;flex-direction:row!important;justify-content:flex-start!important;align-items:stretch;gap:0!important;padding:0!important;width:100%!important;max-width:none!important;border-right:0!important}
 #app-main-container .p79-frozen-name{position:relative;flex:none;min-width:0;padding:3px 4px;box-sizing:border-box;display:flex;align-items:center}
 #app-main-container .p79-frozen-name .p79-person-main{width:100%}
+#app-main-container .p79-frozen-name .p79-person-name-line{padding-right:0!important;flex-wrap:nowrap!important}
+#app-main-container .p79-roster-frozen-people .p79-frozen-drag{position:static!important;align-self:center!important;flex:0 0 22px!important;margin:0 2px!important;transform:none!important}
+#app-main-container .p79-frozen-stat{border-left:0!important;background:transparent!important}
+#app-main-container .p79-month-schedule-table .p79-shift-label-wrap{position:relative;display:grid;width:100%;min-width:0;max-width:100%;box-sizing:border-box}
+html[data-p79-schedule-page="month"] body.p79-workspace[data-p79-system="schedule"] #app-main-container .p79-month-schedule-table .p79-day-cell .p79-shift-select.p79-substitute-time{appearance:none!important;-webkit-appearance:none!important;font-size:10px!important;letter-spacing:-.35px!important;padding:0!important;min-width:0!important;max-width:100%!important;text-align:center!important;text-align-last:center!important}
+html[data-p79-schedule-page="month"] body.p79-workspace[data-p79-system="schedule"] #app-main-container .p79-month-schedule-table .p79-day-cell .p79-shift-label-wrapped .p79-shift-select{grid-area:1/1;color:transparent!important;min-height:36px!important;height:100%!important}
+#app-main-container .p79-month-schedule-table .p79-shift-long-text{grid-area:1/1;z-index:1;min-width:0;padding:3px 2px;display:grid;align-content:center;text-align:center;white-space:normal;overflow-wrap:anywhere;word-break:break-all;line-height:11px;font-size:9px;font-weight:700;color:#164e63;pointer-events:none}
+#app-main-container .p79-shift-label-wrapped .p79-shift-select option{color:#183b62;background:#fff}
+html.dark #app-main-container .p79-month-schedule-table .p79-shift-long-text{color:#e2e8f0}
 #app-main-container .p79-frozen-stats{display:flex;align-items:stretch;flex:none}
-#app-main-container .p79-frozen-stat{display:flex;flex:none;align-items:center;justify-content:center;box-sizing:border-box;color:#334155;background:#f4f7fc;font-size:11px;font-weight:700;border-left:1px solid #e2e8f0}
+#app-main-container .p79-frozen-stat{display:flex;flex:none;align-items:center;justify-content:center;box-sizing:border-box;color:#334155;background:transparent;font-size:11px;font-weight:700;border-left:0}
 #app-main-container .p79-roster-body-shell.p79-has-frozen-people #p79RosterScroll tbody [data-rest-category],#app-main-container #p79RosterFixedHeader :is(.p79-rest-quota-head,.p79-rest-typhoon,.p79-rest-election){visibility:hidden!important}
 #app-main-container .p79-month-schedule-table .p79-day-cell:has(.p79-cell-status-list){height:auto!important;max-height:none!important;vertical-align:top!important}
 #app-main-container .p79-cell-status-list{display:flex;flex-direction:column;align-items:center;gap:1px;padding:1px 0;position:relative}
@@ -11548,6 +11569,7 @@ html.dark #app-main-container .p79-day-cell{border-color:#64748b!important}
 html.dark #app-main-container :is(.p79-frozen-stat,.p79-rest-quota-head,.p79-rest-count-compact[data-rest-category="例"],.p79-rest-count-compact[data-rest-category="休"],.p79-rest-count-compact[data-rest-category="國"]){background:#1e293b!important;color:#e2e8f0!important;border-color:#475569!important}
 html.dark #app-main-container .p79-month-schedule-table .p79-day-cell .p79-cell-status{color:#e2e8f0!important}
 #app-main-container .p79-month-schedule-table .p79-day-cell:has(.p79-cell-status-list) .p79-audit-marker{position:static!important;display:block!important;width:max-content;margin:1px auto!important}
+@media(max-width:700px){html[data-p79-schedule-page="month"] body.p79-workspace[data-p79-system="schedule"] #app-main-container .p79-month-schedule-table .p79-day-cell .p79-shift-select.p79-substitute-time{font-size:9px!important}}
 @media print{#app-main-container .p79-roster-body-shell.p79-has-frozen-people #p79RosterScroll tbody [data-rest-category],#app-main-container #p79RosterFixedHeader :is(.p79-rest-quota-head,.p79-rest-typhoon,.p79-rest-election){visibility:visible!important}}
 </style>
 <script>
