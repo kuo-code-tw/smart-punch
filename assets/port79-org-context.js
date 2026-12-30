@@ -102,7 +102,7 @@ function configure(config){
   return jobTitleOptions(values);
  }
  async function refreshCatalog(force=false){
-  if(!config.catalogRequest||!fullCatalogAllowed())return;
+  if(config.toolbar===false||!config.catalogRequest||!fullCatalogAllowed())return;
   if(force)catalogDirty=true;
   if(doc.visibilityState==='hidden'||catalogTask)return;
   if(!catalogDirty&&catalogAttempted)return;
@@ -154,6 +154,9 @@ function configure(config){
   lookup=index(people);
   const who=s?key(s.empId)+'|'+norm(s.adminRole||s.role)+'|'+String(sessionStorage.getItem('port79_user_token')||sessionStorage.getItem('port79_admin_token')||''):'';
   if(viewer!==who){viewer=who;clear();catalog=[];catalogAttempted=false;catalogAt=0;catalogEpoch++;catalogTask=null;catalogDirty=false}
+  // A module may already provide its own filters. Retain organization and
+  // title lookup without mounting a second toolbar or selecting hidden filters.
+  if(config.toolbar===false)return;
   if(!s){if(bar){bar.hidden=true;for(const el of bar.querySelectorAll('[data-org-level]'))el.replaceChildren();bar.querySelector('[data-org-summary]').textContent=''}return}
   mount();if(!bar)return;bar.hidden=false;
   const next=JSON.stringify([selection,people.map(e=>[norm(e.name||e.employeeName||e.empName),...filterLevels.map(([k])=>filterValue(e,k))])]);
