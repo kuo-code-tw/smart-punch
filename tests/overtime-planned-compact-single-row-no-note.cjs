@@ -23,7 +23,12 @@ const empty={innerHTML:'',textContent:''},nodes={
 const c={console,Number,String,Array,Set,Map,Math,Date,
  Intl:{DateTimeFormat:function(){return{format:()=> '2026-10-29'}}},
  p79OvertimeCalculationCache:null,p79WorkOvertimeMonths:new Map(),p79MonthlyRestDraftsByMonth:new Map(),
- p79OvertimePlannedDisplayedRows:[],records:[],currentEmp:{empId:'ADMIN'},
+ p79OvertimePlannedDisplayedRows:[],p79OvertimePlannedFilteredRows:[],
+ p79PlannedBulkSelected:new Set(),p79PlannedBulkBusy:false,p79PlannedBulkCandidate:()=>null,
+ p79CanReportOvertime:()=>true,p79WorkMixedRestExtensionPreview:()=>null,
+ p79OvertimeUnitForRow:row=>row.dept,p79RefreshPlannedBulkControls:()=>{},
+ p79PlannedReviewBlockDetail:()=>null,p79OvertimeCoverDateWarning:()=>null,p79OvertimeAttendanceIssue:()=>'',p79DirectAttendanceTimestamp:p=>Date.parse(p.timeStr),
+ records:[],currentEmp:{empId:'ADMIN'},
  p79ResolvePlannedOvertimePeriod:()=>null,p79CanDeleteOvertime:()=>true,
  canPerformAdminAction:()=>true,formatEditableAttendanceTimeCell:(r)=>r.timeStr,
  document:{getElementById:id=>nodes[id]||null},
@@ -31,7 +36,7 @@ const c={console,Number,String,Array,Set,Map,Math,Date,
  p79OvertimePlannedPage:1};
 vm.createContext(c);
 for(const name of ['p79WorkOvertimeIsUnconfirmedPlan','p79OvertimePlannedVisibleRows',
- 'p79OvertimePendingReason','p79OvertimePendingPunchCell','p79RenderOvertimePlannedRows'])
+ 'p79OvertimePendingReason','p79OvertimePendingPunchCell','p79CanManuallyReviewPlannedRow','p79RenderOvertimePlannedRows'])
  vm.runInContext(extract(name),c);
 const planned={empId:'E1',name:'某人',dateKey:'2026-10-28',monthKey:'2026-10',
  dept:'ARMG',jobTitle:'指揮手',planned:true,reportVerified:true,

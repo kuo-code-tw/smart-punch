@@ -11,14 +11,19 @@ assert(html.includes('id="p79OvertimePlannedBody"'),'planned section gets its ow
 assert(html.includes('id="p79OvertimePlannedCount"'),'planned count displayed independently');
 assert(html.includes('id="overtimeTableBody"'),'main confirmed overtime table remains');
 assert(html.includes('rows:confirmedPageRows, plannedRows:plannedPageRows'),'source splits confirmed and planned once');
-assert(html.includes('p79RenderOvertimePlannedRows(p79OvertimeCalculationCache?.plannedRows||[],month,dept,jobTitle,employeeId)'),'render planned section with filters, not source filter');
-assert(html.includes("const allOvertimeRows = buildOvertimeStatisticsRows().filter(row=>!p79WorkOvertimeIsUnconfirmedPlan(row))"),'official rows stay unplanned');
+assert(html.includes('p79RenderOvertimePlannedRows(allOvertimeRows,month,dept,jobTitle,employeeId)'),'render planned section with filters, not source filter');
+assert(html.includes("const scopedRows = p79OvertimeVisibleMainRows(allOvertimeRows).filter(row =>"),'main ledger excludes unworked plans through its visibility filter');
 const element={innerHTML:'',textContent:''},nodes={
  p79OvertimePlannedBody:{...element},p79OvertimePlannedCount:{...element},p79OvertimePlannedPagination:{...element}};
 const ctx={console,Number,String,Array,Set,Map,Math,Date,
  Intl:{DateTimeFormat:function(){return{format:()=> '2026-10-28'}}},
  p79OvertimeCalculationCache:null,p79WorkOvertimeMonths:new Map(),p79MonthlyRestDraftsByMonth:new Map(),
- p79OvertimePlannedDisplayedRows:[],records:[],currentEmp:{empId:'ADMIN'},
+ p79OvertimePlannedDisplayedRows:[],p79OvertimePlannedFilteredRows:[],
+ p79PlannedBulkSelected:new Set(),p79PlannedBulkBusy:false,p79PlannedBulkCandidate:()=>null,
+ p79CanReportOvertime:()=>true,p79WorkMixedRestExtensionPreview:()=>null,
+ p79OvertimeUnitForRow:row=>row.dept,p79RefreshPlannedBulkControls:()=>{},
+ p79PlannedReviewBlockDetail:()=>null,p79OvertimeCoverDateWarning:()=>null,p79OvertimeAttendanceIssue:()=>'',p79DirectAttendanceTimestamp:p=>Date.parse(p.timeStr),
+ records:[],currentEmp:{empId:'ADMIN'},
  p79ResolvePlannedOvertimePeriod:()=>null,
  canPerformAdminAction:()=>true,
  formatEditableAttendanceTimeCell:(rec,type,can)=>can?'編輯'+(type==='IN'?'上班':'下班')+'時間 '+rec.timeStr:rec.timeStr,
@@ -26,7 +31,7 @@ const ctx={console,Number,String,Array,Set,Map,Math,Date,
  escapeHtml:s=>String(s??'').replace(/[&<>"]/g,ch=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[ch])),
  p79OvertimePlannedPage:1};
 vm.createContext(ctx);
-for(const name of ['p79WorkOvertimeIsUnconfirmedPlan','p79OvertimePlannedVisibleRows','p79OvertimePendingReason','p79OvertimePendingPunchCell','p79RenderOvertimePlannedRows'])vm.runInContext(extract(name),ctx);
+for(const name of ['p79WorkOvertimeIsUnconfirmedPlan','p79OvertimePlannedVisibleRows','p79OvertimePendingReason','p79OvertimePendingPunchCell','p79CanManuallyReviewPlannedRow','p79RenderOvertimePlannedRows'])vm.runInContext(extract(name),ctx);
 const report={id:'P123',planned:true,code:'休24-08',declaredHours:8};
 const planned={empId:'A',name:'測試甲',dateKey:'2026-10-28',monthKey:'2026-10',dept:'第一事業處',jobTitle:'ARMG',overtimeReport:report,planned:true,reportVerified:true};
 const official={empId:'B',name:'測試乙',dateKey:'2026-10-28',monthKey:'2026-10',dept:'第一事業處',jobTitle:'F/L',overtimeReport:{id:'R123',planned:false,code:'休08-16',declaredHours:8}};

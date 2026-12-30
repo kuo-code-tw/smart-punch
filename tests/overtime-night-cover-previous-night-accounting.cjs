@@ -26,7 +26,7 @@ const l=leave.indexOf('async function p79SaveWorkOvertimeDraft(draft){');
 const h=leave.indexOf('\nlet p79LeaveOvertimeConfig=',l);
 assert(l>=0&&h>l);
 let writes=0;
-const fake={ok:true,records:[],schedules:cloud.schedules,revision:11};
+const fake={ok:true,empId:'EARLY',date:next,records:[],schedules:cloud.schedules,revision:11};
 const ctx={Date,Intl,Error,String,AbortController,setTimeout,clearTimeout,encodeURIComponent,
  leaveRequestToken:()=> 'T',p79CanReportOvertime:()=>true,GAS_URL:'https://example.invalid/gas',
  P79Overtime:{takeSaveContext:()=>fake},fetch:async()=>{writes++;throw Error('network request must not happen');}};

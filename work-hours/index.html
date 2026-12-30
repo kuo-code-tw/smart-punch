@@ -16902,17 +16902,18 @@ function p79OvertimePeriodLabel(report){
             });
             p79RefreshPlannedBulkControls();
         }
-        async function p79ConfirmMixedOvertime(item,progress,operation,batchNotifyMonth,lockRetry=0){
+        async function p79ConfirmMixedOvertime(item,progress,operation,batchNotifyMonth,lockRetry=0,batchGuard){
             const api=window.P79Overtime, token=currentPort79SsoToken(), url=getActiveGasUrl();
             const {row,date,report,mixed}=item, id=String(report.id);
             const empId=String(row.empId).trim().toUpperCase(), month=date.slice(0,7);
             const scope={empId,date};
-            const active=()=>{
+            const active=(prewrite=true)=>{
                 p79AssertDirectReportActive(operation);
+                if(prewrite&&batchGuard&&!batchGuard())throw Error('原批次申報視窗已變更，未送出申報');
                 if(!token||token!==currentPort79SsoToken()||url!==getActiveGasUrl()||!p79CanReportOvertime())
                     throw Error('登入、權限或資料來源已變更，請重新核對');
             };
-            const read=()=>api.prepareSaveValidation(scope,false,undefined,{onStage:progress,signal:operation?.controller?.signal,guard:()=>!operation?.stopped});
+            const read=(prewrite=true)=>api.prepareSaveValidation(scope,false,undefined,{onStage:progress,signal:operation?.controller?.signal,guard:()=>!operation?.stopped&&(!prewrite||!batchGuard||batchGuard())});
             active();
             const {cloud}=await read();
             active();
@@ -16976,25 +16977,26 @@ function p79OvertimePeriodLabel(report){
                 expectedPunchStart:item.start,expectedPunchEnd:item.end,attendanceInId:inId,attendanceOutId:outId,
                 mixedRestExtension:true,planned:false};
             progress?.('正式寫入兩段');
+            active();
             const controller=new AbortController(),timer=setTimeout(()=>controller.abort(),45000);
             let response,result,savedRow;
             try{
-                active();
                 if(operation)operation.writeStarted=true;
                 response=await fetch(url,{method:'POST',headers:{'Content-Type':'text/plain;charset=utf-8'},
                     body:JSON.stringify(body),signal:controller.signal});
                 result=await response.json();
             }catch(error){
-                active();
+                // Preserve the original receipt readback if a POST was sent.
+                active(false);
                 progress?.('讀回兩段正式申報');
-                const latest=(await read()).cloud;
-                active();
+                const latest=(await read(false)).cloud;
+                active(false);
                 savedRow=latest.schedules.find(r=>String(r.empId).trim().toUpperCase()===empId);
                 const day=savedRow?.schedule?.__meta?.[date];
                 verify(day);
                 response={ok:true};result={ok:true,directOvertimeSaved:true,id,day,revision:latest.revision};
             }finally{clearTimeout(timer);}
-            active();
+            active(false);
             // Mixed reports use the same bounded, explicit pre-write refusal
             // policy. Rebuild official context on every retry, preserving ID.
             const batchRefusal=!operation?p79BatchPrewriteRefusal(response,result):'';
@@ -17006,7 +17008,7 @@ function p79OvertimePeriodLabel(report){
                 const delay=Math.min(15000,Math.max(3000*(lockRetry+1),Number(result.retryAfterMs)||0));
                 progress?.('等待'+(rosterRefused?'班表儲存':'寫入鎖')+' '+(lockRetry+1)+'/2');
                 await new Promise(resolve=>setTimeout(resolve,delay));active();
-                return p79ConfirmMixedOvertime(item,progress,operation,batchNotifyMonth,lockRetry+1);
+                return p79ConfirmMixedOvertime(item,progress,operation,batchNotifyMonth,lockRetry+1,batchGuard);
             }
             if(!response.ok||result?.ok!==true||result.directOvertimeSaved!==true||result.id!==id)
                 throw Error(result?.error||'正式混合加班寫入未確認');
@@ -17025,8 +17027,10 @@ function p79OvertimePeriodLabel(report){
             else try{localStorage.setItem('p79_schedule_overtime_changed_v1',JSON.stringify({month,empId,date,at:Date.now()}));}catch(_){}
             return result;
         }
-        async function p79ConfirmPlannedOvertimeCandidate(item,progress,operation,batchNotifyMonth,otChannel){
-            if(item.mixed)return p79ConfirmMixedOvertime(item,progress,operation,batchNotifyMonth);
+        async function p79ConfirmPlannedOvertimeCandidate(item,progress,operation,batchNotifyMonth,otChannel,batchGuard){
+            if(item.mixed)return p79ConfirmMixedOvertime(item,progress,operation,batchNotifyMonth,0,batchGuard);
+            const batchActive=()=>{if(batchGuard&&!batchGuard())throw Error('原批次申報視窗已變更，未送出申報');};
+            batchActive();
             const api=window.P79Overtime,original=item.report;
             const reviewToken=currentPort79SsoToken(),reviewUrl=getActiveGasUrl();
             // Native confirm can be suppressed after an asynchronous cloud read.
@@ -17098,7 +17102,9 @@ function p79OvertimePeriodLabel(report){
             // Batch confirmation gets bounded retries without the short direct-row deadline.
             if(progress){draft.onProgress=progress;if(operation){draft.directRow=true;draft.directOperation=operation;}else draft.batchReview=true;}
             const policy=operation?{maxAttempts:3,maxDelay:2500,rulesTimeout:10000,contextTimeout:12000,onStage:progress,signal:operation.controller?.signal,guard:()=>!operation.stopped}:draft.batchReview?{maxAttempts:4,maxDelay:6500,rulesTimeout:15000,contextTimeout:25000,onStage:progress}:{};
+            if(batchGuard){policy.guard=batchGuard;draft.beforeFormalWrite=batchActive;}
             const validation=await api.prepareSaveValidation(draft,true,progress?()=>progress('雲端忙碌，重試'):undefined,policy);
+            batchActive();
             p79AssertDirectReportActive(operation);
             const active=api.activeReportRows(validation.rules.rows,validation.rules.config);
             if(!active.some(r=>JSON.stringify(api.report(r))===JSON.stringify(rule)))
@@ -17316,7 +17322,7 @@ function p79OvertimePeriodLabel(report){
                         const label='第 '+(selected.indexOf(item)+1)+'／'+total+' 筆：'+(item.row.name||item.row.empId)+'｜'+item.date+'｜'+(item.mixed?item.mixed.attendanceCode:item.rule[1]);
                         const progress=stage=>{p79PlannedPunchNotice(label+'｜'+stage);modal.update(label+'\n'+stage,completed,completed+rejected.size,null,active);};
                         progress(retryRound?'重新核對原申報、最新班表與實際出勤':'核對最新出勤與申報規則');
-                        try{await p79ConfirmPlannedOvertimeCandidate(item,progress,undefined,m=>months.add(m),channel);}
+                        try{await p79ConfirmPlannedOvertimeCandidate(item,progress,undefined,m=>months.add(m),channel,guard);}
                         catch(e){if(retryRound||!e?.p79BatchPrewriteRefusal)rejected.add(item);throw e;}
                         p79PlannedBulkSelected.delete(item.key);
                         completed++;progress('雲端已確認正式申報');
