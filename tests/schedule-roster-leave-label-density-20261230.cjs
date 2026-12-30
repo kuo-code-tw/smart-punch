@@ -1,0 +1,38 @@
+'use strict';
+const fs=require('node:fs'),vm=require('node:vm'),assert=require('node:assert/strict');
+const html=fs.readFileSync('schedule/index.html','utf8'),link=require('../assets/port79-combined-leave-link.js');
+const fn=name=>{const a=html.indexOf('    function '+name+'('),b=html.indexOf('\n    }',a);assert(a>=0&&b>a,name);return html.slice(a,b+6);};
+const d=n=>'2026-12-'+String(n).padStart(2,'0'),first=d(6),second=d(7),third=d(8);
+const leaves=[{id:'ANNUAL',empId:'NIGHT',status:'已核准',leaveType:'年假',startDate:first,endDate:second},{id:'SICK',empId:'SICK',status:'已核準',leaveType:'病假',startDate:first,endDate:second}];
+const schedule={NIGHT:{[first]:'年',[second]:'年',[third]:'晚'},SICK:{[first]:'病',[second]:'病',[third]:'晚'}};
+const meta=Object.fromEntries(Object.keys(schedule).map(id=>[id,{[first]:{leaveOriginalShift:'晚'},[second]:{leaveOriginalShift:'晚'}}]));
+const c={leaveRecords:leaves,monthlyScheduleData:schedule,monthlyScheduleMeta:meta};vm.createContext(c);
+const start=html.indexOf('    let p79ApprovedLeaveSource;'),end=html.indexOf('    function scheduleLeaveTypeText(',start);vm.runInContext(html.slice(start,end),c);
+for(const name of ['normalizeScheduleDate','p79SchedulePhysicalSource','p79SchedulePhysicalLeaveDetails','p79CompactScheduleStatusLabels','p79UniformRosterRowHeight'])vm.runInContext(fn(name),c);
+const before=JSON.stringify([leaves,schedule,meta]);
+for(const id of ['NIGHT','SICK']){
+ assert(c.approvedLeaveForEmployee(id,first));assert(c.approvedLeaveForEmployee(id,second));assert.equal(c.approvedLeaveForEmployee(id,third),null);
+ const physical=c.p79SchedulePhysicalLeaveDetails(third,c.p79SchedulePhysicalSource(id),[]);
+ assert.equal(physical.length,1);assert.equal(physical[0].credit,second);assert.equal(physical[0].label,'跨日請假 00:00–08:00');
+ assert.deepEqual(link.labels({ownLeave:!!c.approvedLeaveForEmployee(id,third)}),[]);
+}
+assert(html.includes('reports:reportIndex.get(dayStr)||[],ownLeave:!!ownApprovedLeave,'));
+assert(!html.includes('ownLeave:!!ownApprovedLeave||physical.leaves.length>0'));
+assert(html.includes('...physical.leaves.map(l=>l.label'));
+const labels=(reports,worker=false,pending=false,ownLeave=false)=>Array.from(c.p79CompactScheduleStatusLabels(link.labels({reports:reports.map(category=>({report:{category}})),worker,pending,ownLeave})));
+assert.deepEqual(labels(['休'],true),['代班']);
+assert.deepEqual(labels(['休'],false,true),['未休加班']);
+assert.deepEqual(labels(['休'],true,true),['代班']);
+assert.deepEqual(labels(['延'],true,true),['代班','延長加班','待核對']);
+assert.deepEqual(labels(['休','國'],false,true,true),['請假','未休加班','國假加班']);
+assert.deepEqual(labels([],false,true),['待核對']);
+const values=new Map(),table={style:{setProperty:(k,v)=>values.set(k,v),removeProperty:k=>values.delete(k)}};
+const row=h=>({getBoundingClientRect:()=>({height:h})});
+c.p79UniformRosterRowHeight(table,[row(42),row(58.4),row(50)]);
+assert.equal(values.get('--p79-uniform-employee-height'),'59px');
+c.p79UniformRosterRowHeight(table,[row(30),row(40)]);
+assert.equal(values.get('--p79-uniform-employee-height'),'48px','new layout can shrink uniformly');
+assert(html.includes('height:var(--p79-uniform-employee-height,48px)!important'));
+assert(html.includes("setStyle(item.clone,'height',measurements[index].height+'px')"));
+assert.equal(JSON.stringify([leaves,schedule,meta]),before,'display-only change never touches formal records');
+console.log('PASS two consecutive night leave days, sick/annual approvals, third-day physical details only, compact clickable labels, uniform employee height/frozen pane, no mutation');
