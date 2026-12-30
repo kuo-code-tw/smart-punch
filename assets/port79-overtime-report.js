@@ -880,6 +880,8 @@
  // A preflight belongs to one button press, never to persisted browser drafts.
  const saveValidationContexts=new WeakMap();
  async function prepareSaveValidation(request,checkRules=true,onRetry,policy={}){
+  // A failed recheck must not leave a previous successful receipt reusable.
+  saveValidationContexts.delete(request);
   const credentials=auth(),{url,token}=credentials;
   const scope={empId:String(request.empId).trim().toUpperCase(),date:request.date,
    overtimeDate:String(request.overtimeDate||request.date),coverDate:String(request.coverDate||request.date),
@@ -3169,11 +3171,12 @@
      // Always read the current official rule table during preflight, including
      // original planned-review edits. Reuse this already verified snapshot
      // instead of performing a second GET after the Save spinner appears.
+     const filingStillCurrent=()=>el.isConnected&&el.open&&selectionKey()===selection;
      const validation=await prepareSaveValidation(validationRequest,true,(attempt,total,seconds)=>{
-      if(!el.isConnected||selectionKey()!==selection)
+      if(!filingStillCurrent())
        throw Error('申報視窗已關閉或內容已變更，取消重新核對。');
       el.querySelector('#p79OtStatus').textContent='雲端正在處理其他資料，未寫入加班；自動重試核對 '+attempt+'/'+total+'（約 '+seconds+' 秒後）…';
-     });
+     },{guard:filingStillCurrent});
      // A completed same-day IN/OUT pair can be filed just like an earlier day.
      if(calendarRange&&date===planToday()&&reportAttendancePairs(validation.cloud.records,empId,date,report(chosen)).length>0)manualMonthlyFormal=true;
      if(prefill.editPlannedOnly===true&&validation.cloud?.capabilities?.plannedOvertimeEditV1!==true)throw Error('正式後端尚未支援修改預排，原預排保留。');
@@ -3183,7 +3186,7 @@
       throw Error('正式 GAS 尚未部署同日兩位各 4 小時代班申報驗證；保留申報資料，禁止寫入錯誤日期或時段。');
      if(validationRequest.overtimeDate!==date&&validation.cloud?.capabilities?.nightCoverOvertimeAccountingV1!==true)
       throw Error('正式 GAS 尚未支援跨日加班歸屬日 '+validationRequest.overtimeDate+'（出勤日 '+date+'）；保留代班安排，禁止錯日送出申報。');
-     if(selectionKey()!==selection)throw Error('核對期間申報內容已變更，請確認內容後再次儲存');
+     if(!filingStillCurrent())throw Error('核對期間申報視窗已關閉或內容已變更，請確認內容後再次儲存');
      // Deleted builtin types remain in GAS only to preserve OLD reports.
      // Reject NEW submissions from stale browser tabs even before backend POST.
      {

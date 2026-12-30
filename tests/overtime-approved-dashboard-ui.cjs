@@ -60,7 +60,7 @@ for(const action of ['monthly','history','detail','report','rules','planned','re
 }});
 const classNameByAction={monthly:'.p79-ot-btn-monthly',history:'.p79-ot-btn-history',detail:'.p79-ot-btn-detail',report:'.p79-ot-btn-report',rules:'.p79-ot-btn-options',planned:'#p79OvertimePlannedToggle',reset:'.p79-ot-btn-reset'};
 const document={
- readyState:'complete',body:new Node('body'),hidden:false,createElement:tag=>new Node(tag),
+ readyState:'complete',documentElement:new Node('html'),body:new Node('body'),hidden:false,createElement:tag=>new Node(tag),
  getElementById:id=>id==='adminContentOvertime'?host:idMap.get(id)||null,
  querySelector:selector=>{for(const [action,fragment] of Object.entries(classNameByAction))if(selector==='#adminContentOvertime '+fragment)return originals.get(action);return null;},
  addEventListener:(k,fn)=>{events[k]=fn;}
