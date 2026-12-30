@@ -4,6 +4,7 @@ const source=fs.readFileSync('assets/port79-overtime-report.js','utf8');
 const suggest=fs.readFileSync('assets/port79-leave-cover-suggest.js','utf8');
 const root={};const apiCtx={window:root,Date,Intl,Map,Set};
 vm.runInNewContext(suggest,apiCtx);vm.runInNewContext(source,apiCtx);
+root.P79AttendanceV6=require('../attendance/v6-engine.js');
 const api=root.P79Overtime,day='2026-11-14';
 const data={leaveCoverAssignments:[{leaveId:'L1',leaveEmpId:'LEAVER',mode:'two',workerIds:['FIRST','SECOND'],startDate:day,endDate:day}],
  schedules:[{empId:'LEAVER',schedule:{[day]:'晚'}},{empId:'FIRST',schedule:{[day]:'中'}},{empId:'SECOND',schedule:{'2026-11-15':'早'}}]};
@@ -17,6 +18,8 @@ assert.equal(next.expectedSplitRule.overtimeEnd,'08');
 assert.equal(next.overtimeDate,day,'second split worker still credits original leave date');
 const start=source.indexOf('   let submissionBusy=false;'),end=source.indexOf('\n   };',start);
 assert(start>=0&&end>start,'production Save handler exists');
+const errorText=source.slice(source.indexOf(' function overtimeDialogErrorText('),source.indexOf(' function chosenMatchesLeaveSplit('));
+const advanceCode=source.slice(source.indexOf(' function advanceLeaveHandoff('),source.indexOf(' // Match the currently selected overtime TYPE'));
 const handler=source.slice(start,end)+'\n   };';
 async function simulate({code='延16-04',mode='success'}={}){
  const bad=['延','延20-24',4,6.02,'24','08','20','24','before','平日延時加班'];
@@ -26,12 +29,12 @@ async function simulate({code='延16-04',mode='success'}={}){
  const el={isConnected:true,open:true,querySelector:node},drafts=[];let validationCalls=0,postCalls=0,posts=[];
  const credentials={url:'https://fixture.invalid'};
  const ctx={Promise,Error,JSON,Math,Date,Number,String,Boolean,Object,console,
-  crypto:{randomUUID:()=> 'SAME-ID'},setTimeout:callback=>{callback();return 0;},clearTimeout:()=>{},
+  crypto:{randomUUID:()=> 'SAME-ID'},setTimeout:callback=>{if(mode==='close-during-backoff')el.open=false;callback();return 0;},clearTimeout:()=>{},
   el,editingOriginal:false,prefill:{leaveHandoffId:'L1',date:day,workDate:day,coverDate:day,overtimeDate:day,empId:'FIRST',forEmpId:'LEAVER',expectedSplitRule:split.expectedSplitRule},
   dateInput:node('#p79OtDate'),empSelect:node('#p79OtEmp'),kind:node('#p79OtKind'),select:node('#p79OtCode'),forSelect:node('#p79OtForEmp'),
   calendarRange:null,planToday:()=>day,manualPlanDateIssue:()=>'',isElectionRule:api.isElectionRule,overtimeFilingRelation:api.overtimeFilingRelation,
   selectedRow:()=>chosen,chosenMatchesLeaveSplit:api.chosenMatchesLeaveSplit,independentShiftOvertimeIssue:api.independentShiftOvertimeIssue,verifyPlannedReviewSelection:()=>{},approvedDates:[day],people:[{empId:'FIRST'},{empId:'LEAVER'}],
-  prepareSaveValidation:async()=>{validationCalls++;return{cloud:{revision:'rev1',capabilities:{nightCoverOvertimeAccountingV1:true},schedules:[{empId:'FIRST',schedule:{[day]:'中',__meta:{}}}]},rules:{rows:[chosen],config:{}}}},
+  prepareSaveValidation:async()=>{validationCalls++;return{cloud:{revision:'rev1',records:[],capabilities:{nightCoverOvertimeAccountingV1:true},schedules:[{empId:'FIRST',schedule:{[day]:'中',__meta:{}}}]},rules:{rows:[chosen],config:{}}}},
   activeReportRows:rows=>rows,typeOptions:()=>[{name:'平日延時加班'}],specialTypes:[],
   ruleType:()=> '平日延時加班',hour:value=>{const h=String(value).split(':');return Number(h[0])*60+Number(h[1]||0);},
   auth:()=>credentials,report:r=>({category:r[0],code:r[1],declaredHours:r[2],convertedHours:r[3],normalStart:r[4],normalEnd:r[5],overtimeStart:r[6],overtimeEnd:r[7],position:r[8],typeName:r[9]}),
@@ -42,13 +45,14 @@ async function simulate({code='延16-04',mode='success'}={}){
   closeConfirmedReportDialog:e=>{e.open=false;e.isConnected=false},
   global:{p79OvertimeContext:{saveReport:async d=>{
    postCalls++;posts.push(d.id);
-   if(mode==='lock-then-ok'&&postCalls<3||mode==='lock-forever')throw Error('班表正在編輯，請待儲存完成後再申報');
+   if(mode==='lock-then-ok'&&postCalls<3||mode==='lock-forever'||mode==='close-during-backoff')throw Error('班表正在編輯，請待儲存完成後再申報');
    if(mode==='unknown')throw Error('加班寫入結果尚未確認');
    return{ok:true,directOvertimeSaved:true,id:d.id,report:{id:d.id,code:d.rule.code,overtimeDate:d.overtimeDate}};
   }},dispatchEvent:()=>{}}
  };
  ctx.dateInput.value=day;ctx.empSelect.value='FIRST';ctx.forSelect.value='LEAVER';ctx.kind.value='平日延時加班';ctx.select.value='0';node('#p79OtNote').value='';
- vm.createContext(ctx);vm.runInContext(handler,ctx);await node('#p79OtStage').onclick();
+ Object.assign(ctx,{CustomEvent:class{constructor(type,opts){this.type=type;this.detail=opts.detail}},compactLeaveReview:false,attendanceBound:false,calendarRange:null,planToday:()=> '2026-12-31',isElectionRule:api.isElectionRule,overtimeFilingRelation:api.overtimeFilingRelation,formalIndependentReceipt:api.formalIndependentReceipt,reportAttendancePairs:api.reportAttendancePairs,selectedLeaveWorkDate:api.selectedLeaveWorkDate,matchesActualLeaveCover:api.matchesActualLeaveCover,independentShiftOvertimeIssue:api.independentShiftOvertimeIssue,chosenMatchesLeaveSplit:api.chosenMatchesLeaveSplit,manualPlanDateIssue:()=>''});
+ vm.createContext(ctx);vm.runInContext(errorText+advanceCode+handler,ctx);await node('#p79OtStage').onclick();
  return{ctx,el,status:node('#p79OtStatus').textContent,postCalls,validationCalls,posts,drafts};
 }
 (async()=>{
@@ -63,6 +67,10 @@ async function simulate({code='延16-04',mode='success'}={}){
  assert.equal(t.postCalls,5,'bounded lock retry never loops indefinitely');
  assert.equal(t.el.open,true);assert.match(t.status,/本次尚未寫入加班/);
  assert.equal(t.drafts.length,1,'draft survives lock refusal');
+ t=await simulate({mode:'close-during-backoff'});
+ assert.equal(t.postCalls,1,'closing modal during retry delay must prevent a second POST');
+ assert.equal(t.drafts.length,1,'closed retry retains original filing identity');
+ assert.match(t.status,/停止申報/);
  t=await simulate({mode:'unknown'});
  assert.equal(t.postCalls,1,'unknown write results must NEVER be submitted twice');
  assert.equal(t.el.open,true);assert.match(t.status,/結果尚未確認/);

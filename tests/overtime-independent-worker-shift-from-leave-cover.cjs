@@ -5,6 +5,7 @@ const suggest=fs.readFileSync('assets/port79-leave-cover-suggest.js','utf8');
 const leave=fs.readFileSync('leave/index.html','utf8'),root={};
 vm.runInNewContext(suggest,{window:root,Map,Set,Date,Intl});
 vm.runInNewContext(source,{window:root,Map,Set,Date,Intl});
+root.P79AttendanceV6=require('../attendance/v6-engine.js');
 const api=root.P79Overtime,date='2026-11-14';
 const valid=['延','延16-20',4,6.02,'08','16','16','20','after','平日延時加班'];
 const other=['延','延24-04',4,6.02,'16','24','24','04','after','平日延時加班'];
@@ -34,6 +35,7 @@ const linkedPeriod=['延','延16-04',4,6.02,'16','24','24','04','after','平日�
 assert(api.chosenMatchesLeaveSplit(linkedPeriod,linked.expectedSplitRule)===true);
 const begin=source.indexOf('   let submissionBusy=false;'),finish=source.indexOf('\n   };',begin);
 assert(begin>=0&&finish>begin);
+const errorText=source.slice(source.indexOf(' function overtimeDialogErrorText('),source.indexOf(' function chosenMatchesLeaveSplit('));
 const handler=source.slice(begin,finish)+'\n   };';
 const nextStart=source.indexOf(' function advanceLeaveHandoff(draft,sourcePrefill={})');
 const nextEnd=source.indexOf(' // Match the currently selected overtime TYPE',nextStart);
@@ -55,7 +57,7 @@ async function submit({officialShift='早',selected=valid,explicitIndependent=tr
   calendarRange:null,planToday:()=>date,manualPlanDateIssue:()=>'',isElectionRule:api.isElectionRule,overtimeFilingRelation:api.overtimeFilingRelation,
   selectedRow:()=>selected,verifyPlannedReviewSelection:()=>{},
   prepareSaveValidation:async request=>{validated++;assert.equal(request.leaveHandoffId,explicitIndependent?'':'L-14');assert.equal(request.overtimeDate,date);
-   return{cloud:{revision:'rev',schedules:[{empId:'WORKER',schedule:{[date]:officialShift,__meta:{}}}]},
+   return{cloud:{revision:'rev',records:[],schedules:[{empId:'WORKER',schedule:{[date]:officialShift,__meta:{}}}]},
     rules:{rows:[selected],config:{}}};},
   independentShiftOvertimeIssue:api.independentShiftOvertimeIssue,chosenMatchesLeaveSplit:api.chosenMatchesLeaveSplit,
   ruleType:()=> '平日延時加班',activeReportRows:rows=>rows,
@@ -87,7 +89,8 @@ async function submit({officialShift='早',selected=valid,explicitIndependent=tr
  };
  node('#p79OtDate').value=date;node('#p79OtEmp').value='WORKER';node('#p79OtForEmp').value='LEAVER';
  node('#p79OtNote').value='依本人正式班別延時加班';node('#p79OtKind').value='平日延時加班';node('#p79OtCode').value='0';
- vm.createContext(ctx);vm.runInContext(nextHelper+'\n'+handler,ctx);
+ Object.assign(ctx,{CustomEvent:class{constructor(type,opts){this.type=type;this.detail=opts.detail}},compactLeaveReview:false,attendanceBound:false,calendarRange:null,planToday:()=> '2026-12-31',isElectionRule:api.isElectionRule,overtimeFilingRelation:api.overtimeFilingRelation,formalIndependentReceipt:api.formalIndependentReceipt,reportAttendancePairs:api.reportAttendancePairs,selectedLeaveWorkDate:api.selectedLeaveWorkDate,matchesActualLeaveCover:api.matchesActualLeaveCover,independentShiftOvertimeIssue:api.independentShiftOvertimeIssue,chosenMatchesLeaveSplit:api.chosenMatchesLeaveSplit,manualPlanDateIssue:()=>''});
+ vm.createContext(ctx);vm.runInContext(errorText+nextHelper+'\n'+handler,ctx);
  await node('#p79OtStage').onclick();
  return {writes,validated,resultDraft,status:node('#p79OtStatus').textContent,el,jumps,
    handoff:JSON.parse(storage.get(queueKey)||'null')};

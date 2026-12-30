@@ -7,7 +7,9 @@ const extract=(start,finish)=>{
  const a=source.indexOf(start),b=source.indexOf(finish,a+start.length);
  assert(a>=0&&b>a,'missing report code: '+start);return source.slice(a,b);
 };
+const root={};vm.runInNewContext(source,{window:root,Date,Intl,Map,Set});const api=root.P79Overtime;
 const helper=extract(' function closeConfirmedReportDialog(el){',' const inputStyle=');
+const errorText=source.slice(source.indexOf(' function overtimeDialogErrorText('),source.indexOf(' function chosenMatchesLeaveSplit('));
 const handler=extract('   let submissionBusy=false;', '\n   };\n  }catch(e)');
 assert(/const validation=await prepareSaveValidation\(validationRequest,true(?:,|\))/.test(handler),
  'new+review flow reuses one current official conversion table before submission');
@@ -80,7 +82,8 @@ function setup({save='success',throwsEvent=false,handoff=false,cleanupThrows=fal
  ctx.kind.value='平日延時加班';ctx.select.value='0';node('#p79OtNote').value='';
  ctx.el.querySelector('#p79OtDate').value=date;
  ctx.el.querySelector('#p79OtEmp').value=empId;
- vm.createContext(ctx);vm.runInContext(helper,ctx);
+ Object.assign(ctx,{compactLeaveReview:false,attendanceBound:false,calendarRange:null,planToday:()=> '2026-12-31',isElectionRule:api.isElectionRule,overtimeFilingRelation:api.overtimeFilingRelation,formalIndependentReceipt:api.formalIndependentReceipt,selectedLeaveWorkDate:api.selectedLeaveWorkDate,matchesActualLeaveCover:api.matchesActualLeaveCover,independentShiftOvertimeIssue:api.independentShiftOvertimeIssue,chosenMatchesLeaveSplit:api.chosenMatchesLeaveSplit,manualPlanDateIssue:()=>''});
+ vm.createContext(ctx);vm.runInContext(errorText+helper,ctx);
  vm.runInContext(handler+'\n   };',ctx);
  return {ctx,el,node,saved,metrics:()=>({busyCalls,closed,removed,cleared,events,followups,saves,rulesChecks})};
 }
