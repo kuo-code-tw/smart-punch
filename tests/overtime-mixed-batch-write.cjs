@@ -32,7 +32,7 @@ async function run(mode) {
     const savedDay=monthly?{...day,overtimeReport:{...day.overtimeReport,note,
         mixedMonthlyRestQuota:mode==='monthly-bad-receipt'?undefined:
             {sourceMonth:'2026-11',handlingMonth:'2026-12',category:'休',hours:8}}}:day;
-    let posts = 0, reads = 0;
+    let posts = 0, reads = 0, scopeActive = true;
     const state = {rows:[old],token:'synthetic-token'};
     const records = [
         {empId,id:'SYN-IN',status:'上班簽到',time:1},
@@ -48,8 +48,8 @@ async function run(mode) {
         p79WorkOvertimeMonths:new Map([['2026-11',state]]),p79OvertimeCalculationCache:{},
         AbortController,setTimeout,clearTimeout,
         window:{P79Overtime:{
-            prepareSaveValidation:async()=>({cloud:{revision:'rev',capabilities:{mixedRestExtensionV1:true,mixedLeaveCoverReconciliationV1:mode!=='old-cover-gas',mixedMonthlyRestQuotaV1:mode!=='monthly-old-gas'},
-                records,schedules:[++reads===1?old:roster(savedDay)]}}),
+            prepareSaveValidation:async()=>{if(mode==='closed-before-write')scopeActive=false;return {cloud:{revision:'rev',capabilities:{mixedRestExtensionV1:true,mixedLeaveCoverReconciliationV1:mode!=='old-cover-gas',mixedMonthlyRestQuotaV1:mode!=='monthly-old-gas'},
+                records,schedules:[++reads===1?old:roster(savedDay)]}};},
             report:rule=>makeReport(rule,''),
             verifySavedReport:(draft,result)=>{
                 assert.equal(result.report.id,draft.id);
@@ -65,13 +65,25 @@ async function run(mode) {
             assert.equal(body.expectedRules.length,2);
             assert.equal(body.attendanceInId,'SYN-IN');
             assert.equal(body.attendanceOutId,'SYN-OUT');
-            if(mode==='lost')throw new TypeError('synthetic lost response');
+            if(mode==='closed-after-write'||mode==='lost-closed')scopeActive=false;
+            if(mode==='lost'||mode==='lost-closed')throw new TypeError('synthetic lost response');
             return {ok:true,json:async()=>({ok:true,directOvertimeSaved:true,id,
                 day:mode==='partial'?{...day,overtimeReports:[]}:savedDay})};
         }
     });
     vm.runInContext(page.slice(start,end),env);
+    const refusedStart=page.indexOf('function p79BatchPrewriteRefusal(');
+    const refusedEnd=page.indexOf('function p79BatchPrewriteError(',refusedStart);
+    vm.runInContext(page.slice(refusedStart,refusedEnd),env);
     const request=mode==='missing-display-id'?{...item,row:{...item.row,clockIn:{},clockOut:{}}}:item;
+    if(mode==='closed-before-write'||mode==='closed-at-write'){
+        const progress=stage=>{if(mode==='closed-at-write'&&stage==='正式寫入兩段')scopeActive=false;};
+        await assert.rejects(env.p79ConfirmMixedOvertime(request,progress,undefined,undefined,0,()=>scopeActive),/原批次申報視窗已變更/);
+        assert.equal(posts,0);
+        assert.equal(reads,1,'no readback when no POST was sent');
+        assert.equal(state.rows[0],old);
+        return;
+    }
     if(mode==='duplicate'||mode==='changed'){
         await assert.rejects(env.p79ConfirmMixedOvertime(request),/正式打卡無法唯一確認/);
         assert.equal(posts,0);
@@ -98,12 +110,12 @@ async function run(mode) {
         await assert.rejects(env.p79ConfirmMixedOvertime(request),/尚未確認完整兩段/);
         assert.equal(state.rows[0],old);
     }else{
-        await env.p79ConfirmMixedOvertime(request);
+        await env.p79ConfirmMixedOvertime(request,undefined,undefined,undefined,0,()=>scopeActive);
         assert.equal(state.rows[0].schedule.__meta[date].overtimeReports.length,1);
         assert.equal(state.rows[0].schedule.__meta[date].overtimeReport.planned,false);
     }
     assert.equal(posts,1);
-    assert.equal(reads,mode==='lost'?2:1);
+    assert.equal(reads,['lost','lost-closed'].includes(mode)?2:1);
 }
 // Exercise the existing planned-list button against the same mixed candidate
 // used by batch selection. Without a compatible candidate it must never open
@@ -139,15 +151,15 @@ async function verifyMultiPersonBatch() {
         p79PlannedBulkBusy:false,p79CanReportOvertime:()=>true,p79OvertimeWritePriority:0,
         p79OvertimeCalculationCache:{},p79OvertimePlannedFilteredRows:[first,second],
         p79PlannedBulkCandidate:row=>row,p79PlannedBulkSelected:selected,
-        currentPort79SsoToken:()=>'token',document:{getElementById:()=>null,body:{}},
+        currentPort79SsoToken:()=>'token',getActiveGasUrl:()=>'https://example.invalid',document:{getElementById:()=>null,body:{}},
         p79RefreshPlannedBulkControls:()=>{},p79PlannedPunchNotice:()=>{},
         renderOvertimeStats:()=>{renders++;},
-        p79ConfirmPlannedOvertimeCandidate:async candidate=>{writes.push(candidate.key);},
-        window:{confirm:()=>true,P79MonthlyRest:{showPreplanProgress:()=>({
+        p79ConfirmPlannedOvertimeCandidate:async (candidate,progress,operation,notify,channel,guard)=>{assert.equal(guard(),true);writes.push(candidate.key);},
+        window:{P79OtGroup:{run:async(items,attempt,guard)=>{for(const candidate of items){assert.equal(guard(),true);await attempt(candidate);}}},confirm:()=>true,P79MonthlyRest:{showPreplanProgress:()=>({
             update:()=>{},finish:count=>{completed=count;}
         })}}
     });
-    const begin = page.indexOf('async function p79BatchConfirmPlannedOvertime(');
+    const begin = page.indexOf('function p79BatchPrewriteRefusal(');
     const end = page.indexOf('function p79OvertimePendingReason(',begin);
     vm.runInContext(page.slice(begin,end),env);
     await env.p79BatchConfirmPlannedOvertime();
@@ -158,6 +170,26 @@ async function verifyMultiPersonBatch() {
 }
 
 
+// Ordinary candidates must also stop after the authoritative preflight
+// when the source batch has closed, before the shared writer is called.
+async function verifyOrdinaryCandidateScope(){
+    let open=true,reads=0,writes=0;
+    const ctx=vm.createContext({
+        currentPort79SsoToken:()=>'token',getActiveGasUrl:()=>'https://example.invalid',
+        window:{P79Overtime:{report:rule=>rule,prepareSaveValidation:async(draft,check,onRetry,policy)=>{
+            reads++;assert.equal(policy.guard(),true);assert.equal(draft.batchReview,true);
+            open=false;return {};
+        }}},
+        p79SaveWorkOvertimeDraft:async()=>{writes++;},
+        p79AssertDirectReportActive:()=>{}
+    });
+    const begin=page.indexOf('async function p79ConfirmPlannedOvertimeCandidate(');
+    const end=page.indexOf('function p79BatchPrewriteRefusal(',begin);
+    vm.runInContext(page.slice(begin,end),ctx);
+    const ordinary={...item,mixed:null};
+    await assert.rejects(ctx.p79ConfirmPlannedOvertimeCandidate(ordinary,()=>{},undefined,undefined,undefined,()=>open),/原批次申報視窗已變更/);
+    assert.equal(reads,1);assert.equal(writes,0);
+}
 // Real candidate function: display IDs and stale local approval text cannot
 // prevent scoped official preflight; actual missing punches still cannot file.
 function verifyMixedCandidatePreflight() {
@@ -189,6 +221,7 @@ function verifyMixedCandidatePreflight() {
     verifyMixedCandidatePreflight();
     verifyPlannedListEntry();
     await verifyMultiPersonBatch();
-    for(const mode of ['monthly','old-cover-gas','monthly-old-gas','monthly-bad-receipt','complete','partial','lost','missing-display-id','duplicate','changed'])await run(mode);
+    await verifyOrdinaryCandidateScope();
+    for(const mode of ['monthly','old-cover-gas','monthly-old-gas','monthly-bad-receipt','complete','partial','lost','missing-display-id','duplicate','changed','closed-before-write','closed-at-write','closed-after-write','lost-closed'])await run(mode);
     console.log('PASS mixed batch write: one POST, both segments verified, partial receipt refused, lost response recovered by readback');
 })().catch(error=>{console.error(error);process.exitCode=1;});
