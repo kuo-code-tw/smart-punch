@@ -289,11 +289,34 @@ function p79AllocateRestMonth(schedule,meta,month,excludedDates=[],employmentSta
       !(item.overtimeRevocations||[]).some(x=>x?.confirmed===true&&
         String(x.reportId)===String(r.id));
   };
+  const assign=(date,slot)=>{
+    const prior=result[date]||{},hadManualRest=prior.restCategory==='休'&&prior.restAllocationSource==='manual';
+    const preference=prior.restPreferredCategory==='休'||hadManualRest?'休':'';
+    // Keep stable field order across repeated automatic allocations, so the
+    // second click/save does not trigger a false cloud write.
+    const clean={...prior};
+    for(const field of ['restCategory','restSourceDate','restHolidayName',
+      'restQuotaOvertime','restAllocationSource','restPreferredCategory'])delete clean[field];
+    result[date]={...clean,restCategory:slot.category,restSourceDate:slot.sourceDate,
+      restHolidayName:slot.holidayName||'',restQuotaOvertime:false,restAllocationSource:'auto-v1',
+      ...(nightSplit(date)?{restSegmentSource:'night-split-v1'}:{}),
+      ...(preference?{restPreferredCategory:preference}:{})};
+    used.add(date);
+  };
   // Confirmed cloud reports reserve their category ONCE, even when a previous
   // roster edit did not carry a matching restCategory annotation. Otherwise
   // newly included no-punch days can fill the same quota twice.
-  // Ordinary manual categories still take precedence and cannot be moved.
-  for(const date of dates){
+  // Explicit locks and genuine reports take precedence; a manual choice alone is not a lock.
+  const reservationOrder=dates.slice().sort((a,b)=>{
+    const rank=date=>verifiedRestReport(result[date])?0:
+      result[date]?.restCategory==='國'&&(result[date]?.restCategoryLocked||result[date]?.restAllocationLocked)?1:2;
+    return rank(a)-rank(b)||a.localeCompare(b);
+  });
+  // Secondary national segments are not eligible for automatic replacement.
+  const hasSecondaryNational=dates.some(d=>(result[d]?.overtimeReports||[]).some(r=>
+    r?.id&&r.category==='國'&&result[d]?.overtimeExcluded!==true&&
+    !(result[d]?.overtimeRevocations||[]).some(x=>x?.confirmed===true&&String(x.reportId)===String(r.id))));
+  for(const date of reservationOrder){
     const item=result[date];
     if(!item||typhoonProtected.has(date)||quotaExempt.has(date))continue;
     if(verifiedRestReport(item)){
@@ -310,7 +333,26 @@ function p79AllocateRestMonth(schedule,meta,month,excludedDates=[],employmentSta
       used.add(date);
       continue;
     }
+    // If a real holiday is a saved, unprotected off-day, a legacy manual
+    // 例 selection is not a holiday transfer or an explicit lock. Allocate
+    // the holiday to its own date before this old selection consumes a
+    // weekly slot. Formal filings and explicitly locked transfers win.
+    // Never relabel a worked date, approved leave, cover or timed report.
+    const holidayIndex=slots.findIndex(slot=>slot.category==='國'&&slot.sourceDate===date);
+    const manualExampleOnHoliday=holidayIndex>=0&&String(schedule[date]||'').trim()==='休'&&isSavedExample(date)&&
+      !excluded.has(date)&&!nationalBlocked.has(date)&&!substitutionDates.has(date)&&
+      !item.restCategoryLocked&&!item.restAllocationLocked&&!item.restQuotaOvertime&&
+      !item.overtime&&!item.overtimeReport&&!item.overtimeReports?.length&&!item.forEmpId&&item.type!=='substitute';
+    if(manualExampleOnHoliday&&!hasSecondaryNational){
+      const [holiday]=slots.splice(holidayIndex,1);
+      assign(date,holiday);continue;
+    }
     const fixedCategory=fixedRosterRest(date);
+    // After reloading old automatic metadata, restore an explicit manual
+    // example only if it was not eligible for the real holiday / surplus.
+    if(!item.restCategory&&isSavedExample(date)&&!movableExample(date)&&String(schedule[date]||'').trim()==='休'){
+      item.restCategory='例';item.restAllocationSource='manual';
+    }
     const reservedCategory=fixedCategory||(movableExample(date)?'':item.restCategory);
     if(!reservedCategory||item.restAllocationSource==='auto-v1'&&!fixedCategory&&!item.restCategoryLocked&&!item.restAllocationLocked||
        flexible.has(date)&&!fixedCategory||excluded.has(date)||
@@ -337,20 +379,6 @@ function p79AllocateRestMonth(schedule,meta,month,excludedDates=[],employmentSta
     }
     slots.splice(index,1);used.add(date);
   }
-  const assign=(date,slot)=>{
-    const prior=result[date]||{},hadManualRest=prior.restCategory==='休'&&prior.restAllocationSource==='manual';
-    const preference=prior.restPreferredCategory==='休'||hadManualRest?'休':'';
-    // Keep stable field order across repeated automatic allocations, so the
-    // second click/save does not trigger a false cloud write.
-    const clean={...prior};
-    for(const field of ['restCategory','restSourceDate','restHolidayName',
-      'restQuotaOvertime','restAllocationSource','restPreferredCategory'])delete clean[field];
-    result[date]={...clean,restCategory:slot.category,restSourceDate:slot.sourceDate,
-      restHolidayName:slot.holidayName||'',restQuotaOvertime:false,restAllocationSource:'auto-v1',
-      ...(nightSplit(date)?{restSegmentSource:'night-split-v1'}:{}),
-      ...(preference?{restPreferredCategory:preference}:{})};
-    used.add(date);
-  };
   // Reserve the scarce actual holiday candidate before flexible weekly slots.
   const priority={'國':0,'例':1,'休':2};
   slots.sort((a,b)=>priority[a.category]-priority[b.category]||a.sourceDate.localeCompare(b.sourceDate));
