@@ -13967,6 +13967,12 @@ async function loadAttendanceCoreSyncData(showMessage = false) {
             // different employee. Be conservative rather than infer a link.
             if(!eq(old.covers||[],covers)||!eq(old.leaveRecords||[],leaves))for(const id of after.keys())changed.add(id);
             for(const c of covers)if(changed.has(norm(c.leaveEmpId)))for(const id of c.workerIds||[])changed.add(norm(id));
+            const standalone=typeof p79StandaloneSuspectReviews!=='undefined'?p79StandaloneSuspectReviews.get(month):null;
+            const oldIdentity=standalone&&p79StatusReadIdentity();
+            const proof=standalone?.identity===oldIdentity&&standalone?.result&&standalone.rosterRevision===String(old.revision)&&
+                standalone.meta?.revisions?.attendance!=null&&
+                (!lastAttendanceCloudRevision||Number(lastAttendanceCloudRevision)<=Number(standalone.meta.revisions.attendance))&&
+                String(fresh.revision).endsWith(':'+standalone.meta.revisions.employees+':'+month)?standalone:null;
             const entry=p79MainBulkQuotaPreviews.get(month);
             const currentEvidence=old.ready===true&&!old.pending&&!old.cachePreview&&!old.error&&old.attendanceEvidence?.complete===true&&!old.restEvidencePending&&!old.restEvidenceError&&
                 (!lastAttendanceCloudRevision||String(old.restEvidenceRevision)===String(lastAttendanceCloudRevision));
@@ -13976,10 +13982,18 @@ async function loadAttendanceCoreSyncData(showMessage = false) {
                 cachePreview:false,previewInvalidated:false,source:'official-roster',coverHintRosterReady:true,restEvidencePending:false,
                 restEvidencePromise:null,restEvidenceError:'',restEvidenceRetryAt:0,restEvidenceFailures:0,restEvidenceLoaded:false,
                 attendanceEvidence:{complete:false,days:{}},monthlySuspectAudit:null,deleteAuditCarry:null,deleteAuditPrior:prior||null,
-                suspectLocalAudit:null,suspectSources:currentEvidence&&old.suspectSources&&String(fresh.revision).endsWith(':'+old.suspectSources.meta.revisions.employees+':'+month)?{...old.suspectSources,revision:fresh.revision}:null};
+                suspectReceiptCarry:null,suspectLocalAudit:null,suspectSources:currentEvidence&&old.suspectSources&&String(fresh.revision).endsWith(':'+old.suspectSources.meta.revisions.employees+':'+month)?{...old.suspectSources,revision:fresh.revision}:null};
             // Rotate the mutation identity, not the disk cache or unsynced queue.
             // A pre-delete in-flight response cannot replace a confirmed receipt.
             try{const stamp=String(Date.now());sessionStorage.setItem('port79_cache_mutated_at',stamp);state.cacheMutationStamp=stamp;}catch(_){}
+            if(proof){
+                const retained=id=>!changed.has(id)&&after.has(id)&&proof.result.readyByEmployee.get(id)===true;
+                state.suspectReceiptCarry={identity:p79StatusReadIdentity(),peopleKey:proof.peopleKey,revision:String(fresh.revision),meta:proof.meta,
+                    rosters:new Map([...proof.rosters].filter(([id])=>retained(id))),
+                    officialIds:new Set([...proof.officialIds].filter(key=>retained(key.split('|')[0]))),
+                    result:{byEmployee:new Map([...proof.result.byEmployee].filter(([id])=>retained(id))),
+                        readyByEmployee:new Map([...proof.result.readyByEmployee].filter(([id])=>retained(id))),ready:false}};
+            }
             p79MainBulkQuotaPreviews.delete(month);
             p79WorkOvertimeMonths.set(month,state);
             if(currentEvidence&&Array.isArray(old.restSessions)){
@@ -14004,8 +14018,8 @@ async function loadAttendanceCoreSyncData(showMessage = false) {
                 state.restEvidenceLoaded=true;
                 const cached=old.monthlySuspectAudit;
                 if(cached?.result&&cached.evidence===oldEvidence){
-                    const keep=new Map([...cached.result.byEmployee].filter(([id])=>!changed.has(id)&&after.has(id)));
-                    state.deleteAuditCarry={byEmployee:keep,readyByEmployee:cached.result.readyByEmployee||new Map(),evidence,previousEvidence:oldEvidence,previousPairs:old.restPairs||[],token,url:getActiveGasUrl(),attendanceRevision:old.restEvidenceRevision};
+                    const keep=new Map([...cached.result.byEmployee].filter(([id])=>!changed.has(id)&&after.has(id)&&cached.result.readyByEmployee?.get(id)===true));
+                    state.deleteAuditCarry={byEmployee:keep,readyByEmployee:cached.result.readyByEmployee||new Map(),evidence,previousEvidence:cached.snapshot?.attendanceEvidence||oldEvidence,previousPairs:cached.snapshot?.pairs||old.restPairs||[],token,url:getActiveGasUrl(),attendanceRevision:old.restEvidenceRevision};
                 }
             }
             p79OvertimeCalculationCache=null;
@@ -15392,11 +15406,18 @@ async function p79ExportOvertimeComparison(printMode){
             const knownRoster=()=>{const state=p79WorkOvertimeMonths.get(month);return p79WorkOvertimeMonthVerified(month)?String(state.revision):'';};
             const old=p79StandaloneSuspectReviews.get(month);
             const compatible=entry=>entry?.identity===identity&&entry.peopleKey===peopleKey&&
-                (!entry.snapshot||((!currentRevision()||Number(currentRevision())<=Number(entry.meta.revisions.attendance))&&
+                ((!entry.snapshot&&!entry.result)||((!currentRevision()||Number(currentRevision())<=Number(entry.meta.revisions.attendance))&&
                 (!knownRoster()||knownRoster()===entry.rosterRevision)));
             if(compatible(old)&&(old.pending||(!old.error&&old.result)||Date.now()<old.retryAt))return old;
             old?.controller.abort();
+            const state=p79WorkOvertimeMonths.get(month),candidate=state?.suspectReceiptCarry;
+            let carry=candidate?.identity===identity&&candidate.peopleKey===peopleKey&&candidate.revision===knownRoster()&&
+                (!currentRevision()||Number(currentRevision())<=Number(candidate.meta.revisions.attendance))?candidate:null;
             const entry={identity,peopleKey,controller:new AbortController(),pending:true,error:'',retryAt:0,stage:'讀取正式班表及考勤版本'};
+            if(carry)Object.assign(entry,{meta:carry.meta,rosterRevision:carry.revision,rosters:carry.rosters,officialIds:carry.officialIds,result:carry.result});
+            const sourceMatches=meta=>!!carry&&[meta?.revisions?.schedule,meta?.revisions?.leave,meta?.revisions?.employees,month].join(':')===carry.revision&&['schema','dualDate','apiVersion','month','viewer','scope','employees','attendance','attendanceDelta','leave'].every(k=>
+                meta?.revisions?.[k]!=null&&String(meta.revisions[k])===String(carry.meta.revisions[k]));
+            const discardCarry=()=>{carry=null;entry.result=null;entry.officialIds=null;entry.rosters=null;if(state?.suspectReceiptCarry===candidate)state.suspectReceiptCarry=null;};
             p79StandaloneSuspectReviews.delete(month);p79StandaloneSuspectReviews.set(month,entry);
             while(p79StandaloneSuspectReviews.size>3){
                 const key=p79StandaloneSuspectReviews.keys().next().value;
@@ -15405,7 +15426,10 @@ async function p79ExportOvertimeComparison(printMode){
             }
             const active=()=>p79StandaloneSuspectReviews.get(month)===entry&&identity===p79StatusReadIdentity()&&!entry.controller.signal.aborted;
             entry.promise=Promise.resolve().then(async()=>{
-                const snapshot=await api.snapshot(month,{signal:entry.controller.signal,onMeta:()=>{entry.stage='核對原始打卡與正式考勤';}});
+                const snapshot=await api.snapshot(month,{signal:entry.controller.signal,receiptRevision:carry?.revision,onMeta:meta=>{
+                    entry.stage='核對原始打卡與正式考勤';
+                    if(carry&&!sourceMatches(meta)){discardCarry();if(active()&&!p79WorkhoursIsEditing())renderOvertimeStats();}
+                },onInvalidate:()=>{if(carry)discardCarry();}});
                 if(!active())return;
                 const meta=snapshot.verifiedReadMeta,rosterRevision=snapshot.saveContext?.cloud?.revision;
                 if(!meta||meta.month!==month||!rosterRevision||snapshot.provisional||
@@ -15413,6 +15437,7 @@ async function p79ExportOvertimeComparison(printMode){
                     (currentRevision()&&Number(currentRevision())>Number(meta.revisions.attendance))||
                     (knownRoster()&&knownRoster()!==String(rosterRevision)))
                     throw Error(snapshot.detailWarning||'正式來源版本或雙來源考勤尚未一致');
+                if(carry&&(!sourceMatches(meta)||String(rosterRevision)!==carry.revision))discardCarry();
                 const byEmployee=new Map(),readyByEmployee=new Map(),rosters=new Map(),officialIds=new Set();
                 const peopleById=new Map(people.map(e=>[String(e.empId||'').trim().toUpperCase(),e]));
                 let ready=true;
@@ -15430,12 +15455,16 @@ async function p79ExportOvertimeComparison(printMode){
                         }
                     }
                     if(!eligible)continue;
+                    if(carry?.result.readyByEmployee.get(empId)===true&&JSON.stringify(carry.rosters.get(empId))===JSON.stringify(schedule)){
+                        byEmployee.set(empId,carry.result.byEmployee.get(empId));readyByEmployee.set(empId,true);continue;
+                    }
                     const audit=window.P79MonthlyRest.monthlyRestReportSuspicions(emp,schedule,month,snapshot,p79EmploymentStartDate(emp));
                     byEmployee.set(empId,audit.issues);readyByEmployee.set(empId,audit.ready===true);
                     if(!audit.ready)ready=false;
                 }
                 entry.meta=meta;entry.rosterRevision=String(rosterRevision);entry.snapshot=true;
                 entry.rosters=rosters;entry.officialIds=officialIds;entry.result={byEmployee,readyByEmployee,ready};
+                if(state?.suspectReceiptCarry===candidate)state.suspectReceiptCarry=null;
             }).catch(error=>{if(active()){entry.error=String(error?.message||error);entry.retryAt=Date.now()+60000;}}).finally(()=>{
                 entry.pending=false;
                 if(active()){if(p79WorkhoursIsEditing())p79DeferredOvertimeDisplay=true;else renderOvertimeStats();}
@@ -17713,9 +17742,12 @@ function p79OvertimePeriodLabel(report){
             const baseReady=p79WorkOvertimeMonthVerified(month)&&selectedState?.attendanceEvidence?.complete===true&&
                 !selectedState.restEvidencePending&&!selectedState.restEvidenceError&&
                 (!lastAttendanceCloudRevision||String(selectedState.restEvidenceRevision)===String(lastAttendanceCloudRevision));
-            const localAvailable=baseReady&&!p79StandaloneSuspectReviews.get(month)?.pending&&selectedState.suspectSources&&!selectedState.suspectLocalAudit?.error&&(source!=='review'||!!p79StartLocalSuspectAudit(month,selectedState));
-            const independent=month!=='ALL'&&(source==='review'||p79StandaloneSuspectReviews.has(month))&&
-                (!localAvailable||p79StandaloneSuspectReviews.has(month))?p79StartStandaloneSuspectAudit(month,suspectPeople):null;
+            const statusIdentity=p79StatusReadIdentity(),standaloneEntry=p79StandaloneSuspectReviews.get(month);
+            const standaloneCurrent=standaloneEntry?.identity===statusIdentity&&(standaloneEntry.pending||standaloneEntry.result);
+            const receiptCurrent=selectedState?.suspectReceiptCarry?.identity===statusIdentity;
+            const localAvailable=baseReady&&!standaloneCurrent&&!receiptCurrent&&selectedState.suspectSources&&!selectedState.suspectLocalAudit?.error&&(source!=='review'||!!p79StartLocalSuspectAudit(month,selectedState));
+            const independent=month!=='ALL'&&(source==='review'||standaloneCurrent||receiptCurrent)&&
+                !localAvailable?p79StartStandaloneSuspectAudit(month,suspectPeople):null;
             const independentProof=independent?.result?independent:null;
             const unmatchedIndependentClaims=new Set(independentProof?[...independentProof.result.byEmployee].flatMap(([id,issues])=>[...issues.keys()].map(key=>id+'|'+key)):[]);
             for(const row of scopedRows){
