@@ -602,6 +602,68 @@ function balance(emp,roster,month,snapshot=null,employmentStart=null){
  return {quota:counts,off,reported,formalReported,coverReported,nonQuotaCoverReported,reserved,unused,remaining,quotaAudit,dates,typhoonDates:[...typhoonProtected],conflicts,ledger:ledger.sort((a,b)=>a.date.localeCompare(b.date))};
 }
 
+
+// Read-only monthly review: use the same allocation as the roster, but retain
+// every exact formal report ID (including secondary reports). A quota conflict
+// does not decide which of several valid-looking declarations needs correction.
+function monthlyRestReportSuspicions(emp,roster,month,snapshot,employmentStart){
+ const result=new Map(),active=(m,r)=>confirmedReport(m,r)&&r.deleted!==true&&r.revoked!==true&&
+  !/取消|撤銷|刪除|作廢|cancel|revok/i.test(String(r.status||''));
+ if(!emp||!roster||snapshot?.provisional||snapshot?.attendanceEvidence?.complete!==true||
+    snapshot.attendanceEvidence.month!==month)return {issues:result,ready:false};
+ // Balance uses a calculation copy only; do not allow cancelled legacy IDs to
+ // occupy a slot, even when nested under a still-active workday metadata object.
+ const clean={...roster,__meta:Object.fromEntries(Object.entries(roster.__meta||{}).map(([d,m])=>{
+  const copy={...m};
+  if(copy.overtimeReport&&!active(m,copy.overtimeReport))delete copy.overtimeReport;
+  if(Array.isArray(copy.overtimeReports))copy.overtimeReports=copy.overtimeReports.filter(r=>active(m,r));
+  return [d,copy];
+ }))};
+ let b;try{b=balance(emp,clean,month,snapshot,employmentStart);}catch(_){return {issues:result,ready:false};}
+ const occupiedKinds=new Set(['off','reserved','reported','reportedPendingAttendance']);
+ const days=Object.fromEntries(cats.map(c=>[c,new Set()]));
+ for(const x of b.ledger)if(occupiedKinds.has(x.kind)&&days[x.category])days[x.category].add(x.date);
+ const claims=Object.fromEntries(cats.map(c=>[c,new Map()]));
+ for(const date of b.dates){
+  const meta=clean.__meta?.[date]||{};
+  for(const r of [meta.overtimeReport,...(meta.overtimeReports||[])]){
+   if(!active(meta,r)||r.planned===true||!cats.includes(r.category)||
+      /^[選颱]/.test(String(r.code||''))||/選舉|投票|颱風|颱日|停班/.test(String(r.typeName||'')))continue;
+   if(String(r.workDate||date)!==date||b.typhoonDates.includes(date)||
+      g.p79RestElectionQuotaExcluded?.(date,clean,meta)===true||
+      leaveOverlapQuotaState(snapshot,emp.empId,date,clean,meta,r)==='excluded')continue;
+   // Keep non-quota cover/special reports out of ordinary rest. Check each
+   // secondary report against its own saved relation, not the primary's ID.
+   const ownMeta={...meta,overtimeReport:r};
+   const reason=g.P79OvertimeReason?.classify?.({empId:emp.empId,date,meta:ownMeta,report:r,roster:clean,snapshot});
+   if(reason?.kind==='typhoon'||((reason?.exempt||restCoverSource(emp.empId,date,ownMeta,r,snapshot))&&!ownRestCoverReport(ownMeta,clean,date)))continue;
+   if(g.P79RestAttendance?.verifiedNoWork?.(snapshot,emp.empId,date)===true)continue;
+   const key=date+'|'+String(r.id);
+   claims[r.category].set(key,date);
+   days[r.category].add(date);
+  }
+ }
+ const names={例:'例假',休:'休息日',國:'國定假日'};
+ for(const c of cats){
+  const used=days[c].size,limit=b.quota[c],over=Math.max(0,used-limit);
+  if(!over)continue;
+  const filedDays=new Set(claims[c].values()).size;
+  const detail=names[c]+'整月配對後 '+used+'／'+limit+' 天，超額 '+over+' 天（正式申報 '+filedDays+' 天）；同假別原申報待核對，尚未認定哪一筆應撤銷';
+  for(const key of claims[c].keys())result.set(key,detail);
+ }
+ // The allocator can hide surplus flexible rest dates by prioritizing
+ // confirmed reports. Only if no specific category can be identified, expose
+ // the aggregate conflict on quota-consuming formal IDs as candidates, not
+ // as a determination that any individual declaration is invalid.
+ const totalExcess=Math.max(0,b.quotaAudit.rawTotalExcess||0,b.quotaAudit.totalExcess||0);
+ if(totalExcess>0&&!result.size){
+  const detail='整月例休國排班及申報合計超額 '+totalExcess+' 天；需核對既有假別及申報，未認定本筆多報';
+  for(const c of cats)for(const key of claims[c].keys())result.set(key,detail);
+ }
+ return {issues:result,ready:snapshot.attendanceEvidence.absenceAuditReady===true&&!b.quotaAudit.absenceReviewPending,
+         categoryDays:Object.fromEntries(cats.map(c=>[c,days[c].size])),quota:b.quota,rawTotalExcess:b.quotaAudit.rawTotalExcess};
+}
+
  // 未休假加班只接受申報時數與時段均為 8 小時的正式規則。
 function monthlyRestHoursIssue(rule){
  if(!ordinaryMonthlyRestRule(rule))return '每月未休假加班不得使用選舉日或颱風日專用規則';
@@ -2740,6 +2802,6 @@ async function open(settings={}){
  // 開啟時只讀核對，優先重用同帳號已核對的本機月份資料；沒有使用者確認不呼叫 saveReport。
  q('#mrLoad').onclick({preferLocal:true});
 }
-g.P79MonthlyRest={open,plan,balance,showPreplanProgress,monthlyRestHoursIssue,monthlyRestReportApplies,monthlyRestDraftHoursIssue,monthlyRestElectionDay,monthlyRestElectionPeriod,electionMonthlyRestWriteIssue,abnormalMonthlyRestPlans,selectedRestCandidateKey,matchSelectedRestCandidates,rematchSelectedRestCandidates,personPeriodSuggestions,rosterPeriodReferences,manualRestPlanIssue,manualRestFormalIssue,monthlyQuotaRequiresCheck,monthlyQuotaWriteIssue,restCoverSource,existingRestOvertimeRows,automaticSupplementReviewRows,restQuotaExemptDates,leaveOverlapQuotaState,rosterReviewRows,reviewAllUnits,ruleFor,rosterRestPeriod,restPeriodMatches,sortRows,reportProgress,personQuotaProgress,quotaProgressText,auditText,personSummary,workflowStage,workflowAudit,previousMonth,backfillContext,fullDayRule,fullDayEvidence,latestReportedDate,validReportCutoff,forwardReportStart,monthEndWindowDate,weeklyRestReview,futureWeekRestProtected,weeklyCycleAnchor,weeklyCycleWindow,weeklyReviewSummary,weeklyRoster,weeklyPlanIssue,originalRestDesignation,automaticRestCategory,documentedFutureRestCategory,futureRestPlanIssue,canAutoSuggestFuture,unstartedSameDayRestShift};
+g.P79MonthlyRest={open,plan,balance,monthlyRestReportSuspicions,showPreplanProgress,monthlyRestHoursIssue,monthlyRestReportApplies,monthlyRestDraftHoursIssue,monthlyRestElectionDay,monthlyRestElectionPeriod,electionMonthlyRestWriteIssue,abnormalMonthlyRestPlans,selectedRestCandidateKey,matchSelectedRestCandidates,rematchSelectedRestCandidates,personPeriodSuggestions,rosterPeriodReferences,manualRestPlanIssue,manualRestFormalIssue,monthlyQuotaRequiresCheck,monthlyQuotaWriteIssue,restCoverSource,existingRestOvertimeRows,automaticSupplementReviewRows,restQuotaExemptDates,leaveOverlapQuotaState,rosterReviewRows,reviewAllUnits,ruleFor,rosterRestPeriod,restPeriodMatches,sortRows,reportProgress,personQuotaProgress,quotaProgressText,auditText,personSummary,workflowStage,workflowAudit,previousMonth,backfillContext,fullDayRule,fullDayEvidence,latestReportedDate,validReportCutoff,forwardReportStart,monthEndWindowDate,weeklyRestReview,futureWeekRestProtected,weeklyCycleAnchor,weeklyCycleWindow,weeklyReviewSummary,weeklyRoster,weeklyPlanIssue,originalRestDesignation,automaticRestCategory,documentedFutureRestCategory,futureRestPlanIssue,canAutoSuggestFuture,unstartedSameDayRestShift};
 
 })(window);
