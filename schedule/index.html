@@ -6714,6 +6714,13 @@ document.documentElement.dataset.p79SchedulePage=new URLSearchParams(location.se
     }
 
     // Display-only compact hints shared by every employee and day.
+    function p79CompactScheduleStatusLabels(labels){
+      const hasCover=labels.includes('代班'),hasRestOvertime=labels.includes('未休加班');
+      // Presentation only: the clickable details still contain every report,
+      // cover relationship, and verification state, including actual conflicts.
+      return labels.filter(label=>!(hasCover&&label==='未休加班')&&!(hasRestOvertime&&label==='待核對'));
+    }
+
     function p79ShortScheduleDayTitle(day,{pairedDetails=[],pendingDetails=[],subRec='',coverHours=0}={}){
       const {visibleCode,rosterShift,actualShift,dayMeta,ownApprovedLeave}=day;
       const lines=[];
@@ -7044,7 +7051,7 @@ document.documentElement.dataset.p79SchedulePage=new URLSearchParams(location.se
     const p79ApprovedLeaveByDate=new Map();
     function approvedLeaveRecordsOnDate(dayStr) {
       if(p79ApprovedLeaveSource!==leaveRecords){
-        p79ApprovedLeaveRanges=(leaveRecords||[]).filter(item=>String(item?.status||'')==='已核准').map(item=>({
+        p79ApprovedLeaveRanges=(leaveRecords||[]).filter(item=>['已核准','已核準'].includes(String(item?.status||''))).map(item=>({
           item,start:normalizeScheduleDate(item?.startTime||item?.startDate),end:normalizeScheduleDate(item?.endTime||item?.endDate)
         }));
         p79ApprovedLeaveByDate.clear();
@@ -7473,6 +7480,15 @@ async function p79SaveScheduleOvertimeDraft(draft){
     function p79DisposeRosterScroll(){
       if(p79RosterScrollCleanup){const cleanup=p79RosterScrollCleanup;p79RosterScrollCleanup=null;cleanup();}
     }
+    function p79UniformRosterRowHeight(table,rows){
+      if(!rows.length)return;
+      // Measure natural height once in a batch, then make every employee row
+      // as tall as the largest. Do not clip multi-label cells or freeze totals.
+      const key='--p79-uniform-employee-height';
+      table.style.removeProperty(key);
+      const height=Math.ceil(Math.max(48,...rows.map(row=>row.getBoundingClientRect().height)));
+      table.style.setProperty(key,height+'px');
+    }
     function p79ConnectRosterScroll(){
       p79DisposeRosterScroll();
       const main=document.getElementById('p79RosterScroll');
@@ -7550,6 +7566,7 @@ async function p79SaveScheduleOvertimeDraft(draft){
       };
       const updateGeometry=()=>{
         if(disposed||!main.isConnected)return;
+        p79UniformRosterRowHeight(table,pairs.filter(item=>item.row.dataset.p79DragEmp).map(item=>item.row));
         // Read all layout values first; never alternate DOM measurements and writes for each row.
         const origin=main.getBoundingClientRect().top+main.clientTop,scrollTop=main.scrollTop;
         const personWidth=pairs[0]?.source.getBoundingClientRect().width||108;
@@ -8137,16 +8154,21 @@ async function p79SaveScheduleOvertimeDraft(draft){
           // roster-difference warning. Keep true report/leave conflicts visible.
           const resolvedRest=['休','例','國'].includes(shownShift)&&!selected.punchPending&&!selected.normalAbsence&&!unworkedOvertime&&
             (selected.verifiedNoWork===true||['休','例','國'].includes(rosterShift));
-          const statusLabels=window.P79CombinedLeaveLink?.labels({
-            reports:reportIndex.get(dayStr)||[],ownLeave:!!ownApprovedLeave||physical.leaves.length>0,
+          // Physical overnight leave is a detail on the next calendar day,
+          // not a second approved roster day. Never turn a normal night shift
+          // into a leave-tagged shift just because the previous leave ended at 08:00.
+          const fullStatusLabels=window.P79CombinedLeaveLink?.labels({
+            reports:reportIndex.get(dayStr)||[],ownLeave:!!ownApprovedLeave,
             worker:!!coverRecord||!!dayMeta.forEmpId,
             pending:(!resolvedRest&&((showRosterDifference&&!['auto-v1','auto-excess-v1'].includes(dayMeta.restAllocationSource))||selected.punchPending||selected.normalAbsence))||unworkedOvertime||
               !!selected.overtimeRuleAudit||pendingSpecial.length>0||pendingDetails.length>0||
               physical.leaves.some(l=>l.conflict)
           })||[];
+          const statusLabels=p79CompactScheduleStatusLabels(fullStatusLabels);
+          const compactTitle=[cellTitle,fullStatusLabels.includes('待核對')&&!statusLabels.includes('待核對')?'待核對｜點擊查看明細':''].filter(Boolean).join('\n');
           const longShiftLabel=visibleSubstituteLabel&&!earlyExtensionWithRegularShift&&visibleSubstituteLabel.length>7;
           const combinedMarker=statusLabels.length?`<div class="p79-cell-status-list">${statusLabels.map(label=>
-            `<button type="button" class="p79-cell-status no-print" data-combined-emp="${scheduleEscapeHtml(emp.id)}" data-combined-date="${dayStr}" title="${scheduleEscapeHtml(cellTitle)}" aria-label="查看${label}明細" onclick="p79ShowCombinedShiftInfo(this)">${label}</button>`).join('')}</div>`:'';
+            `<button type="button" class="p79-cell-status no-print" data-combined-emp="${scheduleEscapeHtml(emp.id)}" data-combined-date="${dayStr}" title="${scheduleEscapeHtml(compactTitle)}" aria-label="查看${label}明細" onclick="p79ShowCombinedShiftInfo(this)">${label}</button>`).join('')}</div>`:'';
           const compactAudit=window.P79CompactAuditUI?.marker(selected.normalShiftAudit,selected.normalAbsence,selected.punchPending);
           const compactAuditMarker=compactAudit&&(!resolvedRest||compactAudit.tone==='worked')?`<span class="p79-audit-marker" data-tone="${compactAudit.tone}" data-p79-compact-tip tabindex="0" title="${scheduleEscapeHtml(cellTitle)}" aria-label="${scheduleEscapeHtml(cellTitle)}">${compactAudit.text}</span>`:'';
           cellsHtml += `
@@ -8182,8 +8204,8 @@ async function p79SaveScheduleOvertimeDraft(draft){
               ${'' /* 完整出勤已核實：不以無法推定早／中／晚班誤標「班別待核」；保留原始排班與真實缺卡提示。 */}
               ${typhoonCounted&&shownShift!=='颱'?'<span class="block text-[9px] leading-tight text-cyan-800 font-bold" title="颱風日｜保留原排">颱日</span>':''}
               ${'' /* 選舉日期只在表頭標示；個人休假格不再附加選日。 */}
-              ${statusLabels.includes('待核對')&&compactAudit?.tone!=='worked'?'':compactAuditMarker}
-              ${selected.punchPending&&!compactAudit&&!statusLabels.includes('待核對')?'<span class="text-[9px] text-amber-700" title="正常班無卡／配對待核">打卡待核</span>':''}
+              ${fullStatusLabels.includes('待核對')&&compactAudit?.tone!=='worked'?'':compactAuditMarker}
+              ${selected.punchPending&&!compactAudit&&!fullStatusLabels.includes('待核對')?'<span class="text-[9px] text-amber-700" title="正常班無卡／配對待核">打卡待核</span>':''}
               ${'' /* 考勤讀取中／失敗於排班表頂部統一提示，勿每人每日反覆顯示考勤未核；唯真正單邊卡保留打卡待核。 */}
               ${substituteLabel || coverHours ? '' : assignButton}
             </td>
@@ -11796,6 +11818,7 @@ body[data-p79-system="schedule"] #schedule-cloud-sync-btn{display:inline-flex!im
 <style id="p79-month-roster-density-20261230">
 /* Scope the last sizing rules to the actual monthly table, irrespective of the workspace theme. */
 #app-main-container #p79RosterScroll .p79-month-schedule-table tbody tr{height:40px!important}
+#app-main-container #p79RosterScroll .p79-month-schedule-table tbody tr[data-p79-drag-emp]{height:var(--p79-uniform-employee-height,48px)!important}
 #app-main-container #p79RosterScroll .p79-month-schedule-table tbody .p79-day-cell{height:auto!important;min-height:0!important;max-height:none!important;padding:1px 2px!important;vertical-align:middle!important;box-sizing:border-box!important}
 #app-main-container #p79RosterScroll .p79-month-schedule-table .p79-day-cell .p79-shift-select{height:24px!important;min-height:24px!important;line-height:1.2!important;padding:1px!important}
 #app-main-container #p79RosterScroll .p79-month-schedule-table .p79-day-cell .p79-shift-select:not(.p79-substitute-time){font-size:12px!important}
