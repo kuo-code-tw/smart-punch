@@ -643,11 +643,17 @@ function validExportPayload(action,month,data){
  if(data?.ok!==true||String(data.month||'')!==month)return false;
  return action==='getAttendanceMonthRaw'?Array.isArray(data.records):Array.isArray(data.schedules)&&data.schedules.every(r=>String(r.month||'')===month);
 }
-async function getExportSnapshot(action,month){
+async function getExportSnapshot(action,month,options={}){
  if(!['getAttendanceMonthRaw','getScheduleDataSecure'].includes(action)||!/^\d{4}-\d{2}$/.test(month)||!token())return null;
- const viewer=viewerKey(),credential=token(),valid=row=>row&&currentViewerRow(row)&&row.savedAt>0&&row.savedAt>=mutationStamp()&&row.savedAt<=Date.now()+60000;
+ // A stale but same-scope raw snapshot can seed an authenticated row-delta
+ // comparison. It must never be treated as a current export on its own.
+ const baselineOnly=action==='getAttendanceMonthRaw'&&options.versionCheckOnly===true;
+ const viewer=viewerKey(),credential=token(),scope=displayScope(),endpoint=gasUrl(),stamp=mutationStamp();
+ const contextOk=()=>viewer===viewerKey()&&credential===token()&&(!baselineOnly||(scope===displayScope()&&endpoint===gasUrl()&&stamp===mutationStamp()));
+ const valid=row=>row&&currentViewerRow(row)&&row.savedAt>0&&row.savedAt<=Date.now()+60000&&
+  (baselineOnly?(row.displayScope===scope&&row.cacheEndpoint===endpoint):row.savedAt>=mutationStamp());
  const row=await get(exportSnapshotKey(action,month)).catch(()=>null);
- if(viewer!==viewerKey()||credential!==token())return null;
+ if(!contextOk())return null;
  const exact=()=>valid(row)&&validExportPayload(action,month,row.data)?{data:row.data,savedAt:row.savedAt}:null;
  if(action==='getScheduleDataSecure'){
   const cached=await getSchedulePreview(month).catch(()=>null);
@@ -656,7 +662,7 @@ async function getExportSnapshot(action,month){
   return cached?.savedAt>=mutationStamp()&&cached.data.schedules.length&&(!prior||cached.savedAt>prior.savedAt)?cached:prior;
  }
  const full=await readExportSnapshotRow(systemKey('attendance')),data=full?.data;
- if(viewer!==viewerKey()||credential!==token())return null;
+ if(!contextOk())return null;
  const prior=exact();
  if(!valid(full)||!data?.fullDatabase||!Array.isArray(data.records)||!Array.isArray(data.months)||!data.months.includes(month)||!data.monthStats?.some(m=>m.month===month&&m.ok===true)||prior&&prior.savedAt>=full.savedAt)return prior;
  const records=data.records.filter(record=>{
@@ -669,10 +675,10 @@ async function getExportSnapshot(action,month){
 async function storeExportSnapshot(action,month,data,expectedViewer,expectedToken,readAt=Date.now()){
  if(!/^\d{4}-\d{2}$/.test(month)||!token()||viewerKey()!==expectedViewer||token()!==expectedToken||!['getAttendanceMonthRaw','getScheduleDataSecure'].includes(action))return false;
  const payload={...data,month};if(!validExportPayload(action,month,payload)||readAt<mutationStamp())return false;
- const key=exportSnapshotKey(action,month),snapshot=JSON.parse(JSON.stringify(payload));
+ const key=exportSnapshotKey(action,month),snapshot=JSON.parse(JSON.stringify(payload)),scope=displayScope(),endpoint=gasUrl();
  const old=await get(key).catch(()=>null);
- if(viewerKey()!==expectedViewer||token()!==expectedToken||old?.savedAt>readAt)return false;
- await put({key,kind:'system',system:action==='getScheduleDataSecure'?'schedule':'attendance',month,savedAt:readAt,size:safeSize(snapshot),data:snapshot});return true;
+ if(viewerKey()!==expectedViewer||token()!==expectedToken||scope!==displayScope()||endpoint!==gasUrl()||readAt<mutationStamp()||old?.savedAt>readAt)return false;
+ await put({key,kind:'system',system:action==='getScheduleDataSecure'?'schedule':'attendance',month,savedAt:readAt,displayScope:scope,cacheEndpoint:endpoint,size:safeSize(snapshot),data:snapshot});return true;
 }
 async function restoreSystemSnapshot(sys,options={}){
  const row=await getSystemSnapshot(sys);
