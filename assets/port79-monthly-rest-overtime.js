@@ -410,7 +410,7 @@ function balance(emp,roster,month,snapshot=null,employmentStart=null){
    if(scheduledRest){
     const kind=d>today()||actual==='open'||actual==='missing'||actual==='unknown'&&snapshot?.attendanceEvidence?.complete===true?'reserved':'off';
     (kind==='reserved'?reserved:off)[allocation.restCategory]++;
-    ledger.push({date:d,kind,category:allocation.restCategory,actual});
+    ledger.push({date:d,kind,category:allocation.restCategory,actual,...(allocation.restSourceDate?{restSourceDate:allocation.restSourceDate}:{})});
    }else if(actual==='rest'&&!storedReport(r)&&['早','中','晚'].includes(String(roster[d]||'').trim())){
     ledger.push({date:d,kind:'absencePending',category:'',actual,statusNote:'正常工作日無上下班紀錄，缺勤／待核，不作休假'});
    }
@@ -422,6 +422,11 @@ function balance(emp,roster,month,snapshot=null,employmentStart=null){
  const occupiedDates=new Set(ledger.filter(x=>['off','reserved','reported','reportedPendingAttendance'].includes(x.kind)).map(x=>x.date));
  const evidenceReady=snapshot?.attendanceEvidence?.complete===true&&snapshot.attendanceEvidence.month===month;
  const missingRest=[];
+ // Secondary national reports may be outside the primary ledger. Until the
+ // formal reporting conflict is reconciled, never create another national match.
+ const secondaryNationalPending=dates.some(d=>(roster.__meta?.[d]?.overtimeReports||[]).some(r=>
+   r?.category==='國'&&confirmedReport(roster.__meta[d],r)));
+ const inferenceQuota=secondaryNationalPending?{...counts,國:0}:counts;
  if(evidenceReady)for(const d of dates){
   const m=roster.__meta?.[d]||{},code=String(roster[d]||'').trim();
   const actual=g.P79RestAttendance?.state(snapshot,emp.empId,d);
@@ -436,7 +441,7 @@ function balance(emp,roster,month,snapshot=null,employmentStart=null){
   const fixed=code==='例'?'例':code==='國'&&counts.國>0?'國':'';
   const preferred=cats.includes(m.restCategory)&&counts[m.restCategory]>0?m.restCategory:'';
   const gap=c=>counts[c]>off[c]+reserved[c]+reported[c];
-  const nationalEligible=g.p79RestQuota(month).slots.some(slot=>slot.category==='國'&&(typeof g.p79NationalRestSourceEligible==='function'?g.p79NationalRestSourceEligible(d,slot,m):d===slot.sourceDate||m.restCategory==='國'&&m.restCategoryLocked===true&&m.restSourceDate===slot.sourceDate));
+  const nationalEligible=!secondaryNationalPending&&g.p79RestQuota(month).slots.some(slot=>slot.category==='國'&&(typeof g.p79NationalRestSourceEligible==='function'?g.p79NationalRestSourceEligible(d,slot,m):d.slice(0,7)===String(slot.sourceDate||'').slice(0,7)&&(!(m.restCategoryLocked||m.restAllocationLocked)||!m.restSourceDate||m.restSourceDate===slot.sourceDate)));
   const eligible=['例','休',...(nationalEligible?['國']:[])];
   const category=fixed||(eligible.find(c=>gap(c)&&c===preferred)||eligible.find(gap)||'休');
   const kind=actual==='open'||d>today()?'reserved':'off';
@@ -446,10 +451,10 @@ function balance(emp,roster,month,snapshot=null,employmentStart=null){
  }
  // Fill only unoccupied slots after the original roster and reports are accounted for.
  const inference=verifiedOrdinaryOff.size?g.p79AllocateInferredRest(month,[...verifiedOrdinaryOff],
-   ledger.filter(x=>['off','reserved','reported','reportedPendingAttendance'].includes(x.kind)),counts,weeklyCycleAnchor(emp)):{assigned:{},excess:[]};
+   ledger.filter(x=>['off','reserved','reported','reportedPendingAttendance'].includes(x.kind)),inferenceQuota,weeklyCycleAnchor(emp)):{assigned:{},excess:[]};
  for(const [date,category] of Object.entries(inference.assigned)){
   off[category]++;
-  ledger.push({date,kind:'off',category,actual:'rest',verifiedNoWorkRest:true,statusNote:'雙來源核對整班無卡；推定休息配對，非正式核准假別'});
+  ledger.push({date,kind:'off',category,actual:'rest',verifiedNoWorkRest:true,...(inference.sources?.[date]?{restSourceDate:inference.sources[date]}:{}),statusNote:'雙來源核對整班無卡；推定休息配對，非正式核准假別'});
  }
  for(const date of inference.excess)ledger.push({date,kind:'inferredRest',category:'',actual:'rest',verifiedNoWorkRest:true,statusNote:'雙來源核對整班無卡；推定休息，無可配對額度，列入排班異常待核，不是正式核准休假'});
  // Supplement the shared schedule allocation with actual, non-leave no-card days.
@@ -753,7 +758,10 @@ function automaticRestCategory(roster,date,month){
  if(!category)return '';
  if(category==='國'){
   const sources=new Set(g.p79RestQuota(month).slots.filter(x=>x.category==='國').map(x=>x.sourceDate));
-  if(!sources.has(date)&&!(meta.restSourceDate&&sources.has(meta.restSourceDate)&&meta.restCategoryLocked===true))return '';
+  if(!sources.size)return '';
+  const savedRest=original==='國'||original==='休'&&(meta.manualRosterShift==='國'||marked==='國'&&['manual','roster','auto-v1'].includes(meta.restAllocationSource));
+  const explicit=meta.restCategoryLocked===true||meta.restAllocationLocked===true||meta.restQuotaOvertime===true||meta.restAllocationSource==='manual';
+  if(!sources.has(date)&&!(savedRest||explicit&&meta.restSourceDate&&sources.has(meta.restSourceDate)))return '';
  }
  return category;
 }

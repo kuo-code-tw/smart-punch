@@ -68,11 +68,13 @@ function p79RestVisibleCategory(month,category) {
   return category==='國'&&!p79RestQuota(month).slots.some(slot=>slot.category==='國')?'休':category;
 }
 
-// A generated allocation is not proof of a holiday transfer. Only an
-// explicitly locked source-date assignment can authorize a different date.
+// Monthly roster accounting may match an existing eligible rest day anywhere
+// in the same month. The original holiday source is retained; this is not
+// evidence of an approved legal holiday transfer or a new overtime entitlement.
 function p79NationalRestSourceEligible(date,slot,meta={}){
-  return slot.category==='國'&&(date===slot.sourceDate||
-    (meta.restCategory==='國'&&meta.restCategoryLocked===true&&meta.restSourceDate===slot.sourceDate));
+  return slot.category==='國'&&/^\d{4}-\d{2}-\d{2}$/.test(date)&&
+    date.slice(0,7)===String(slot.sourceDate||'').slice(0,7)&&
+    (!(meta.restCategoryLocked||meta.restAllocationLocked)||!meta.restSourceDate||meta.restSourceDate===slot.sourceDate);
 }
 
 function p79RestWeekStart(date,anchor=''){
@@ -379,12 +381,16 @@ function p79AllocateRestMonth(schedule,meta,month,excludedDates=[],employmentSta
     }
     slots.splice(index,1);used.add(date);
   }
-  // Reserve the scarce actual holiday candidate before flexible weekly slots.
-  const priority={'國':0,'例':1,'休':2};
-  slots.sort((a,b)=>priority[a.category]-priority[b.category]||a.sourceDate.localeCompare(b.sourceDate));
+  // Prefer an available real national day, then fill weekly quotas.
+  // Remaining eligible days can satisfy the national gap without requiring
+  // the actual holiday date. This preserves stable existing weekly balances.
+  const priority=slot=>slot.category==='國'?
+    (!hasSecondaryNational&&available.includes(slot.sourceDate)&&!used.has(slot.sourceDate)&&!nationalBlocked.has(slot.sourceDate)?0:3):
+    slot.category==='例'?1:2;
+  slots.sort((a,b)=>priority(a)-priority(b)||a.sourceDate.localeCompare(b.sourceDate));
   for(const slot of slots){
     const pool=available.filter(date=>!used.has(date)&&
-      (slot.category!=='國'||!nationalBlocked.has(date)&&p79NationalRestSourceEligible(date,slot,result[date])));
+      (slot.category!=='國'||!hasSecondaryNational&&!nationalBlocked.has(date)&&p79NationalRestSourceEligible(date,slot,result[date])));
     pool.sort((a,b)=>{
       const pref=date=>result[date]?.restPreferredCategory==='休'||
         result[date]?.restAllocationSource==='manual'&&result[date]?.restCategory==='休';
@@ -440,16 +446,16 @@ function p79RestActualOvertimeMinutes(totalMinutes,meta) {
 }
 
 /* Read-only second pass: existing rest and reports always reserve quota first.
- * Inferred days never move an existing assignment or create a national holiday
- * unless the candidate is itself the official source date. */
+ * Verified no-punch days may fill a remaining monthly national quota, but
+ * never create a new entitlement or change formal records. */
 function p79AllocateInferredRest(month,candidates,occupied,quota,cycleStart=''){
-  const remaining=new Set(candidates),assigned={};
+  const remaining=new Set(candidates.filter(d=>String(d).startsWith(month+'-'))),assigned={},sources={};
   const rows=occupied.slice(),slots=p79RestQuota(month).slots;
   const gap=category=>Math.max(0,Number(quota[category]||0)-rows.filter(x=>x.category===category).length);
   const add=(date,category)=>{assigned[date]=category;remaining.delete(date);rows.push({date,category});};
-  // A real national date has priority over generic weekly slots.
-  for(const slot of slots.filter(s=>s.category==='國')){
-    if(gap('國')&&remaining.has(slot.sourceDate))add(slot.sourceDate,'國');
+  const usedNationalSources=new Set(rows.filter(x=>x.category==='國').map(x=>x.restSourceDate||x.date));
+  for(const slot of slots.filter(s=>s.category==='國'&&!usedNationalSources.has(s.sourceDate))){
+    if(gap('國')&&remaining.has(slot.sourceDate)){add(slot.sourceDate,'國');sources[slot.sourceDate]=slot.sourceDate;usedNationalSources.add(slot.sourceDate);}
   }
   for(const category of ['例','休']){
     while(gap(category)&&remaining.size){
@@ -464,5 +470,12 @@ function p79AllocateInferredRest(month,candidates,occupied,quota,cycleStart=''){
       add(pool[0],category);
     }
   }
-  return {assigned,excess:[...remaining].sort()};
+  // After preserving weekly quota, use another verified rest day to fill a
+  // missing national quota. Source dates remain unique and month-scoped.
+  for(const slot of slots.filter(s=>s.category==='國'&&!usedNationalSources.has(s.sourceDate))){
+    if(!gap('國')||!remaining.size)break;
+    const pool=[...remaining].sort((a,b)=>Math.abs(Date.parse(a)-Date.parse(slot.sourceDate))-Math.abs(Date.parse(b)-Date.parse(slot.sourceDate))||a.localeCompare(b));
+    add(pool[0],'國');sources[pool[0]]=slot.sourceDate;usedNationalSources.add(slot.sourceDate);
+  }
+  return {assigned,sources,excess:[...remaining].sort()};
 }

@@ -1,0 +1,33 @@
+'use strict';
+const fs=require('fs'),vm=require('vm'),assert=require('assert/strict');
+const g={console,Intl,Date};g.window=g;vm.createContext(g);
+for(const a of ['rest-allocation','rest-attendance','overtime-reason','monthly-rest-overtime'])vm.runInContext(fs.readFileSync('assets/port79-'+a+'.js','utf8'),g);
+const month='2026-12',d=n=>month+'-'+String(n).padStart(2,'0'),emp={empId:'SYNTHETIC',weeklyCycleStart:d(1)};
+const make=()=>{const r=Object.fromEntries(Array.from({length:31},(_,i)=>[d(i+1),'早']));r.__meta={};for(const day of [6,13,20,27])r[d(day)]='例';for(const day of [5,12,19,26])r[d(day)]='休';return r;};
+const r=make();
+const evidence=g.P79RestAttendance.build({month,complete:true,schedules:[{empId:emp.empId,schedule:r}],sessions:[],now:Date.parse('2026-12-30T10:00:00+08:00')});
+const confirmed=[4,7,16,24];
+for(const [key,v] of Object.entries(evidence.days)){if(!['例','休'].includes(r[key.slice(-10)])&&!confirmed.includes(Number(key.slice(-2)))&&v.state!=='open')v.state='worked';}
+evidence.absenceAuditReady=true;evidence.absenceConfirmedDays={};evidence.absenceConfirmationModes={};
+for(const x of confirmed){const k=emp.empId+'|'+d(x);evidence.absenceConfirmedDays[k]=true;evidence.absenceConfirmationModes[k]='dual';}
+const snapshot={attendanceEvidence:evidence,leaveDates:[],leaveCoverAssignments:[]},before=JSON.stringify({r,snapshot});
+const b=g.P79MonthlyRest.balance(emp,r,month,snapshot,'');
+assert.equal(b.off.例,4);assert.equal(b.off.休,4);assert.equal(b.off.國,1);
+const national=b.ledger.find(x=>x.category==='國'&&x.kind==='off');assert(national.verifiedNoWorkRest);assert.notEqual(national.date,d(25));assert.equal(national.restSourceDate,d(25));
+assert.equal(b.quotaAudit.rawTotalOccupied,12);assert.equal(b.quotaAudit.rawTotalExcess,3);assert.equal(b.quotaAudit.inferredExcessDates.length,3);
+assert.equal(b.remaining.國,0);assert.equal(JSON.stringify({r,snapshot}),before);
+assert.equal(b.quotaAudit.excessPlanIds.length,0);
+const locked=make();locked[d(24)]='休';locked.__meta[d(24)]={restCategory:'國',restCategoryLocked:true,restSourceDate:d(25)};
+let p=g.p79AllocateRestMonth(locked,locked.__meta,month);
+assert.equal(p.meta[d(24)].restSourceDate,d(25));assert.equal(Object.values(p.meta).filter(x=>x.restCategory==='國').length,1);
+const report=make();report[d(24)]='休';report.__meta[d(21)]={overtimeReport:{id:'ORIGINAL',category:'國',planned:false}};
+p=g.p79AllocateRestMonth(report,report.__meta,month);assert.equal(p.meta[d(21)].overtimeReport.id,'ORIGINAL');assert.equal(Object.values(p.meta).filter(x=>x.restCategory==='國').length,0);
+const excluded=make();excluded[d(24)]='休';p=g.p79AllocateRestMonth(excluded,{},month,[d(24)]);assert(!Object.values(p.meta).some(x=>x.restCategory==='國'));
+const off=make();off[d(24)]='休';p=g.p79AllocateRestMonth(off,{},month);assert.equal(p.meta[d(24)].restCategory,'國');assert.equal(p.meta[d(24)].restSourceDate,d(25));
+assert.deepEqual(JSON.parse(JSON.stringify(g.p79AllocateRestMonth(off,p.meta,month).meta)),JSON.parse(JSON.stringify(p.meta)));
+const html=fs.readFileSync('schedule/index.html','utf8');
+assert(html.includes('120+3*34'));assert(html.includes('width:var(--p79-roster-table-width)!important;min-width:var(--p79-roster-table-width)!important;max-width:var(--p79-roster-table-width)!important'));
+assert(html.includes('width:34px!important;min-width:34px!important;max-width:34px!important'));
+assert(html.includes('clone.appendChild(stats);')&&html.includes('clone.appendChild(handle);'));
+for(const m of html.matchAll(/<script\b([^>]*)>([\s\S]*?)<\/script>/gi))if(!/\bsrc=/.test(m[1])&&!/type=["'](?:application\/json|module)/.test(m[1]))new Function(m[2]);
+console.log('PASS flexible ordinary-date national matching, 4/8/0 deficit case, 3 true excess days, evidence/source/lock/report protections and compact roster geometry');
