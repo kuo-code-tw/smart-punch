@@ -5883,11 +5883,11 @@ const now = new Date();
     ].reduce((n,k)=>n+(String(r?.[k]??'').trim()?1:0),0);
     return score(candidate)>score(current)?candidate:current;
   }
-  function p79WorkhoursLosslessMerge(groups){
+  function p79WorkhoursLosslessMerge(groups,officialOnly=false){
     const result=[];
     const aliasToIndex=new Map();
     for(const group of groups){
-      for(const raw of (Array.isArray(group)?group:[]).filter(Boolean).map(r=>normalizeAttendanceRecordIdentifiers({...r})).filter(r=>!isLocallyDeletedAttendanceRecord(r))){
+      for(const raw of (Array.isArray(group)?group:[]).filter(Boolean).map(r=>normalizeAttendanceRecordIdentifiers({...r})).filter(r=>officialOnly||!isLocallyDeletedAttendanceRecord(r))){
         const keys=p79WorkhoursStableAliasKeys(raw);
         let idx=-1;
         for(const k of keys){if(aliasToIndex.has(k)){idx=aliasToIndex.get(k);break;}}
@@ -5900,7 +5900,7 @@ const now = new Date();
         keys.forEach(k=>aliasToIndex.set(k,idx));
       }
     }
-    return result.filter(r=>!isLocallyDeletedAttendanceRecord(r));
+    return result.filter(r=>officialOnly||!isLocallyDeletedAttendanceRecord(r));
   }
 
         function mergeAttendanceRecordCollections(primaryRecords,secondaryRecords){return p79WorkhoursLosslessMerge([primaryRecords,secondaryRecords]);}
@@ -13624,7 +13624,7 @@ async function loadAttendanceCoreSyncData(showMessage = false) {
                 // A failed secondary absence audit must also be retried; the
                 // previous implementation cached an error forever for this revision.
                 const quota=typeof p79MainBulkQuotaPreviews!=='undefined'?p79MainBulkQuotaPreviews.get(key):null;
-                if(quota?.error&&!quota.pending&&Number(quota.retryAt||0)<=Date.now())renderOvertimeStats();
+                if(quota?.error&&!quota.pending&&Number(quota.retryAt||0)<=Date.now()||state.suspectLocalAudit?.error&&!state.suspectLocalAudit.pending&&Number(state.suspectLocalAudit.retryAt||0)<=Date.now())renderOvertimeStats();
             });
         }
         function p79ReconcileOfficialReports(month,state){
@@ -13968,7 +13968,8 @@ async function loadAttendanceCoreSyncData(showMessage = false) {
                 appliedCacheBundle:null,rows:fresh.schedules,covers,leaveRecords:leaves,revision:fresh.revision,at:Date.now(),pending:false,ready:true,error:'',
                 cachePreview:false,previewInvalidated:false,source:'official-roster',coverHintRosterReady:true,restEvidencePending:false,
                 restEvidencePromise:null,restEvidenceError:'',restEvidenceRetryAt:0,restEvidenceFailures:0,restEvidenceLoaded:false,
-                attendanceEvidence:{complete:false,days:{}},monthlySuspectAudit:null,deleteAuditCarry:null,deleteAuditPrior:prior||null};
+                attendanceEvidence:{complete:false,days:{}},monthlySuspectAudit:null,deleteAuditCarry:null,deleteAuditPrior:prior||null,
+                suspectLocalAudit:null,suspectSources:currentEvidence&&old.suspectSources&&String(fresh.revision).endsWith(':'+old.suspectSources.meta.revisions.employees+':'+month)?{...old.suspectSources,revision:fresh.revision}:null};
             // Rotate the mutation identity, not the disk cache or unsynced queue.
             // A pre-delete in-flight response cannot replace a confirmed receipt.
             try{const stamp=String(Date.now());sessionStorage.setItem('port79_cache_mutated_at',stamp);state.cacheMutationStamp=stamp;}catch(_){}
@@ -15049,7 +15050,11 @@ async function p79ExportOvertimeComparison(printMode){
             const state=/^\d{4}-\d{2}$/.test(month||'')?p79WorkOvertimeMonths.get(month):null;
             const reading=state&&(state.pending||state.restEvidencePending||state.cachePreview);
             const incomplete=state&&(state.error||state.restEvidenceError);
-            const scopeNote=reading||quotaReading?'整月考勤／假別額度核對中，筆數可能增加':incomplete?'考勤核對未完成，請勿視為完整筆數':month==='ALL'?'全部月份僅含目前已載入資料，選定月份可完整核對':'';
+            const audit=state?.suspectLocalAudit||(typeof p79MainBulkQuotaPreviews!=='undefined'?p79MainBulkQuotaPreviews.get(month):null);
+            const pendingPeople=state?.monthlySuspectAudit?.result?.readyByEmployee;
+            const unresolved=pendingPeople?[...pendingPeople.values()].filter(v=>v!==true).length:0;
+            const auditNote=audit?.pending?'已取得正式班表，正在核對雙來源考勤':audit?.error?'雙來源核對尚未完成：'+String(audit.error).slice(0,100):unresolved?'尚有 '+unresolved+' 人的考勤或假別待核，已確認項目仍顯示':'';
+            const scopeNote=auditNote|| (reading||quotaReading?'整月考勤／假別額度核對中，筆數可能增加':incomplete?'考勤核對未完成，請勿視為完整筆數':month==='ALL'?'全部月份僅含目前已載入資料，選定月份可完整核對':'');
             const displayCounts={ready:counts.ready,check:counts.check,direct:count,arranged:counts.arranged};
             if(hint){
                 for(const field of hint.querySelectorAll('[data-p79-bulk-count]')){
@@ -15255,6 +15260,118 @@ async function p79ExportOvertimeComparison(printMode){
         // One balance per employee/month, before nature/name/source filtering.
         // Reuse already verified roster and punch evidence; a full dual-source
         // quota snapshot is shared with the existing monthly filing preview.
+        function p79SuspectSourceBundle(month,bundle,token,accepted){
+            const meta=bundle.meta,r=meta?.revisions,roster=bundle.roster;
+            if(bundle.preview||bundle.month!==month||meta?.ok!==true||meta.month!==month||
+                !r||['schedule','leave','employees','attendance','attendanceDelta'].some(k=>r[k]==null||String(r[k])==='')||
+                roster?.ok!==true||roster.month!==month||roster.revision!==[r.schedule,r.leave,r.employees,month].join(':'))return null;
+            const months={};
+            for(const m of p79WorkRestMonths(month)){
+                const b=bundle.raw?.[m];
+                if(!b||!accepted.includes(b)||b.ok!==true||b.month!==m||!Array.isArray(b.records)||b.scopeResolutionDeferred||
+                    String(b.revision)!==String(r.attendance)||String(b.deltaSeq)!==String(r.attendanceDelta))return null;
+                const proof=b.auditSources;
+                const valid=indices=>Array.isArray(indices)&&indices.every(i=>Number.isInteger(i)&&i>=0&&i<b.records.length);
+                const feeds=proof?.schema===1&&valid(proof.raw)&&valid(proof.direct)?
+                    {raw:[...new Set(proof.raw)].map(i=>b.records[i]),direct:[...new Set(proof.direct)].map(i=>b.records[i])}:null;
+                months[m]={records:b.records,feeds};
+            }
+            return {token,scope:p79StatusReadIdentity(false),month,revision:roster.revision,meta,months};
+        }
+        function p79StartLocalSuspectAudit(month,state){
+            const source=state.suspectSources;
+            const current=()=>source&&state.suspectSources===source&&source.month===month&&
+                p79WorkOvertimeMonths.get(month)===state&&state.token===source.token&&
+                currentPort79SsoToken()===source.token&&source.scope===p79StatusReadIdentity(false)&&
+                state.ready&&!state.pending&&!state.cachePreview&&!state.error&&!state.restEvidencePending&&!state.restEvidenceError&&
+                String(state.revision)===String(source.revision)&&
+                String(state.restEvidenceRevision)===String(source.meta.revisions.attendance)&&
+                String(lastAttendanceCloudRevision)===String(source.meta.revisions.attendance)&&
+                Object.keys(source.months).every(m=>{
+                    const v=p79VerifiedPunchMonthVersions.get(m);
+                    return v?.token===source.token&&String(v.revision)===String(source.meta.revisions.attendance)&&String(v.seq)===String(source.meta.revisions.attendanceDelta);
+                });
+            if(!current()||!window.P79ScheduleRestEvidence?.create||!window.P79SchedulePunchRestore?.buildAttendanceShifts)return null;
+            const identity=p79StatusReadIdentity(),rows=state.rows,covers=state.covers,leaves=state.leaveRecords;
+            const old=state.suspectLocalAudit;
+            if(old?.source===source&&old.identity===identity&&old.rows===rows&&old.covers===covers&&old.leaves===leaves&&
+                (!old.error||old.pending||Date.now()<old.retryAt))return old;
+            const entry={source,identity,rows,covers,leaves,pending:true,snapshot:null,error:'',retryAt:0};
+            state.suspectLocalAudit=entry;
+            const active=()=>current()&&identity===p79StatusReadIdentity()&&state.rows===rows&&state.covers===covers&&state.leaveRecords===leaves&&state.suspectLocalAudit===entry;
+            entry.promise=Promise.resolve().then(async()=>{
+                // Existing cache membership is the proof of two independent feeds.
+                // Older bundles lack membership; retrieve only the missing feeds,
+                // never a second full roster/config/adjacent-roster snapshot.
+                const feeds=Object.fromEntries(Object.entries(source.months).map(([m,b])=>[m,b.feeds]));
+                const missing=Object.keys(feeds).filter(m=>!feeds[m]);
+                if(missing.length){
+                    const disk=await Promise.resolve(window.P79WorkhoursCache?.statusInputs?.(month,source.meta)).catch(()=>null);
+                    for(const m of missing)if(disk?.raw?.[m]&&disk?.direct?.[m])feeds[m]={raw:disk.raw[m].records,direct:disk.direct[m].records};
+                    const read=async(action,m)=>{
+                        if(!active())throw Error('核對期間資料範圍或版本已變更');
+                        const task=async()=>{
+                            const url=new URL(getActiveGasUrl());for(const [k,v] of Object.entries({action,month:m,token:source.token,gcToken:source.token,_:Date.now()}))url.searchParams.set(k,v);
+                            const ctl=new AbortController(),timer=setTimeout(()=>ctl.abort(),45000);
+                            try{
+                                const fetcher=window.P79OvertimeStatus?.fetch||fetch;
+                                const response=await fetcher(url,{cache:'no-store',signal:ctl.signal}),d=await response.json();
+                                if(!active()||!response.ok||d?.ok!==true||d.month!==m)throw Error('正式來源未讀齊：'+m);
+                                return d;
+                            }catch(error){throw Error(m+' '+(action==='getAttendanceMonthRaw'?'原始打卡':action==='getAttendanceMainDirect'?'正式考勤':'版本核對')+'：'+(error?.name==='AbortError'?'讀取逾時':String(error?.message||error)));}finally{clearTimeout(timer);}
+                        };
+                        return window.P79OvertimeStatus?.freshRead?window.P79OvertimeStatus.freshRead(task):task();
+                    };
+                    const remote=missing.filter(m=>!feeds[m]);
+                    for(const m of remote){
+                        const raw=await read('getAttendanceMonthRaw',m),direct=await read('getAttendanceMainDirect',m);
+                        if(!Array.isArray(raw.records)||!Array.isArray(direct.records)||
+                            String(raw.revision)!==String(source.meta.revisions.attendance)||String(raw.deltaSeq)!==String(source.meta.revisions.attendanceDelta))throw Error(m+' 正式考勤版本尚未一致');
+                        feeds[m]={raw:raw.records,direct:direct.records};
+                    }
+                    if(remote.length){
+                        const meta=await read('getOvertimeReportCacheMeta',month),r=meta.revisions,prior=source.meta.revisions;
+                        if(!r||meta.viewer!==source.meta.viewer||[r.schedule,r.leave,r.employees,month].join(':')!==String(state.revision)||
+                            ['schema','dualDate','apiVersion','month','viewer','scope','employees','attendance','attendanceDelta'].some(k=>r[k]==null||String(r[k])!==String(prior[k])))throw Error('雙來源核對期間雲端版本異動');
+                    }
+                }
+                if(!active())return;
+                const roster={schedules:rows,leaveRecords:leaves||[]};
+                const union=p79WorkhoursLosslessMerge(Object.entries(source.months).flatMap(([m,b])=>[b.records,feeds[m].raw,feeds[m].direct]),true);
+                const base=p79BuildWorkRestAttendance(month,roster,union,true);
+                const auditPeople=base.employees.map(e=>({...e,id:e.empId||e.id}));
+                const leaveDates=p79WorkRestLeaveDates(month,roster,base.employees);
+                const audit=window.P79ScheduleRestEvidence.create({
+                    token:currentPort79SsoToken,employees:()=>auditPeople,schedules:()=>rows,
+                    dateEligible:(emp,date)=>{const start=p79EmploymentStartDate(emp),end=String(emp.lastWorkDate||emp.terminationDate||'').replaceAll('/','-').slice(0,10);return (!start||date>=start)&&(!end||date<end);},
+                    buildShifts:records=>window.P79SchedulePunchRestore.buildAttendanceShifts(records,auditPeople),
+                    timestamp:p79DirectAttendanceTimestamp,leaveDates:()=>leaveDates,
+                    shiftForSession:row=>window.P79SchedulePunchRestore.displayShiftFromClockIn(row.clockIn,row.clockOut),
+                    read:async(m,auth)=>{if(auth!==source.token||!active()||!feeds[m])throw Error(m+' 考勤來源尚未完整');return {ok:true,month:m,records:feeds[m].direct,absenceReferenceRecords:feeds[m].raw};}
+                });
+                const verified=await audit.refresh(month);
+                if(!active())return;
+                if(verified?.complete!==true||verified.absenceAuditReady!==true)throw Error(audit.status?.(month)?.error||'正式考勤及原始打卡尚未完成雙來源核對');
+                const evidence=base.attendanceEvidence;
+                evidence.absenceAuditReady=true;evidence.absenceConfirmedDays={};
+                evidence.absenceConfirmationModes=verified.absenceConfirmationModes||{};
+                for(const [key,day] of Object.entries(evidence.days||{})){
+                    if(day.state!=='rest')continue;
+                    if(verified.absenceConfirmedDays?.[key]===true&&verified.days?.[key]?.state==='rest')evidence.absenceConfirmedDays[key]=true;
+                    else{day.state='unknown';day.absenceUnverified=true;}
+                }
+                evidence.nightSplitRestConfirmed=verified.nightSplitRestConfirmed||{};
+                // Display-only result: never supply saveContext or latch the
+                // formal submission/deletion preflight to this local proof.
+                entry.snapshot={schedules:rows,leaveCoverAssignments:covers||[],leaveRecords:leaves||[],leaveDates,
+                    attendanceEvidence:evidence,pairs:base.pairs,requiresVerifiedAbsence:true};
+                for(const m of missing)source.months[m].feeds=feeds[m];
+            }).catch(error=>{entry.error=String(error?.message||error);entry.retryAt=Date.now()+60000;}).finally(()=>{
+                entry.pending=false;
+                if(active()){p79OvertimeCalculationCache=null;if(p79WorkhoursIsEditing())p79DeferredOvertimeDisplay=true;else renderOvertimeStats();}
+            });
+            return entry;
+        }
         function p79OvertimeMonthlySuspectAudit(month,state,rosters,people,fullAudit){
             const result={byEmployee:new Map(),readyByEmployee:new Map(),ready:true};
             if(!window.P79MonthlyRest?.monthlyRestReportSuspicions||!state?.attendanceEvidence?.complete||
@@ -15268,7 +15385,9 @@ async function p79ExportOvertimeComparison(printMode){
             const eligible=[...rosters].filter(([empId,roster])=>peopleById.has(empId)&&Object.values(roster?.__meta||{}).some(m=>
                 [m?.overtimeReport,...(m?.overtimeReports||[])].some(r=>['例','休','國'].includes(r?.category)&&r.planned!==true&&p79WorkOvertimeOfficialReport(r,m))));
             if(!eligible.length)return result;
-            if(!snapshot&&fullAudit&&state.attendanceEvidence.absenceAuditReady!==true&&p79CanReportOvertime()&&!p79PlannedBulkBusy)
+            const local=state.suspectSources&&(fullAudit||state.suspectLocalAudit)?p79StartLocalSuspectAudit(month,state):null;
+            if(local?.snapshot)snapshot=local.snapshot;
+            if(!snapshot&&!local&&fullAudit&&state.attendanceEvidence.absenceAuditReady!==true&&p79CanReportOvertime()&&!p79PlannedBulkBusy)
                 p79MainBulkQuotaPreview(month,state);
             const scopeKey=JSON.stringify(eligible.map(([key])=>[key,p79EmploymentStartDate(peopleById.get(key))]));
             const cached=state.monthlySuspectAudit;
@@ -20747,6 +20866,7 @@ window.P79WorkhoursCacheContext={
   }
   Object.assign(state,{token,at:Date.now(),ready:true,pending:bundle.preview===true,cachePreview:bundle.preview===true,previewInvalidated:false,source:bundle.source,coverHintRosterReady:roster.ok===true&&roster.month===month&&(!bundle.preview||['考勤版本未變，沿用本機，背景核對版本中','雲端考勤已讀取，背景核對版本中'].includes(bundle.source)),revision:roster.revision,loadedCloudRevision:lastAttendanceCloudRevision,rows:roster.schedules,covers:roster.leaveCoverAssignments||[],leaveRecords:roster.leaveRecords||[],canDelete:!bundle.preview&&roster.overtimeLinkedDelete===true,mixedRestExtensionV1:!bundle.preview&&roster.mixedRestExtensionV1===true,error:'',restEvidenceError:'',restEvidencePending:false,restEvidenceLoaded:!bundle.preview,restEvidenceRevision:lastAttendanceCloudRevision});
   p79WorkOvertimeMonths.set(month,state);
+  state.suspectSources=p79SuspectSourceBundle(month,bundle,token,accepted);state.suspectLocalAudit=null;
   const evidenceMonths=new Set(p79WorkRestMonths(month));
   const evidenceRows=(Array.isArray(records)?records:[]).filter(r=>evidenceMonths.has(attendanceRecordMonthKey(r)));
   const builtEvidence=p79BuildWorkRestAttendance(month,roster,evidenceRows,!bundle.preview);
