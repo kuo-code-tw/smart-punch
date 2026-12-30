@@ -23,7 +23,7 @@ assert(html.includes('onclick="p79ShowCombinedShiftInfo(this)"'));
 const markerStart=html.indexOf('          const combinedMarker=statusLabels.length?');
 const markerEnd=html.indexOf('          const compactAudit=',markerStart);
 assert(markerStart>=0&&markerEnd>markerStart);
-const renderMarker=vm.runInNewContext('(statusLabels,emp,dayStr,cellTitle,scheduleEscapeHtml)=>{'+html.slice(markerStart,markerEnd)+';return combinedMarker;}');
+const renderMarker=vm.runInNewContext('(statusLabels,emp,dayStr,compactTitle,scheduleEscapeHtml)=>{'+html.slice(markerStart,markerEnd)+';return combinedMarker;}');
 const titleStart=html.indexOf('    function p79ShortScheduleDayTitle(');
 const titleEnd=html.indexOf('    function scheduleEscapeHtml(',titleStart);
 assert(titleStart>=0&&titleEnd>titleStart);
