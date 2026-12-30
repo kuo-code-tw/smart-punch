@@ -23,24 +23,24 @@ scope='2026-12';api.p79MainDeleteSync(all);api.p79MainDeleteSelectAll(true);
 const items=api.selected;assert.equal(items.length,3);
 permission=false;assert.equal(api.p79MainDeleteCandidates(combined).length,0);permission=true;
 async function scenario(mode){
- let cloud=init(),writes=[],reads=0,release=0,acquire=0,rev=1;
+ let cloud=init(),writes=[],reads=0,release=0,acquire=0,renew=0,rev=1;
  const lookup=item=>cloud.schedules.find(r=>r.empId===item.empId).schedule.__meta[item.date];
  const run=await api.p79MainDeleteRun(items,{
   acquire:async()=>{acquire++;if(mode==='locked')throw Error('locked');},
-  release:async()=>{release++;},guard:()=>true,progress(){},
+  renew:mode==='lost-recovered'?async()=>{renew++;}:undefined,release:async()=>{release++;},guard:()=>true,progress(){},
   read:async()=>{reads++;if(mode==='readback-timeout'&&reads===2)throw Error('read timeout');return clone(cloud);},
   remove:async(item,revision)=>{
    assert.equal(revision,cloud.revision);writes.push(item.reportId);
    if(mode==='timeout')throw Error('network timeout');
    const m=lookup(item),all=[m.overtimeReport,...(m.overtimeReports||[])].filter(r=>r&&r.id!==item.reportId);
    m.overtimeReport=all.shift();m.overtimeReports=all;m.overtimeRevocations=[...(m.overtimeRevocations||[]),{confirmed:true,reportId:item.reportId,empId:item.empId,date:item.date}];cloud.revision='V'+(++rev);
-   if(mode==='lost-response')throw Error('network timeout after write');
+   if(mode==='lost-response'||mode==='lost-recovered'&&writes.length===1)throw Error('network timeout after write');
   }
  });
  assert.equal(acquire,1);
  assert.equal(release,mode==='locked'?0:1);
- if(mode==='success'){assert.equal(run.results.filter(r=>r.ok).length,3);assert.equal(reads,4);assert.deepEqual(writes,['R1','R2','R4']);assert(lookup(items[0]).overtimeReport.id==='P');assert.equal(cloud.schedules[0].schedule.__meta[date2].overtimeReport.id,'R3');}
+ if(mode==='success'||mode==='lost-recovered'){assert.equal(renew,mode==='lost-recovered'?1:0);assert.equal(run.results.filter(r=>r.ok).length,3);assert.equal(reads,4);assert.deepEqual(writes,['R1','R2','R4']);assert(lookup(items[0]).overtimeReport.id==='P');assert.equal(cloud.schedules[0].schedule.__meta[date2].overtimeReport.id,'R3');}
  else if(mode==='locked'){assert.equal(writes.length,0);assert.equal(run.results.filter(r=>r.ok).length,0);}
  else{assert.equal(writes.length,1,'unknown write is not repeated or followed by another mutation');assert.equal(run.results.filter(r=>r.ok).length,mode==='lost-response'?1:0);if(mode==='readback-timeout')assert.equal(run.latestByMonth.size,0);}
 }
-(async()=>{for(const m of ['success','locked','timeout','lost-response','readback-timeout'])await scenario(m);assert(html.includes('p79MainDeleteCheckbox(row,rowIndex)'));assert(html.includes('p79QueueConfirmedRosterRecheck(month)'));assert(html.includes("if(changes.length)try{localStorage.setItem('p79_schedule_overtime_changed_v1'"));console.log('PASS multi-select all pages, exact formal IDs, preserved plans/unselected, CAS read-back, lock, partial failure and unknown POST safety');})().catch(e=>{console.error(e);process.exitCode=1;});
+(async()=>{for(const m of ['success','locked','timeout','lost-response','lost-recovered','readback-timeout'])await scenario(m);assert(html.includes('p79MainDeleteCheckbox(row,rowIndex)'));assert(html.includes('p79QueueConfirmedRosterRecheck(month)'));assert(html.includes("if(changes.length)try{localStorage.setItem('p79_schedule_overtime_changed_v1'"));console.log('PASS multi-select all pages, exact formal IDs, preserved plans/unselected, CAS read-back, lock, partial failure and unknown POST safety');})().catch(e=>{console.error(e);process.exitCode=1;});
