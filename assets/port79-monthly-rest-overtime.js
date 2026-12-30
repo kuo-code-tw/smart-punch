@@ -778,9 +778,9 @@ function validReportCutoff(month,cutoff,asOf=today()){
 }
 function forwardReportStart(month,cutoff='',asOf=today()){
  const date=validReportCutoff(month,cutoff,asOf);
- // A future preference is stored but is not evidence of completed filing.
- // Keep all eligible actual dates and today's-to-month-end preplans available.
- return date&&date<=asOf?new Date(Date.parse(date+'T00:00:00Z')+86400000).toISOString().slice(0,10):month+'-01';
+ // An explicit cutoff restricts NEW monthly submissions even before that day.
+ // Existing records and the full-month quota audit remain visible.
+ return date?new Date(Date.parse(date+'T00:00:00Z')+86400000).toISOString().slice(0,10):month+'-01';
 }
 // Future suggestions begin today; actual worked dates retain their original week/date.
 function monthEndWindowDate(month,asOf=today()){
@@ -1248,13 +1248,30 @@ function existingRestOvertimeRows(snapshot,staff,month){
      report.planned===true?(date<today()?'預排出勤待核':'預排待出勤'):String(report.status||'申報狀態待核對');
     result.push({empId,name,role,date,category:report.category,
      code:String(report.code||''),reportId,status,cancelled,historical,
-     typhoon,source,monthlyRest:/每月未休假加班/.test(source)});
+     typhoon,source,planned:report.planned===true,monthlyRest:/每月未休假加班/.test(source),
+     cover:auditLeaveCover(empId,date,meta,report,snapshot,!Array.isArray(meta.overtimeReports)||meta.overtimeReports.length===0)});
    }
   }
  }
  return result.sort((a,b)=>a.date.localeCompare(b.date)||
   a.role.localeCompare(b.role,'zh-Hant')||a.name.localeCompare(b.name,'zh-Hant')||
   a.reportId.localeCompare(b.reportId));
+}
+// Annotate only existing quota-consuming reservations; never infer a cover
+// from matching dates or mark an individual report as proven invalid.
+function existingRestReviewRows(rows,balances,start){
+ const byEmployee=new Map((balances||[]).map(b=>[id(b.emp.empId),b]));
+ return rows.map(r=>{
+  if(r.cancelled||r.historical)return r;
+  const hints=[],b=byEmployee.get(id(r.empId)),a=b?.quotaAudit;
+  if(start&&r.date<start)hints.push('早於本次起日・既有紀錄');
+  if(r.planned&&!r.cover&&!r.typhoon&&a&&b.ledger.some(x=>x.date===r.date&&String(x.reportId)===r.reportId&&x.kind==='reportedPendingAttendance')){
+   const excess=Math.max(a.totalExcess||0,a.rawTotalExcess||0,a.categoryExcess?.[r.category]||0);
+   if(excess>0)hints.push('整月超額 '+excess+' 天・預排待核對');
+   else if(a.absenceReviewPending||a.sourceAuditBlocked)hints.push('整月額度待核對');
+  }
+  return hints.length?{...r,status:[r.status,...hints].join('｜')}:r;
+ });
 }
 // Automatic, full-roster reconciliation of the PREVIOUSLY SAVED month's rest
 // allocation, overtime flags and declarations. It never creates a report.
@@ -1320,7 +1337,7 @@ function automaticSupplementReviewRows(snapshot,staff,month,model){
 // 與正式申報候選分開：未休假盤點必須保留全員、所有職稱及排班缺漏，
  // 不因當天沒有8小時打卡或已過月末候選窗口就把 F/L 等職稱隱藏。
 // Explicit operator-selected future rest overtime, with fresh source guards.
-function monthlyQuotaRequiresCheck(draft,meta={},snapshot=null){
+function monthlyQuotaRequiresCheck(draft,meta={},snapshot=null,planned=false){
  const rule=draft?.rule||{},existing=meta.overtimeReport;
  // A saved, unchanged cover belongs to the leave workflow, not the unused-rest filing gate.
  // Its original ID, date, category and time must remain unchanged.
@@ -1332,7 +1349,9 @@ function monthlyQuotaRequiresCheck(draft,meta={},snapshot=null){
     !draft.adjustedIndependentReview&&restCoverSource(draft.empId,draft.date,meta,existing,snapshot))return false;
  if(!cats.includes(rule.category)||/^[選颱]/.test(String(rule.code||''))||draft.leaveHandoffId||draft.forEmpId||meta.forEmpId||meta.coverAssignmentId)return false;
  const monthly=draft.monthlyRestEightHour===true||!!draft.monthlyRestPlanMonth||monthlyRestReportApplies({...rule,note:draft.note},meta)||existing?.id===draft.id&&monthlyRestReportApplies(existing,meta);
- if(!monthly)return false;
+ // Generic independent full-day reservations consume the same quota, even
+ // when created as support instead of through the monthly planning dialog.
+ if(!monthly&&!(planned===true&&fullDayRule(rule)&&String(existing?.id||'')!==String(draft.id||'')))return false;
  // Finalizing a saved plan must recheck the whole month.
  if(existing?.planned===true&&draft.plannedReview===true)return true;
  return !(existing?.id&&String(existing.id)===String(draft.id)&&existing.category===rule.category&&monthlyRestReportApplies(existing,meta));
@@ -1377,7 +1396,8 @@ function monthlyQuotaWriteIssue(snapshot,emp,month,category,date,reportId,formal
  return '';
 }
 // A manually selected past date is a formal filing, never a retroactive plan.
-function manualRestFormalIssue(snapshot,emp,month,date,rule,asOf=today()){
+function manualRestFormalIssue(snapshot,emp,month,date,rule,asOf=today(),cutoff=''){
+ if(date<forwardReportStart(month,cutoff,asOf))return '早於你設定的本次申報起日';
  if(!emp||!/^\d{4}-\d{2}-\d{2}$/.test(date)||!date.startsWith(month+'-')||date>asOf)return '請選擇已發生的原出勤日期';
  if(!['休','國'].includes(rule?.[0])||!fullDayRule(rule))return '手動補報須符合休／國完整8小時規則';
  const roster=snapshot?.schedules?.find(x=>id(x.empId)===id(emp.empId))?.schedule;
@@ -1959,7 +1979,7 @@ async function open(settings={}){
  // DOM-free so official calculation modules also run safely in Node tests.
  if(!g.P79MonthlyRestDashboard&&!document.getElementById('mrUxLoader')){
   const script=document.createElement('script');script.id='mrUxLoader';
-  script.src='../assets/port79-monthly-rest-dashboard.js?v=20261125-cloud-preplan-v44&reasonHelp=20261125-v2&localPreplan=20261125-v1&compactReason=20261126-v1&cutoffPicker=20261127-v1&savedPreplan=20261127-v1&jobFilter=20261127-v1&preplanReadback=20261127-v2&cutoffPersist=20261127-v1&singlePending=20261127-v1&sequentialPreplan=20261127-v1&electionGuard=20261127-v1&repairPreplan=20261127-v1&cutoffCloud=20261216-v171&residualAndShift=20261127-v138&leaveQuota=20261127-v139&compactCentered=20261223-v1&datedProposal=20261223-v1&checkedQuotaPreview=20261223-v2&centeredSingleToolbar=20261224-v1&openNationalRestPreplan=20261224-v1';
+  script.src='../assets/port79-monthly-rest-dashboard.js?v=20261125-cloud-preplan-v44&reasonHelp=20261125-v2&localPreplan=20261125-v1&compactReason=20261126-v1&cutoffPicker=20261127-v1&savedPreplan=20261127-v1&jobFilter=20261127-v1&preplanReadback=20261127-v2&cutoffPersist=20261127-v1&singlePending=20261127-v1&sequentialPreplan=20261127-v1&electionGuard=20261127-v1&repairPreplan=20261127-v1&cutoffCloud=20261216-v171&residualAndShift=20261127-v138&leaveQuota=20261127-v139&compactCentered=20261223-v1&datedProposal=20261223-v1&checkedQuotaPreview=20261223-v2&centeredSingleToolbar=20261224-v1&openNationalRestPreplan=20261224-v1&cutoffQuota=20261230-v5';
   script.onload=()=>{const active=document.getElementById('p79MonthlyRest');if(active)g.P79MonthlyRestDashboard?.mount(active);};
   script.onerror=()=>console.warn('未休假簡化介面未載入，保留原本正式申報視窗');
   document.head.appendChild(script);
@@ -2030,6 +2050,14 @@ async function open(settings={}){
   }
   return applyCutoffCloud(month,state);
  }
+ async function freshCutoffForWrite(month){
+  const state=await cutoffCloudRequest(month);
+  if(state===null){
+   const key=cutoffStorageKey(month);
+   return key?validReportCutoff(month,g.localStorage?.getItem(key)):restoreCutoff(month);
+  }
+  return applyCutoffCloud(month,state);
+ }
  async function saveCutoffCloud(month,value){
   if(!cutoffCloudStates.has(month))throw Error('尚未完成截止日雲端核對，請重新讀取');
   const current=cutoffCloudStates.get(month);
@@ -2065,7 +2093,7 @@ async function open(settings={}){
  function visibleExistingRows(){const ids=new Set(chosenPeople().map(e=>id(e.empId)));
   const all=!q('#mrDept').value&&!q('#mrJob').value&&!q('#mrEmp').value;
   // Existing report history is read-only; resigned staff stay in this section only.
-  return existingRestOvertimeRows(snapshot,a.employees(),loadedMonth).filter(r=>all||ids.has(id(r.empId)));
+  return existingRestReviewRows(existingRestOvertimeRows(snapshot,a.employees(),loadedMonth),model?.balances,forwardReportStart(loadedMonth,q('#mrCutoff').value)).filter(r=>all||ids.has(id(r.empId)));
  }
  function visiblePlannedRows(){const ids=new Set(chosenPeople().map(e=>id(e.empId)));
   return (model?.plannedRows||[]).filter(r=>ids.has(id(r.empId))&&!r.saved);
@@ -2574,11 +2602,23 @@ async function open(settings={}){
     validateMonthlyRestPlan:async({empId,date,rule,formal=false})=>{
      const target=eligible.find(x=>id(x.emp.empId)===id(empId))?.emp;
      if(!el.isConnected||loadedMonth!==month||!target||!chosenPeople().some(e=>id(e.empId)===id(empId)))throw Error('原未休人員或月份已變更，請重新開啟');
+     const cutoff=await freshCutoffForWrite(month);
      const fresh=await a.snapshot(month,false,false,true);
-     const issue=formal?manualRestFormalIssue(fresh,target,month,date,rule):manualRestPlanIssue(fresh,target,month,date,rule,today(),q('#mrCutoff').value);
+     const issue=formal?manualRestFormalIssue(fresh,target,month,date,rule,today(),cutoff):manualRestPlanIssue(fresh,target,month,date,rule,today(),cutoff);
      if(issue)throw Error(issue);
      return fresh;
     }});
+  }else{
+   const month=loadedMonth;
+   Object.assign(prefill,{monthlyRestPlanMonth:month,validateMonthlyRestPlan:async({empId,date,rule,formal=false})=>{
+    const target=chosenPeople().find(x=>id(x.empId)===id(empId));
+    if(!el.isConnected||loadedMonth!==month||!target||(chosen&&id(chosen.empId)!==id(empId)))throw Error('原未休人員或月份已變更，請重新開啟');
+    const cutoff=await freshCutoffForWrite(month);
+    const fresh=await a.snapshot(month,false,false,true);
+    const issue=formal?manualRestFormalIssue(fresh,target,month,date,rule,today(),cutoff):manualRestPlanIssue(fresh,target,month,date,rule,today(),cutoff);
+    if(issue)throw Error(issue);
+    return fresh;
+   }});
   }
   await g.P79Overtime.openReport(prefill);
   const form=document.querySelector('#p79OtClose')?.closest('dialog');
@@ -2647,9 +2687,11 @@ async function open(settings={}){
   try{
    progressWindow=showPreplanProgress(el,selected.length);
    updatePreplanStatus((resume?'繼續核對剩餘 ':'正在一次核對 ')+pending.length+' 筆預排的雲端版本與額度…');
+   const confirmedCutoff=await freshCutoffForWrite(loadedMonth);
+   if(pending.some(r=>r.date<forwardReportStart(loadedMonth,confirmedCutoff)))throw Error('所選預排早於最新申報起日，請重新核對');
    latest=await readPreplan(false,'核對雲端版本與額度');
    if(latest?.provisional===true||latest?.readOnlyDueAttendance===true||latest?.attendanceEvidence?.complete!==true)throw Error('正式考勤未完整核對，不能儲存預排');
-   const suggested=plan(latest,loadedPeople,loadedMonth,rules,{manualOnly:false,cutoff:q('#mrCutoff').value}).plannedRows;
+   const suggested=plan(latest,loadedPeople,loadedMonth,rules,{manualOnly:false,cutoff:confirmedCutoff}).plannedRows;
    const key=r=>id(r.empId)+'|'+r.date+'|'+r.category+'|'+g.P79Overtime.report(r.rule).code;
    const valid=new Set(suggested.map(key));
    for(const r of pending){
@@ -2751,6 +2793,8 @@ async function open(settings={}){
   busy=true;stop=false;controls(true);lastFailure='';let count=0,failure='',batch=null,verifiedSnapshot=null,activeRow=null;
   try{
    setStatus('正在重新核對未休額度與已申報紀錄…');
+   const confirmedCutoff=await freshCutoffForWrite(loadedMonth);
+   if(selected.some(r=>r.date<forwardReportStart(loadedMonth,confirmedCutoff)))throw Error('所選申報早於最新申報起日，請重新核對');
    const fresh=await a.snapshot(loadedMonth,false,false,true),available=new Map(),usage=new Map();batch=fresh.saveContext;
    if(fresh?.provisional===true||fresh?.readOnlyDueAttendance===true||fresh?.attendanceEvidence?.complete!==true)throw Error('正式考勤尚未完整核對，本次未送出正式申報');
    for(const emp of loadedPeople.filter(emp=>selected.some(r=>id(r.empId)===id(emp.empId)))){const roster=fresh.schedules.find(x=>id(x.empId)===id(emp.empId))?.schedule;if(!roster)throw Error(emp.name+' 班表已變更，請重新讀取');available.set(id(emp.empId),balance(emp,roster,loadedMonth,fresh).remaining);}
@@ -2848,6 +2892,6 @@ async function open(settings={}){
  // 開啟時只讀核對，優先重用同帳號已核對的本機月份資料；沒有使用者確認不呼叫 saveReport。
  q('#mrLoad').onclick({preferLocal:true});
 }
-g.P79MonthlyRest={open,plan,balance,monthlyRestReportSuspicions,showPreplanProgress,monthlyRestHoursIssue,monthlyRestReportApplies,monthlyRestDraftHoursIssue,monthlyRestElectionDay,monthlyRestElectionPeriod,electionMonthlyRestWriteIssue,abnormalMonthlyRestPlans,selectedRestCandidateKey,matchSelectedRestCandidates,rematchSelectedRestCandidates,personPeriodSuggestions,rosterPeriodReferences,manualRestPlanIssue,manualRestFormalIssue,monthlyQuotaRequiresCheck,monthlyQuotaWriteIssue,restCoverSource,existingRestOvertimeRows,automaticSupplementReviewRows,restQuotaExemptDates,leaveOverlapQuotaState,rosterReviewRows,reviewAllUnits,ruleFor,rosterRestPeriod,restPeriodMatches,sortRows,reportProgress,personQuotaProgress,quotaProgressText,auditText,personSummary,workflowStage,workflowAudit,previousMonth,backfillContext,fullDayRule,fullDayEvidence,latestReportedDate,validReportCutoff,forwardReportStart,monthEndWindowDate,weeklyRestReview,futureWeekRestProtected,weeklyCycleAnchor,weeklyCycleWindow,weeklyReviewSummary,weeklyRoster,weeklyPlanIssue,originalRestDesignation,automaticRestCategory,documentedFutureRestCategory,futureRestPlanIssue,canAutoSuggestFuture,unstartedSameDayRestShift};
+g.P79MonthlyRest={open,plan,balance,existingRestReviewRows,monthlyRestReportSuspicions,showPreplanProgress,monthlyRestHoursIssue,monthlyRestReportApplies,monthlyRestDraftHoursIssue,monthlyRestElectionDay,monthlyRestElectionPeriod,electionMonthlyRestWriteIssue,abnormalMonthlyRestPlans,selectedRestCandidateKey,matchSelectedRestCandidates,rematchSelectedRestCandidates,personPeriodSuggestions,rosterPeriodReferences,manualRestPlanIssue,manualRestFormalIssue,monthlyQuotaRequiresCheck,monthlyQuotaWriteIssue,restCoverSource,existingRestOvertimeRows,automaticSupplementReviewRows,restQuotaExemptDates,leaveOverlapQuotaState,rosterReviewRows,reviewAllUnits,ruleFor,rosterRestPeriod,restPeriodMatches,sortRows,reportProgress,personQuotaProgress,quotaProgressText,auditText,personSummary,workflowStage,workflowAudit,previousMonth,backfillContext,fullDayRule,fullDayEvidence,latestReportedDate,validReportCutoff,forwardReportStart,monthEndWindowDate,weeklyRestReview,futureWeekRestProtected,weeklyCycleAnchor,weeklyCycleWindow,weeklyReviewSummary,weeklyRoster,weeklyPlanIssue,originalRestDesignation,automaticRestCategory,documentedFutureRestCategory,futureRestPlanIssue,canAutoSuggestFuture,unstartedSameDayRestShift};
 
 })(window);
