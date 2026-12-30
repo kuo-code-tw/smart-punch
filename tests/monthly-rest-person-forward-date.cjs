@@ -14,7 +14,7 @@ function test(core){
  assert(api.latestReportedDate(roster,month)===day(16),'planned/revoked not last formal');
  assert(api.forwardReportStart(month,'',now)===day(1),'last report never implies progress');
  assert(api.forwardReportStart(month,day(16),now)===day(17),'operator chooses 16th -> 17th');
- assert(api.forwardReportStart(month,day(25),now)===day(1),'future cutoff rejected');
+ assert(api.forwardReportStart(month,day(25),now)===day(26),'future cutoff also limits new proposals');
  assert(api.forwardReportStart(month,'2026-11-31','2026-12-01')===day(1),'invalid calendar date rejected');
  assert(api.forwardReportStart(month,'','2026-12-01')===day(1),'prior-month audit preserved');
  const staff=[{empId:'A',name:'A'},{empId:'B',name:'B'}];
