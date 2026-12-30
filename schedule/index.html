@@ -29,7 +29,7 @@
 <!-- PORT79 2026-10-04 TOP-LAYOUT-FINAL：系統名左／七大置中／功能選單右／狀態列下方。 -->
 
 <script src="../assets/port79-rest-allocation.js?v=20261116-manual-example-v4&cycle=20261124-v21&reconcile=20261028-shared-v2&exempt=20261028-typhoon-v3&electionQuota=20261129-v141&approvedLeave=20261202-v1&inferredRest=20261227-v1&annual=20261227&quota=20261230-flexible-month-v4"></script>
-<script src="../assets/port79-rest-attendance.js?v=20261101-official-accounting-day-v1&noWork=20261106&inferredRest=20261227-v1"></script><script src="../assets/port79-normal-shift-audit.js?v=20261227-1"></script><script src="../assets/port79-compact-audit-ui.js?v=20261227-1"></script><style id="p79-compact-audit-display-v1">
+<script src="../assets/port79-rest-attendance.js?v=20261101-official-accounting-day-v1&noWork=20261106&inferredRest=20261227-v1"></script><script src="../assets/port79-normal-shift-audit.js?v=20261227-1"></script><script src="../assets/port79-compact-audit-ui.js?v=20261230-schedule-note-v1"></script><style id="p79-compact-audit-display-v1">
 /* Status markers must never participate in table width or row height. */
 .p79-audit-marker{position:absolute!important;left:2px;bottom:1px;z-index:3;display:inline-block!important;max-width:calc(100% - 4px);height:11px;line-height:11px!important;font-size:9px!important;font-weight:800;white-space:nowrap!important;overflow:hidden;text-overflow:clip;cursor:help;margin:0!important;padding:0 1px!important;border-radius:2px;background:#fff;color:#92400e}
 .p79-audit-marker[data-tone="worked"]{color:#166534}
@@ -8044,6 +8044,14 @@ async function p79SaveScheduleOvertimeDraft(draft){
               <tbody class="divide-y divide-slate-200">
       `;
 
+      const noteAccess=!!(window.P79CompactAuditUI?.scheduleNoteText&&hasLocalScheduleSession()&&scheduleAccessLevel!=='none'&&p79ScheduleHasOfficialData());
+      let leaveNoteAccess=false;
+      if(noteAccess){
+        try{
+          const session=JSON.parse(sessionStorage.getItem('admin_session')||'null')||{};
+          leaveNoteAccess=String(session.adminRole||'').toLowerCase()==='superadmin'||['view','manage'].includes(normalizeSchedulePermissionLevel(session.systemPermissions?.leave,'none'));
+        }catch(_){}
+      }
       roleEmps.forEach(emp => {
         const automaticRestMeta = p79AutomaticRestMetadata(emp.id, yearMonth);
         const restBalance=p79ScheduleRestBalance(emp,yearMonth,automaticRestMeta);
@@ -8167,13 +8175,20 @@ async function p79SaveScheduleOvertimeDraft(draft){
           const statusLabels=p79CompactScheduleStatusLabels(fullStatusLabels);
           const hiddenStatusLabels=fullStatusLabels.filter(label=>!statusLabels.includes(label));
           const compactTitle=[cellTitle,hiddenStatusLabels.length?hiddenStatusLabels.join('／')+'｜點擊查看明細':''].filter(Boolean).join('\n');
+          // Notes are read-only and scoped to the same official roster session as
+          // the existing clickable day details. Never infer another person's leave.
+          const noteText=noteAccess
+            ?window.P79CompactAuditUI.scheduleNoteText({meta:storedRosterMeta,reports:reportIndex.get(dayStr)||[],
+              leave:leaveNoteAccess?ownApprovedLeave:null,covers:p79LeaveCoverOnDay(emp.id,dayStr),includeLeaveReason:leaveNoteAccess}):'';
+          const noteAttribute=noteText?' data-p79-schedule-note="'+scheduleEscapeHtml(emp.name+'｜'+dayStr+'\n'+noteText+'\n'+compactTitle)+'"':'';
+
           const longShiftLabel=visibleSubstituteLabel&&!earlyExtensionWithRegularShift&&visibleSubstituteLabel.length>7;
           const combinedMarker=statusLabels.length?`<div class="p79-cell-status-list">${statusLabels.map(label=>
             `<button type="button" class="p79-cell-status no-print" data-combined-emp="${scheduleEscapeHtml(emp.id)}" data-combined-date="${dayStr}" title="${scheduleEscapeHtml(compactTitle)}" aria-label="查看${label}明細" onclick="p79ShowCombinedShiftInfo(this)">${label}</button>`).join('')}</div>`:'';
           const compactAudit=window.P79CompactAuditUI?.marker(selected.normalShiftAudit,selected.normalAbsence,selected.punchPending);
           const compactAuditMarker=compactAudit&&(!resolvedRest||compactAudit.tone==='worked')?`<span class="p79-audit-marker" data-tone="${compactAudit.tone}" data-p79-compact-tip tabindex="0" title="${scheduleEscapeHtml(cellTitle)}" aria-label="${scheduleEscapeHtml(cellTitle)}">${compactAudit.text}</span>`:'';
           cellsHtml += `
-            <td data-display-shift="${scheduleEscapeHtml(shownShift)}" data-rest-date="${dayStr}" data-rest-visible="${visibleRestKind}" data-typhoon-count="${typhoonCounted?(typhoonWorked?'work':'off'):''}" data-display-overtime="${visibleSubstituteLabel&&!selected.specialAttendancePreview&&!selected.mixedRestPreview ? '1' : '0'}" class="p79-day-cell border-r text-center align-top" title="${scheduleEscapeHtml(cellTitle)}">
+            <td data-display-shift="${scheduleEscapeHtml(shownShift)}" data-rest-date="${dayStr}" data-rest-visible="${visibleRestKind}" data-typhoon-count="${typhoonCounted?(typhoonWorked?'work':'off'):''}" data-display-overtime="${visibleSubstituteLabel&&!selected.specialAttendancePreview&&!selected.mixedRestPreview ? '1' : '0'}" class="p79-day-cell border-r text-center align-top" title="${scheduleEscapeHtml(cellTitle)}"${noteAttribute}>
               ${longShiftLabel?'<div class="p79-shift-label-wrap p79-shift-label-wrapped">':''}
               <select onchange="updateDailyShift('${emp.id}', '${dayStr}', this.value)" ${(ownApprovedLeave||p79LeaveCoverOnDay(emp.id,dayStr).length)?'disabled data-p79-leave-locked="1" title="請假鎖定｜先解除連動"':''} ${scheduleCanEditNow() ? '' : 'disabled'}
                 data-p79-roster-value="${scheduleEscapeHtml(editorRosterValue)}"
