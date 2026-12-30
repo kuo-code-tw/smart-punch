@@ -7549,7 +7549,7 @@ async function p79SaveScheduleOvertimeDraft(draft){
         if(disposed||!main.isConnected)return;
         // Read all layout values first; never alternate DOM measurements and writes for each row.
         const origin=main.getBoundingClientRect().top+main.clientTop,scrollTop=main.scrollTop;
-        const personWidth=pairs[0]?.source.getBoundingClientRect().width||144;
+        const personWidth=pairs[0]?.source.getBoundingClientRect().width||108;
         const statCells=Array.from(pairs[0]?.row.querySelectorAll('[data-rest-category]')||[]);
         const statWidths=statCells.map(cell=>cell.getBoundingClientRect().width);
         const frozenWidth=personWidth+statWidths.reduce((a,b)=>a+b,0);
@@ -7561,10 +7561,10 @@ async function p79SaveScheduleOvertimeDraft(draft){
         const widths=sourceCells?.length===headCells.length?Array.from(sourceCells,cell=>cell.getBoundingClientRect().width):null;
         setStyle(fixed,'width',frozenWidth+'px');
         setStyle(fixedLabel,'width',frozenWidth+'px');
-        const dragWidth=26,nameWidth=Math.max(0,personWidth-dragWidth);
+        const dragWidth=22,nameWidth=Math.max(0,personWidth-dragWidth);
         const headerText=['姓名',...statCells.map(c=>c.dataset.restCategory),''];
         const headerWidths=[nameWidth,...statWidths,dragWidth];
-        if(fixedLabel.childElementCount!==headerText.length){
+        if(fixedLabel.childElementCount!==headerText.length||Array.from(fixedLabel.children).some((cell,i)=>cell.textContent!==headerText[i])){
           fixedLabel.replaceChildren(...headerText.map(label=>{const el=document.createElement('span');el.textContent=label;return el;}));
         }
         Array.from(fixedLabel.children).forEach((cell,i)=>setStyle(cell,'width',headerWidths[i]+'px'));
@@ -7978,15 +7978,15 @@ async function p79SaveScheduleOvertimeDraft(draft){
           <div class="p79-roster-bottom-scroll" id="p79RosterBottomScroll" aria-label="班表左右移動橫條"><div id="p79RosterBottomWidth"></div></div>\n          <div class="p79-roster-body-shell" id="p79RosterBodyShell">
             <div class="p79-roster-frozen-people" id="p79RosterPinnedPeople"><div class="p79-roster-frozen-inner" id="p79RosterPinnedInner"></div></div>
             <div class="p79-roster-scroll custom-scrollbar" id="p79RosterScroll">
-            <table class="p79-month-schedule-table w-full text-xs text-left border-collapse" style="--p79-roster-table-width:${120+3*34+(specialSummaryColumns.typhoon?64:0)+(specialSummaryColumns.election?64:0)+visibleDays.length*60+56}px">
+            <table class="p79-month-schedule-table w-full text-xs text-left border-collapse" style="--p79-roster-table-width:${108+3*30+(specialSummaryColumns.typhoon?30:0)+(specialSummaryColumns.election?30:0)+visibleDays.length*60+56}px">
               <thead class="bg-slate-100/90 text-slate-700 font-bold border-b border-slate-300">
                 <tr>
                   <th class="p79-person-header sticky-col-left-header border-r border-b text-slate-800">姓名</th>
                   <th class="py-2 px-2 text-center border-b p79-rest-quota-head" data-rest-header="例" title="例假日：已配／應配；不代表全部實際休假">例</th>
                   <th class="py-2 px-2 text-center border-b p79-rest-quota-head" data-rest-header="休" title="休息日：已配／應配；缺額必須調整正式班別">休</th>
                   <th class="py-2 px-2 text-center border-b p79-rest-quota-head" data-rest-header="國" title="國定假日：已配／應配；不包含選舉及颱風日">國</th>
-                  ${specialSummaryColumns.typhoon?'<th class="py-2 px-2 text-center border-b p79-rest-typhoon bg-cyan-100 text-cyan-800" style="min-width:64px" title="本月有颱風日事件">颱</th>':''}
-                  ${specialSummaryColumns.election?'<th class="py-2 px-2 text-center border-b p79-rest-election" style="min-width:64px" title="選舉投票日事件；不自動增加例／休額度，是否應放假須看投票資格與原定班別">選</th>':''}
+                  ${specialSummaryColumns.typhoon?'<th class="py-2 px-2 text-center border-b p79-rest-typhoon bg-cyan-100 text-cyan-800" data-rest-header="颱" title="本月有颱風日事件">颱</th>':''}
+                  ${specialSummaryColumns.election?'<th class="py-2 px-2 text-center border-b p79-rest-election" data-rest-header="選" title="選舉投票日事件；不自動增加例／休額度，是否應放假須看投票資格與原定班別">選</th>':''}
       `;
 
       const weekNames = ['日', '一', '二', '三', '四', '五', '六'];
@@ -9503,12 +9503,15 @@ async function p79SaveScheduleOvertimeDraft(draft){
           if(String(roster[date]||'').trim()==='颱')t.add(date);
           if(String(roster[date]||'').trim()==='選')e.add(date);
           const day=meta[date]||{};
-          if([day.overtimeReport,...(day.overtimeReports||[])].some(r=>String(r?.id||'').trim()&&
-            day.overtimeExcluded!==true&&!(day.overtimeRevocations||[]).some(a=>a?.confirmed===true&&String(a.reportId)===String(r.id))&&
-            (/^颱/.test(String(r.code||''))||/颱風|颱日|停班/.test(String(r.typeName||'')))))t.add(date);
+          if(day.overtimeExcluded===true)continue;
+          for(const r of [day.overtimeReport,...(Array.isArray(day.overtimeReports)?day.overtimeReports:[])]){
+            if(!String(r?.id||'').trim()||(day.overtimeRevocations||[]).some(a=>a?.confirmed===true&&String(a.reportId)===String(r.id)))continue;
+            if(/^颱/.test(String(r.code||''))||/颱風|颱日|停班/.test(String(r.typeName||'')))t.add(date);
+            if(/^選/.test(String(r.code||''))||/選舉|投票/.test(String(r.typeName||'')))e.add(date);
+          }
         }
       }
-      return {typhoon:t.size>0,election:e.size>0,electionDates:[...e].sort()};
+      return {typhoon:t.size>0,election:e.size>0,typhoonDates:[...t].sort(),electionDates:[...e].sort()};
     }
     function p79ScheduleElectionSummaryDates(emp,month,columns){
       return (columns.electionDates||[]).filter(date=>
@@ -9707,6 +9710,13 @@ async function p79SaveScheduleOvertimeDraft(draft){
     function p79RefreshScheduleRestCounts(month) {
       if(currentScheduleMonthKey()!==month)return;
       const specialColumns=p79ScheduleSpecialSummaryColumns(month);
+      const expectedCategories=['例','休','國',...(specialColumns.typhoon?['颱']:[]),...(specialColumns.election?['選']:[])];
+      const firstRow=document.querySelector?.('#p79RosterScroll tbody tr[data-p79-drag-emp]');
+      if(firstRow){
+        const actual=Array.from(firstRow.querySelectorAll('[data-rest-category]'),cell=>cell.dataset.restCategory);
+        // A late special-day sync changes the table shape (even when the column count stays the same).
+        if(actual.join('|')!==expectedCategories.join('|')){renderRoleScheduleView();return;}
+      }
       const employeesById=new Map(employees.map(employee=>[employee.id,employee]));
       const pinnedById=new Map(Array.from(document.querySelectorAll('#p79RosterPinnedInner .p79-fixed-person-row')).map(el=>[el.dataset.p79DragEmp,el]));
       document.querySelectorAll('tr[data-p79-drag-emp]').forEach(row=>{
@@ -11544,10 +11554,10 @@ html.dark #app-main-container .p79-day-cell{border-color:#64748b!important}
 <script src="../assets/port79-full-refresh.js?v=20261018.1"></script>
 <script src="../assets/port79-combined-leave-link.js?v=20261229-status-v2"></script>
 <style id="p79-schedule-frozen-quota-status-20261229">
-#app-main-container .p79-rest-quota-head,#app-main-container .p79-rest-count-compact[data-rest-category="例"],#app-main-container .p79-rest-count-compact[data-rest-category="休"],#app-main-container .p79-rest-count-compact[data-rest-category="國"]{width:34px!important;min-width:34px!important;max-width:34px!important;padding:0 2px!important;background:#f4f7fc!important;color:#334155!important;box-shadow:none!important;border-color:#e2e8f0!important;white-space:nowrap!important}
+#app-main-container .p79-rest-quota-head,#app-main-container .p79-rest-count-compact[data-rest-category="例"],#app-main-container .p79-rest-count-compact[data-rest-category="休"],#app-main-container .p79-rest-count-compact[data-rest-category="國"]{width:30px!important;min-width:30px!important;max-width:30px!important;padding:0 2px!important;background:#f4f7fc!important;color:#334155!important;box-shadow:none!important;border-color:#e2e8f0!important;white-space:nowrap!important}
 #app-main-container .p79-rest-count-compact::after{content:none!important}
 #app-main-container #p79RosterScroll .p79-month-schedule-table{width:var(--p79-roster-table-width)!important;min-width:var(--p79-roster-table-width)!important;max-width:var(--p79-roster-table-width)!important;table-layout:fixed!important}
-#app-main-container #p79RosterScroll .p79-month-schedule-table :is(.p79-person-cell,.p79-person-header){width:120px!important;min-width:120px!important;max-width:120px!important;box-sizing:border-box!important}
+#app-main-container #p79RosterScroll .p79-month-schedule-table :is(.p79-person-cell,.p79-person-header){width:108px!important;min-width:108px!important;max-width:108px!important;box-sizing:border-box!important}
 #app-main-container #p79RosterScroll .p79-month-schedule-table :is(.p79-day-cell,.p79-day-head){width:60px!important;min-width:60px!important;max-width:60px!important}
 #app-main-container #p79RosterScroll .p79-month-schedule-table .p79-attendance-total{width:56px!important;min-width:56px!important;max-width:56px!important}
 #app-main-container .p79-frozen-name .p79-person-name{font-size:13px!important;flex:0 1 auto!important;min-width:0!important}
@@ -11557,14 +11567,14 @@ html.dark #app-main-container .p79-day-cell{border-color:#64748b!important}
 #app-main-container .p79-roster-frozen-label>span{flex:none;text-align:center;box-sizing:border-box}
 #app-main-container .p79-roster-frozen-label>span:first-child{text-align:left;padding-left:8px}
 #app-main-container .p79-roster-frozen-people .p79-fixed-person-row.p79-draggable-employee{display:flex!important;flex-direction:row!important;justify-content:flex-start!important;align-items:stretch;gap:0!important;padding:0!important;width:100%!important;max-width:none!important;border-right:0!important}
-#app-main-container .p79-frozen-name{position:relative;flex:none;min-width:0;padding:3px 4px;box-sizing:border-box;display:flex;align-items:center}
+#app-main-container .p79-frozen-name{position:relative;flex:none;min-width:0;padding:1px 3px;box-sizing:border-box;display:flex;align-items:center}
 #app-main-container .p79-frozen-name .p79-person-main{width:100%}
-#app-main-container .p79-frozen-name .p79-person-name-line{padding-right:0!important;flex-wrap:nowrap!important}
-#app-main-container .p79-roster-frozen-people .p79-frozen-drag{position:static!important;align-self:center!important;flex:0 0 22px!important;margin:0 2px!important;transform:none!important}
+#app-main-container .p79-frozen-name .p79-person-name-line{padding-right:0!important;flex-wrap:nowrap!important;min-height:22px!important}
+#app-main-container .p79-roster-frozen-people .p79-frozen-drag{position:static!important;align-self:center!important;flex:0 0 18px!important;margin:0 2px!important;transform:none!important}
 #app-main-container .p79-frozen-stat{border-left:0!important;background:transparent!important}
 #app-main-container .p79-month-schedule-table .p79-shift-label-wrap{position:relative;display:grid;width:100%;min-width:0;max-width:100%;box-sizing:border-box}
 html[data-p79-schedule-page="month"] body.p79-workspace[data-p79-system="schedule"] #app-main-container .p79-month-schedule-table .p79-day-cell .p79-shift-select.p79-substitute-time{appearance:none!important;-webkit-appearance:none!important;font-size:10px!important;letter-spacing:-.35px!important;padding:0!important;min-width:0!important;max-width:100%!important;text-align:center!important;text-align-last:center!important}
-html[data-p79-schedule-page="month"] body.p79-workspace[data-p79-system="schedule"] #app-main-container .p79-month-schedule-table .p79-day-cell .p79-shift-label-wrapped .p79-shift-select{grid-area:1/1;color:transparent!important;min-height:36px!important;height:100%!important}
+html[data-p79-schedule-page="month"] body.p79-workspace[data-p79-system="schedule"] #app-main-container .p79-month-schedule-table .p79-day-cell .p79-shift-label-wrapped .p79-shift-select{grid-area:1/1;color:transparent!important;min-height:24px!important;height:100%!important}
 #app-main-container .p79-month-schedule-table .p79-shift-long-text{grid-area:1/1;z-index:1;min-width:0;padding:3px 2px;display:grid;align-content:center;text-align:center;white-space:normal;overflow-wrap:anywhere;word-break:break-all;line-height:11px;font-size:9px;font-weight:700;color:#164e63;pointer-events:none}
 #app-main-container .p79-shift-label-wrapped .p79-shift-select option{color:#183b62;background:#fff}
 html.dark #app-main-container .p79-month-schedule-table .p79-shift-long-text{color:#e2e8f0}
@@ -11572,7 +11582,7 @@ html.dark #app-main-container .p79-month-schedule-table .p79-shift-long-text{col
 #app-main-container .p79-frozen-stat{display:flex;flex:none;align-items:center;justify-content:center;box-sizing:border-box;color:#334155;background:transparent;font-size:11px;font-weight:700;border-left:0}
 #app-main-container .p79-roster-body-shell.p79-has-frozen-people #p79RosterScroll tbody [data-rest-category],#app-main-container #p79RosterFixedHeader :is(.p79-rest-quota-head,.p79-rest-typhoon,.p79-rest-election){visibility:hidden!important}
 #app-main-container .p79-month-schedule-table .p79-day-cell:has(.p79-cell-status-list){height:auto!important;max-height:none!important;vertical-align:top!important}
-#app-main-container .p79-cell-status-list{display:flex;flex-direction:column;align-items:center;gap:1px;padding:1px 0;position:relative}
+#app-main-container .p79-cell-status-list{display:flex;flex-direction:row;flex-wrap:wrap;justify-content:center;align-items:center;gap:0 2px;padding:0;position:relative}
 #app-main-container .p79-month-schedule-table .p79-day-cell .p79-cell-status{position:static!important;display:block!important;white-space:nowrap!important;font-size:9px!important;line-height:12px!important;min-height:12px!important;max-width:100%;padding:0 1px!important;background:transparent!important;color:#334155!important;border:0!important;text-decoration:underline;cursor:pointer}
 html.dark #app-main-container :is(.p79-frozen-stat,.p79-rest-quota-head,.p79-rest-count-compact[data-rest-category="例"],.p79-rest-count-compact[data-rest-category="休"],.p79-rest-count-compact[data-rest-category="國"]){background:#1e293b!important;color:#e2e8f0!important;border-color:#475569!important}
 html.dark #app-main-container .p79-month-schedule-table .p79-day-cell .p79-cell-status{color:#e2e8f0!important}
@@ -11760,8 +11770,21 @@ body[data-p79-system="schedule"] #schedule-cloud-sync-btn{display:inline-flex!im
 </style>
 
 <link rel="stylesheet" href="../assets/port79-schedule-compact-toolbar.css?v=20261024-1">
-<link rel="stylesheet" href="../assets/port79-schedule-reference-design.css?v=20261116-no-audit-banner-v3">
+<link rel="stylesheet" href="../assets/port79-schedule-reference-design.css?v=20261230-compact-special-v1">
 <link rel="stylesheet" href="../assets/port79-schedule-approved-compact-layout.css?v=20261116-1">
+<style id="p79-month-roster-density-20261230">
+/* Scope the last sizing rules to the actual monthly table, irrespective of the workspace theme. */
+#app-main-container #p79RosterScroll .p79-month-schedule-table tbody tr{height:40px!important}
+#app-main-container #p79RosterScroll .p79-month-schedule-table tbody .p79-day-cell{height:auto!important;min-height:0!important;max-height:none!important;padding:1px 2px!important;vertical-align:middle!important;box-sizing:border-box!important}
+#app-main-container #p79RosterScroll .p79-month-schedule-table .p79-day-cell .p79-shift-select{height:24px!important;min-height:24px!important;line-height:1.2!important;padding:1px!important}
+#app-main-container #p79RosterScroll .p79-month-schedule-table .p79-day-cell .p79-shift-select:not(.p79-substitute-time){font-size:12px!important}
+#app-main-container #p79RosterScroll .p79-month-schedule-table .p79-day-cell .p79-shift-label-wrapped .p79-shift-select{height:100%!important}
+#app-main-container #p79RosterScroll .p79-month-schedule-table .p79-day-cell>button.mt-1{margin-top:0!important;min-height:13px!important;height:auto!important;line-height:12px!important;font-size:9px!important;padding:0 1px!important}
+#app-main-container #p79RosterScroll .p79-month-schedule-table tbody .p79-person-cell{height:auto!important;min-height:0!important;padding:1px 2px!important}
+#app-main-container #p79RosterScroll .p79-month-schedule-table tbody [data-rest-category]{width:30px!important;min-width:30px!important;max-width:30px!important;padding:0 1px!important;box-sizing:border-box!important;height:auto!important;min-height:0!important}
+#app-main-container #p79RosterPinnedPeople .p79-frozen-drag{width:18px!important;min-width:18px!important;max-width:18px!important;height:22px!important;min-height:22px!important}
+#app-main-container #p79RosterPinnedPeople .p79-frozen-name .p79-person-name-line{min-height:22px!important;gap:2px!important}
+</style>
 
 <!-- Compact schedule toolbar presentation only: existing controls and data unchanged. -->
 <link rel="stylesheet" href="../assets/port79-schedule-two-line-toolbar.css?v=20261207-inline-status-v6">

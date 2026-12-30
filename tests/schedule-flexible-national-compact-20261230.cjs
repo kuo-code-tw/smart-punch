@@ -26,8 +26,8 @@ const excluded=make();excluded[d(24)]='休';p=g.p79AllocateRestMonth(excluded,{}
 const off=make();off[d(24)]='休';p=g.p79AllocateRestMonth(off,{},month);assert.equal(p.meta[d(24)].restCategory,'國');assert.equal(p.meta[d(24)].restSourceDate,d(25));
 assert.deepEqual(JSON.parse(JSON.stringify(g.p79AllocateRestMonth(off,p.meta,month).meta)),JSON.parse(JSON.stringify(p.meta)));
 const html=fs.readFileSync('schedule/index.html','utf8');
-assert(html.includes('120+3*34'));assert(html.includes('width:var(--p79-roster-table-width)!important;min-width:var(--p79-roster-table-width)!important;max-width:var(--p79-roster-table-width)!important'));
-assert(html.includes('width:34px!important;min-width:34px!important;max-width:34px!important'));
+assert(html.includes('108+3*30'));assert(html.includes('width:var(--p79-roster-table-width)!important;min-width:var(--p79-roster-table-width)!important;max-width:var(--p79-roster-table-width)!important'));
+assert(html.includes('width:30px!important;min-width:30px!important;max-width:30px!important'));
 assert(html.includes('clone.appendChild(stats);')&&html.includes('clone.appendChild(handle);'));
 for(const m of html.matchAll(/<script\b([^>]*)>([\s\S]*?)<\/script>/gi))if(!/\bsrc=/.test(m[1])&&!/type=["'](?:application\/json|module)/.test(m[1]))new Function(m[2]);
 console.log('PASS flexible ordinary-date national matching, 4/8/0 deficit case, 3 true excess days, evidence/source/lock/report protections and compact roster geometry');
