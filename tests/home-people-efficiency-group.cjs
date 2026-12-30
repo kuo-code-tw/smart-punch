@@ -106,3 +106,59 @@ leaderContext.setGroupRoster(null,'2026-12');leaderContext.choosePeopleGroup('D�
 assert(leaderTable.innerHTML.includes('組長職稱資料尚未載入'),'missing roster is not falsely described as no leader');
 assert(/data-people-group="D組"[^>]*>D組<\/button>\s*<button[^>]*data-people-group="組長"/.test(html),'leader button follows D group');
 console.log('PASS separate leader filter, group position, all and D group preserved, missing roster status');
+
+// Production schema: monthly __personnel.role, AQC leader variants, source
+// name suffixes, and explicit group labels (not the physical operation group).
+const actualSource=analytics.analyzeVessels({shipMasters:[],groups:[{id:'LEADS',name:'組長'}],records:[
+ {empId:'M1',name:'月份職稱',groupId:'G4',containers:50,timeHours:2},
+ {empId:'M2',name:'人資職稱',groupId:'G1',containers:40,timeHours:2},
+ {empId:'NAME:姓名標註（組長）',name:'姓名標註（組長）',groupId:'G4',containers:24,timeHours:1},
+ {empId:'M3',name:'姓名標註',groupId:'G1',containers:36,timeHours:2},
+ {empId:'M4',name:'正式非組長（組長）',groupId:'G3',containers:30,timeHours:2},
+ {empId:'M5',name:'作業分組標註',groupId:'LEADS',containers:16,timeHours:1},
+ {empId:'M6',name:'一般人員',groupId:'G4',containers:32,timeHours:2},
+ {empId:'M7',name:'名冊分組標註',groupId:'G2',containers:23,timeHours:1},
+ {empId:'M8',name:'月班表副組長',groupId:'G3',containers:21,timeHours:1},
+ {empId:'M9',name:'直接職稱',groupId:'G2',role:'AQC組長',containers:16,timeHours:1}
+]});
+const actualRoster={employees:[
+ {employeeId:'M1',employeeName:'月份職稱',jobTitle:'AQC'},
+ {empId:'M2',name:'人資職稱','職稱':'ＡＱＣ（組長）'},
+ {empId:'M3',name:'姓名標註',role:'AQC'},
+ {empId:'M4',name:'正式非組長',jobTitle:'ARMG'},
+ {empId:'M6',name:'一般人員',jobTitle:'AQC'},
+ {empId:'M7',name:'名冊分組標註',jobTitle:'AQC',group:'組長'},
+ {empId:'M8',name:'月班表副組長',jobTitle:'AQC'}
+],schedules:[
+ {empId:'M1',schedule:{__personnel:{role:'AQC 組長',group:'D組'}}},
+ {empId:'M2',schedule:{__personnel:{role:'AQC',group:'A組'}}},
+ {empId:'M8',schedule:{__personnel:{role:'副組長',group:'C組'}}}
+]};
+const sourceBefore=JSON.stringify(actualSource),rosterBefore=JSON.stringify(actualRoster);
+const actual=analytics.assignPersonGroups(actualSource.people,actualRoster);
+const expectedLeaders=['M1','M2','M3','M5','M7','M8','M9'];
+assert.deepEqual(actual.filter(p=>p.leader).map(p=>p.id).sort(),expectedLeaders);
+assert.equal(actual.find(p=>p.id==='M3').moves,60);
+assert.equal(actual.find(p=>p.id==='M3').hours,3);
+assert.equal(actual.find(p=>p.id==='M3').efficiency,20);
+assert.equal(actual.find(p=>p.id==='M4').leader,false,'explicit other official role takes precedence over historical label');
+assert.equal(actual.find(p=>p.id==='M4').group,'C組');
+assert.equal(actual.find(p=>p.id==='M1').group,'D組','recorded operation group is retained but not shown in team ranking');
+assert.equal(JSON.stringify(actualSource),sourceBefore);assert.equal(JSON.stringify(actualRoster),rosterBefore);
+assert.equal(analytics.displayPersonName('姓名標註（組長）'),'姓名標註');
+assert.equal(analytics.isPeopleLeader('AQC／副組長'),true);
+assert.equal(analytics.isPeopleLeader('領班'),false);
+leaderContext.peopleReport=actualSource;leaderContext.setGroupRoster(actualRoster,'2026-12');
+leaderContext.choosePeopleGroup('組長');
+for(const p of actual.filter(p=>p.leader))assert(leaderTable.innerHTML.includes(p.name+'（組長）'));
+assert(!leaderTable.innerHTML.includes('（組長）（組長）'));
+assert(!leaderTable.innerHTML.includes('正式非組長'));
+for(const group of ['A組','B組','C組','D組']){
+ leaderContext.choosePeopleGroup(group);
+ for(const p of actual.filter(p=>p.leader))assert(!leaderTable.innerHTML.includes(p.name),p.name+' excluded from '+group);
+ if(group==='D組')assert(leaderTable.innerHTML.includes('一般人員'));
+}
+leaderContext.choosePeopleGroup('ALL');assert.equal((leaderTable.innerHTML.match(/<tr>/g)||[]).length,9);
+leaderContext.setGroupRoster(null,'2026-12');leaderContext.choosePeopleGroup('組長');
+assert(leaderTable.innerHTML.includes('姓名標註（組長）'),'explicit source labels remain available without roster');
+console.log('PASS production monthly role fields, AQC/full-width titles, source suffix and group, weighted identity merge and exclusive leader filter');
