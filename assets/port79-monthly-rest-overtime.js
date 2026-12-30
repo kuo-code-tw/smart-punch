@@ -1771,7 +1771,7 @@ async function retryPreplanRead(read,onRetry,wait=ms=>new Promise(resolve=>g.set
  }
 }
 function showPreplanProgress(parent,total,mode='plan'){
- const filing=mode==='report',noun=filing?'正式申報':'預排';
+ const filing=mode==='report',deleting=mode==='delete',noun=deleting?'正式申報撤銷':filing?'正式申報':'預排';
  const dialog=document.createElement('dialog');
  dialog.id='p79MonthlyRestPreplanProgress';
  dialog.dataset.state='working';
@@ -1794,7 +1794,7 @@ function showPreplanProgress(parent,total,mode='plan'){
  #p79MonthlyRestPreplanProgress .p79-pp-spinner{width:14px;height:14px;border:2px solid #bfdbfe;border-top-color:#2563eb;border-radius:50%;animation:p79-pp-spin .85s linear infinite;flex:none}
  #p79MonthlyRestPreplanProgress:not([data-state="working"]) .p79-pp-activity{display:none!important}
  #p79MonthlyRestPreplanProgress #mrPreplanProgressStatus{padding:11px 12px;margin:12px 0 0;border-radius:9px;background:var(--progress-soft);color:#334155;white-space:pre-wrap;overflow-wrap:anywhere;font-size:13px;line-height:1.55}
- #p79MonthlyRestPreplanProgress [data-detail]{white-space:pre-wrap;overflow-wrap:anywhere;color:var(--progress-accent);font-size:13px;margin:8px 0}
+ #p79MonthlyRestPreplanProgress [data-detail]{white-space:pre-wrap;overflow-wrap:anywhere;color:var(--progress-accent);font-size:13px;margin:8px 0;max-height:36vh;overflow-y:auto;overscroll-behavior:contain}
  #p79MonthlyRestPreplanProgress [data-detail]:empty{display:none}
  #p79MonthlyRestPreplanProgress button{padding:9px 20px!important;border:0!important;border-radius:9px!important;background:var(--progress-accent)!important;color:#fff!important;font-weight:700!important;cursor:pointer}
  #p79MonthlyRestPreplanProgress [data-continue]{background:#2563eb!important;color:#fff!important}
@@ -1808,14 +1808,14 @@ function showPreplanProgress(parent,total,mode='plan'){
  const started=Date.now();
  let running=0,base='';
  const tick=()=>{status.textContent=base+'｜已執行 '+Math.floor((Date.now()-started)/1000)+' 秒';};
- const timer=filing&&typeof g!=="undefined"&&g.setInterval?g.setInterval(tick,1000):null;
+ const timer=(filing||deleting)&&typeof g!=="undefined"&&g.setInterval?g.setInterval(tick,1000):null;
  const update=(message,confirmed=0,processed=null,issues=null,active=null)=>{
   const separate=processed!==null;
   if(separate){usesProcessed=true;lastProcessed=Math.max(lastProcessed,Math.min(total,processed));}
-  const value=separate&&!filing?lastProcessed:confirmed;
+  const value=separate&&!filing&&!deleting?lastProcessed:confirmed;
   const pct=total>0?Math.round(Math.max(0,Math.min(total,value))/total*100):0;
-  count.textContent=separate&&!filing?'已處理 '+value+'／'+total+' 筆':'雲端已確認 '+confirmed+'／'+total+' 筆';percent.textContent=pct+'%';bar.setAttribute('aria-label',separate&&!filing?'處理進度':'雲端已確認筆數');bar.setAttribute('aria-valuenow',String(value));bar.setAttribute('aria-valuetext',count.textContent+'（'+pct+'%）');fill.style.width=pct+'%';status.textContent=message+(separate?'\n雲端確認 '+confirmed+' 筆｜已處理未確認 '+Math.max(0,lastProcessed-confirmed)+' 筆｜尚待處理 '+Math.max(0,total-lastProcessed)+' 筆':'');
-  if(filing){
+  count.textContent=separate&&!filing&&!deleting?'已處理 '+value+'／'+total+' 筆':'雲端已確認 '+confirmed+'／'+total+' 筆';percent.textContent=pct+'%';bar.setAttribute('aria-label',separate&&!filing&&!deleting?'處理進度':'雲端已確認筆數');bar.setAttribute('aria-valuenow',String(value));bar.setAttribute('aria-valuetext',count.textContent+'（'+pct+'%）');fill.style.width=pct+'%';status.textContent=message+(separate?'\n雲端確認 '+confirmed+' 筆｜已處理未確認 '+Math.max(0,lastProcessed-confirmed)+' 筆｜尚待處理 '+Math.max(0,total-lastProcessed)+' 筆':'');
+  if(filing||deleting){
    const processedCount=Math.max(confirmed,lastProcessed);
    if(active!==null)running=active;
    const current=finished?0:Math.min(total-processedCount,running||(!usesProcessed?1:0));
@@ -1828,8 +1828,8 @@ function showPreplanProgress(parent,total,mode='plan'){
   if(timer!==null)g.clearInterval(timer);
   finished=true;const remaining=total-confirmed,success=remaining===0&&!failure&&!notes;
   dialog.dataset.state=success?'success':confirmed?'warning':'error';icon.textContent=success?'✓':confirmed?'!':'×';
-  title.textContent=success?(filing?'正式申報完成':'預排儲存完成'):confirmed?noun+'處理結果':noun+'尚未確認完成';
-  update('本次雲端已確認 '+confirmed+' 筆'+noun+'。'+(remaining?'另有 '+remaining+' 筆尚未確認，請核對後再試。':'')+(filing?' 正式申報不等於主管核准或薪資結算。':' 預排不等於正式加班申報。'),confirmed,usesProcessed?lastProcessed:null);
+  title.textContent=success?(deleting?'批次刪除完成':filing?'正式申報完成':'預排儲存完成'):confirmed?noun+'處理結果':noun+'尚未確認完成';
+  update('本次雲端已確認 '+confirmed+' 筆'+noun+'。'+(remaining?'另有 '+remaining+' 筆尚未確認，請核對後再試。':'')+(deleting?' 原始打卡、請假及未勾選申報保留。':filing?' 正式申報不等於主管核准或薪資結算。':' 預排不等於正式加班申報。'),confirmed,usesProcessed?lastProcessed:null);
   detail.textContent=[failure,notes].filter(Boolean).join('\n');button.disabled=false;
   const canContinue=remaining>0&&typeof onContinue==='function';
   continueButton.hidden=!canContinue;continueButton.disabled=!canContinue;
@@ -1840,8 +1840,8 @@ function showPreplanProgress(parent,total,mode='plan'){
  dialog.addEventListener('cancel',event=>{if(!finished)event.preventDefault();});
  dialog.addEventListener('close',()=>{if(timer!==null)g.clearInterval(timer);dialog.remove();},{once:true});
  button.onclick=()=>{if(finished)dialog.close();};
- if(filing)title.textContent='正在正式申報';
- parent.appendChild(dialog);dialog.showModal();update(filing?'正在核對雲端版本與實際出勤，尚未寫入資料。':'正在核對雲端版本與額度，尚未寫入資料。');
+ if(deleting)title.textContent='正在撤銷正式申報';else if(filing)title.textContent='正在正式申報';
+ parent.appendChild(dialog);dialog.showModal();update(deleting?'正在核對原申報與雲端版本，尚未撤銷。':filing?'正在核對雲端版本與實際出勤，尚未寫入資料。':'正在核對雲端版本與額度，尚未寫入資料。');
  return {update,finish};
 }
 async function open(settings={}){

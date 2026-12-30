@@ -22,3 +22,20 @@ state={error:true};c.p79RefreshMainBulkReport(rows);assert.match(nodes.p79MainBu
 nodes.overtimeMonthFilter.value='ALL';c.p79RefreshMainBulkReport(rows);assert.match(nodes.p79MainBulkScopeNote.textContent,/全部月份/);
 c.p79PlannedBulkBusy=true;c.p79RefreshMainBulkReport(rows);assert.equal(nodes.p79MainBulkReport.disabled,true);
 console.log('PASS compact toolbar structure, responsive layout, counts, status text, access and original controls');
+
+const section=h.slice(h.indexOf('async function p79MainDeleteSubmit('),h.indexOf('function p79WorkOvertimeRoster('));
+assert(section.includes("show(document.body,items.length,'delete')"));
+assert(section.includes('modal.finish(done'));
+assert(section.includes('30000+15000*i'));
+assert(section.includes("action==='deleteOvertimeAssignment'?90000:45000"));
+assert(section.includes("data.rejectedBeforeWrite===true"));
+assert(h.includes(':is(#p79MainDeleteStatus,#p79MainBulkReportStatus){display:none!important}'));
+const filing=h.slice(h.indexOf('async function p79ReportAllFilteredOvertime('),h.indexOf('function p79ReportWorkOvertimeRow('));
+assert(filing.includes('setTimeout(resolve,retryDelay)'));assert(!filing.includes('status.textContent'));
+const source=fs.readFileSync('assets/port79-monthly-rest-overtime.js','utf8'),a=source.indexOf('function showPreplanProgress('),b=source.indexOf('\nasync function open(',a);
+const dialogNodes=new Map(),dialogNode=()=>({textContent:'',style:{},setAttribute(){},focus(){}});
+const dialog={...dialogNode(),dataset:{},querySelector:k=>{if(!dialogNodes.has(k))dialogNodes.set(k,dialogNode());return dialogNodes.get(k)},addEventListener(){},showModal(){this.open=true;}};
+const popup=new Function('document',source.slice(a,b)+'return showPreplanProgress;')({createElement:()=>dialog})({appendChild(){}},6,'delete');
+popup.update('核對',2,6);popup.finish(2,'四筆未確認');
+assert(dialog.open);assert.equal(dialog.dataset.state,'warning');assert.equal(dialogNodes.get('[data-percent]').textContent,'33%');assert.match(dialogNodes.get('h2').textContent,/撤銷/);assert.equal(dialogNodes.get('[data-detail]').textContent,'四筆未確認');assert.match(dialog.innerHTML,/max-height:36vh;overflow-y:auto/);
+console.log('PASS deletion popup scroll, confirmed counts, safe recovery window and delayed filing retry');

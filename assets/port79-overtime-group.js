@@ -74,11 +74,11 @@
    for(let n=0;n<3;n++){
     check();
     try{
-     data=await request(url+'?'+query,{cache:'no-store'},25000);
+     data=await request(url+'?'+query,{cache:'no-store'},45000);
      readError=null;
      if(!data?.retryable||n===2)break;
     }catch(e){data=null;readError=e;}
-    if(n<2)await wait(350*(n+1));
+    if(n<2)await wait(Math.min(15000,Math.max(2500,Number(data?.retryAfterMs)||0)*(n+1)));
    }
    check();
    // Only GET has run: no write has been staged or sent. If the batch
@@ -117,7 +117,7 @@
      check();
      const otGroup=writes.map(({body:{token,gcToken,...row}})=>row);
      const reply=await request(url,{method:'POST',headers:{'Content-Type':'text/plain;charset=utf-8'},
-      body:JSON.stringify({action:'saveOvertimeReportDirect',date:first.date,token,gcToken:token,otGroup})},45000);
+      body:JSON.stringify({action:'saveOvertimeReportDirect',date:first.date,token,gcToken:token,otGroup})},90000);
      check();
      if(!reply.results&&prewriteRefusal({ok:true},reply)){
       writes.forEach(w=>w.resolve(reply));
@@ -134,7 +134,7 @@
      let recovered;
      try{
       check();query.set('_',Date.now());
-      recovered=await request(url+'?'+query,{cache:'no-store'},25000);
+      recovered=await request(url+'?'+query,{cache:'no-store'},45000);
       check();
      }catch(_){recovered=null;}
      for(const w of writes){
