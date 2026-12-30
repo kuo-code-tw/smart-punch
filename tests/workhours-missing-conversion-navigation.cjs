@@ -21,7 +21,7 @@ const rest={...target,overtimeReport:{...target.overtimeReport,attendanceState:'
 const invalid={...target,empId:'E91',overtimeReport:{...target.overtimeReport,id:'BAD',convertedHours:'abc'}};
 const rows=[...other,target,duplicate,declined,planned,rest,invalid];
 let output='',active=false,currentPage=1,renderCalls=0,scroll=false,focused=false;
-const tr=Array.from({length:50},()=>({style:{},setAttribute(k,v){this[k]=v},scrollIntoView(){scroll=true},focus(){focused=true}}));
+const tr=Array.from({length:rows.length},()=>({style:{},setAttribute(k,v){this[k]=v},scrollIntoView(){scroll=true},focus(){focused=true}}));
 const panel={classList:{toggle(k,v){assert.equal(k,'hidden');active=!v}},set innerHTML(v){output=v},get innerHTML(){return output}};
 const ctx={
  document:{getElementById(id){if(id==='p79OvertimeMissingConversionPanel')return panel;if(id==='overtimeTableBody')return {querySelectorAll(){return tr}}}},
@@ -42,9 +42,9 @@ assert(output.includes('郭聰智')&&output.includes('2026-10-13')&&output.inclu
 assert(output.includes('換算時數未設定')&&output.includes('換算數值異常'));
 assert(!output.includes('其他員工'));
 api.jump(0);
-assert.equal(api.getPage(),2,'jump to correct paginated page');
+assert.equal(api.getPage(),1,'no pagination change');
 assert.equal(renderCalls,1);
-assert.equal(tr[5].style.outline,'3px solid #f59e0b','highlight the exact matched row on page 2');
+assert.equal(tr[55].style.outline,'3px solid #f59e0b','highlight the exact matched row in the full list');
 assert(scroll&&focused,'scroll and focus matched row');
 api.render(other,false);
 assert(!active,'hide panel when no conversion issue exists');
