@@ -3302,6 +3302,7 @@
         result={ok:true,directOvertimeSaved:true,id:recovered.id,report:recovered,cloudReadbackConfirmed:true,recoveredExisting:true};
        }
        for(let attempt=0;!recovered&&attempt<5;attempt++){
+        if(!filingStillCurrent())throw Error('申報視窗已關閉或內容已更動，停止申報；原申報內容已保留。');
         try{
          // A formal supplement must use the same validated month snapshot and
          // existing revision-checked save handler; never silently become a plan.
@@ -3316,7 +3317,7 @@
             draft.coverDate===draft.date&&draft.overtimeDate===draft.date&&
             validation.cloud?.capabilities?.adjustedOvertimeReviewV1===true&&
             message==='調班後實際加班時段不屬於原請假班別，請改為本人加班核對'){
-          if(!el.isConnected||selectionKey()!==selection)throw Error('原申報內容已變更，未送出。');
+          if(!filingStillCurrent())throw Error('原申報內容已變更，未送出。');
           if(!global.confirm('所選實際加班時段不屬於原請假代班時段。是否沿用原報單改為本人加班？原請假安排及稽核紀錄保留。'))throw error;
           confirmedIndependent=true;
           draft.adjustedIndependentReview=true;
@@ -3333,7 +3334,7 @@
          // A timeout, transport error, or unverified POST is NOT retried.
          if(!rosterRefused&&!serverRefused)throw error;
          if(attempt===4)throw Error('雲端仍忙碌，本次尚未寫入加班；已保留原申報資料與 ID，請稍後核對再申報。');
-         if(!el.isConnected||selectionKey()!==selection)
+         if(!filingStillCurrent())
           throw Error('申報視窗已關閉或內容已更動，停止自動重試；原申報內容已保留。');
          const waitMs=Math.min(6500,Math.max(1000,Number(error.retryAfterMs)||1200)*(attempt+1));
          el.querySelector('#p79OtStatus').textContent='雲端忙碌，尚未寫入；自動重試 '+(attempt+1)+'/4…';
