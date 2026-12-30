@@ -13828,26 +13828,48 @@ async function loadAttendanceCoreSyncData(showMessage = false) {
                 state.coverHintRosterReady===true&&Array.isArray(state.rows);
         }
         // Display only: read verified, permission-scoped existing cover links.
-        function p79OvertimeCoverNameHint(row,people,months,verified,coverApi){
+        function p79OvertimeCoverRelations(row,people,months,verified,coverApi,monthCache=new Map()){
             const norm=v=>String(v||'').trim().toUpperCase();
             const date=String(row?.rosterDate||row?.dateKey||'').replace(/\//g,'-'),id=norm(row?.empId);
-            if(!id||!/^\d{4}-\d{2}-\d{2}$/.test(date)||!verified(date.slice(0,7)))return '';
-            const names=new Map(people.map(p=>[norm(p.empId),String(p.name||'').trim()]));
-            if(!names.has(id))return '';
+            if(!id||!/^\d{4}-\d{2}-\d{2}$/.test(date)||!verified(date.slice(0,7)))return [];
+            const names=people instanceof Map?people:new Map(people.map(p=>[norm(p.empId),String(p.name||'').trim()]));
+            if(!names.has(id))return [];
             const dates=[date,coverApi?.addDays?.(date,-1),coverApi?.addDays?.(date,1)].filter(Boolean);
-            const states=[...new Set(dates.map(d=>d.slice(0,7)))].filter(verified).map(m=>months.get(m)).filter(Boolean);
-            const roster=(target,day)=>verified(day.slice(0,7))?months.get(day.slice(0,7))?.rows?.find(r=>norm(r.empId)===target)?.schedule:null;
+            // Build indexes once per verified month, reused by all employee/workday lookups in this render.
+            const monthIndex=month=>{
+                if(!verified(month))return null;
+                if(!monthCache.has(month)){
+                    const state=months.get(month);if(!state)return null;
+                    const rosters=new Map((state.rows||[]).map(r=>[norm(r.empId),r.schedule]));
+                    const covers=new Map(),leaves=new Map();
+                    for(const c of state.covers||[])for(const worker of c.workerIds||[]){
+                        const w=norm(worker);if(!covers.has(w))covers.set(w,[]);covers.get(w).push(c);
+                    }
+                    for(const l of state.leaveRecords||[]){
+                        const key=String(l.id||'');if(!leaves.has(key))leaves.set(key,[]);leaves.get(key).push(l);
+                    }
+                    monthCache.set(month,{rosters,covers,leaves});
+                }
+                return monthCache.get(month);
+            };
+            const states=[...new Set(dates.map(d=>d.slice(0,7)))].map(monthIndex).filter(Boolean);
+            const roster=(target,day)=>monthIndex(day.slice(0,7))?.rosters.get(target);
+            const cancelled=item=>item?.deleted===true||item?.revoked===true||
+                /取消|撤銷|退回|作廢|拒絕|reject|cancel|revok|deleted/i.test(String(item?.status||''));
             const own=roster(id,date),meta=own?.__meta?.[date]||{},entries=new Map();
             const shiftFor=(target,day)=>{
                 const s=roster(target,day),m=s?.__meta?.[day];
                 return [m?.leaveOriginalShift,m?.reportOriginalShift,s?.[day]].find(v=>['早','中','晚'].includes(v))||'';
             };
-            const add=(target,day,leaveId,start,end,hours)=>{
+            const add=(target,day,leaveId,start,end,hours,source,reportId='')=>{
                 target=norm(target);
                 if(!target||target===id||!names.get(target)||!/^\d{4}-\d{2}-\d{2}$/.test(day)||!verified(day.slice(0,7)))return;
                 const key=JSON.stringify([target,day,String(leaveId||''),String(start||''),String(end||'')]);
-                const leave=states.flatMap(s=>s.leaveRecords||[]).find(l=>leaveId&&String(l.id)===String(leaveId)&&norm(l.empId)===target&&
-                    day>=l.startDate&&day<=l.endDate&&!/取消|撤銷|退回|reject|cancel/i.test(String(l.status||'')));
+                const matchingLeaves=leaveId?states.flatMap(s=>s.leaves.get(String(leaveId))||[]).filter(l=>
+                    norm(l.empId)===target&&day>=l.startDate&&day<=l.endDate):[];
+                const leave=matchingLeaves.find(l=>!cancelled(l));
+                // An explicitly cancelled leave is not evidence of active leave cover.
+                if(matchingLeaves.length&&!leave)return;
                 const shift=shiftFor(target,day);
                 const time=v=>/^\d{1,2}$/.test(String(v))?String(v).padStart(2,'0')+':00':String(v);
                 const lines=['請假人員：'+names.get(target),'請假日期：'+day.replace(/-/g,'/')];
@@ -13855,20 +13877,21 @@ async function loadAttendanceCoreSyncData(showMessage = false) {
                 if(shift)lines.push('原班別：'+({早:'早班',中:'中班',晚:'晚班'}[shift]));
                 if(start!==''&&start!=null&&end!==''&&end!=null)lines.push('代班時段：'+time(start)+'–'+time(end));
                 if(hours!=null&&hours!==''&&Number.isFinite(Number(hours))&&Number(hours)>0)lines.push('代班時數：'+Number(hours)+' 小時');
-                entries.set(key,{target,day,leaveId:String(leaveId||''),lines});
+                const existing=entries.get(key);
+                entries.set(key,{target,day,leaveId:String(leaveId||''),lines,source:existing?.source||source,reportId:String(reportId||existing?.reportId||'')});
             };
             // Current assignments stay visible even on a row with an old exclusion.
-            for(const state of states)for(const c of state.covers||[]){
+            for(const state of states)for(const c of state.covers.get(id)||[]){
                 const target=norm(c.leaveEmpId),workers=(c.workerIds||[]).map(norm),index=workers.indexOf(id);
-                if(index<0||!names.get(target)||!c.leaveId)continue;
+                if(index<0||!names.get(target)||!c.leaveId||cancelled(c))continue;
                 for(const day of dates){
                     if(!verified(day.slice(0,7))||day<c.startDate||day>c.endDate)continue;
                     const same=c.coverPeriodMode==='same-day'||c.periodMode==='same-day';
                     const plan=coverApi?.coverWorkday?.(day,shiftFor(target,day),c.mode,index,same?'same-day':'legacy');
                     if(plan){
                         if(plan.workDate!==date||!plan.sameDayCover&&own?.[date]!==plan.normalShift)continue;
-                        add(target,day,c.leaveId,plan.overtimeStart,plan.overtimeEnd,plan.declaredHours);
-                    }else if(day===date)add(target,day,c.leaveId,'','',null);
+                        add(target,day,c.leaveId,plan.overtimeStart,plan.overtimeEnd,plan.declaredHours,'assignment');
+                    }else if(day===date)add(target,day,c.leaveId,'','',null,'assignment');
                 }
             }
             // Preserve explicit links on verified saved plans/reports, never revoked ones.
@@ -13876,7 +13899,7 @@ async function loadAttendanceCoreSyncData(showMessage = false) {
                 if(!p79WorkOvertimeOfficialReport(r,meta)||!r.forEmpId)continue;
                 const day=String(r.coverDate||date),target=norm(r.forEmpId),leaveId=String(r.leaveId||'');
                 if([...entries.values()].some(e=>e.target===target&&e.day===day&&(!leaveId||e.leaveId===leaveId)))continue;
-                add(target,day,leaveId,r.overtimeStart,r.overtimeEnd,r.declaredHours);
+                add(target,day,leaveId,r.overtimeStart,r.overtimeEnd,r.declaredHours,'report',r.id);
             }
             // Some older matched assignments are stored directly in official day metadata.
             // Do not expose a revoked link or invent a replacement worker.
@@ -13884,13 +13907,17 @@ async function loadAttendanceCoreSyncData(showMessage = false) {
                 ![meta.overtimeReport,...(meta.overtimeReports||[])].some(r=>r?.id&&!p79WorkOvertimeOfficialReport(r,meta))){
                 const target=norm(meta.forEmpId),day=String(meta.leaveCoverDate||meta.coverDate||meta.overtimeReport?.coverDate||date);
                 if(![...entries.values()].some(e=>e.target===target&&e.day===day))
-                    add(target,day,meta.leaveId||meta.overtimeReport?.leaveId||'',meta.overtimeStart,meta.overtimeEnd,null);
+                    add(target,day,meta.leaveId||meta.overtimeReport?.leaveId||'',meta.overtimeStart,meta.overtimeEnd,null,'legacy');
             }
-            return [...entries.values()].map(e=>e.lines.join('\n')).join('\n\n');
+            return [...entries.values()];
         }
-        function p79OvertimeCoverNameCell(row,people){
+        function p79OvertimeCoverNameHint(row,people,months,verified,coverApi){
+            return p79OvertimeCoverRelations(row,people,months,verified,coverApi).map(e=>e.lines.join('\n')).join('\n\n');
+        }
+        function p79OvertimeCoverNameCell(row,people,relations=null){
             const name=escapeHtml(row.name);
-            const hint=p79OvertimeCoverNameHint(row,people,p79WorkOvertimeMonths,p79OvertimeCoverRosterReady,window.P79LeaveCoverSuggest);
+            const hint=relations===null?p79OvertimeCoverNameHint(row,people,p79WorkOvertimeMonths,p79OvertimeCoverRosterReady,window.P79LeaveCoverSuggest):
+                relations.map(e=>e.lines.join('\n')).join('\n\n');
             return hint?'<span class="underline decoration-dotted underline-offset-4 cursor-help" tabindex="0" title="'+escapeHtml(hint)+'" aria-label="'+escapeHtml(String(row.name||'')+'；'+hint)+'">'+name+'</span>':name;
         }
         function p79WorkOvertimeSavedHistory(meta){
@@ -15155,7 +15182,7 @@ async function p79ExportOvertimeComparison(printMode){
         // Classify only existing official report/cover facts and verified roster or filing-rule evidence.
         // A collapsed row can include multiple formal IDs. Keep mixed types together under
         // Other rather than exposing a partial row whose delete action would also remove a sibling.
-        function p79OvertimeNature(row,candidateRule=null,verifiedRoster=null){
+        function p79OvertimeNature(row,candidateRule=null,verifiedRoster=null,coverRelations=[]){
             const norm=value=>String(value??'').trim().toUpperCase();
             const id=norm(row?.empId);
             const linked=(report,target='')=>!!(norm(report?.leaveId)||norm(report?.leaveHandoffId)||
@@ -15173,8 +15200,19 @@ async function p79ExportOvertimeComparison(printMode){
                     if(linked(report,primary?row.forEmpId:''))return 'cover';
                     return rest(report.category,report.code,report.typeName)?'rest':'other';
                 }));
-                return kinds.size===1?[...kinds][0]:'other';
+                const ownKind=kinds.size===1?[...kinds][0]:'other';
+                // Name tooltip and typing now use the same verified relationship evidence.
+                // Legacy official reports may have no leaveId/forEmpId even though a current
+                // assignment covers their physical work date. Never place such rows in rest.
+                if(coverRelations.length&&ownKind!=='cover'){
+                    if(reports.length!==1||row.splitHasMultipleReports||reports[0].mixedLeaveCoverWork?.length)return 'other';
+                    const matched=coverRelations.some(link=>link.source==='assignment'||link.source==='legacy'||
+                        (link.source==='report'&&String(link.reportId)===String(reports[0].id)));
+                    return matched?'cover':'other';
+                }
+                return ownKind;
             }
+            if(coverRelations.length)return 'cover';
             if(verifiedRoster){
                 const date=String(row.rosterDate||row.dateKey||''),meta=verifiedRoster.__meta?.[date]||{};
                 if((row.p79ArrangedCovers||[]).some(c=>norm(c.leaveId)&&norm(c.forEmpId)&&norm(c.forEmpId)!==id)||
@@ -17324,10 +17362,18 @@ function p79OvertimePeriodLabel(report){
             // Compute duplicate/eligibility against the entire authorized scope first.
             // Type is only a display/write-selection filter, not an eligibility shortcut.
             const candidateRules=new Map(filingSelection.items.map(item=>[item.row,item.rule]));
+            const coverHintPrincipal=p79WorkhoursScopePrincipal();
+            const coverHintPeople=employees.filter(emp=>p79WorkhoursScopeAllowsEmployee(emp,coverHintPrincipal,'overtime.view'));
+            const coverNames=new Map(coverHintPeople.map(p=>[String(p.empId||'').trim().toUpperCase(),String(p.name||'').trim()]));
+            const coverMonthCache=new Map(),coverWorkdayCache=new Map(),coverRelationsByRow=new Map();
             p79WorkOvertimeKinds=new Map(scopedRows.map(row=>{
                 const date=String(row.rosterDate||row.dateKey||'');
                 const roster=row.reportVerified!==true&&p79WorkOvertimeMonthVerified(date.slice(0,7))?p79WorkOvertimeRoster(row.empId,date):null;
-                return [row,p79OvertimeNature(row,candidateRules.get(row),roster)];
+                const key=String(row.empId||'').trim().toUpperCase()+'|'+date.replace(/\//g,'-');
+                if(!coverWorkdayCache.has(key))coverWorkdayCache.set(key,p79OvertimeCoverRelations(row,coverNames,p79WorkOvertimeMonths,p79OvertimeCoverRosterReady,window.P79LeaveCoverSuggest,coverMonthCache));
+                const relations=coverWorkdayCache.get(key);
+                coverRelationsByRow.set(row,relations);
+                return [row,p79OvertimeNature(row,candidateRules.get(row),roster,relations)];
             }));
             const natureRows=scopedRows.filter(row=>nature==='ALL'||p79WorkOvertimeKinds.get(row)===nature);
             p79UpdateOvertimeSourceOptions(natureRows.filter(row=>employeeId==='ALL'||String(row.empId)===employeeId),filingStatuses);
@@ -17426,8 +17472,7 @@ function p79OvertimePeriodLabel(report){
             const allowAttendanceEdit = canPerformAdminAction(currentEmp, 'attendanceEdit');
             p79WorkOvertimeDisplayedRows=pageRows;
             const mainReviewToday=new Intl.DateTimeFormat('sv-SE',{timeZone:'Asia/Taipei'}).format(new Date());
-            const coverHintPrincipal=p79WorkhoursScopePrincipal();
-            const coverHintPeople=employees.filter(emp=>p79WorkhoursScopeAllowsEmployee(emp,coverHintPrincipal,'overtime.view'));
+
             const overtimeRowsHtml = pageRows.length ? pageRows.map((row,rowIndex) => {
                 const savedPlan=p79WorkOvertimeIsUnconfirmedPlan(row);
                 const filingReviewReason=filingStatuses.get(row)==='check'?(filingSelection.reasons.get(row)||'申報時段待核對'):'';
@@ -17578,7 +17623,7 @@ function p79OvertimePeriodLabel(report){
                 const clockOutCell = noPunchRest?'—':savedPlan&&!row.clockOut?(row.clockIn?'尚未下班':'待出勤'):formatEditableAttendanceTimeCell(row.clockOut, 'OUT', allowAttendanceEdit);
                 return `<tr class="hover:bg-slate-50 dark:hover:bg-slate-700/50 transition ${row.overDailyLimit ? 'bg-rose-50/60 dark:bg-rose-950/10' : ''}">
                     <td data-label="上班日期" class="px-3 py-3 font-mono whitespace-nowrap">${p79MainDeleteCheckbox(row,rowIndex)}<span class="p79-attribution-date">${escapeHtml(String(row.dateKey || '').replace(/-/g, '/'))}${p79AttributionCell}</span></td>
-                    <td data-label="姓名" class="px-3 py-3 font-bold whitespace-nowrap">${p79OvertimeCoverNameCell(row,coverHintPeople)}</td>
+                    <td data-label="姓名" class="px-3 py-3 font-bold whitespace-nowrap">${p79OvertimeCoverNameCell(row,coverHintPeople,coverRelationsByRow.get(row)||[])}</td>
                     <td data-label="單位" class="px-3 py-3">${escapeHtml(p79OvertimeUnitForRow(row)||"—")}</td>
                     <td data-label="職稱" class="px-3 py-3">${escapeHtml(row.jobTitle)}</td>
                     <td data-label="上班簽到" class="px-3 py-3 font-mono whitespace-nowrap">${clockInCell}</td>
