@@ -16184,6 +16184,8 @@ async function p79ExportOvertimeComparison(printMode){
             if(!hasValidHomepageAdminSession())return;
             const selected=document.getElementById('overtimeMonthFilter')?.value;
             const month=selected&&selected!=='ALL'?selected:getCurrentYearMonthValue();
+            const token=currentPort79SsoToken(),url=getActiveGasUrl();
+            const current=()=>currentPort79SsoToken()===token&&getActiveGasUrl()===url&&hasValidHomepageAdminSession();
             if(button?.disabled)return;if(button){button.disabled=true;button.textContent='讀取中…';}
             try{
                 const old=p79WorkOvertimeMonths.get(month);if(old&&!old.pending)old.at=0;
@@ -16192,11 +16194,12 @@ async function p79ExportOvertimeComparison(printMode){
                 // The attendance and schedule endpoints share the cloud lock.
                 // Avoid competing with our own read on an explicit refresh.
                 await (state?.promise||Promise.resolve());
+                if(!current())return;
                 // The cache may have replaced the state when an edit started.
                 // Read the final current-month state rather than the stale reference.
                 const latest=p79WorkOvertimeMonths.get(month);
                 if(latest?.pending)throw Error('當月申報仍在讀取，請稍後再試');
-                if(!latest?.ready||latest.error){
+                if(!latest?.ready||latest.error||latest.token!==token){
                     // Report the cloud failure when present; never misdiagnose a
                     // failed network read as a 90-second unsaved-form lock.
                     if(latest?.error)throw Error(latest.error);
@@ -16205,13 +16208,18 @@ async function p79ExportOvertimeComparison(printMode){
                     throw Error('當月正式班表尚未完成讀取，請核對登入與雲端連線');
                 }
                 p79OvertimeCalculationCache=null;renderOvertimeStats();
+                // A completed, version-verified cache bundle already loaded the raw
+                // attendance and boundary months. Do not repeat a full legacy read.
+                if(latest.appliedCacheBundle&&!latest.cachePreview&&latest.restEvidenceLoaded===true&&
+                    latest.attendanceEvidence?.complete===true&&!latest.restEvidenceError&&
+                    String(latest.restEvidenceRevision||'')!==''&&String(latest.restEvidenceRevision)===String(lastAttendanceCloudRevision))return;
                 // The roster already establishes the month report status. Raw
                 // attendance is supplementary and must not hold this button or
                 // invalidate a successful overtime read when the cloud is busy.
-                void Promise.resolve().then(()=>loadAttendanceMonthFromCloud(month,false))
-                    .then(ok=>{if(ok!==false){p79OvertimeCalculationCache=null;renderOvertimeStats();}})
+                void Promise.resolve().then(()=>current()?loadAttendanceMonthFromCloud(month,false):false)
+                    .then(ok=>{if(current()&&ok!==false){p79OvertimeCalculationCache=null;renderOvertimeStats();}})
                     .catch(error=>console.warn('加班月份考勤背景核對未完成',String(error?.message||error)));
-            }catch(error){showToast('加班讀取失敗：'+error.message,'warning');}
+            }catch(error){if(current())showToast('加班讀取失敗：'+error.message,'warning');}
             finally{if(button){button.disabled=false;button.textContent='重新讀取加班';}}
         }
         async function onOvertimeMonthChange() {

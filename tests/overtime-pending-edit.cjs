@@ -15,7 +15,7 @@ const stubs={normalizeEmpId_:v=>String(v||'').trim().toUpperCase(),p79AssertOver
  gcRequireActionPermission_:()=>({empId:'ADMIN',name:'TEST'}),p79DateOnly_:v=>v,p79GetEmployeeMasterCached_:()=>[{empId:'W'}],
  p79CanReadScopedEmployee_:()=>true,readScheduleMonthOnly_:()=>stored,getScheduleSyncRevision_:()=> 'S',getLeaveSyncRevision_:()=> 'L',
  getEmployeeAuthRevision_:()=> 'E',scheduleReadEditLock_:()=>null,getSystemConfig_:()=>({overtimeConversionRowsV1:[night,early]}),
- Utilities:{formatDate:()=> '2026-11-25'},p79ReadLeaveCoverAssignments_:()=>[],SHEET_LEAVE:'leave',
+ PropertiesService:{getScriptProperties:()=>({setProperty(){}})},Utilities:{formatDate:()=> '2026-11-25'},p79ReadLeaveCoverAssignments_:()=>[],SHEET_LEAVE:'leave',
  syncSchedules_:(_,data)=>{stored=clone(data.schedules);},P79_LEAVE_DELETE_PERMIT_:{},P79_OT_HISTORY_ACTOR_:null};
 const core=new Function(...Object.keys(stubs),backend+'\nreturn {plan:p79PlanDirectReport_,save:p79SaveDirectOvertimeReport_};')(...Object.values(stubs));
 let r=core.plan(source,req,early,null,[],[],[]);
@@ -36,9 +36,11 @@ r=core.plan(linked,lr,early,null,covers,leaves,[]);
 assert.equal(r.report.planned,true);assert.equal(r.report.leaveId,'L1');assert.equal(r.rows[0].schedule[date],'中');
 assert.throws(()=>core.plan(linked,{...lr,forEmpId:'X'},early,null,covers,leaves,[]),/原預排日期或代班關聯/);
 const ss={getSheetByName:()=>null},request={...req,category:'延',code:early[1],typeName:early[9],expectedRevision:'S:L:E:2026-11'};
-r=core.save(ss,request);
+assert.throws(()=>core.save(ss,request),/尚未取得雲端寫入鎖/);
+const lock={hasLock:()=>true};
+r=core.save(ss,request,lock);
 assert.equal(r.report.planned,true);assert.equal(r.report.id,'ORIG');assert.equal(r.report.code,early[1]);assert.equal(r.report.note,'改時段');
-assert.throws(()=>core.save(ss,{...request,id:'NEW',replaceReportId:'',editPlannedOnly:false}),/過去日期/);
+assert.throws(()=>core.save(ss,{...request,id:'NEW',replaceReportId:'',editPlannedOnly:false},lock),/過去日期/);
 const start=Date.parse(date+'T19:35:00+08:00'),end=Date.parse(next+'T05:47:00+08:00');
 const att={start,end,inId:'I',outId:'O'},review={...req,planned:false,editPlannedOnly:false,manualReviewCoverage:true};
 r=core.plan(source,review,night,att,[],[],[]);

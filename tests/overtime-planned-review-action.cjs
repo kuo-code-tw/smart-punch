@@ -13,7 +13,7 @@ let permitted=true,issue='';
 const ctx={console,Date,Number,Math,String,Array,
  window:null,alerts,opened,
  p79OvertimePlannedDisplayedRows:[row],
- p79CanReportOvertime:()=>permitted,
+ p79CanReportOvertime:()=>permitted,p79PlannedBulkBusy:false,p79OvertimeCoverDateWarning:()=>null,p79WorkMixedRestExtensionPreview:()=>null,p79WorkPlannedElection:()=>null,
  normalizeScheduleDateKey:x=>String(x||'').replaceAll('/','-'),
  p79DirectAttendanceTimestamp:x=>Date.parse(String(x.timeStr).replaceAll('/','-').replace(' ','T')+'+08:00'),
  p79OvertimeAttendanceIssue:()=>issue,
@@ -25,7 +25,7 @@ const ctx={console,Date,Number,Math,String,Array,
  ]}
 };
 ctx.window=ctx;
-vm.createContext(ctx);
+ctx.P79Overtime.activeReportRules=ctx.P79Overtime.reportRules;vm.createContext(ctx);
 vm.runInContext(fs.readFileSync('assets/port79-overtime-shift-match.js','utf8'),ctx);
 const helperStart=html.indexOf('function p79ResolvePlannedOvertimePeriod(');
 const helperEnd=html.indexOf('\n        }',helperStart);
