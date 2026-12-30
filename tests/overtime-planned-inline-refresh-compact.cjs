@@ -19,7 +19,7 @@ assert(html.includes('if(!mounted){p79PlannedPunchNotice('),'missing punch never
 const dialog={open:true},months=[],loaded=[],notices=[],readback=[],main=[],planned=[];
 let sameToken='SSO-A';
 const c={document:{getElementById:k=>k==='p79OvertimePlannedDialog'?dialog:null},
- Set,Promise,String,Array,
+ Set,Promise,String,Array,Date,Intl,p79WorkOvertimeMonths:new Map([['2026-10',{}],['2026-12',{}]]),
  p79OvertimeCalculationCache:{stale:true},
  currentPort79SsoToken:()=>sameToken,
  normalizeScheduleDateKey:s=>String(s).replaceAll('/','-'),
@@ -31,7 +31,7 @@ const c={document:{getElementById:k=>k==='p79OvertimePlannedDialog'?dialog:null}
  p79PlannedPunchNotice:(msg,tone)=>readback.push({msg,tone}),
  showToast:(msg,tone)=>notices.push({msg,tone})};
 vm.createContext(c);
-vm.runInContext(cut('p79RefreshLinkedOvertimeAfterAttendanceCloudSave'),c);
+vm.runInContext(cut('p79WorkRestMonths'),c);vm.runInContext(cut('p79RefreshLinkedOvertimeAfterAttendanceCloudSave'),c);
 (async()=>{
  c.p79RefreshLinkedOvertimeAfterAttendanceCloudSave('2026/10/28 23:26','2026/10/28 23:38');
  await Promise.resolve();await Promise.resolve();

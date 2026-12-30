@@ -14060,7 +14060,7 @@ async function loadAttendanceCoreSyncData(showMessage = false) {
                 : hasCoverLink
                 ? '刪除 '+row.name+' '+date+' 這筆加班申報？原請假、代班安排、其他申報及打卡紀錄保留。'
                 : '刪除 '+row.name+' '+date+' 這筆手動／獨立加班申報？本次不應影響其他人的代班、請假或打卡紀錄。'))return;
-            const token=currentPort79SsoToken(),clientId='overtime-delete-'+crypto.randomUUID();
+            const token=currentPort79SsoToken(),url=getActiveGasUrl(),clientId='overtime-delete-'+crypto.randomUUID();
             let progressPercent=0,cloudConfirmed=false,progressPanel=null;
             // Each milestone comes from the real network/write/read-back flow;
             // never advance on an animation or elapsed-time estimate.
@@ -14101,7 +14101,7 @@ async function loadAttendanceCoreSyncData(showMessage = false) {
             // Retry a write only when the cloud explicitly guarantees that no
             // mutation occurred. A timeout or unknown POST must never be replayed.
             const retryLimit=6;
-            const sameSession=()=>currentPort79SsoToken()===token&&p79CanDeleteOvertime();
+            const sameSession=()=>currentPort79SsoToken()===token&&getActiveGasUrl()===url&&p79CanDeleteOvertime();
             const rejectedBeforeWrite=(response,data)=>response.ok!==false&&data?.ok===false&&
                 data.retryable===true&&data.rejectedBeforeWrite===true&&!data.queued&&!data.localOnly;
             const retryDelay=async(attempt,data,label)=>{
@@ -14114,11 +14114,11 @@ async function loadAttendanceCoreSyncData(showMessage = false) {
                 // Identical client, original report ID and revision on every safe retry.
                 const body=JSON.stringify({action,token,gcToken:token,scheduleClientId:clientId,...payload});
                 for(let attempt=0;attempt<retryLimit;attempt++){
-                    if(action!=='scheduleReleaseEditLock'&&!sameSession())throw Error('登入身分或刪除權限已變更，停止處理');
+                    if(action!=='scheduleReleaseEditLock'&&!sameSession())throw Error('登入身分、資料來源或刪除權限已變更，停止處理');
                     const ctl=new AbortController(),timer=setTimeout(()=>ctl.abort(),45000);
                     let data,response;
                     try{
-                        response=await fetch(getActiveGasUrl(),{method:'POST',headers:{'Content-Type':'text/plain;charset=utf-8'},body,signal:ctl.signal});
+                        response=await fetch(url,{method:'POST',headers:{'Content-Type':'text/plain;charset=utf-8'},body,signal:ctl.signal});
                         data=await response.json();
                         if(response.ok!==false&&data?.ok===true&&!data.queued&&!data.localOnly)return data;
                         if(!rejectedBeforeWrite(response,data))throw Error(data?.error||'雲端未確認');
@@ -14129,11 +14129,11 @@ async function loadAttendanceCoreSyncData(showMessage = false) {
             };
             const readRoster=async(label)=>{
                 for(let attempt=0;attempt<retryLimit;attempt++){
-                    if(!sameSession())throw Error('登入身分或刪除權限已變更，停止處理');
+                    if(!sameSession())throw Error('登入身分、資料來源或刪除權限已變更，停止處理');
                     const ctl=new AbortController(),timer=setTimeout(()=>ctl.abort(),15000);
                     let data;
                     try{
-                        const response=await fetch(getActiveGasUrl()+'?action=getScheduleDataSecure&gcToken='+encodeURIComponent(token)+'&month='+encodeURIComponent(month)+'&_='+Date.now(),{cache:'no-store',signal:ctl.signal});
+                        const response=await fetch(url+'?action=getScheduleDataSecure&gcToken='+encodeURIComponent(token)+'&month='+encodeURIComponent(month)+'&_='+Date.now(),{cache:'no-store',signal:ctl.signal});
                         data=await response.json();
                         if(response.ok!==false&&data?.ok===true&&!data.queued&&!data.localOnly&&Array.isArray(data.schedules))return data;
                         if(!(data?.retryable===true&&!data.queued&&!data.localOnly)&&response.status!==429&&!(response.status>=500))throw Error(data?.error||label+'失敗');
@@ -14196,6 +14196,7 @@ async function loadAttendanceCoreSyncData(showMessage = false) {
                 cloudConfirmed=true;
                 progress(80,'雲端已確認刪除','正在同步班表及工時統計，原始打卡紀錄保留。');
                 await release(); // Do not hold the edit lease during display refresh or alert.
+                if(!sameSession())throw Error('登入身分、資料來源或刪除權限已變更，停止畫面同步');
                 try{localStorage.setItem('p79_schedule_overtime_changed_v1',JSON.stringify({month,empId:row.empId,date,at:Date.now()}));}catch(_){}
                 const affected=new Set((deleted.affectedEmployeeIds||[row.empId]).map(id=>String(id).trim().toUpperCase()));
                 for(const r of schedules||[]){
@@ -14217,11 +14218,14 @@ async function loadAttendanceCoreSyncData(showMessage = false) {
             }catch(error){
                 await release();
                 const message=String(error?.message||error);
-                const oldState=p79WorkOvertimeMonths.get(month);
-                if(oldState)oldState.at=0;
-                p79LoadWorkOvertimeMonths(records);
+                const refreshCurrent=sameSession();
+                if(refreshCurrent){
+                    const oldState=p79WorkOvertimeMonths.get(month);
+                    if(oldState)oldState.at=0;
+                    p79LoadWorkOvertimeMonths(records);
+                }
                 if(cloudConfirmed)finishNotice(progressPercent,'雲端已刪除，畫面同步未完成','雲端已確認刪除；'+message+'。請重新整理畫面，不需再次刪除。','warning');
-                else finishNotice(progressPercent,'刪除未確認','刪除未確認：'+message+'。系統已重新讀取最新班表；請等待畫面更新後再確認該筆是否仍存在，勿連續重複刪除。','error');
+                else finishNotice(progressPercent,'刪除未確認','刪除未確認：'+message+(refreshCurrent?'。系統已重新讀取最新班表；請等待畫面更新後再確認該筆是否仍存在，勿連續重複刪除。':'。請回原資料來源核對，不要重複刪除。'),'error');
             }
             finally{await release();button.disabled=false;button.textContent=originalButtonText;}
         }
