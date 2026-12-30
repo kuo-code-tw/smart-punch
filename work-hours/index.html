@@ -1863,15 +1863,23 @@ if(window.parent!==window&&new URLSearchParams(location.search).get('p79HomeOver
                     </div>
                     <p class="mt-2 text-xs text-slate-500">總人數與請假天數皆按該職稱全部符合權限及到職日期的員工計算，包含沒有加班的人；即使上方篩選單一姓名，也不縮小這張職稱表。請假只計當月已核准的各類假別，跨月依實際落在當月的日期計算；資料未讀取或無法精確分攤時顯示「—」。加班時數只統計已核實、非撤銷的正式申報，未換算每筆限 4 或 8 小時；這張表只顯示未換算加班時數與每人平均，不呈現申報人數、筆數及換算時數。</p>
                 </details>
-                <div class="flex flex-wrap items-center gap-3 py-2" id="p79MainBulkReportActions">
-                    <button id="p79MainBulkReport" type="button" onclick="p79ReportAllFilteredOvertime()" disabled class="rounded-xl bg-indigo-700 text-white font-bold px-4 py-2 disabled:opacity-40">全部申報（0 筆）</button>
-                    <span class="text-xs text-slate-600" id="p79MainBulkPendingCount" aria-live="polite">依目前篩選（含所有分頁）；待申報與可批次申報分開統計。</span>
-                    <span id="p79MainBulkReportStatus" role="status" aria-live="polite" class="text-xs font-semibold whitespace-pre-wrap"></span>
+                <div id="p79MainBulkReportActions">
+                    <button id="p79MainBulkReport" type="button" onclick="p79ReportAllFilteredOvertime()" disabled class="rounded-lg bg-indigo-700 text-white font-bold disabled:opacity-40">全部申報（0 筆）</button>
+                    <div class="p79-main-bulk-summary">
+                        <div id="p79MainBulkPendingCount" aria-live="polite">
+                            <span>待申報 <strong data-p79-bulk-count="ready">—</strong> 筆</span>
+                            <span>待核對申報 <strong data-p79-bulk-count="check">—</strong> 筆</span>
+                            <span>可直接批次 <strong data-p79-bulk-count="direct">—</strong> 筆</span>
+                            <span>已申報 <strong data-p79-bulk-count="arranged">—</strong> 筆</span>
+                        </div>
+                        <div id="p79MainBulkScopeNote" role="status" aria-live="polite">依目前篩選（含所有分頁）；待申報與可批次申報分開統計。</div>
+                    </div>
                     <div id="p79MainDeleteActions" hidden>
-                        <label class="inline-flex items-center gap-1 text-xs font-semibold"><input id="p79MainDeleteAll" type="checkbox" data-p79-main-delete-control onchange="p79MainDeleteSelectAll(this.checked)"> 全選符合篩選（含分頁）</label>
-                        <button id="p79MainDeleteButton" type="button" onclick="p79MainDeleteSubmit()" disabled class="rounded-xl bg-rose-700 text-white font-bold px-3 py-2 disabled:opacity-40">批次刪除（0 筆）</button>
+                        <label><input id="p79MainDeleteAll" type="checkbox" data-p79-main-delete-control onchange="p79MainDeleteSelectAll(this.checked)">全選符合篩選（含分頁）</label>
+                        <button id="p79MainDeleteButton" type="button" onclick="p79MainDeleteSubmit()" disabled class="rounded-lg bg-rose-700 text-white font-bold disabled:opacity-40">批次刪除（0 筆）</button>
                         <span id="p79MainDeleteStatus" role="status" aria-live="polite" class="text-xs font-semibold whitespace-pre-wrap"></span>
                     </div>
+                    <span id="p79MainBulkReportStatus" role="status" aria-live="polite" class="text-xs font-semibold whitespace-pre-wrap"></span>
                 </div>
                 <div class="overflow-x-auto rounded-xl border border-slate-100 dark:border-slate-700">
                     <table id="p79OvertimeStatsTable" class="min-w-full divide-y divide-slate-200 dark:divide-slate-700 text-left text-base">
@@ -14923,8 +14931,16 @@ async function p79ExportOvertimeComparison(printMode){
             const state=/^\d{4}-\d{2}$/.test(month||'')?p79WorkOvertimeMonths.get(month):null;
             const reading=state&&(state.pending||state.restEvidencePending||state.cachePreview);
             const incomplete=state&&(state.error||state.restEvidenceError);
-            if(hint)hint.textContent='待申報 '+counts.ready+' 筆｜待核對申報 '+counts.check+' 筆｜可直接批次 '+count+' 筆｜已申報 '+counts.arranged+' 筆'+
-                (reading||quotaReading?'｜整月考勤／假別額度核對中，筆數可能增加':incomplete?'｜考勤核對未完成，請勿視為完整筆數':month==='ALL'?'｜全部月份僅含目前已載入資料，選定月份可完整核對':'');
+            const scopeNote=reading||quotaReading?'整月考勤／假別額度核對中，筆數可能增加':incomplete?'考勤核對未完成，請勿視為完整筆數':month==='ALL'?'全部月份僅含目前已載入資料，選定月份可完整核對':'';
+            const displayCounts={ready:counts.ready,check:counts.check,direct:count,arranged:counts.arranged};
+            if(hint){
+                for(const field of hint.querySelectorAll('[data-p79-bulk-count]')){
+                    const value=String(displayCounts[field.dataset.p79BulkCount]??'—');
+                    if(field.textContent!==value)field.textContent=value;
+                }
+            }
+            const note=document.getElementById('p79MainBulkScopeNote');
+            if(note&&note.textContent!==scopeNote)note.textContent=scopeNote;
             button.textContent=p79PlannedBulkBusy?'申報處理中…':reviewCount>count?'全部核對申報（'+reviewCount+' 筆）':'全部申報（'+reviewCount+' 筆）';
             button.disabled=p79PlannedBulkBusy||!reviewCount||!p79CanReportOvertime();
         }
@@ -21170,6 +21186,29 @@ window.addEventListener('focus',p79RefreshVisibleOvertimeEvidence);
 <!-- PORT79 approved overtime workspace: visual-only tabs; original records and handlers retained. -->
 <link rel="stylesheet" href="../assets/port79-overtime-approved-dashboard.css?v=20261125-color-toolbar-v5&icons=20261126-v1&compactMetrics=20261127-v1">
 <script defer src="../assets/port79-overtime-approved-dashboard.js?v=20261125-no-redundant-heading-v4&icons=20261126-v1&toolbar=20261127-v1&menuOrder=20261208-v1&homeListOnly=20261209-v3"></script>
+<style id="p79MainBulkToolbarCompact20261230">
+#adminContentOvertime #p79MainBulkReportActions{display:flex!important;flex-wrap:wrap;align-items:center;gap:6px 12px;padding:8px 0!important;min-width:0}
+#adminContentOvertime #p79MainBulkReportActions .p79-main-bulk-summary{flex:1 1 340px;min-width:0;display:flex;flex-direction:column;justify-content:center;gap:2px}
+#adminContentOvertime #p79MainBulkPendingCount{display:flex;flex-wrap:wrap;align-items:center;gap:3px 12px;color:#475569;font-size:12px;line-height:17px}
+#adminContentOvertime #p79MainBulkPendingCount>span{white-space:nowrap}
+#adminContentOvertime #p79MainBulkPendingCount strong{font-variant-numeric:tabular-nums;color:#1e293b;font-weight:750}
+#adminContentOvertime #p79MainBulkScopeNote{font-size:11px;line-height:15px;color:#64748b;overflow-wrap:anywhere}
+#adminContentOvertime #p79MainDeleteActions[hidden]{display:none!important}
+#adminContentOvertime #p79MainDeleteActions:not([hidden]){display:flex!important;flex-wrap:wrap;align-items:center;justify-content:flex-end;gap:4px 8px;margin-inline-start:auto;min-width:0;max-width:100%}
+#adminContentOvertime #p79MainDeleteActions>label{display:inline-flex;align-items:center;gap:5px;font-size:12px;font-weight:600;line-height:16px;min-height:32px;max-width:100%}
+#adminContentOvertime #p79MainDeleteAll{flex:none;margin:0;width:14px;height:14px}
+#adminContentOvertime #p79MainBulkReportActions :is(#p79MainBulkReport,#p79MainDeleteButton){display:inline-flex!important;justify-content:center;align-items:center;flex:none;min-height:34px!important;padding:6px 12px!important;font-size:12px!important;line-height:20px!important;white-space:nowrap;margin:0!important}
+#adminContentOvertime #p79MainBulkReportActions :is(#p79MainBulkScopeNote,#p79MainDeleteStatus,#p79MainBulkReportStatus):empty{display:none!important}
+#adminContentOvertime #p79MainBulkReportActions :is(#p79MainDeleteStatus,#p79MainBulkReportStatus):not(:empty){flex:1 0 100%;min-width:0;overflow-wrap:anywhere}
+html.dark #adminContentOvertime #p79MainBulkPendingCount,html[data-theme="dark"] #adminContentOvertime #p79MainBulkPendingCount{color:#cbd5e1}
+html.dark #adminContentOvertime #p79MainBulkPendingCount strong,html[data-theme="dark"] #adminContentOvertime #p79MainBulkPendingCount strong{color:#f1f5f9}
+html.dark #adminContentOvertime #p79MainBulkScopeNote,html[data-theme="dark"] #adminContentOvertime #p79MainBulkScopeNote{color:#94a3b8}
+@media(max-width:680px){
+ #adminContentOvertime #p79MainBulkReportActions .p79-main-bulk-summary{flex:1 0 100%;order:-1}
+ #adminContentOvertime #p79MainDeleteActions:not([hidden]){justify-content:flex-start}
+ #adminContentOvertime #p79MainBulkReportActions :is(#p79MainBulkReport,#p79MainDeleteButton){white-space:normal;text-align:center}
+}
+</style>
 <style id="p79HomeOvertimeListOnlyStyle">
 html.p79-home-overtime-embedded body.p79-work-hours-page{padding:0!important;margin:0!important;min-height:100vh!important;display:block!important}
 html.p79-home-overtime-embedded body.p79-work-hours-page > :not(#viewAdmin):not(dialog):not([id*="Modal"]):not([id*="modal"]):not([id*="Toast"]):not([id*="toast"]):not([role="alert"]):not(script):not(style):not(link){display:none!important}
