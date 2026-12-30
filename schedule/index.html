@@ -5773,6 +5773,9 @@ document.documentElement.dataset.p79SchedulePage=new URLSearchParams(location.se
       if (scheduleEditLockState.mine) p79ApplyAutomaticRestMetadata();
       const snapshotVersion=p79ScheduleLocalMutationVersion;
       const baseRows=p79ScheduleEditBaseRows||p79ScheduleCloudRows;
+      // The validation below needs the same immutable editing baseline used
+      // to build and rebase the payload, including existing overtime metadata.
+      const originalRows=new Map(baseRows.map(row=>[String(row.empId||'').trim().toUpperCase(),row]));
       const scope=p79ScheduleWriteScope();
       let schedules=p79ScheduleBuildLocalRows(yearMonth,baseRows);
       try {
@@ -10304,6 +10307,9 @@ async function p79SaveScheduleOvertimeDraft(draft){
             continue;
           }
           if(p79ScheduleTitleHidden(window.P79ScheduleTransferRoles.role(emp))||!selectedRoles.includes(window.P79ScheduleTransferRoles.role(emp)))continue;
+          // Register the import before changing any employee or day. An
+          // older in-flight read/write must not replace unsaved imported data.
+          if(!matchedRows)p79MarkScheduleLocalMutation();
           matchedRows++;
 
           // V10.26：組別與排班屬性是「排班月份設定」，可由系統匯出的 試算表 還原。
@@ -10383,7 +10389,22 @@ async function p79SaveScheduleOvertimeDraft(draft){
         saveAllDataToLocalStorage();
         buildRoleTabsAndRender();
 
-        const ok = await saveScheduleMonthToCloud(false);
+        // Import uses the same serialized monthly write path as manual and
+        // background saves. Never race an older auto-save or change months
+        // while an import is queued; the existing bulk-overwrite guard remains.
+        const importScope=p79ScheduleWriteScope();
+        if(scheduleSaveTimer){clearTimeout(scheduleSaveTimer);scheduleSaveTimer=null;}
+        if(personnelSaveTimer){clearTimeout(personnelSaveTimer);personnelSaveTimer=null;}
+        const ok = await runScheduleCloudWrite(()=>{
+          const current=p79ScheduleWriteScope();
+          if(String(document.getElementById('month-picker')?.value||'')!==yearMonth||
+            current.token!==importScope.token||current.source!==importScope.source||
+            current.epoch!==importScope.epoch||current.client!==importScope.client){
+            lastScheduleCloudError='匯入後登入、月份或資料來源已變更，未送出雲端儲存。';
+            return false;
+          }
+          return saveScheduleMonthToCloud(false);
+        });
         if (!ok) {
           throw new Error(
             '試算表 已成功讀取並套用到目前畫面，但尚未存進 Google 雲端。\n\n' +
