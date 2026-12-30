@@ -163,6 +163,20 @@ let passed=0;async function test(name,f){await f();passed++;console.log('PASS '+
   x.ss.setItem('port79_cache_mutated_at',String(Date.now()));assert.equal(await x.api.getExportSnapshot('getAttendanceMonthRaw',month),null);
   assert.equal(await x.api.storeExportSnapshot('getAttendanceMonthRaw',month,data,'A@admin','TOKEN',Date.now()-2000),false);
  });
+ await test('stale raw export can seed delta only under same scope and endpoint, never ordinary export',async()=>{
+  const x=setup(),month='2026-12',data={ok:true,month,records:[{id:'old',timeStr:'2026/12/28 08:00'}]};
+  const endpoint='https://script.google.com/macros/s/TEST/exec';
+  x.ss.setItem('port79_gas_url',endpoint);
+  assert(await x.api.storeExportSnapshot('getAttendanceMonthRaw',month,data,'A@admin','TOKEN',Date.now()-1000));
+  x.ss.setItem('port79_cache_mutated_at',String(Date.now()));
+  assert.equal(await x.api.getExportSnapshot('getAttendanceMonthRaw',month),null);
+  assert.equal((await x.api.getExportSnapshot('getAttendanceMonthRaw',month,{versionCheckOnly:true})).data.records[0].id,'old');
+  x.ss.setItem('port79_user_session',JSON.stringify({empId:'A',adminRole:'admin',dataScope:{dept:'changed'}}));
+  assert.equal(await x.api.getExportSnapshot('getAttendanceMonthRaw',month,{versionCheckOnly:true}),null);
+  x.ss.setItem('port79_user_session',JSON.stringify({empId:'A',adminRole:'admin'}));
+  x.ss.setItem('port79_gas_url','https://script.google.com/macros/s/OTHER/exec');
+  assert.equal(await x.api.getExportSnapshot('getAttendanceMonthRaw',month,{versionCheckOnly:true}),null);
+ });
  await test('a newly downloaded complete database supersedes an older export snapshot',async()=>{
   const x=setup(),month='2026-10',stamp=Date.now();
   assert(await x.api.storeExportSnapshot('getAttendanceMonthRaw',month,{ok:true,month,records:[{id:'old'}]},'A@admin','TOKEN',stamp-1000));
