@@ -1,13 +1,13 @@
 'use strict';
-const fs=require('node:fs');
+const fs=require('node:fs'),vm=require('node:vm');
 async function test(page){
  const assert=(x,m)=>{if(!x)throw Error(m)};
- const start=page.indexOf('async function p79SaveWorkOvertimeDraft('),end=page.indexOf('window.p79OvertimeContext=',start);
+ const start=page.indexOf('async function p79EnsureDirectOvertimeConfig('),end=page.indexOf('window.p79OvertimeContext=',start);
  let revision=1,gets=0,posts=0,pauses=[],modes=['busy','busy','ok'],lastId;
  const date='2099-10-15',report={id:'R',category:'休',code:'休16-24',declaredHours:8,convertedHours:12.7,note:''};
- const rule={category:'休',code:'休08-16',typeName:'休息日加班',declaredHours:8,convertedHours:12.7,overtimeStart:'08',overtimeEnd:'16'};
+ const ruleRow=['休','休08-16',8,12.7,'','','08','16','full','休息日加班'],config={overtimeConversionRowsV1:[ruleRow]};
  const globals={currentPort79SsoToken:()=> 'token',p79CanReportOvertime:()=>true,getActiveGasUrl:()=> 'https://fixture.invalid',
- p79AssertDirectReportActive:op=>{if(op?.stopped)throw Error('stopped')},AbortController:class{constructor(){this.signal={}}abort(){}},setTimeout:(fn,ms)=>{if(ms<10000){pauses.push(ms);fn();}return 1;},clearTimeout:()=>{},buildDailyAttendanceRows:()=>[],p79WorkOvertimeMonths:new Map(),p79OvertimeCalculationCache:null,renderOvertimeStats:()=>{},localStorage:{setItem(){}},P79Overtime:{overtimeMinutes:()=>0}};
+ p79AssertDirectReportActive:op=>{if(op?.stopped)throw Error('stopped')},AbortController:class{constructor(){this.signal={}}abort(){}},setTimeout:(fn,ms)=>{if(ms<10000){pauses.push(ms);fn();}return 1;},clearTimeout:()=>{},buildDailyAttendanceRows:()=>[],p79WorkOvertimeMonths:new Map(),p79OvertimeCalculationCache:null,renderOvertimeStats:()=>{},localStorage:{setItem(){}},p79PlannedBulkBusy:false,TypeError};
  globals.window=globals;
  globals.fetch=async(url,opts)=>{
   if(opts.method==='POST'){
@@ -16,9 +16,9 @@ async function test(page){
    if(mode==='unknown')throw new TypeError('Failed to fetch');
    return {ok:true,json:async()=>({ok:true,id:'R',directOvertimeSaved:true,report:{...report,...rule},revision})};
   }
-  gets++;return {ok:true,json:async()=>({ok:true,revision,schedules:[{empId:'A',schedule:{__meta:{[date]:{overtimeReport:report}}}}],records:[]})};
+  gets++;return {ok:true,json:async()=>({ok:true,revision,config,schedules:[{empId:'A',schedule:{__meta:{[date]:{overtimeReport:report}}}}],records:[]})};
  };
- const names=Object.keys(globals),save=new Function(...names,page.slice(start,end)+';return p79SaveWorkOvertimeDraft')(...Object.values(globals));
+ vm.createContext(globals);vm.runInContext(fs.readFileSync('assets/port79-overtime-report.js','utf8'),globals);vm.runInContext(page.slice(start,end),globals);const save=globals.p79SaveWorkOvertimeDraft,rule=globals.P79Overtime.report(ruleRow);
  const draft={id:'R',empId:'A',date,rule,note:'',preventReplace:true,directRow:true};
  const r=await save(draft);assert(r.ok&&gets===3&&posts===3&&lastId==='R','two lock refusals recover with same ID');
  assert(pauses.includes(2500)&&pauses.includes(5000),'progressive wait avoids immediate collision');
