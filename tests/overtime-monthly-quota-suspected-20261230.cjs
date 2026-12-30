@@ -50,6 +50,41 @@ assert.equal(c.p79RestQuota(month).counts.國,1);
  const r=x.audit();assert(r.rawTotalExcess>0);assert(r.issues.has(date(28)+'|A'),'surplus roster rest cannot silently hide total over-allocation');
  assert.match(r.issues.get(date(28)+'|A'),/超額/);
 }
+// Own-rest leave cover must be excluded from the *calculation*, not merely
+// hidden from results. Ordinary balance (write guard) remains unchanged.
+{
+ const x=fixture();
+ for(const n of [1,2,3,4,5,6,7,8]){x.roster[date(n)]='休';x.evidence.days['F1|'+date(n)].state='rest';}
+ x.put(26,'OWN','國');x.put(28,'COVER','休',{leaveId:'L',forEmpId:'F2'});
+ x.roster[date(28)]='休08-16';Object.assign(x.roster.__meta[date(28)],{restCategory:'休',reportOriginalShift:'休',restQuotaOvertime:true});
+ const before=JSON.stringify(x.roster),r=x.audit();
+ assert.equal(r.rawTotalExcess,0);assert.equal(r.issues.size,0);
+ assert.equal(JSON.stringify(x.roster),before);
+ x.put(30,'OWN2','國');const excess=x.audit();
+ assert(excess.issues.has(date(26)+'|OWN'));assert(excess.issues.has(date(30)+'|OWN2'));
+ assert(!excess.issues.has(date(28)+'|COVER'));assert.equal(excess.rawTotalExcess,1);
+}
+{
+ const x=fixture();x.put(26,'OWN','國');x.put(28,'COVER','國',{leaveHandoffId:'H'});
+ Object.assign(x.roster.__meta[date(28)],{restCategory:'國',forEmpId:'F2',reportOriginalShift:'國',restQuotaOvertime:true});
+ x.roster.__meta[date(28)].overtimeReports=[x.report(28,'ORDINARY')];
+ const r=x.audit();assert.equal(r.categoryDays.國,2);
+ assert(r.issues.has(date(28)+'|ORDINARY'));assert(!r.issues.has(date(28)+'|COVER'));
+ x.roster.__meta[date(28)].overtimeReports=[];assert.equal(x.audit().issues.size,0);
+}
+{
+ const x=fixture();x.put(26,'OWN','國');x.put(28,'OWN2','國',{mixedLeaveCoverWork:[{leaveId:'L'}],leaveId:'L'});
+ Object.assign(x.roster.__meta[date(28)],{restCategory:'國',reportOriginalShift:'國',restQuotaOvertime:true});
+ assert.equal(x.audit().issues.size,2,'a combined claim is not a pure cover exemption');
+}
+{
+ const x=fixture();x.put(26,'OWN','國');x.put(28,'COVER','國',{overtimeStart:8,overtimeEnd:16});
+ Object.assign(x.roster.__meta[date(28)],{restCategory:'國',restQuotaOvertime:true,reportOriginalShift:'國'});
+ x.snapshot.leaveCoverAssignments=[{leaveId:'L',leaveEmpId:'F2',workerIds:['F1'],mode:'one',startDate:date(28),endDate:date(28)}];
+ x.snapshot.schedules.push({empId:'F2',schedule:{[date(28)]:'早'}});
+ assert.equal(x.audit().issues.size,0,'exact legacy assignment also excluded');
+ x.snapshot.leaveCoverAssignments=[];assert.equal(x.audit().issues.size,2,'without a formal link, ordinary report still counts');
+}
 const html=fs.readFileSync('work-hours/index.html','utf8');
 assert(html.includes('p79OvertimeMonthlySuspectAudit(workMonth,state,rosters,suspectPeople'));
 assert(html.includes('claims?.get(workDate'));

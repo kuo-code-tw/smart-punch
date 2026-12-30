@@ -220,7 +220,7 @@ function abnormalMonthlyRestPlans(snapshot,staff,month,target=null){
  if(!target)for(const [empId,emp] of people)if(!seen.has(empId))review.push({empId,name:emp.name||empId,date:month,reason:'整月班表核對',issue:'未取得本月正式班表，不能確認已還原'});
  return {repair:repair.sort((a,b)=>a.date.localeCompare(b.date)||a.name.localeCompare(b.name,'zh-Hant')),review,coverage:{people:people.size,rosters:seen.size,days:scannedDays}};
 }
-function balance(emp,roster,month,snapshot=null,employmentStart=null){
+function balance(emp,roster,month,snapshot=null,employmentStart=null,auditPolicy=null){
  const quota=g.p79RestQuota(month),start=employmentStart??g.p79MonthlyRestContext.employmentStart(emp),end=Object.keys(roster).filter(d=>/^[0-9]{4}-[0-9]{2}-[0-9]{2}$/.test(d)&&['離','離職'].includes(roster[d])).sort()[0]||'',dates=Array.from({length:quota.days},(_,i)=>month+'-'+String(i+1).padStart(2,'0')).filter(d=>(!start||d>=start)&&(!end||d<end));
  const counts={'例':0,'休':0,'國':0},off={...counts},reported={...counts},reserved={...counts},conflicts=[];
  quota.slots.filter(s=>(!start||s.sourceDate>=start)&&(!end||s.sourceDate<end)).forEach(s=>counts[s.category]++);
@@ -242,6 +242,10 @@ function balance(emp,roster,month,snapshot=null,employmentStart=null){
    (Array.isArray(declaredTyphoon)&&declaredTyphoon.includes(d))||
    String(roster[d]||'').trim()==='颱'));
  const exemptReportDates=new Set(restQuotaExemptDates(emp,roster,dates,snapshot));
+ // Suspected-overreport review alone excludes confirmed leave-cover work.
+ // The ordinary ledger and all write/withdraw safeguards keep their policy.
+ for(const d of auditPolicy?.coverOnlyDates||[])exemptReportDates.add(d);
+ for(const d of auditPolicy?.ownClaimDates||[])exemptReportDates.delete(d);
  // A verified no-punch ordinary workday is the same rest day shown by the
  // schedule grid. Election overtime on the preceding work date does not
  // make an unworked middle shift on the election date a second worked day.
@@ -270,7 +274,7 @@ function balance(emp,roster,month,snapshot=null,employmentStart=null){
    // 代別人的班不等於自己請假；有正式本人休加不可從額度中剔除。
    return (snapshot?.leaveCoverAssignments||[]).some(a=>d>=a.startDate&&d<=a.endDate&&
       (id(a.leaveEmpId)===id(emp.empId)||
-       (a.workerIds||[]).some(x=>id(x)===id(emp.empId))&&!ownRestCoverReport(roster.__meta?.[d],roster,d)));
+       (a.workerIds||[]).some(x=>id(x)===id(emp.empId))&&!ownRestCoverReport(roster.__meta?.[d],roster,d)&&!auditPolicy?.ownClaimDates?.has(d)));
  });
  // Only confirmed dual-source zero-punch ordinary shifts can fill remaining quota.
  for(const d of dates){
@@ -606,6 +610,19 @@ function balance(emp,roster,month,snapshot=null,employmentStart=null){
 // Read-only monthly review: use the same allocation as the roster, but retain
 // every exact formal report ID (including secondary reports). A quota conflict
 // does not decide which of several valid-looking declarations needs correction.
+// This audit distinguishes a report's source from its pay category. An
+// explicitly linked cover on the worker's own rest day is still cover work.
+// Never inherit a primary report's relationship onto another formal ID.
+function auditLeaveCover(empId,date,meta,report,snapshot,allowLegacy){
+ if(!confirmedReport(meta,report)||report.mixedLeaveCoverWork?.length||
+    /^[選颱]/.test(String(report.code||''))||/選舉|投票|颱風|颱日|停班/.test(String(report.typeName||'')))return false;
+ const other=v=>id(v)&&id(v)!==id(empId);
+ if(report.leaveId||report.leaveHandoffId||other(report.forEmpId))return true;
+ const primary=String(meta.overtimeReport?.id)===String(report.id);
+ if(primary&&(other(meta.forEmpId)||meta.coverAssignmentId))return true;
+ if(!allowLegacy)return false;
+ return restCoverSource(empId,date,{},report,snapshot);
+}
 function monthlyRestReportSuspicions(emp,roster,month,snapshot,employmentStart){
  const result=new Map(),active=(m,r)=>confirmedReport(m,r)&&r.deleted!==true&&r.revoked!==true&&
   !/取消|撤銷|刪除|作廢|cancel|revok/i.test(String(r.status||''));
@@ -613,13 +630,42 @@ function monthlyRestReportSuspicions(emp,roster,month,snapshot,employmentStart){
     snapshot.attendanceEvidence.month!==month)return {issues:result,ready:false};
  // Balance uses a calculation copy only; do not allow cancelled legacy IDs to
  // occupy a slot, even when nested under a still-active workday metadata object.
+ const coverOnlyDates=new Set(),ownClaimDates=new Set(),coverKeys=new Set();
  const clean={...roster,__meta:Object.fromEntries(Object.entries(roster.__meta||{}).map(([d,m])=>{
   const copy={...m};
   if(copy.overtimeReport&&!active(m,copy.overtimeReport))delete copy.overtimeReport;
   if(Array.isArray(copy.overtimeReports))copy.overtimeReports=copy.overtimeReports.filter(r=>active(m,r));
+  const reports=[...new Map([copy.overtimeReport,...(copy.overtimeReports||[])].filter(Boolean).map(r=>[String(r.id),r])).values()];
+  const covers=reports.filter(r=>auditLeaveCover(emp.empId,d,copy,r,snapshot,reports.length===1));
+  for(const r of covers)coverKeys.add(d+'|'+String(r.id));
+  if(covers.length){
+   const coverIds=new Set(covers.map(r=>String(r.id)));
+   const remaining=reports.filter(r=>!coverIds.has(String(r.id)));
+   const own=remaining.filter(r=>cats.includes(r.category)&&! /^[選颱]/.test(String(r.code||''))&&
+     !/選舉|投票|颱風|颱日|停班/.test(String(r.typeName||'')));
+   if(own.length){
+    // Recompute allocation with the ordinary sibling as primary. The
+    // excluded cover's category, ID and relationship cannot occupy a slot.
+    ownClaimDates.add(d);
+    if(!own.includes(copy.overtimeReport)){
+     copy.overtimeReport=own[0];
+     delete copy.forEmpId;delete copy.coverAssignmentId;
+    }
+    copy.overtimeReports=remaining.filter(r=>String(r.id)!==String(copy.overtimeReport.id));
+   }else if(g.P79RestAttendance?.verifiedNoWork?.(snapshot,emp.empId,d)===true&&
+      cats.includes(String(copy.reportOriginalShift||copy.overtimeOriginalShift||roster[d]||'').trim())){
+    // A cancelled/unworked cover must not erase an actual original rest day.
+    delete copy.overtimeReport;copy.overtimeReports=remaining;
+   }else{
+    coverOnlyDates.add(d);
+    // Keep one cover as display evidence in this calculation copy, not as a
+    // quota claim; remove secondary cover IDs from national-slot inference.
+    copy.overtimeReport=covers[0];copy.overtimeReports=remaining;
+   }
+  }
   return [d,copy];
  }))};
- let b;try{b=balance(emp,clean,month,snapshot,employmentStart);}catch(_){return {issues:result,ready:false};}
+ let b;try{b=balance(emp,clean,month,snapshot,employmentStart,{coverOnlyDates,ownClaimDates});}catch(_){return {issues:result,ready:false};}
  const occupiedKinds=new Set(['off','reserved','reported','reportedPendingAttendance']);
  const days=Object.fromEntries(cats.map(c=>[c,new Set()]));
  for(const x of b.ledger)if(occupiedKinds.has(x.kind)&&days[x.category])days[x.category].add(x.date);
@@ -627,7 +673,7 @@ function monthlyRestReportSuspicions(emp,roster,month,snapshot,employmentStart){
  for(const date of b.dates){
   const meta=clean.__meta?.[date]||{};
   for(const r of [meta.overtimeReport,...(meta.overtimeReports||[])]){
-   if(!active(meta,r)||r.planned===true||!cats.includes(r.category)||
+   if(!active(meta,r)||coverKeys.has(date+'|'+String(r.id))||r.planned===true||!cats.includes(r.category)||
       /^[選颱]/.test(String(r.code||''))||/選舉|投票|颱風|颱日|停班/.test(String(r.typeName||'')))continue;
    if(String(r.workDate||date)!==date||b.typhoonDates.includes(date)||
       g.p79RestElectionQuotaExcluded?.(date,clean,meta)===true||
@@ -636,7 +682,7 @@ function monthlyRestReportSuspicions(emp,roster,month,snapshot,employmentStart){
    // secondary report against its own saved relation, not the primary's ID.
    const ownMeta={...meta,overtimeReport:r};
    const reason=g.P79OvertimeReason?.classify?.({empId:emp.empId,date,meta:ownMeta,report:r,roster:clean,snapshot});
-   if(reason?.kind==='typhoon'||((reason?.exempt||restCoverSource(emp.empId,date,ownMeta,r,snapshot))&&!ownRestCoverReport(ownMeta,clean,date)))continue;
+   if(reason?.kind==='typhoon'||(!ownClaimDates.has(date)&&(reason?.exempt||restCoverSource(emp.empId,date,ownMeta,r,snapshot))&&!ownRestCoverReport(ownMeta,clean,date)))continue;
    if(g.P79RestAttendance?.verifiedNoWork?.(snapshot,emp.empId,date)===true)continue;
    const key=date+'|'+String(r.id);
    claims[r.category].set(key,date);
