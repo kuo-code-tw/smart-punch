@@ -1,7 +1,7 @@
 'use strict';
 const fs=require('node:fs'),assert=require('node:assert/strict');
 const html=fs.readFileSync('work-hours/index.html','utf8');
-const start=html.indexOf('        async function p79DeleteOvertimeRecord(row,button){'),end=html.indexOf('\nasync function p79ComparisonOutput(',start);assert(start>=0&&end>start);
+const start=html.indexOf('        function p79AcceptConfirmedDeleteRoster(month,fresh,token){'),end=html.indexOf('\nasync function p79ComparisonOutput(',start);assert(start>=0&&end>start);
 async function run(fn,mode){
  const date='2026-11-27',month=date.slice(0,7),row={empId:'E1',name:'測試人員',rosterDate:date,reportVerified:true,overtimeReport:{id:'R1'}},button={disabled:false,textContent:'刪除加班'};
  const history=[],nodes=new Map();let panel=null,deleted=false,writes=0,reads=0;
