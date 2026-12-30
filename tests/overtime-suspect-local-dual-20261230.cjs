@@ -14,7 +14,7 @@ const c={console,Intl,Date:class extends Date{constructor(...a){super(...(a.leng
  currentPort79SsoToken:()=>token,getActiveGasUrl:()=> 'https://fixture.invalid',
  p79WorkRestLeaveDates:()=>[],p79EmploymentStartDate:()=>'',p79CanReportOvertime:()=>true,p79PlannedBulkBusy:false,
  p79WorkOvertimeOfficialReport:r=>!!r?.id,p79WorkhoursIsEditing:()=>false,renderOvertimeStats:()=>render++,p79DeferredOvertimeDisplay:false,
- p79OvertimeCalculationCache:null,p79MainBulkQuotaPreview:()=>quotaReads++,fetch:()=>{network++;throw Error('unexpected network');},
+ AbortController,p79WorkOvertimeMonthVerified:()=>!c.p79WorkOvertimeMonths.get(month)?.pending,p79OvertimeCalculationCache:null,p79MainBulkQuotaPreview:()=>quotaReads++,fetch:()=>{network++;throw Error('unexpected network');},
  p79WorkhoursLosslessMerge:groups=>[...new Map(groups.flat().map(r=>[r.id,r])).values()],p79DirectAttendanceTimestamp:ts};
 c.window=c;vm.createContext(c);
 for(const f of ['rest-allocation','rest-attendance','overtime-reason','monthly-rest-overtime','schedule-rest-evidence'])vm.runInContext(fs.readFileSync('assets/port79-'+f+'.js','utf8'),c);
@@ -26,7 +26,8 @@ c.p79BuildWorkRestAttendance=(m,roster,punches)=>{
  const attendanceEvidence=c.P79RestAttendance.build({complete:true,month:m,schedules:roster.schedules,sessions,leaveDates:[],now});
  return {employees:people,attendanceEvidence,pairs:sessions.filter(s=>s.start&&s.end)};
 };
-for(const name of ['p79SuspectSourceBundle','p79StartLocalSuspectAudit','p79OvertimeMonthlySuspectAudit'])vm.runInContext(fn(name),c);
+vm.runInContext('const p79StandaloneSuspectReviews=new Map();',c);
+for(const name of ['p79StartStandaloneSuspectAudit','p79SuspectSourceBundle','p79StartLocalSuspectAudit','p79OvertimeMonthlySuspectAudit'])vm.runInContext(fn(name),c);
 function punches(m,days){
  return people.flatMap(p=>days.flatMap(n=>['上班簽到','下班簽退'].map((status,i)=>({id:p.empId+'|'+m+'|'+n+'|'+i,empId:p.empId,attNo:p.attNo,timeStr:m+'/'+String(n).padStart(2,'0')+(i?' 15:45:00':' 07:35:00'),status})).map(x=>({...x,timeStr:x.timeStr.replace('-','/')}))));
 }
@@ -67,6 +68,23 @@ const rosters=new Map(rows.map(r=>[r.empId,r.schedule])),count=result=>[...resul
  const restored=c.p79StartLocalSuspectAudit(month,state);await restored.promise;
  assert(restored.snapshot,restored.error);assert.equal(sidecarReads,1);assert.equal(network,0);assert.equal(quotaReads,0);
  assert.equal(count(c.p79OvertimeMonthlySuspectAudit(month,state,rosters,people,true)),23);
+ // Reproduce production preview: existing report IDs loaded, whole ledger
+ // pending, stale shared revision, and no permitted full-write audit.
+ const snapshot=restored.snapshot;
+ state.pending=true;state.cachePreview=true;state.attendanceEvidence={complete:false,days:{}};
+ c.lastAttendanceCloudRevision='41';
+ let independentReads=0;
+ c.p79OvertimeStatusContext={canOpen:()=>true,snapshot:async()=>{independentReads++;return {...snapshot,verifiedReadMeta:meta,saveContext:{cloud:{revision:bundle.roster.revision}}};}};
+ const independent=c.p79StartStandaloneSuspectAudit(month,people);
+ assert(independent.pending);assert.equal(c.p79StartStandaloneSuspectAudit(month,people),independent);
+ await independent.promise;
+ assert(independent.result,independent.error);assert.equal(count(independent.result),23);
+ assert.equal(independent.officialIds.size,23);assert.equal(independentReads,1);
+ assert.equal(state.pending,true);assert.equal(state.cachePreview,true);assert(!state.attendanceEvidence.complete);
+ assert.equal(c.p79StartStandaloneSuspectAudit(month,people),independent,'reuse read-only result');
+ scope='NEW';c.p79OvertimeStatusContext.snapshot=async()=>({...snapshot,verifiedReadMeta:null,saveContext:{cloud:{revision:bundle.roster.revision}}});
+ const rejected=c.p79StartStandaloneSuspectAudit(month,people);await rejected.promise;
+ assert(rejected.error);assert(!rejected.result,'no version proof, no classification');
  assert(render>0);
  assert(html.includes('officialOnly||!isLocallyDeletedAttendanceRecord(r)'));
 
