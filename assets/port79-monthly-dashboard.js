@@ -530,8 +530,8 @@ function vesselTable(v){
 }
 function peopleTable(v){
  const el=$('p79DashPeopleRanking');if(!el)return;
- if(!v.people.length){el.innerHTML='<tr><td colspan="5">本月尚無可核對的個人作業明細</td></tr>';return}
- el.innerHTML=v.people.map((p,i)=>'<tr><td>'+(i+1)+'</td><td>'+esc(p.name)+'</td><td>'+fmt(p.moves)+'</td><td>'+fmt(p.hatches)+'</td><td>'+fmt(p.efficiency,2)+'</td></tr>').join('');
+ if(!v.people.length){el.innerHTML='<tr><td colspan="6">本月尚無可核對的個人作業明細</td></tr>';return}
+ el.innerHTML=v.people.map((p,i)=>'<tr><td>'+(i+1)+'</td><td>'+esc(p.name)+'</td><td>'+fmt(p.moves)+'</td><td>'+fmt(p.hatches)+'</td><td>'+fmt(Number.isFinite(p.hours)&&p.hours>0?p.hours:null,2)+'</td><td>'+fmt(p.efficiency,2)+'</td></tr>').join('');
 }
 function showVessels(v){
  setMetric('p79DashShipCount',fmt(v.count));setMetric('p79DashMoves',fmt(v.moves));
@@ -785,7 +785,7 @@ function reset(){
  pendingReviewItems=null;pendingReviewMonth='';pendingReviewSelection=-1;pendingReviewError='';pendingReviewVerifiedAt='';if(pendingReviewDialog?.open)pendingReviewDialog.close();
  statusText('p79DashReviewHint','點擊查看異常原因 ›');
  for(const id of ['p79DashOvertimeHours','p79DashAnomalies','p79DashWorkHours','p79DashShipCount','p79DashMoves','p79DashContainers','p79DashGph','p79DashAttendancePeople','p79DashPunchRecords','p79DashPersonDays','p79DashPunchIns','p79DashDonutRate'])setMetric(id,'—');
- for(const id of ['p79DashShipRanking','p79DashPeopleRanking']){const el=$(id);if(el)el.innerHTML='<tr><td colspan="5">等待月份資料</td></tr>'}
+ for(const id of ['p79DashShipRanking','p79DashPeopleRanking']){const el=$(id);if(el)el.innerHTML='<tr><td colspan="6">等待月份資料</td></tr>'}
  for(const id of ['p79DashShipBars','p79DashAttendanceBars']){const el=$(id);if(el)el.textContent='等待載入'}
  setMetric('p79DashPunchLegend','尚未讀取考勤資料');
  const donut=$('p79DashDonut');if(donut)donut.style.setProperty('--p79d-donut-angle','0%');
