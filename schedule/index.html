@@ -6718,7 +6718,7 @@ document.documentElement.dataset.p79SchedulePage=new URLSearchParams(location.se
       const hasCover=labels.includes('代班'),hasRestOvertime=labels.includes('未休加班');
       // Presentation only: the clickable details still contain every report,
       // cover relationship, and verification state, including actual conflicts.
-      return labels.filter(label=>!(hasCover&&label==='未休加班')&&!(hasRestOvertime&&label==='待核對'));
+      return labels.filter(label=>!(hasCover&&['未休加班','延長加班'].includes(label))&&!(hasRestOvertime&&['待核對','預排加班'].includes(label)));
     }
 
     function p79ShortScheduleDayTitle(day,{pairedDetails=[],pendingDetails=[],subRec='',coverHours=0}={}){
@@ -8165,7 +8165,8 @@ async function p79SaveScheduleOvertimeDraft(draft){
               physical.leaves.some(l=>l.conflict)
           })||[];
           const statusLabels=p79CompactScheduleStatusLabels(fullStatusLabels);
-          const compactTitle=[cellTitle,fullStatusLabels.includes('待核對')&&!statusLabels.includes('待核對')?'待核對｜點擊查看明細':''].filter(Boolean).join('\n');
+          const hiddenStatusLabels=fullStatusLabels.filter(label=>!statusLabels.includes(label));
+          const compactTitle=[cellTitle,hiddenStatusLabels.length?hiddenStatusLabels.join('／')+'｜點擊查看明細':''].filter(Boolean).join('\n');
           const longShiftLabel=visibleSubstituteLabel&&!earlyExtensionWithRegularShift&&visibleSubstituteLabel.length>7;
           const combinedMarker=statusLabels.length?`<div class="p79-cell-status-list">${statusLabels.map(label=>
             `<button type="button" class="p79-cell-status no-print" data-combined-emp="${scheduleEscapeHtml(emp.id)}" data-combined-date="${dayStr}" title="${scheduleEscapeHtml(compactTitle)}" aria-label="查看${label}明細" onclick="p79ShowCombinedShiftInfo(this)">${label}</button>`).join('')}</div>`:'';
@@ -11828,6 +11829,25 @@ body[data-p79-system="schedule"] #schedule-cloud-sync-btn{display:inline-flex!im
 #app-main-container #p79RosterScroll .p79-month-schedule-table tbody [data-rest-category]{width:30px!important;min-width:30px!important;max-width:30px!important;padding:0 1px!important;box-sizing:border-box!important;height:auto!important;min-height:0!important}
 #app-main-container #p79RosterPinnedPeople .p79-frozen-drag{width:18px!important;min-width:18px!important;max-width:18px!important;height:22px!important;min-height:22px!important}
 #app-main-container #p79RosterPinnedPeople .p79-frozen-name .p79-person-name-line{min-height:22px!important;gap:2px!important}
+
+/* Leave-category palette: display codes only; work shifts, quotas and records are unchanged. */
+html[data-p79-schedule-page="month"] #app-main-container #p79RosterScroll .p79-month-schedule-table .p79-day-cell[data-display-shift="年"]{--p79-leave-bg:#ede9fe;--p79-leave-fg:#5b21b6}
+html[data-p79-schedule-page="month"] #app-main-container #p79RosterScroll .p79-month-schedule-table .p79-day-cell[data-display-shift="特"]{--p79-leave-bg:#ede9fe;--p79-leave-fg:#5b21b6}
+html[data-p79-schedule-page="month"] #app-main-container #p79RosterScroll .p79-month-schedule-table .p79-day-cell[data-display-shift="事"]{--p79-leave-bg:#fef3c7;--p79-leave-fg:#92400e}
+html[data-p79-schedule-page="month"] #app-main-container #p79RosterScroll .p79-month-schedule-table .p79-day-cell[data-display-shift="病"]{--p79-leave-bg:#fee2e2;--p79-leave-fg:#991b1b}
+html[data-p79-schedule-page="month"] #app-main-container #p79RosterScroll .p79-month-schedule-table .p79-day-cell[data-display-shift="公"]{--p79-leave-bg:#dbeafe;--p79-leave-fg:#1e40af}
+html[data-p79-schedule-page="month"] #app-main-container #p79RosterScroll .p79-month-schedule-table .p79-day-cell[data-display-shift="喪"]{--p79-leave-bg:#e2e8f0;--p79-leave-fg:#334155}
+html[data-p79-schedule-page="month"] #app-main-container #p79RosterScroll .p79-month-schedule-table .p79-day-cell[data-display-shift="婚"]{--p79-leave-bg:#fce7f3;--p79-leave-fg:#9d174d}
+html[data-p79-schedule-page="month"] #app-main-container #p79RosterScroll .p79-month-schedule-table .p79-day-cell[data-display-shift="產"]{--p79-leave-bg:#ffe4e6;--p79-leave-fg:#9f1239}
+html[data-p79-schedule-page="month"] #app-main-container #p79RosterScroll .p79-month-schedule-table .p79-day-cell[data-display-shift="檢"]{--p79-leave-bg:#fae8ff;--p79-leave-fg:#86198f}
+html[data-p79-schedule-page="month"] #app-main-container #p79RosterScroll .p79-month-schedule-table .p79-day-cell[data-display-shift="陪"]{--p79-leave-bg:#e0e7ff;--p79-leave-fg:#3730a3}
+html[data-p79-schedule-page="month"] #app-main-container #p79RosterScroll .p79-month-schedule-table .p79-day-cell[data-display-shift="顧"]{--p79-leave-bg:#ccfbf1;--p79-leave-fg:#115e59}
+html[data-p79-schedule-page="month"] #app-main-container #p79RosterScroll .p79-month-schedule-table .p79-day-cell[data-display-shift="經"]{--p79-leave-bg:#ffedd5;--p79-leave-fg:#9a3412}
+html[data-p79-schedule-page="month"] #app-main-container #p79RosterScroll .p79-month-schedule-table .p79-day-cell[data-display-shift="安"]{--p79-leave-bg:#f3e8ff;--p79-leave-fg:#6b21a8}
+html[data-p79-schedule-page="month"] #app-main-container #p79RosterScroll .p79-month-schedule-table .p79-day-cell[data-display-shift="傷"]{--p79-leave-bg:#fef9c3;--p79-leave-fg:#854d0e}
+html[data-p79-schedule-page="month"] #app-main-container #p79RosterScroll .p79-month-schedule-table .p79-day-cell[data-display-shift="訂"]{--p79-leave-bg:#fdf2f8;--p79-leave-fg:#831843}
+html[data-p79-schedule-page="month"] #app-main-container #p79RosterScroll .p79-month-schedule-table .p79-day-cell:is([data-display-shift="年"],[data-display-shift="特"],[data-display-shift="事"],[data-display-shift="病"],[data-display-shift="公"],[data-display-shift="喪"],[data-display-shift="婚"],[data-display-shift="產"],[data-display-shift="檢"],[data-display-shift="陪"],[data-display-shift="顧"],[data-display-shift="經"],[data-display-shift="安"],[data-display-shift="傷"],[data-display-shift="訂"]){background:var(--p79-leave-bg)!important;color:var(--p79-leave-fg)!important}
+html[data-p79-schedule-page="month"] #app-main-container #p79RosterScroll .p79-month-schedule-table .p79-day-cell:is([data-display-shift="年"],[data-display-shift="特"],[data-display-shift="事"],[data-display-shift="病"],[data-display-shift="公"],[data-display-shift="喪"],[data-display-shift="婚"],[data-display-shift="產"],[data-display-shift="檢"],[data-display-shift="陪"],[data-display-shift="顧"],[data-display-shift="經"],[data-display-shift="安"],[data-display-shift="傷"],[data-display-shift="訂"]) .p79-shift-select{background:var(--p79-leave-bg)!important;color:var(--p79-leave-fg)!important;opacity:1!important;font-weight:750!important}
 </style>
 
 <!-- Compact schedule toolbar presentation only: existing controls and data unchanged. -->
