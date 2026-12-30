@@ -18,10 +18,10 @@ function renderPeople(){
  const activeMonth=$('p79DashMonth')?.value||'';
  const rosterReady=groupRosterMonth===activeMonth&&!!groupRoster;
  const matched=model.assignPersonGroups(source,rosterReady?groupRoster:null);
- const isLeader=p=>String(p.jobTitle||'').replace(/\s/g,'')==='組長';
+ const isLeader=p=>p.leader===true;
  // The operation group remains an audit fact. A verified leader belongs only to
  // the separate leader ranking and the complete ranking, not an A–D ranking.
- const rows=peopleGroup==='ALL'?matched:!rosterReady?[]:peopleGroup==='組長'?matched.filter(isLeader):matched.filter(p=>!isLeader(p)&&p.groups.includes(peopleGroup));
+ const rows=peopleGroup==='ALL'?matched:peopleGroup==='組長'?matched.filter(isLeader):!rosterReady?[]:matched.filter(p=>!isLeader(p)&&p.groups.includes(peopleGroup));
  const noGroups=source.length>0&&!matched.some(p=>p.group);
  const message=peopleGroup!=='ALL'&&!rosterReady?(peopleGroup==='組長'?'組長職稱資料尚未載入，請重新讀取':'本月職稱資料尚未載入，暫不將人員列入各組排行'):
   peopleGroup==='組長'?'本月尚無可核對的組長作業效率資料':

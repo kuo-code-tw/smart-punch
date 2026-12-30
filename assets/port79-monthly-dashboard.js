@@ -8,8 +8,18 @@ const first=(obj,keys)=>{for(const k of keys){if(obj?.[k]!==undefined&&obj[k]!==
 const numberFrom=(obj,keys)=>num(first(obj,keys));
 const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const fmt=(v,d=0)=>v===null||v===undefined||!Number.isFinite(v)?'—':v.toLocaleString('zh-TW',{minimumFractionDigits:d,maximumFractionDigits:d});
-// Text after an employee's name is a job title, not part of the name or a roster group.
-function displayPersonName(value){return String(value||'').trim().replace(/\s*[（(]\s*AQC\s*[)）]\s*$/i,'').trim()}
+// Use the same leader-role vocabulary as the AQC personnel screen.
+function isPeopleLeader(value){return /^(?:AQC[\s(（／/・·:\-]*)?(?:副)?組長[)）]?$/.test(String(value||'').normalize('NFKC').trim().toUpperCase())}
+function personNameRole(value){
+ const suffix=String(value||'').trim().match(/[（(]([^()（）]+)[)）]\s*$/);
+ return suffix&&isPeopleLeader(suffix[1])?suffix[1].trim():'';
+}
+function displayPersonName(value){const name=String(value||'').trim();return (personNameRole(name)?name.replace(/\s*[（(][^()（）]+[)）]\s*$/,''):name.replace(/\s*[（(]\s*AQC\s*[)）]\s*$/i,'')).trim()}
+function peopleTitle(e){
+ const title=String(first(e,['jobTitle','職務','職稱','title','position','deptDetail','role'])||'').trim();
+ return /^(admin|superadmin|employee|user)$/i.test(title)?'':title;
+}
+const genericAqcTitle=value=>String(value||'').normalize('NFKC').trim().toUpperCase()==='AQC';
 function rosterGroup(value){const v=String(value||'').trim().replace(/\s/g,'').toUpperCase();const m=v.match(/^([ABCD])(?:組)?$/);return m?m[1]+'組':''}
 // Prefer the recorded operation group; use schedule grouping only as a fallback.
 function operationGroup(record,groupMap){
@@ -20,23 +30,28 @@ function operationGroup(record,groupMap){
  return label||canonical[id]||'';
 }
 function assignPersonGroups(people,scheduleData){
- const ids=new Set(),nameMap=new Map(),aliasMap=new Map(),groupMap=new Map(),titleMap=new Map();
+ const ids=new Set(),nameMap=new Map(),aliasMap=new Map(),groupMap=new Map(),titleMap=new Map(),monthTitleMap=new Map();
  const realId=v=>{const id=String(v||'').trim().toUpperCase();return id&&!id.startsWith('NAME:')?id:''};
  const nameKey=v=>displayPersonName(v).replace(/\s+/g,'');
  const add=(map,key,id)=>{if(!key||!id)return;if(!map.has(key))map.set(key,new Set());map.get(key).add(id)};
  for(const e of scheduleData?.employees||[]){
-  const id=realId(e.empId||e.id);if(!id)continue;
-  ids.add(id);add(nameMap,nameKey(e.name||e.empName),id);
-  for(const a of [e.attendanceNo,e.attNo,e.attendanceId])add(aliasMap,realId(a),id);
+  const id=realId(first(e,['empId','employeeId','id','工號']));if(!id)continue;
+  ids.add(id);add(nameMap,nameKey(first(e,['name','empName','employeeName','姓名'])),id);
+  for(const a of [e.attendanceNo,e.attNo,e.attendanceId,e['考勤號碼']])add(aliasMap,realId(a),id);
   const group=rosterGroup(e.group||e.team);if(group)groupMap.set(id,group);
-  const title=String(e.jobTitle||e.deptDetail||'').trim();if(title)titleMap.set(id,title);
+  const title=peopleTitle(e)||personNameRole(first(e,['name','empName','employeeName','姓名']));
+  const groupRole=isPeopleLeader(e.group||e.team)?String(e.group||e.team):'';
+  if(title||groupRole)titleMap.set(id,groupRole&&(!title||genericAqcTitle(title))?groupRole:title);
  }
  for(const row of scheduleData?.schedules||[]){
-  const id=realId(row.empId||row.id);if(!id)continue;
-  ids.add(id);add(nameMap,nameKey(row.name||row.empName),id);
+  const id=realId(first(row,['empId','employeeId','id','工號']));if(!id)continue;
+  ids.add(id);add(nameMap,nameKey(first(row,['name','empName','employeeName','姓名'])),id);
   const group=rosterGroup(row.schedule?.__personnel?.group||row.group);
   if(group)groupMap.set(id,group);
-  const title=String(row.jobTitle||row.schedule?.__personnel?.jobTitle||'').trim();if(title&&!titleMap.has(id))titleMap.set(id,title);
+  const personnel=row.schedule?.__personnel||{};
+  const title=peopleTitle(personnel)||peopleTitle(row)||personNameRole(first(row,['name','empName','employeeName','姓名']));
+  const groupRole=isPeopleLeader(personnel.group||row.group)?String(personnel.group||row.group):'';
+  if(title||groupRole)monthTitleMap.set(id,isPeopleLeader(groupRole)&&(!title||genericAqcTitle(title))?groupRole:title);
  }
  const unique=set=>set?.size===1?[...set][0]:'';
  const merged=new Map();
@@ -47,7 +62,9 @@ function assignPersonGroups(people,scheduleData){
   const key=id?'EMP:'+id:'NAME:'+nameKey(name);
   const explicit=[...new Set((p.operationGroups||[p.group]).map(rosterGroup).filter(Boolean))];
   const current=merged.get(key);
-  if(!current){merged.set(key,{...p,id:id||p.id,name,operationGroups:explicit,jobTitle:titleMap.get(id)||p.jobTitle||''});continue;}
+  const operationLeader=p.operationLeader===true||isPeopleLeader(p.jobTitle)||!!personNameRole(p.name)||isPeopleLeader(p.group);
+  if(!current){merged.set(key,{...p,id:id||p.id,name,operationGroups:explicit,operationLeader});continue;}
+  current.operationLeader=current.operationLeader||operationLeader;
   const hours=(Number(current.hours)||0)+(Number(p.hours)||0);
   const timed=(Number(current.timedMoves)||0)+(Number(p.timedMoves)||0);
   current.moves=(Number(current.moves)||0)+(Number(p.moves)||0);
@@ -59,7 +76,12 @@ function assignPersonGroups(people,scheduleData){
  return [...merged.values()].map(p=>{
   const fallback=groupMap.get(realId(p.id))||'';
   const groups=p.operationGroups.length?p.operationGroups:fallback?[fallback]:[];
-  return {...p,group:groups[0]||'',groups};
+  const id=realId(p.id),masterTitle=titleMap.get(id)||'',monthTitle=monthTitleMap.get(id)||'';
+  // Month-specific role takes precedence. A generic AQC label does not erase an explicit leader designation.
+  const officialTitle=monthTitle&&!(genericAqcTitle(monthTitle)&&isPeopleLeader(masterTitle))?monthTitle:masterTitle;
+  const leader=isPeopleLeader(officialTitle)||(!officialTitle||genericAqcTitle(officialTitle))&&p.operationLeader===true;
+  const jobTitle=leader?'組長':officialTitle||p.jobTitle||'';
+  return {...p,jobTitle,leader,group:groups[0]||'',groups};
  }).sort((a,b)=>(b.efficiency??-1)-(a.efficiency??-1)||b.moves-a.moves);
 }
 const isoMonth=()=>{const d=new Date();return d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0')};
@@ -251,17 +273,19 @@ function analyzeVessels(data){
  });
  vessels.sort((a,b)=>(b.moves??-1)-(a.moves??-1));
  const people=new Map(),jobHours=new Map();let workHours=0,timedRows=0;
- const operationGroupMap=new Map();
- for(const g of Array.isArray(data.groups)?data.groups:[]){const id=String(g?.id||g?.groupId||'').trim().toUpperCase();if(id)operationGroupMap.set(id,rosterGroup(g.name||g.groupName||g.label));}
+ const operationGroupMap=new Map(),operationLeaderGroups=new Set();
+ for(const g of Array.isArray(data.groups)?data.groups:[]){const id=String(g?.id||g?.groupId||'').trim().toUpperCase(),label=g.name||g.groupName||g.label;if(id){operationGroupMap.set(id,rosterGroup(label));if(isPeopleLeader(label))operationLeaderGroups.add(id);}}
  for(const r of details){
   if(!r||typeof r!=='object')continue;
   const hours=numberFrom(r,['timeHours','workingHours','effectiveHours']);
   if(hours!==null&&hours>0){workHours+=hours;timedRows++;const job=String(r.workingNo||'');jobHours.set(job,(jobHours.get(job)||0)+hours)}
   const id=String(first(r,['empId','employeeId','attNo'])||'').trim();
-  const name=displayPersonName(first(r,['name','employeeName']));
+  const rawName=first(r,['name','employeeName']),name=displayPersonName(rawName);
   if(!id&&!name)continue;
   const key=id||'NAME:'+name;
   const p=people.get(key)||{name:name||id,id,dept:String(first(r,['dept','department','unit'])||'—'),group:'',operationGroups:[],moves:0,validMoves:0,timedMoves:0,hours:0,hatches:0,validHatches:0};
+  // Preserve explicit source role independently of the physical operation group.
+  if(isPeopleLeader(peopleTitle(r))||personNameRole(rawName)||isPeopleLeader(first(r,['group','employeeGroup','team','groupName']))||operationLeaderGroups.has(String(r.groupId||'').trim().toUpperCase()))p.operationLeader=true;
   const group=operationGroup(r,operationGroupMap);
   if(group&&!p.operationGroups.includes(group))p.operationGroups.push(group);
   p.group=p.operationGroups[0]||'';
@@ -478,7 +502,7 @@ function analyzeOvertime(data,month){
    .sort((a,b)=>b.hours-a.hours||a.title.localeCompare(b.title,'zh-TW')),
   details:details.sort((a,b)=>b.date.localeCompare(a.date)||a.name.localeCompare(b.name,'zh-TW')||a.id.localeCompare(b.id))};
 }
-const api={analyzeVessels,analyzeAttendance,analyzeOvertime,attendanceDate,importTimestamp,shipCompletionTimestamp,shipCompletionDate,latestCompletedVessels,completedVesselsByNo,weeklyWindow,weeklyEfficiency,latestImportedVessels,shipScheduleRows,displayPersonName,rosterGroup,assignPersonGroups};
+const api={analyzeVessels,analyzeAttendance,analyzeOvertime,attendanceDate,importTimestamp,shipCompletionTimestamp,shipCompletionDate,latestCompletedVessels,completedVesselsByNo,weeklyWindow,weeklyEfficiency,latestImportedVessels,shipScheduleRows,displayPersonName,isPeopleLeader,rosterGroup,assignPersonGroups};
 if(typeof module==='object'&&module.exports)module.exports=api;
 root.P79MonthlyDashboard=api;
 if(!root.document)return;
