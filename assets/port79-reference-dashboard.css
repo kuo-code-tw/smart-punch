@@ -1433,3 +1433,17 @@ html body.p79-workspace:has(#systems.show):has(#p79Dashboard) #p79Dashboard #p79
 html body.p79-workspace:has(#systems.show):has(#p79Dashboard) #p79Dashboard #p79RankingView table th:nth-child(6),
 html body.p79-workspace:has(#systems.show):has(#p79Dashboard) #p79Dashboard #p79RankingView table td:nth-child(6){width:12%!important;}
 html body.p79-workspace:has(#systems.show):has(#p79Dashboard) #p79Dashboard #p79RankingView table td:first-child{white-space:normal!important;overflow-wrap:anywhere!important;font-variant-numeric:tabular-nums;font-weight:700;line-height:1.15!important}
+
+/* Six-column personnel ranking: keep numeric values aligned and preserve all rows
+   inside the original compact scrollable card. */
+@media screen{
+ html body.p79-workspace:has(#systems.show):has(#p79Dashboard) #p79Dashboard .p79r-people-panel table{
+  table-layout:fixed!important;min-width:360px!important;
+ }
+ html body.p79-workspace:has(#systems.show):has(#p79Dashboard) #p79Dashboard .p79r-people-panel tbody td:nth-child(2){
+  white-space:normal!important;overflow-wrap:anywhere!important;
+ }
+ html body.p79-workspace:has(#systems.show):has(#p79Dashboard) #p79Dashboard .p79r-people-panel tbody td:nth-child(n+3){
+  font-variant-numeric:tabular-nums;
+ }
+}

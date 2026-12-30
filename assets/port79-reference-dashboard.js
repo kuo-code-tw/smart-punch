@@ -16,15 +16,20 @@ function renderPeople(){
  const table=$('p79DashPeopleRanking'),model=g.P79MonthlyDashboard;if(!table||!model)return;
  const source=peopleReport?.people||[];
  const activeMonth=$('p79DashMonth')?.value||'';
- const matched=model.assignPersonGroups(source,groupRosterMonth===activeMonth?groupRoster:null);
- const rows=peopleGroup==='ALL'?matched:peopleGroup==='組長'?matched.filter(p=>String(p.jobTitle||'').trim()==='組長'):matched.filter(p=>p.groups.includes(peopleGroup));
+ const rosterReady=groupRosterMonth===activeMonth&&!!groupRoster;
+ const matched=model.assignPersonGroups(source,rosterReady?groupRoster:null);
+ const isLeader=p=>String(p.jobTitle||'').replace(/\s/g,'')==='組長';
+ // The operation group remains an audit fact. A verified leader belongs only to
+ // the separate leader ranking and the complete ranking, not an A–D ranking.
+ const rows=peopleGroup==='ALL'?matched:!rosterReady?[]:peopleGroup==='組長'?matched.filter(isLeader):matched.filter(p=>!isLeader(p)&&p.groups.includes(peopleGroup));
  const noGroups=source.length>0&&!matched.some(p=>p.group);
- const message=peopleGroup==='組長'?(groupRosterMonth===activeMonth&&groupRoster?'本月尚無可核對的組長作業效率資料':'組長職稱資料尚未載入，請重新讀取'):
+ const message=peopleGroup!=='ALL'&&!rosterReady?(peopleGroup==='組長'?'組長職稱資料尚未載入，請重新讀取':'本月職稱資料尚未載入，暫不將人員列入各組排行'):
+  peopleGroup==='組長'?'本月尚無可核對的組長作業效率資料':
   peopleGroup!=='ALL'&&noGroups
    ?'尚無可核對的作業組別，請確認作業明細與排班組別'
    :peopleGroup!=='ALL'?'本月'+peopleGroup+'尚無可核對的人員效率資料':'本月尚無可核對的個人作業明細';
- table.innerHTML=rows.length?rows.map((r,i)=>'<tr><td>'+badge(i+1)+'</td><td>'+esc(model.displayPersonName(r.name)+(r.jobTitle==='組長'?'（組長）':''))+'</td><td>'+fmt(r.moves)+'</td><td>'+fmt(r.hatches)+'</td><td>'+fmt(r.efficiency,2)+'</td></tr>').join('')
-  :'<tr><td colspan="5">'+esc(message)+'</td></tr>';
+ table.innerHTML=rows.length?rows.map((r,i)=>'<tr><td>'+badge(i+1)+'</td><td>'+esc(model.displayPersonName(r.name)+(isLeader(r)?'（組長）':''))+'</td><td>'+fmt(r.moves)+'</td><td>'+fmt(r.hatches)+'</td><td>'+fmt(Number.isFinite(r.hours)&&r.hours>0?r.hours:null,2)+'</td><td>'+fmt(r.efficiency,2)+'</td></tr>').join('')
+  :'<tr><td colspan="6">'+esc(message)+'</td></tr>';
 }
 function setGroupRoster(data,month){groupRoster=Array.isArray(data?.schedules)?data:null;groupRosterMonth=String(month||'');renderPeople();}
 function choosePeopleGroup(group){
