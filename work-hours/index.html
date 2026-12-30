@@ -1757,7 +1757,7 @@ if(window.parent!==window&&new URLSearchParams(location.search).get('p79HomeOver
                 <div class="p79-overtime-unified rounded-2xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 p-3 sm:p-4 shadow-sm">
 <style id="p79-overtime-source-buttons-20261215">
 #adminContentOvertime .p79-overtime-compact-filters>div{
- grid-template-columns:max-content repeat(4,minmax(105px,145px))!important;
+ grid-template-columns:max-content minmax(150px,185px) repeat(4,minmax(105px,145px))!important;
  grid-template-rows:auto!important;align-items:end!important;
  max-width:100%!important;overflow-x:auto!important;overflow-y:hidden!important;
  gap:8px!important;padding:3px 3px 5px!important;
@@ -1780,6 +1780,7 @@ if(window.parent!==window&&new URLSearchParams(location.search).get('p79HomeOver
                   <div class="p79-overtime-compact-filters">
                     <div class="flex flex-nowrap gap-2 overflow-x-auto">
                         <div class="p79-ot-source-group"><label id="p79OtSourceLabel" class="block text-[10px] font-semibold text-slate-500 dark:text-slate-400 mb-1">紀錄來源</label><select hidden aria-hidden="true" tabindex="-1" id="overtimeSourceFilter" onchange="overtimeCurrentPage=1;renderOvertimeStats()" class="w-full px-3 py-2 bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl text-xs"><option value="ALL">全部加班出勤／申報</option><option value="ready">待申報（申報／直接申報）</option><option value="check">待核對申報</option><option value="arranged">已申報</option><option value="pending">全部待申報／待核對</option><option value="review">疑似多報（整班無卡）</option></select><div id="p79OtSourceButtons" role="group" aria-labelledby="p79OtSourceLabel"><button type="button" data-ot-source="ALL" aria-pressed="true" onclick="p79SelectOvertimeSource('ALL')" class="p79-ot-source-btn">全部<span class="p79-ot-source-count" data-ot-source-count>—</span></button><button type="button" data-ot-source="ready" aria-pressed="false" onclick="p79SelectOvertimeSource('ready')" class="p79-ot-source-btn">待申報<span class="p79-ot-source-count" data-ot-source-count>—</span></button><button type="button" data-ot-source="check" aria-pressed="false" onclick="p79SelectOvertimeSource('check')" class="p79-ot-source-btn">待核對申報<span class="p79-ot-source-count" data-ot-source-count>—</span></button><button type="button" data-ot-source="arranged" aria-pressed="false" onclick="p79SelectOvertimeSource('arranged')" class="p79-ot-source-btn">已申報<span class="p79-ot-source-count" data-ot-source-count>—</span></button><button type="button" data-ot-source="pending" aria-pressed="false" onclick="p79SelectOvertimeSource('pending')" class="p79-ot-source-btn">全部待處理<span class="p79-ot-source-count" data-ot-source-count>—</span></button><button type="button" data-ot-source="review" aria-pressed="false" onclick="p79SelectOvertimeSource('review')" class="p79-ot-source-btn">疑似多報<span class="p79-ot-source-count" data-ot-source-count>—</span></button></div></div>
+                        <div class="p79-ot-kind-group"><label for="overtimeKindFilter" class="block text-[10px] font-semibold text-slate-500 dark:text-slate-400 mb-1">加班性質</label><select id="overtimeKindFilter" onchange="overtimeCurrentPage=1;renderOvertimeStats()" class="w-full px-3 py-2 bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl text-xs"><option value="ALL">全部加班性質</option><option value="rest">未休假加班</option><option value="cover">員工請假代班加班</option><option value="other">其他／混合加班</option></select></div>
                         <div style="flex:1;min-width:120px"><label class="block text-[10px] font-semibold text-slate-500 dark:text-slate-400 mb-1">📅 年月</label><select id="overtimeMonthFilter" onchange="onOvertimeMonthChange()" class="w-full px-3 py-2 bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl text-xs"><option value="ALL">全部月份</option></select></div>
                         <div style="flex:1;min-width:120px"><label class="block text-[10px] font-semibold text-slate-500 dark:text-slate-400 mb-1">🏢 單位</label><select id="overtimeDeptFilter" onchange="onOvertimeDeptChange()" class="w-full px-3 py-2 bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl text-xs"><option value="ALL">全部單位</option></select></div>
                         <div style="flex:1;min-width:120px"><label class="block text-[10px] font-semibold text-slate-500 dark:text-slate-400 mb-1">💼 職稱</label><select id="overtimeJobTitleFilter" onchange="onOvertimeJobTitleChange()" class="w-full px-3 py-2 bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl text-xs"><option value="ALL">全部職稱</option></select></div>
@@ -1873,6 +1874,7 @@ if(window.parent!==window&&new URLSearchParams(location.search).get('p79HomeOver
                             <span>已申報 <strong data-p79-bulk-count="arranged">—</strong> 筆</span>
                         </div>
                         <div id="p79MainBulkScopeNote" role="status" aria-live="polite">依目前篩選（含所有分頁）；待申報與可批次申報分開統計。</div>
+                        <div id="p79MainBulkAttendanceNote" role="status"></div>
                     </div>
                     <div id="p79MainDeleteActions" hidden>
                         <label><input id="p79MainDeleteAll" type="checkbox" data-p79-main-delete-control onchange="p79MainDeleteSelectAll(this.checked)">全選符合篩選（含分頁）</label>
@@ -13800,7 +13802,7 @@ async function loadAttendanceCoreSyncData(showMessage = false) {
                 }));
             }
         }
-        let p79WorkOvertimeDisplayedRows=[],p79WorkOvertimeFilteredRows=[],p79WorkOvertimeFilingScopeRows=[];
+        let p79WorkOvertimeDisplayedRows=[],p79WorkOvertimeFilteredRows=[],p79WorkOvertimeFilingScopeRows=[],p79WorkOvertimeKinds=new Map();
         // Only a non-revoked cloud report ID confirms an overtime declaration.
         // Old roster flags and derived cover proposals are not formal reports.
         function p79WorkOvertimeOfficialReport(report,meta=null){
@@ -14160,7 +14162,7 @@ async function p79ExportOvertimeComparison(printMode){
             return [...items.values()];
         }
         function p79MainDeleteFilterKey(){
-            return JSON.stringify([currentPort79SsoToken(),getActiveGasUrl(),...['overtimeMonthFilter','overtimeDeptFilter','overtimeJobTitleFilter','overtimeEmployeeFilter','overtimeSourceFilter'].map(id=>document.getElementById(id)?.value||'ALL')]);
+            return JSON.stringify([currentPort79SsoToken(),getActiveGasUrl(),...['overtimeMonthFilter','overtimeDeptFilter','overtimeJobTitleFilter','overtimeEmployeeFilter','overtimeSourceFilter','overtimeKindFilter'].map(id=>document.getElementById(id)?.value||'ALL')]);
         }
         function p79MainDeleteSync(rows){
             if(p79MainDeleteBusy)return;
@@ -14913,7 +14915,10 @@ async function p79ExportOvertimeComparison(printMode){
             const source=document.getElementById('overtimeSourceFilter')?.value;
             if(source!=='ready'&&source!=='check')return visibleRows;
             const employee=document.getElementById('overtimeEmployeeFilter')?.value||'ALL';
-            return scope.filter(row=>employee==='ALL'||String(row.empId)===employee);
+            const kind=document.getElementById('overtimeKindFilter')?.value||'ALL';
+            // Expand status scope as before, but never cross the selected overtime nature.
+            return scope.filter(row=>(employee==='ALL'||String(row.empId)===employee)&&
+                (!['rest','cover','other'].includes(kind)||p79WorkOvertimeKinds.get(row)===kind));
         }
         function p79RefreshMainBulkReport(rows,selection=null){
             const button=document.getElementById('p79MainBulkReport');if(!button)return;
@@ -15146,6 +15151,45 @@ async function p79ExportOvertimeComparison(printMode){
                 return period?.mismatch&&period.suggested?'check':'arranged';
             }
             return 'check';
+        }
+        // Classify only existing official report/cover facts and verified roster or filing-rule evidence.
+        // A collapsed row can include multiple formal IDs. Keep mixed types together under
+        // Other rather than exposing a partial row whose delete action would also remove a sibling.
+        function p79OvertimeNature(row,candidateRule=null,verifiedRoster=null){
+            const norm=value=>String(value??'').trim().toUpperCase();
+            const id=norm(row?.empId);
+            const linked=(report,target='')=>!!(norm(report?.leaveId)||norm(report?.leaveHandoffId)||
+                [report?.forEmpId,target].some(value=>norm(value)&&norm(value)!==id));
+            const special=(code,type)=>/^[選颱]/.test(String(code||''))||/選舉|投票|颱風|颱假|颱日|停班/.test(String(type||''));
+            const rest=(category,code,type)=>['例','休','國'].includes(String(category||''))&&!special(code,type);
+            const reports=row?.reportVerified===true?
+                (row.collapsedOvertimeReports?.length?row.collapsedOvertimeReports:[row.overtimeReport])
+                    .filter(report=>p79WorkOvertimeOfficialReport(report)):[];
+            if(reports.length){
+                const kinds=new Set(reports.map(report=>{
+                    // A single combined claim can itself include linked leave and ordinary overtime.
+                    if(report.mixedLeaveCoverWork?.length)return 'other';
+                    const primary=String(report.id)===String(row.overtimeReport?.id);
+                    if(linked(report,primary?row.forEmpId:''))return 'cover';
+                    return rest(report.category,report.code,report.typeName)?'rest':'other';
+                }));
+                return kinds.size===1?[...kinds][0]:'other';
+            }
+            if(verifiedRoster){
+                const date=String(row.rosterDate||row.dateKey||''),meta=verifiedRoster.__meta?.[date]||{};
+                if((row.p79ArrangedCovers||[]).some(c=>norm(c.leaveId)&&norm(c.forEmpId)&&norm(c.forEmpId)!==id)||
+                   (!meta.overtimeExcluded&&meta.coverAssignmentId&&linked(meta)))return 'cover';
+                if(candidateRule){
+                    if(rest(candidateRule[0],candidateRule[1],candidateRule[9]))return 'rest';
+                    return 'other';
+                }
+                // Pending rows without an accepted rule may still have a verified original rest shift.
+                const v=String(verifiedRoster[date]||'').trim();
+                if((row.clockIn||row.clockOut)&&['例','休','國'].includes(v)&&
+                   !special(row.overtimeReport?.code,row.overtimeReport?.typeName)&&!row.specialOvertimeMinutes&&
+                   !row.specialSplitPart&&!row.specialPriorityReviewPart&&!row.electionConflict)return 'rest';
+            }
+            return 'other';
         }
         function p79OvertimeSourceMatches(row,source,status=null,todayKey=''){
             if(source==='ALL')return true;
@@ -15770,7 +15814,7 @@ async function p79ExportOvertimeComparison(printMode){
         }
 
         function resetOvertimeFilters() {
-            ['overtimeDeptFilter','overtimeJobTitleFilter','overtimeEmployeeFilter','overtimeSourceFilter'].forEach(id => { const el = document.getElementById(id); if (el) el.value = 'ALL'; });
+            ['overtimeDeptFilter','overtimeJobTitleFilter','overtimeEmployeeFilter','overtimeSourceFilter','overtimeKindFilter'].forEach(id => { const el = document.getElementById(id); if (el) el.value = 'ALL'; });
             // Keep the selected month. Clearing filters should not replace a
             // complete monthly audit with the partial loaded-month history.
             overtimeCurrentPage = 1;
@@ -17263,6 +17307,7 @@ function p79OvertimePeriodLabel(report){
             const jobTitle = document.getElementById('overtimeJobTitleFilter')?.value || 'ALL';
             const employeeId = document.getElementById('overtimeEmployeeFilter')?.value || 'ALL';
             const source = document.getElementById('overtimeSourceFilter')?.value || 'ALL';
+            const nature = document.getElementById('overtimeKindFilter')?.value || 'ALL';
             // Keep all verified plans accessible in the existing dialog, including
             // any plan present only in the merged ledger. Main display and export
             // exclude unworked plans regardless of the selected source filter.
@@ -17276,8 +17321,17 @@ function p79OvertimePeriodLabel(report){
             const filingSelection=p79MainBulkReportSelection(scopedRows,filingToday);
             const filingStatuses=filingSelection.statuses;
             p79WorkOvertimeFilingScopeRows=scopedRows;
-            p79UpdateOvertimeSourceOptions(scopedRows.filter(row=>employeeId==='ALL'||String(row.empId)===employeeId),filingStatuses);
-            const jobTitleRows=scopedRows.filter(row=>p79OvertimeSourceMatches(row,source,filingStatuses.get(row),filingToday));
+            // Compute duplicate/eligibility against the entire authorized scope first.
+            // Type is only a display/write-selection filter, not an eligibility shortcut.
+            const candidateRules=new Map(filingSelection.items.map(item=>[item.row,item.rule]));
+            p79WorkOvertimeKinds=new Map(scopedRows.map(row=>{
+                const date=String(row.rosterDate||row.dateKey||'');
+                const roster=row.reportVerified!==true&&p79WorkOvertimeMonthVerified(date.slice(0,7))?p79WorkOvertimeRoster(row.empId,date):null;
+                return [row,p79OvertimeNature(row,candidateRules.get(row),roster)];
+            }));
+            const natureRows=scopedRows.filter(row=>nature==='ALL'||p79WorkOvertimeKinds.get(row)===nature);
+            p79UpdateOvertimeSourceOptions(natureRows.filter(row=>employeeId==='ALL'||String(row.empId)===employeeId),filingStatuses);
+            const jobTitleRows=natureRows.filter(row=>p79OvertimeSourceMatches(row,source,filingStatuses.get(row),filingToday));
             // 姓名篩選僅用於每日明細；職稱平均仍計入整個職稱所有同仁的正式申報。
             let rows=jobTitleRows.filter(row=>employeeId==='ALL'||String(row.empId)===employeeId);
             const completedJobRows=jobTitleRows.filter(row=>!p79WorkOvertimeIsUnconfirmedPlan(row));
@@ -17285,11 +17339,11 @@ function p79OvertimePeriodLabel(report){
             p79WorkOvertimeFilteredRows=rows;
             p79MainDeleteSync(rows);
             p79RefreshMainBulkReport(rows,filingSelection);
-            const auditHint=document.getElementById('p79MainBulkPendingCount');
+            const auditHint=document.getElementById('p79MainBulkAttendanceNote');
             if(auditHint){
                 const diagnostic=p79OvertimeAttendanceAuditText(p79OvertimeCalculationCache?.attendanceAuditSessions,allOvertimeRows,employeeId,month,
                     new Intl.DateTimeFormat('sv-SE',{timeZone:'Asia/Taipei'}).format(new Date()));
-                if(diagnostic)auditHint.textContent+='｜'+diagnostic;
+                if(auditHint.textContent!==(diagnostic||''))auditHint.textContent=diagnostic||'';
             }
             if(window.parent&&window.parent!==window&&document.documentElement?.classList?.contains('p79-home-overtime-embedded'))p79PublishHomeEligibleCount(month,p79OvertimeVisibleMainRows(allOvertimeRows).filter(row=>p79WorkOvertimeLedgerMonth(row)===month));
             const uniqueEmployees = new Set(rows.map(row => String(row.empId || row.attNo || row.name))).size;
@@ -21192,13 +21246,13 @@ window.addEventListener('focus',p79RefreshVisibleOvertimeEvidence);
 #adminContentOvertime #p79MainBulkPendingCount{display:flex;flex-wrap:wrap;align-items:center;gap:3px 12px;color:#475569;font-size:12px;line-height:17px}
 #adminContentOvertime #p79MainBulkPendingCount>span{white-space:nowrap}
 #adminContentOvertime #p79MainBulkPendingCount strong{font-variant-numeric:tabular-nums;color:#1e293b;font-weight:750}
-#adminContentOvertime #p79MainBulkScopeNote{font-size:11px;line-height:15px;color:#64748b;overflow-wrap:anywhere}
+#adminContentOvertime :is(#p79MainBulkScopeNote,#p79MainBulkAttendanceNote){font-size:11px;line-height:15px;color:#64748b;overflow-wrap:anywhere}
 #adminContentOvertime #p79MainDeleteActions[hidden]{display:none!important}
 #adminContentOvertime #p79MainDeleteActions:not([hidden]){display:flex!important;flex-wrap:wrap;align-items:center;justify-content:flex-end;gap:4px 8px;margin-inline-start:auto;min-width:0;max-width:100%}
 #adminContentOvertime #p79MainDeleteActions>label{display:inline-flex;align-items:center;gap:5px;font-size:12px;font-weight:600;line-height:16px;min-height:32px;max-width:100%}
 #adminContentOvertime #p79MainDeleteAll{flex:none;margin:0;width:14px;height:14px}
 #adminContentOvertime #p79MainBulkReportActions :is(#p79MainBulkReport,#p79MainDeleteButton){display:inline-flex!important;justify-content:center;align-items:center;flex:none;min-height:34px!important;padding:6px 12px!important;font-size:12px!important;line-height:20px!important;white-space:nowrap;margin:0!important}
-#adminContentOvertime #p79MainBulkReportActions :is(#p79MainBulkScopeNote,#p79MainDeleteStatus,#p79MainBulkReportStatus):empty{display:none!important}
+#adminContentOvertime #p79MainBulkReportActions :is(#p79MainBulkScopeNote,#p79MainBulkAttendanceNote,#p79MainDeleteStatus,#p79MainBulkReportStatus):empty{display:none!important}
 #adminContentOvertime #p79MainBulkReportActions :is(#p79MainDeleteStatus,#p79MainBulkReportStatus):not(:empty){flex:1 0 100%;min-width:0;overflow-wrap:anywhere}
 html.dark #adminContentOvertime #p79MainBulkPendingCount,html[data-theme="dark"] #adminContentOvertime #p79MainBulkPendingCount{color:#cbd5e1}
 html.dark #adminContentOvertime #p79MainBulkPendingCount strong,html[data-theme="dark"] #adminContentOvertime #p79MainBulkPendingCount strong{color:#f1f5f9}
