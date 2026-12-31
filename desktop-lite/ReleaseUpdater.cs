@@ -6,6 +6,7 @@ using System.Security.Cryptography;
 using System.Diagnostics;
 using System.Web.Script.Serialization;
 using System.Threading.Tasks;
+using System.Threading;
 using System.Linq;
 using System.Text;
 using System.Collections.Generic;
@@ -34,7 +35,8 @@ namespace Port79Lite {
   static readonly JavaScriptSerializer Json=new JavaScriptSerializer {MaxJsonLength=1000000};
   static bool HashValid(string text){return text?.Length==64&&text.All(x=>(x>='0'&&x<='9')||(x>='a'&&x<='f'));}
   static string Sha256(byte[] bytes){using(var h=SHA256.Create())return BitConverter.ToString(h.ComputeHash(bytes)).Replace("-","").ToLowerInvariant();}
-  public static async Task<Prepared> PrepareAsync(string root,string data,Action<string> log){
+  public static async Task<Prepared> PrepareAsync(string root,string data,Action<string> log,
+   Func<bool> confirm=null,Action<string,int,int> progress=null){
    ServicePointManager.SecurityProtocol=SecurityProtocolType.Tls12;
    // Use the updater from the fully SHA-256 verified official release, never
    // depend on a possibly broken or missing updater in the old installation.
@@ -90,6 +92,12 @@ namespace Port79Lite {
      return null;
     }
     if(markerMatches)log("版本紀錄存在但 EXE 尚未核對，重新驗證79號碼頭電腦版主程式，不會清除本機資料");
+    // An unmarked freshly extracted bundle may already be the same release.
+    // Keep its independent byte-for-byte comparison without claiming a new
+    // version. A different release needs consent before its ZIP is downloaded.
+    var bundle=Updater.BundleVersion(Path.Combine(root,"site","smart-punch"));
+    bool sameBundle=bundle.Length==40&&release.tag_name.EndsWith(bundle.Substring(0,12),StringComparison.Ordinal);
+    if(!sameBundle&&confirm!=null&&!confirm())return null;
     var zip=Path.Combine(updates,"pending-windows-release.zip");
     // When the verified release is already staged, pressing "更新系統" again
     // must not download the same complete ZIP for a second time.
@@ -100,7 +108,25 @@ namespace Port79Lite {
     }
     if(bytes==null){
      log("正在下載79號碼頭電腦版更新檔，無須自行取得 ZIP…");
-     bytes=await client.GetByteArrayAsync(url).ConfigureAwait(true);
+     // Stream the actual verified-size asset; no invented timer percentages.
+     using(var timeout=new CancellationTokenSource(TimeSpan.FromSeconds(60)))
+     using(var response=await client.GetAsync(url,HttpCompletionOption.ResponseHeadersRead,timeout.Token).ConfigureAwait(true)){
+      response.EnsureSuccessStatusCode();
+      using(var stream=await response.Content.ReadAsStreamAsync().ConfigureAwait(true))
+      using(var memory=new MemoryStream()){
+       var buffer=new byte[64*1024];
+       progress?.Invoke("下載電腦版更新包",0,(int)asset.size);
+       int read;
+       while((read=await stream.ReadAsync(buffer,0,buffer.Length,timeout.Token).ConfigureAwait(true))>0){
+        if(memory.Length+read>asset.size||memory.Length+read>Limit)
+         throw new InvalidDataException("下載檔案超出正式更新清單大小");
+        memory.Write(buffer,0,read);
+        progress?.Invoke("下載電腦版更新包",(int)memory.Length,(int)asset.size);
+       }
+       bytes=memory.ToArray();
+      }
+     }
+     progress?.Invoke("校驗電腦版更新包 SHA-256",0,0);
      if(bytes.Length>Limit||bytes.LongLength!=asset.size||Sha256(bytes)!=digest)
       throw new InvalidDataException("下載內容與 GitHub 正式發布 SHA-256 不一致；已取消更新");
      File.WriteAllBytes(zip,bytes);
@@ -150,6 +176,10 @@ namespace Port79Lite {
       return null;
      }
     }
+    // A same-bundle comparison can still detect a damaged/older EXE.
+    // Require the operator's choice before extracting or applying it.
+    if(sameBundle&&confirm!=null&&!confirm())return null;
+    progress?.Invoke("準備已驗證的原生更新工具",0,0);
     // Extract a fresh helper ONLY from the verified archive. This avoids a
     // broken older Port79Updater.exe causing repeated one-click failures.
     var helper=Path.Combine(updates,"verified-release-updater.exe");
