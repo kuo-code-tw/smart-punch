@@ -92,9 +92,13 @@ async function clearCheckpoint(c){
 function message(text){for(const id of ['p79AllBackupStatus','p79BackupDialogStatus']){const node=$(id);if(node)node.textContent=text;}}
 function link(value){const u=new URL(value);if(u.protocol!=='https:'||!['docs.google.com','drive.google.com'].includes(u.hostname)||!/^\/(spreadsheets\/d|file\/d)\/[A-Za-z0-9_-]+(?:\/|$)/.test(u.pathname))throw Error('備份回傳的檔案連結無法核對');return u.href;}
 async function request(c,payload,get){
- if(!same(c))throw Error('登入身分已變更，已停止備份');controller=new AbortController();const abort=controller,timer=g.setTimeout(()=>abort.abort(),get?30000:180000);
- try{let url=c.endpoint,options={cache:'no-store',redirect:'follow',signal:abort.signal};if(get){const u=new URL(url);u.searchParams.set('action',payload?.action||'historyBackupCapabilities');for(const key of ['type','requestId'])if(payload?.[key])u.searchParams.set(key,payload[key]);u.searchParams.set('gcToken',c.token);u.searchParams.set('_',Date.now());url=u.href;}else options={...options,method:'POST',headers:{'Content-Type':'text/plain;charset=utf-8'},body:JSON.stringify({...payload,action:'historyBackupMonth',backupMode:'all-systems-v1',gcToken:c.token,token:c.token})};
+ if(!same(c))throw Error('登入身分已變更，已停止備份');controller=new AbortController();const abort=controller;let timer;
+ // Abort is cooperative: a frozen fetch/body reader or native bridge may
+ // never reject. Race a real deadline so the category can leave running.
+ const deadline=new Promise((_,reject)=>{timer=g.setTimeout(()=>{reject(Object.assign(Error('連線逾時，正在核對備份回條'),{receiptCheck:true}));abort.abort();},get?30000:180000);});
+ try{return await Promise.race([(async()=>{let url=c.endpoint,options={cache:'no-store',redirect:'follow',signal:abort.signal};if(get){const u=new URL(url);u.searchParams.set('action',payload?.action||'historyBackupCapabilities');for(const key of ['type','requestId'])if(payload?.[key])u.searchParams.set(key,payload[key]);u.searchParams.set('gcToken',c.token);u.searchParams.set('_',Date.now());url=u.href;}else options={...options,method:'POST',headers:{'Content-Type':'text/plain;charset=utf-8'},body:JSON.stringify({...payload,action:'historyBackupMonth',backupMode:'all-systems-v1',gcToken:c.token,token:c.token})};
  const res=await g.fetch(url,options);let data;try{data=await res.json();}catch(_){throw Error('雲端回應中斷，正在核對備份回條');}if(!same(c))throw Error('登入身分已變更，未套用備份結果');if(!res.ok||data?.ok!==true)throw Object.assign(Error(String(data?.error||'雲端備份未完成')),{serverError:data?.ok===false});return data;
+ })(),deadline]);
  }catch(e){if(e.name==='AbortError')throw Object.assign(Error('連線逾時，正在核對備份回條'),{receiptCheck:true});if(!e.serverError)e.receiptCheck=true;throw e;}finally{g.clearTimeout(timer);if(controller===abort)controller=null;}
 }
 async function recoverReceipt(c,item){
@@ -334,7 +338,7 @@ async function settlePreviousYard(c){
  }
 }
 async function start(onlyId=null){
- if(busy||!allowed(session()))return;if(!batch?.excelComplete)g.Port79BackupExcel?.clearDownload?.();const feedback=$('p79AllBackupFeedback');if(feedback)feedback.hidden=false;let c;try{c={actor:session().empId,token:token(),endpoint:endpoint()};}catch(e){message(e.message);return;}busy=true;g.Port79BackupExcel?.refreshDownload?.();const btn=$('p79AllBackupRunButton');if(btn)btn.disabled=true;message('正在核對備份服務與各分類資料來源…');
+ if(busy||!allowed(session()))return;if(!batch?.excelComplete)g.Port79BackupExcel?.clearDownload?.();const feedback=$('p79AllBackupFeedback');if(feedback)feedback.hidden=false;let c;try{c={actor:session().empId,token:token(),endpoint:endpoint()};}catch(e){message(e.message);return;}busy=true;const entry=$('p79AllBackupButton');if(entry)entry.textContent='背景備份中（查看進度）';g.Port79BackupExcel?.refreshDownload?.();const btn=$('p79AllBackupRunButton');if(btn)btn.disabled=true;message('正在核對備份服務與各分類資料來源…');
  let failure='';
  let phase='準備 Excel 備份元件';
  try{
@@ -355,6 +359,7 @@ async function start(onlyId=null){
   await checkpoint(c);
   if(onlyId&&!batch.items.some(item=>item.id===onlyId&&!item.result))throw Error('此分類不在待重試清單，請重新執行備份');
   phase='執行分類備份';
+  if(batch.items.some(i=>!i.result))g.Port79BackupExcel?.reportBlocked?.('分類備份及回條核對進行中；全部確認後接續 Excel 備份。');
   for(const item of batch.items){if(item.result||(onlyId&&item.id!==onlyId))continue;if(!same(c))throw Error('登入身分已變更，已停止後續備份');item.error='';item.running=true;render();
    try{const payload={type:item.type,requestId:item.id};if(item.type==='yard'){await settlePreviousYard(c);payload.yard=yard;}if(item.original)payload.original={name:item.original.name,hash:item.original.hash,base64:base64(item.original.bytes)};
     let result;
@@ -372,7 +377,7 @@ async function start(onlyId=null){
   if(!failure&&c&&same(c)&&batch?.items.every(i=>i.result)&&(!g.Port79BackupExcel||batch.excelComplete)){
    try{await clearCheckpoint(c);}catch(e){failure='備份已核對完成；進度結束紀錄尚未保存，請保留此頁後重試。';}
   }
-  busy=false;g.Port79BackupExcel?.refreshDownload?.();if(c&&same(c)){render();if(failure)message(failure);if(btn){btn.disabled=false;if(!batch)btn.textContent='備份資料庫';}if(!failure&&batch?.items.every(i=>i.result)&&(!g.Port79BackupExcel||batch.excelComplete))batch=null;}else refresh();}
+  busy=false;if(entry)entry.textContent='備份資料庫';g.Port79BackupExcel?.refreshDownload?.();if(c&&same(c)){render();if(failure)message(failure);if(btn){btn.disabled=false;if(!batch)btn.textContent='備份資料庫';}if(!failure&&batch?.items.every(i=>i.result)&&(!g.Port79BackupExcel||batch.excelComplete))batch=null;}else refresh();}
 }
 function refresh(){
  g.Port79BackupExcel?.refreshDownload?.();
@@ -390,7 +395,12 @@ function refresh(){
 function init(){
  const dialog=$('p79HistoryArchiveDialog');
  $('p79AllBackupButton')?.addEventListener('click',()=>{if(allowed(session())&&dialog&&!dialog.open){dialog.showModal();g.Port79SharedBackupStatus?.refresh?.();}});
- $('p79AllBackupRunButton')?.addEventListener('click',()=>{void start();});
+ $('p79AllBackupRunButton')?.addEventListener('click',()=>{
+  if(busy)return;
+  void start();
+  // Closing the view does not stop its owner page or the authenticated batch.
+  if(busy&&dialog?.open)dialog.close();
+ });
  show();
 }
 g.Port79AllBackup={start,refresh,show,isBusy:()=>busy,hasPendingBatch:()=>!!batch,rememberYardImport,types:TYPES.map(([type,label])=>({type,label})),yardSnapshot,getLocalOriginals:async()=>allowed(session())?(await records()).filter(r=>r.actor===session()?.empId):[]};
