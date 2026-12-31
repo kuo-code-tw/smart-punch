@@ -87,6 +87,9 @@ async function simulate(adminRole){
   assert.equal(writes,0,'Unauthorized role must not trigger saveConfig');
   return;
  }
+ assert.equal(field('annualLeaveCalendar').checked,false);assert.equal(field('annualLeaveAnniversary').checked,false,'no automatic default for existing staff');
+ field('annualLeaveCalendar').checked=true;field('annualLeaveCalendar').listeners.change.call(field('annualLeaveCalendar'));
+ assert.equal(field('annualLeaveAnniversary').checked,false);
  assert.equal(field('idleMinutes').value,'30','Read existing shared idle policy instead of replacing it');
  assert.equal(field('systemNewTab').checked,true,'New tabs are enabled by default');
  field('systemNewTab').checked=false;field('systemNewTab').listeners.change.call(field('systemNewTab'));
@@ -101,6 +104,7 @@ async function simulate(adminRole){
  assert.equal(persisted.p79_hr_idle_logout_minutes_v1,20);
  assert.equal(JSON.parse(local.get('port79_idle_logout_config_v1')).minutes,20);
  assert.equal(persisted.p79SystemSettingsV1.notice.text,'測試公告');
+ assert.equal(persisted.p79SystemSettingsV1.annualLeaveMode,'calendar');
  assert.equal(persisted.p79SystemSettingsV1.windowsDownload.enabled,true,'Only verified superadmin can persist globally enabled download');
  assert.match(field('status').textContent,/雲端.*讀回確認/);
  field('themeMode').checked=true;field('themeMode').listeners.change.call(field('themeMode'));
@@ -116,6 +120,9 @@ async function simulate(adminRole){
  await new Promise(resolve=>setTimeout(resolve,10));
  assert.equal(field('noticeText').value,'測試公告','Reload discards unsaved local draft and reads canonical cloud data');
  assert.equal(field('desktopDownloadEnabled').checked,true,'Reload reads actual cloud switch');
+ assert.equal(field('annualLeaveCalendar').checked,true,'Reload verifies saved annual leave mode');
+ field('annualLeaveAnniversary').checked=true;field('annualLeaveAnniversary').listeners.change.call(field('annualLeaveAnniversary'));
+ assert.equal(field('annualLeaveCalendar').checked,false,'Annual modes are mutually exclusive');
  // Restore must not silently change local appearance if cloud write fails.
  failNextWrite=true;
  await field('restore').listeners.click();
@@ -123,6 +130,7 @@ async function simulate(adminRole){
  assert.equal(local.get('port79_theme'),'dark','Failed cloud restore must preserve local theme');
  assert.equal(local.get('port79_year_mode'),'roc','Failed cloud restore must preserve local calendar mode');
  assert.equal(field('noticeEnabled').checked,true,'Failed cloud restore must preserve draft');
+ assert.equal(field('annualLeaveAnniversary').checked,true,'Failed restore preserves draft mode');
  assert.equal(field('desktopDownloadEnabled').checked,true,'Failed restore must preserve download switch');
  assert.equal(writes,1,'Failed cloud write must not be counted as successful');
  assert.match(field('status').textContent,/測試雲端寫入失敗/);
@@ -130,6 +138,7 @@ async function simulate(adminRole){
  await field('restore').listeners.click();
  assert.equal(writes,2);
  assert.equal(persisted.p79SystemSettingsV1.notice.enabled,false);
+ assert.equal(persisted.p79SystemSettingsV1.annualLeaveMode,'calendar','Restore does not alter saved payroll policy');
  assert.equal(persisted.p79SystemSettingsV1.notice.text,'');
  assert.equal(persisted.p79SystemSettingsV1.windowsDownload.enabled,false,'Restore closes download by default');
  assert.equal(persisted.p79_hr_idle_logout_minutes_v1,5);
@@ -149,6 +158,12 @@ async function simulate(adminRole){
  assert.equal(writes,2,'A demoted session must never change the cloud download switch');
  assert.equal(persisted.p79SystemSettingsV1.windowsDownload.enabled,false);
  assert.match(field('status').textContent,/超級管理員身分已失效/);
+ activeRole='superadmin';await field('reloadCloud').listeners.click();await new Promise(resolve=>setTimeout(resolve,10));
+ field('annualLeaveAnniversary').checked=true;field('annualLeaveAnniversary').listeners.change.call(field('annualLeaveAnniversary'));
+ await field('save').listeners.click();assert.equal(writes,3);
+ assert.equal(persisted.p79SystemSettingsV1.annualLeaveMode,'anniversary','Anniversary selection is saved to the same cloud configuration');
+ await field('reloadCloud').listeners.click();await new Promise(resolve=>setTimeout(resolve,10));
+ assert.equal(field('annualLeaveAnniversary').checked,true);assert.equal(field('annualLeaveCalendar').checked,false);
 }
 
 (async function(){
