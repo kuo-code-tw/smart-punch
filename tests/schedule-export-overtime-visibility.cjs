@@ -32,6 +32,26 @@ assert.equal(c.p79ScheduleExportCellCode(mixed,false),'早');
 assert.equal(c.p79ScheduleExportCellCode({visibleCode:'打卡待核',rosterShift:'休',actualShift:'中'},true),'中');
 assert.equal(c.p79ScheduleExportCellCode({visibleCode:'打卡待核',rosterShift:'早',approvedLeaveCode:'年'},true),'年');
 assert.equal(c.p79ScheduleExportCellCode({visibleCode:'已出勤',rosterShift:'休'},true),'已出勤');
+// Election work labels are not roster shifts, including special attendance previews.
+const electionCases=[
+ [{visibleCode:'選16-24',shownShift:'中',rosterShift:'中',specialAttendancePreview:true},'中'],
+ [{visibleCode:'選24-08',shownShift:'晚',rosterShift:'晚'},'晚'],
+ [{visibleCode:'選08-16',shownShift:'早',rosterShift:'休',actualShift:'早',specialAttendancePreview:true},'早'],
+ [{visibleCode:'選16-24',shownShift:'選16-24',rosterShift:'早',actualShift:'中'},'中'],
+ [{visibleCode:'選24-08',shownShift:'選24-08',rosterShift:'晚',actualShift:'早',creditOnlyDisplay:true},'早'],
+ [{visibleCode:'選24-08',shownShift:'選24-08',rosterShift:'中',creditOnlyDisplay:true},'中'],
+ [{visibleCode:'選16-24',shownShift:'年',rosterShift:'中',approvedLeaveCode:'年'},'年'],
+ [{visibleCode:'選16-24',shownShift:'休',rosterShift:'休',creditOnlyDisplay:true},'休'],
+ [{visibleCode:'選16-24',shownShift:'選16-24',rosterShift:'選16-24'},'待排班'],
+ [{visibleCode:'選',shownShift:'選',rosterShift:'晚',specialNoPunch:'選'},'選'],
+ [{visibleCode:'颱08-16',shownShift:'早',rosterShift:'早',specialAttendancePreview:true},'颱08-16'],
+];
+for(const [selected,expected] of electionCases)for(const show of [true,false]){
+ const immutable=Object.freeze(selected);
+ assert.equal(c.p79ScheduleExportCellCode(immutable,show),expected,JSON.stringify([selected,show]));
+}
+assert.equal(c.p79ScheduleExportCellCode({visibleCode:'中＋選16-24＋延04-08',shownShift:'中',rosterShift:'中'},true),'中＋延04-08');
+assert.equal(c.p79ScheduleExportCellCode({visibleCode:'中＋選16-24＋延04-08',shownShift:'中',rosterShift:'中'},false),'中');
 assert(asset.includes("mode==='export'&&includeOvertimeOption"));
 assert(asset.includes('data-show-overtime checked'));
 assert.equal((asset.match(/querySelectorAll\('\[data-role-index\]'\)/g)||[]).length,2);
