@@ -27,11 +27,20 @@ a.cloud.records[0].timeStr='2026/12/23 07:33:00';
 a.cloud.records[1].timeStr='2026/12/23 15:46:00';
 const before=JSON.stringify(a.cloud);
 out=ctx.engine.prove('L',entry,a.resolved,a.contexts);
-assert.equal(out.state,'cover-conflict');assert.equal(out.report.id,'original');
+assert.equal(out.state,'reported');assert.equal(out.actualCoverShift,'早');assert.equal(out.report.id,'original');
 assert.equal(out.report.declaredHours,8);assert.equal(out.report.convertedHours,12.7);
 assert.equal(out.actual[1]-out.actual[0],8*3600000);
 assert.equal(out.expected[0]-out.actual[0],16*3600000);
 assert.equal(JSON.stringify(a.cloud),before,'no roster, report or punch mutation');
+// Without a persisted worker assignment, the target-roster conflict is real.
+delete a.cloud.schedules[0].schedule.__meta[date].overtimeAssignedShift;
+assert.equal(ctx.engine.prove('L',entry,a.resolved,a.contexts).state,'cover-conflict');
+a.cloud.schedules[0].schedule.__meta[date].overtimeAssignedShift='中';
+assert.equal(ctx.engine.prove('L',entry,a.resolved,a.contexts).state,'cover-conflict');
+a.cloud.schedules[0].schedule.__meta[date].overtimeAssignedShift='早';
+a.cloud.schedules[0].schedule[date]='休';
+assert.equal(ctx.engine.prove('L',entry,a.resolved,a.contexts).state,'cover-conflict');
+a.cloud.schedules[0].schedule[date]='早';
 a.cloud.schedules[1].schedule[date]='早';
 a.cloud.schedules[1].schedule.__meta[date]={manualRosterShift:'早'};
 assert.equal(ctx.engine.prove('L',entry,a.resolved,a.contexts).state,'reported','corrected authoritative roster can confirm without altering original report');
@@ -76,13 +85,22 @@ console.log('PASS actual punches, cross-midnight, disjoint personal report, exac
  Utilities:{base64EncodeWebSafe:b=>Buffer.from(b).toString('base64url'),computeDigest:(_a,s)=>crypto.createHash('sha256').update(s).digest(),DigestAlgorithm:{SHA_256:'sha256'},Charset:{UTF_8:'utf8'}},
  LockService:{getScriptLock:()=>({tryLock:()=>true,releaseLock(){}})},SpreadsheetApp:{flush(){}},jsonOutput:x=>x});
  const read=(knownRevision='')=>ctx.p79ReadLeaveReceiptsV1_({token:'qa',leaveIds:'["L"]',knownRevision});
- const previous=read('coverage-v2:1:1:1:1:1');
+ const previous=read('coverage-v3:1:1:1:1:1');
  assert.equal(previous.notModified,undefined);
  assert.equal(previous.rows[0].states['W|'+date],'cover-conflict');
  assert.equal(previous.rows[0].receipts['W|'+date].report.id,'original');
  assert.equal(writes,0,'conflict must not persist a false completed receipt');
  assert.equal(read().rows[0].states['W|'+date],'cover-conflict');assert.equal(writes,0);
- fixture.cloud.schedules[1].schedule.__meta[date].leaveOriginalShift='早';rev='2';
- assert.equal(read().rows[0].states['W|'+date],'reported');assert.equal(writes,1,'only verified receipt, not original report');
+ fixture.cloud.schedules[0].schedule.__meta[date].overtimeAssignedShift='早';rev='2';
+ const verified=read();
+ assert.equal(verified.rows[0].states['W|'+date],'reported');
+ assert.equal(verified.rows[0].receipts['W|'+date].actualCoverShift,'早');
+ assert.equal(verified.rows[0].receipts['W|'+date].report.id,'original');
+ assert.equal(fixture.cloud.schedules[1].schedule.__meta[date].leaveOriginalShift,'晚');
+ assert.equal(writes,1,'only verified receipt, not original report');
+ assert.equal(read().rows[0].receipts['W|'+date].actualCoverShift,'早','warm receipt retains actual shift evidence');
+ assert.equal(writes,1,'no duplicate ledger write');
+ delete fixture.cloud.schedules[0].schedule.__meta[date].overtimeAssignedShift;rev='3';
+ assert.equal(read().rows[0].states['W|'+date],'cover-conflict','changed source invalidates prior receipt');
 }
 console.log('PASS GAS receipt conflict propagation, old version invalidation and read-only source correction');

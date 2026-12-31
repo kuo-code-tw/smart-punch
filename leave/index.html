@@ -1213,6 +1213,21 @@ function p79ProveActualOutsideCover(leaveId,entry,resolved,contexts){
   const note=[r.note,meta.note].map(str).join(' ');
   if(/請假.{0,12}(代班|支援)|代班.{0,12}請假/.test(note)&&
      !/本人加班|自行加班|非代班|不沿用原代班|不關聯原請假|不關聯請假/.test(note)){
+   // A historical full-shift cover can have a stale leave-person roster.
+   // Only accept the worker's actual shift when the saved assignment shift,
+   // effective worker roster, original formal report and unique punch pair
+   // all agree, and the report explicitly records leave-cover purpose.
+   // This confirms the paid cover only; it never edits the absent person's roster.
+   const assigned=str(meta.overtimeAssignedShift),workerBounds={早:['08','16'],中:['16','24'],晚:['24','08']}[assigned];
+   if(resolved.reason==='已有加班紀錄，但尚未證實屬於本筆請假代班；請核對原報單。'&&
+      cover.mode==='one'&&work===day&&workerBounds&&str(roster[day])===assigned&&
+      ['休','例','國','代'].includes(r.category)&&r.position==='full'&&Number(r.declaredHours)===8&&
+      /請假.{0,12}(代班|支援)|代班.{0,12}請假/.test(str(r.note))){
+    const actualBounds=api.interval(work,...workerBounds);
+    if(actual[0]===actualBounds[0]&&actual[1]===actualBounds[1])
+     return {...candidate,state:'reported',associationVerified:true,actualCoverShift:assigned,expected,actual,
+      reason:'已依正式代班安排、原報單與完整出勤核對實際班別；請假人員原班表保留。'};
+   }
    return {...candidate,state:'cover-conflict',expected,actual,reason:'原報單註明請假代班，實際出勤已核對，但正式請假班表與代班申報時段不一致；保留原報單，勿重複申報。'};
   }
   return {...candidate,state:'outside-cover',expected,actual,reason:'原本人加班已依正式出勤核對；與請假代班時段不重疊，保留原報單，不計入代班。'};
@@ -1522,7 +1537,7 @@ function p79ReceiptTerminal(coverage,row){
 }
 function p79ReceiptEntryValid(entry,coverage,now=Date.now()){
  return !!entry&&typeof entry.revision==='string'&&!!entry.revision&&Number.isFinite(entry.at)&&entry.at<=now&&now-entry.at<P79_RECEIPT_MAX_AGE&&coverage.complete&&Array.isArray(entry.states)&&entry.states.length===coverage.units.length&&entry.states.every(s=>['reported','independent','no-cover','outside-cover','cover-waived'].includes(s))&&
-  (!entry.states.includes('outside-cover')||entry.revision.startsWith('coverage-v3:'));
+  (!entry.states.includes('outside-cover')||/^coverage-v[34]:/.test(entry.revision));
 }
 function p79ReceiptRestore(leave,coverage,entry){
  const states=Object.fromEntries(coverage.units.map((u,i)=>[p79LeaveUnitKey(u),entry.states[i]]));
@@ -2461,7 +2476,7 @@ async function p79ReportSavedLeaveCover(id,selectedEmpId=''){
       }else if(resolved.state==='outside-cover'){
        eligibility='本人正式加班｜實際打卡已核對';tone='good';
       }else if(p79LeaveFilingComplete(resolved.state)){
-       eligibility='已正式申報';tone='good';
+       eligibility=resolved.actualCoverShift?'正式出勤已核對｜'+resolved.actualCoverShift+'班':'已正式申報';tone='good';
       }else if(punch.ambiguous)eligibility='多筆班次，待核對';
       else if(!Number.isFinite(punch.start)||!Number.isFinite(punch.end))eligibility='出勤不完整，待核對';
       else if(autoDraft){eligibility=(autoDraft.actualNormalShift?autoDraft.actualNormalShift+'班 '+autoDraft.rule.normalStart+'–'+autoDraft.rule.normalEnd+'｜':'')+'符合申報條件';tone='good';}
@@ -2646,7 +2661,7 @@ async function p79ReportSavedLeaveCover(id,selectedEmpId=''){
       if(report.planned===false&&String(report.id||'').trim()){
        // Keep the verified formal summary consistent; retain audit details in the tooltip.
        cell.textContent=p79FormalOvertimeSummary(report,period,'請假代班');
-       cell.title=fields.join('｜');
+       cell.title=[...fields,resolved.actualCoverShift?'實際代班：'+resolved.actualCoverShift+'班（原班表保留）':'',resolved.reason||''].filter(Boolean).join('｜');
        cell.style.color='#166534';cell.style.background='#dcfce7';cell.style.borderRadius='4px';
        reported++;
       }else{

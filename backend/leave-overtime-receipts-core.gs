@@ -3,7 +3,7 @@
  * The ledger is derived only from active official records; never trust a
  * browser-supplied state, report ID, or employee scope. */
 function p79LeaveReceiptKeyV1_(leaveId,entry){return JSON.stringify([String(leaveId),normalizeEmpId_(entry.empId),String(entry.coverDate||entry.date),normalizeEmpId_(entry.forEmpId)]);}
-function p79LeaveReceiptVersionV1_(){return ['coverage-v3',getScheduleSyncRevision_(),getLeaveSyncRevision_(),getEmployeeAuthRevision_(),getSyncRevision_(),getAttendanceDeltaSeq_()].join(':');}
+function p79LeaveReceiptVersionV1_(){return ['coverage-v4',getScheduleSyncRevision_(),getLeaveSyncRevision_(),getEmployeeAuthRevision_(),getSyncRevision_(),getAttendanceDeltaSeq_()].join(':');}
 function p79LeaveReceiptHashV1_(value){
  const canonical=x=>x&&typeof x==='object'?(Array.isArray(x)?x.map(canonical):Object.fromEntries(Object.keys(x).sort().map(k=>[k,canonical(x[k])]))):x;
  return Utilities.base64EncodeWebSafe(Utilities.computeDigest(Utilities.DigestAlgorithm.SHA_256,JSON.stringify(canonical(value)),Utilities.Charset.UTF_8));
@@ -213,7 +213,7 @@ function p79ReadLeaveReceiptsV1_(p){
     if(resolved.state==='unverified'&&resolved.other?.length&&canOvertime&&allowed('workhours',worker)&&allowed('workhours',u.forEmpId)){
      if(before?.legacy===true&&before.fingerprint===fingerprint&&before.version===version&&['reported','independent','outside-cover'].includes(before.state)){
       const candidate=resolved.other.find(x=>String(x.report?.id)===String(before.reportId)&&x.date===before.date);
-      if(candidate){resolved={...candidate,state:before.state};legacy=true;}
+      if(candidate){resolved={...candidate,state:before.state,...(before.actualCoverShift?{actualCoverShift:before.actualCoverShift,expected:before.expected,actual:before.actual,reason:before.reason}:{})};legacy=true;}
      }
      if(!legacy){
       const contexts=new Map();
@@ -223,13 +223,13 @@ function p79ReadLeaveReceiptsV1_(p){
      }
     }
     const state=resolved.state,confirmed=['reported','independent','outside-cover'].includes(state)&&!!resolved.report?.id;
-    const event={key,state:confirmed?state:state==='pending'||state==='planned'?'pending':'unverified',fingerprint,legacy,version,reportId:confirmed?String(resolved.report.id):'',date:confirmed?resolved.date:'',at:new Date().toISOString()};
+    const event={key,state:confirmed?state:state==='pending'||state==='planned'?'pending':'unverified',fingerprint,legacy,version,reportId:confirmed?String(resolved.report.id):'',date:confirmed?resolved.date:'',at:new Date().toISOString(),...(confirmed&&resolved.actualCoverShift?{actualCoverShift:resolved.actualCoverShift,expected:resolved.expected,actual:resolved.actual,reason:resolved.reason}:{})};
     // A receipt is written only for verified formal results or a definitive
     // invalidation of a previously confirmed receipt. No transient failures.
     const shouldWrite=(confirmed||before&&((before.state==='no-cover'||before.state==='cover-waived'&&waiverScope)||['reported','independent','outside-cover'].includes(before.state)&&event.state==='pending'))&&(!before||before.state!==event.state||before.fingerprint!==fingerprint||before.reportId!==event.reportId||legacy&&before.version!==version);
     if(shouldWrite){const m=day.slice(0,7);if(!writes.has(m))writes.set(m,[]);writes.get(m).push(event);}
     result.states[unit]=confirmed?state:resolved.state;
-    if(confirmed||state==='planned')result.receipts[unit]={state,report:resolved.report,date:resolved.date};
+    if(confirmed||state==='planned')result.receipts[unit]={state,report:resolved.report,date:resolved.date,...(resolved.actualCoverShift?{actualCoverShift:resolved.actualCoverShift,expected:resolved.expected,actual:resolved.actual,reason:resolved.reason}:{})};
     if(state==='cover-conflict')result.receipts[unit]={state,report:resolved.report,date:resolved.date,expected:resolved.expected,actual:resolved.actual,reason:resolved.reason};
    }catch(e){if(manual&&worker===requestedWorker&&day===requestedDate)throw e;result.states[unit]='unverified';}
   }
