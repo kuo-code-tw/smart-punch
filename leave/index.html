@@ -385,15 +385,17 @@ html.p79-leave-simple #globalStatus:not(.error):not(.warn){display:none}
     <div id="adminBalancePanel" class="card">
       <div class="p79-leave-balance-head">
         <div><h2 id="adminBalanceTitle">🏖️ 員工年假剩餘天數</h2>
-        <p class="note">依每月匯入的年假基準與已核准請假紀錄核對餘額，僅顯示授權範圍的人員。</p></div>
+        <p class="note">保留既有正式餘額；依系統設置與到職年月日自動試算本期年假，僅顯示授權範圍。</p></div>
         <label for="balanceKeyword">搜尋員工 <input id="balanceKeyword" type="search" placeholder="工號、姓名或單位" oninput="renderAdminBalances()" autocomplete="off"></label>
       </div>
+      <div style="display:flex;align-items:center;gap:12px;flex-wrap:wrap"><label for="annualPreviewDate">年假試算基準日 <input type="date" id="annualPreviewDate" onchange="renderAdminBalances()"></label><span id="annualPreviewStatus" class="note" role="status">尚未讀取年假制度</span></div>
       <p id="adminBalanceMonthSummary" class="note" role="status"></p>
-      <div class="table-wrap"><table><thead><tr><th>工號</th><th>姓名</th><th>單位</th><th>基準月份</th><th>遞延</th><th>今年年假</th><th>已休</th><th>目前未休</th></tr></thead><tbody id="adminBalanceBody"></tbody></table></div>
+      <div class="table-wrap"><table><thead><tr><th>工號</th><th>姓名</th><th>單位</th><th>基準月份</th><th>遞延</th><th>原核定年假</th><th>已休</th><th>目前未休</th><th>到職日／年資</th><th>本期年假試算（天）</th></tr></thead><tbody id="adminBalanceBody"></tbody></table></div>
     </div>
   </section>
 </main>
 <input id="leaveBalanceImportFile" type="file" accept=".xlsx,.xls,.csv" style="display:none">
+<script src="../assets/port79-annual-leave.js?v=20261231-v1"></script>
 <script>
 const APP_VERSION='2026.11.17.120';
 const DEFAULT_GAS_URL='https://script.google.com/macros/s/AKfycbzPD0v8QQol_7cMuMUFGnjHxo-9jFnRLEwoWQhW-n3g5GlbbHnaL7EhRAtcymUcdYOEzg/exec';
@@ -695,7 +697,7 @@ function switchMode(m){
  $('tabAdmin').classList.toggle('active',m==='admin');
  $('tabBalance').classList.toggle('active',m==='balance');
  if(m==='admin')renderAdmin();
- if(m==='balance')renderAdminBalances();
+ if(m==='balance'){renderAdminBalances();void p79ReadAnnualLeavePolicy();}
 }
 function employeeLogin(){
  const raw=$('empLoginInput').value.trim(),digits=raw.replace(/\D/g,'');if(!raw){setStatus('請輸入考勤號、工號或電話','warn');return}
@@ -1788,13 +1790,42 @@ function renderAdmin(){
  }).join(''):'<tr><td colspan="10">'+(leaveRecords.length?(month?'所選月份沒有符合資料。':'目前篩選條件沒有符合資料，請調整單位、職稱或狀態。'):(month?'所選月份沒有請假紀錄':'目前沒有請假紀錄'))+'</td></tr>';
  if(currentMode==='admin')p79AuditVisibleLeaveOvertime(rows.filter(l=>String(l.status)==='已核准'));
 }
+let p79AnnualPolicy={mode:'',state:'idle',scope:''},p79AnnualRead=null;
+async function p79ReadAnnualLeavePolicy(){
+ if(!adminSession||leaveAccess==='none'||!window.P79AnnualLeave)return;
+ const token=leaveRequestToken(),endpoint=GAS_URL,scope=endpoint+'|'+token;
+ if(!token)return;
+ if(p79AnnualRead?.scope===scope)return p79AnnualRead.promise;
+ p79AnnualPolicy={mode:'',state:'loading',scope};renderAdminBalances();
+ const same=()=>adminSession&&leaveRequestToken()===token&&GAS_URL===endpoint&&leaveAccess!=='none';
+ const promise=(async()=>{try{
+  const d=await jsonFetch(endpoint+'?action=hrGetOrgOptions&token='+encodeURIComponent(token)+'&t='+Date.now(),{cache:'no-store',redirect:'follow'},10000);
+  if(!same())return;
+  if(d?.ok!==true||!d.config||typeof d.config!=='object')throw Error('無法核對年假制度');
+  p79AnnualPolicy={mode:window.P79AnnualLeave.configured(d.config),state:'ready',scope};
+ }catch(e){if(same())p79AnnualPolicy={mode:'',state:'failed',scope};}
+ finally{if(same())renderAdminBalances();if(p79AnnualRead?.promise===promise)p79AnnualRead=null;}})();
+ p79AnnualRead={scope,promise};return promise;
+}
+function p79AnnualPreview(emp,asOf,mode){
+ if(!mode||!window.P79AnnualLeave)return '<td>'+esc(emp.startDate||'—')+'</td><td>—</td>';
+ const result=window.P79AnnualLeave.employeeEstimate(emp,asOf,mode);
+ if(!result.ok)return '<td>'+esc(emp.startDate||'—')+'</td><td>'+esc(result.reason)+'</td>';
+ const t=result.tenure;
+ return '<td>'+esc(emp.startDate)+'<div class="note">'+t.years+' 年 '+t.months+' 月 '+t.days+' 日</div></td><td><b>'+result.annual.toLocaleString('zh-TW',{maximumFractionDigits:2})+'</b><div class="note">'+esc(result.start)+' ～ '+esc(result.end)+'</div></td>';
+}
 function renderAdminBalances(){
  if(currentMode!=='balance'||!adminSession)return;
  const body=$('adminBalanceBody');if(!body)return;const kw=String($('balanceKeyword')?.value||'').trim().toLowerCase();
- const rows=employees.filter(e=>typeof window==='undefined'||!window.p79OrgScope||window.p79OrgScope.matches(e)).filter(e=>e&&e.empId&&String(e.empId).toUpperCase()!=='ADMIN'&&leaveEmployeeIsActive(e)&&e.leaveBalance&&Number.isFinite(Number(e.leaveBalance.remaining))).filter(e=>!kw||`${e.empId||''} ${e.name||''} ${p79LeaveUnitOfPerson(e)}`.toLowerCase().includes(kw)).sort((a,b)=>String(a.empId||'').localeCompare(String(b.empId||''),'zh-Hant',{numeric:true}));
+ const mode=p79AnnualPolicy.scope===GAS_URL+'|'+leaveRequestToken()&&p79AnnualPolicy.state==='ready'?p79AnnualPolicy.mode:'';
+ const dateField=$('annualPreviewDate'),statusField=$('annualPreviewStatus');
+ if(dateField&&!dateField.value&&window.P79AnnualLeave){const today=window.P79AnnualLeave.today();dateField.value=today.endsWith('-12-31')?String(Number(today.slice(0,4))+1)+'-01-01':today;}
+ const asOf=dateField?.value||'';
+ if(statusField)statusField.textContent=mode?(mode==='calendar'?'曆年制（按實際日數分段）':'週年制')+'｜全時員工法定額度試算；不含遞延、優於法令額度或留停調整，不覆寫原正式資料。':p79AnnualPolicy.state==='loading'?'正在核對正式年假制度…':p79AnnualPolicy.state==='failed'?'無法核對年假制度，保留既有餘額。':'尚未選擇年假制度，請至系統設置確認。';
+ const rows=employees.filter(e=>typeof window==='undefined'||!window.p79OrgScope||window.p79OrgScope.matches(e)).filter(e=>e&&e.empId&&String(e.empId).toUpperCase()!=='ADMIN'&&leaveEmployeeIsActive(e)&&(mode||e.leaveBalance&&Number.isFinite(Number(e.leaveBalance.remaining)))).filter(e=>!kw||`${e.empId||''} ${e.name||''} ${p79LeaveUnitOfPerson(e)}`.toLowerCase().includes(kw)).sort((a,b)=>String(a.empId||'').localeCompare(String(b.empId||''),'zh-Hant',{numeric:true}));
  const summary=leaveBalanceMonthSummary(employees.filter(e=>e.empId&&String(e.empId).toUpperCase()!=='ADMIN'&&leaveEmployeeIsActive(e)&&e.leaveBalance&&Number.isFinite(Number(e.leaveBalance.remaining))));
  if($('adminBalanceMonthSummary'))$('adminBalanceMonthSummary').textContent=summary.text;
- body.innerHTML=rows.length?rows.map(e=>{const b=e.leaveBalance||{},info=leaveBalanceInfo(e);return `<tr><td><b>${esc(e.empId||'')}</b></td><td>${esc(e.name||b.sourceName||'')}</td><td>${esc(p79LeaveUnitOfPerson(e)||'—')}</td><td>${esc(b.asOf||'--')}${summary.latest&&normalizeLeaveBalanceMonth(b.asOf)<summary.latest?'<div class="note" style="color:#b45309;font-weight:700">待更新</div>':''}</td><td>${fmtDay(b.carryOver)} 天</td><td>${fmtDay(b.annual)} 天</td><td>${fmtDay(info.used)} 天</td><td><b style="color:${Number(info.effectiveRemaining)>0?'#059669':'#e11d48'}">${fmtDay(info.effectiveRemaining)} 天</b><div class="note" style="font-size:11px">${esc(leaveBalanceExplanation(e,info))}</div></td></tr>`}).join(''):'<tr><td colspan="8">尚未匯入員工年假餘額資料</td></tr>';
+ body.innerHTML=rows.length?rows.map(e=>{const b=e.leaveBalance||{},info=leaveBalanceInfo(e),hasBalance=b.remaining!=null&&String(b.remaining).trim()!==''&&Number.isFinite(Number(b.remaining)),day=v=>hasBalance&&v!=null&&String(v).trim()!==''?fmtDay(v)+' 天':'—';return `<tr><td><b>${esc(e.empId||'')}</b></td><td>${esc(e.name||b.sourceName||'')}</td><td>${esc(p79LeaveUnitOfPerson(e)||'—')}</td><td>${esc(b.asOf||'--')}${summary.latest&&normalizeLeaveBalanceMonth(b.asOf)<summary.latest?'<div class="note" style="color:#b45309;font-weight:700">待更新</div>':''}</td><td>${day(b.carryOver)}</td><td>${day(b.annual)}</td><td>${day(info.used)}</td><td><b style="color:${!hasBalance?'inherit':Number(info.effectiveRemaining)>0?'#059669':'#e11d48'}">${day(info.effectiveRemaining)}</b><div class="note" style="font-size:11px">${esc(leaveBalanceExplanation(e,info))}</div></td>${p79AnnualPreview(e,asOf,mode)}</tr>`}).join(''):'<tr><td colspan="10">尚無符合條件的員工年假資料</td></tr>';
 }
 
 // Saved leave-cover overtime codes may span an ENTIRE shift (e.g. 延20-08)
