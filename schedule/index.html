@@ -6718,7 +6718,9 @@ document.documentElement.dataset.p79SchedulePage=new URLSearchParams(location.se
       const hasCover=labels.includes('代班'),hasRestOvertime=labels.includes('未休加班');
       // Presentation only: the clickable details still contain every report,
       // cover relationship, and verification state, including actual conflicts.
-      return labels.filter(label=>!(hasCover&&['未休加班','延長加班'].includes(label))&&!(hasRestOvertime&&['待核對','預排加班'].includes(label)));
+      // Hide the generic audit badge in every monthly cell; retain the
+      // underlying verification result for the attendance and overtime audits.
+      return labels.filter(label=>label!=='待核對'&&!(hasCover&&['未休加班','延長加班'].includes(label))&&!(hasRestOvertime&&label==='預排加班'));
     }
 
     function p79ShortScheduleDayTitle(day,{pairedDetails=[],pendingDetails=[],subRec='',coverHours=0}={}){
