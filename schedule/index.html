@@ -10494,6 +10494,24 @@ async function p79SaveScheduleOvertimeDraft(draft){
       const fallback=safe(selected?.approvedLeaveCode)||safe(selected?.specialNoPunch)||
         safe(selected?.actualShift)||safe(selected?.rosterShift)||'待排班';
       const visible=pending?[...new Set(parts(raw).flatMap(x=>x==='打卡待核'?parts(fallback):[x]))].join('＋'):raw;
+      // Election overtime is an event/filing label, not an editable roster shift.
+      // Keep the main worksheet's real shift in both export modes. A credit-only
+      // event from another work date must never determine this day's shift.
+      const electionPeriod=/^選\d{1,2}(?::\d{2})?-\d{1,2}(?::\d{2})?$/;
+      if(parts(visible).some(x=>electionPeriod.test(x))){
+        const normal=value=>parts(safe(value)).find(x=>['早','中','晚'].includes(x))||'';
+        const original=normal(selected.rosterShift);
+        const verified=normal(selected.actualShift);
+        const display=normal(selected.shownShift)||normal(visible);
+        const base=safe(selected.approvedLeaveCode)||safe(selected.specialNoPunch)||
+          (verified||(selected.creditOnlyDisplay?original||display:display||original));
+        // If the source has no known shift, preserve a genuine saved rest/leave
+        // rather than infer a shift from an overtime period or a credit date.
+        const nonPeriod=value=>parts(safe(value)).filter(x=>!/^[代休國例延颱選]?\d{1,2}(?::\d{2})?-\d{1,2}(?::\d{2})?$/.test(x)&&x!=='已出勤').join('＋');
+        const shift=base||nonPeriod(selected.shownShift)||nonPeriod(selected.rosterShift)||'待排班';
+        const other=showOvertime?parts(visible).filter(x=>!electionPeriod.test(x)&&!['早','中','晚','已出勤'].includes(x)):[];
+        return [...new Set([shift,...other])].join('＋');
+      }
       if(showOvertime||selected.specialAttendancePreview||selected.mixedRestPreview)return visible;
       const timeCode=/^[代休國例延颱選]?\d{1,2}(?::\d{2})?-\d{1,2}(?::\d{2})?$/;
       const labels=parts(visible);
