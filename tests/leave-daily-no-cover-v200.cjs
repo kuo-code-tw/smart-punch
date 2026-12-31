@@ -8,6 +8,8 @@ const sheet={getLastRow:()=>rows.length,getRange:(r,c,n=1)=>({getDisplayValues:(
 const ss={getSheetByName:()=>sheet},people=['T','W','X'].map(empId=>({empId,section:'same'}));
 const ctx=vm.createContext({P79_LEAVE_COVER_SHEET:'cover',P79_LEAVE_COVER_HEADERS:Array(8),SHEET_LEAVE:'leave',LEAVE_HEADERS:[],gcRequireSystemPermission_:()=>{if(!manage)throw Error('denied');return {empId:'ADMIN'};},normalizeEmpId_:v=>String(v||'').trim().toUpperCase(),getSheetFast_:()=>({}),readLeaveRecords_:()=>[leave],p79DateOnly_:v=>String(v||'').slice(0,10),p79GetEmployeeMasterCached_:()=>people,p79CanReadScopedEmployee_:()=>allowed,p79LeaveCoverSameUnit_:()=>true,isEmployeeActive_:()=>true,readScheduleMonthOnly_:()=>[{empId:'W',schedule:{[day]:'休',__meta:formal?{[next]:{overtimeReport:{id:'R',planned:false,overtimeDate:next}}}:{}}}],ensureSheet_:()=>sheet,touchLeaveSyncRevision_:()=>rev++,touchScheduleSyncRevision_:()=>rev++,SpreadsheetApp:{flush(){}}});
 vm.runInContext(backend,ctx);
+vm.runInContext(fs.readFileSync('backend/leave-cover-fast-save.gs','utf8'),ctx);
+ctx.p79LeaveCoverSameUnit_=()=>true;
 const save=plan=>ctx.p79SaveDailyLeaveCoverAssignments_(ss,{token:'QA',leaveId:'L',dailyAssignments:plan});
 const none=date=>({date,mode:'no-cover',workerIds:[]}),one=date=>({date,mode:'one',workerIds:['W']});
 assert.throws(()=>save([none(day)]),/完整/);
@@ -20,6 +22,21 @@ assert.deepEqual(clone(ctx.p79ReadLeaveCoverAssignments_(ss).filter(x=>x.leaveId
 assert.equal(save([none(day),one(next)]).duplicate,true);assert.equal(writes,2);
 formal=true;assert.throws(()=>save([none(day),none(next)]),/原代班已有加班報單/);assert.equal(writes,2);
 formal=false;r=save([none(day),none(next)]);assert.equal(r.dailyAssignmentsSaved,true);assert.equal(writes,4);
+// Legacy clients which explicitly select no-cover must use the same protected daily route.
+const legacy=(payload={})=>ctx.p79SaveLeaveCoverAssignment_(ss,{token:'QA',leaveId:'L',mode:'no-cover',workerIds:[],...payload});
+assert.equal(legacy().duplicate,true);
+assert.equal(legacy().dailyAssignmentsSaved,true);
+assert.throws(()=>legacy({workerIds:['W']}),/人數/);
+assert.throws(()=>legacy({workerIds:null}),/人數/);
+assert.throws(()=>legacy({mode:'one'}),/人數/);
+assert.throws(()=>legacy({mode:'unknown'}),/人數/);
+assert.throws(()=>legacy({dailyAssignments:[]}),/完整/);
+manage=false;assert.throws(()=>legacy(),/denied/);manage=true;
+assert.equal(writes,4);
+save([none(day),one(next)]);
+formal=true;assert.throws(()=>legacy(),/原代班已有加班報單/);formal=false;
+const legacySaved=legacy();assert.equal(legacySaved.dailyAssignmentsSaved,true);
+assert.equal(legacySaved.dailyAssignments.length,2);
 assert.equal(rows[1][0],'OTHER');assert.equal(rows[1][5],'["OTHER-W"]');
 const code=html.slice(html.indexOf('function p79LeaveCoverage('),html.indexOf('function p79OvertimeIsLinked('));
 const c=vm.createContext({normalizeLeaveFilterDate:v=>String(v||'').slice(0,10)});vm.runInContext(code,c);

@@ -6,12 +6,22 @@ function p79SaveLeaveCoverAssignment_(ss,data){
   const mode=String(data.mode||'').trim();
   const ids=Array.isArray(data.workerIds)?data.workerIds.map(normalizeEmpId_):[];
   const count=mode==='two'?2:(mode==='rest'||mode==='one')?1:0;
-  if(!leaveId||!count||ids.length!==count||new Set(ids).size!==count||ids.some(function(x){return !x;}))throw new Error('代班人數或安排模式不正確');
+  if(!leaveId||(mode==='no-cover'?!Array.isArray(data.workerIds)||ids.length!==0:!count||ids.length!==count)||new Set(ids).size!==ids.length||ids.some(function(x){return !x;}))throw new Error('代班人數或安排模式不正確');
   const leaves=readLeaveRecords_(getSheetFast_(ss,SHEET_LEAVE,LEAVE_HEADERS));
   const leave=leaves.find(function(x){return String(x.id)===leaveId;});
   if(!leave||String(leave.status)!=='已核准')throw new Error('請假尚未核准或請假紀錄不存在');
   const start=p79DateOnly_(leave.startTime),end=p79DateOnly_(leave.endTime);
   if(!start||!end||start>end)throw new Error('請假日期無效');
+  // Explicit zero-worker legacy requests use the same authoritative daily path.
+  // Never replace existing reports or infer no-cover from missing workers.
+  if(mode==='no-cover'){
+    const dailyAssignments=[];
+    for(let ms=Date.parse(start+'T12:00:00Z'),last=Date.parse(end+'T12:00:00Z');ms<=last;ms+=86400000){
+      dailyAssignments.push({date:new Date(ms).toISOString().slice(0,10),mode:'no-cover',workerIds:[]});
+      if(dailyAssignments.length>62)throw Error('一次代班安排最多62天');
+    }
+    return p79SaveDailyLeaveCoverAssignments_(ss,Object.assign({},data,{leaveId,dailyAssignments}));
+  }
   const master=p79GetEmployeeMasterCached_(ss);
   const target=master.find(function(x){return normalizeEmpId_(x.empId)===normalizeEmpId_(leave.empId);});
   if(!target)throw new Error('找不到請假人員的員工主檔');
