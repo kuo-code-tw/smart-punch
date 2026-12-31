@@ -2074,6 +2074,35 @@
   if(!matched||ruleAttendanceIssue(start,end,date,matched,roster||null))return null;
   return matched;
  }
+ // The leave page already read a scoped official attendance context. Use it
+ // with the active rule table, without another Sheets request or guessing
+ // from the leave employee's shift. No saved report or plan is mutated.
+ function leaveHandoffActualPeriod(prefill,empId,date,rows,type){
+  const cloud=prefill?.leaveHandoffPunchContext,norm=v=>String(v||'').trim().toUpperCase();
+  if(!prefill?.leaveHandoffId||prefill.savedReport||prefill.reportId||prefill.lockOriginal||
+     prefill.manualPlan||prefill.editPlannedOnly||prefill.plannedReview||
+     cloud?.ok!==true||!cloud.revision||!Array.isArray(cloud.records)||
+     !empId||norm(empId)!==norm(prefill.empId)||norm(cloud.empId)!==norm(empId)||
+     date!==prefill.date||cloud.date!==date||!type||!Array.isArray(rows))return null;
+  const roster=prefill.roster||{},candidates=[];
+  let pairedRows;
+  const buildRows=records=>pairedRows??(pairedRows=global.P79AttendanceV6.buildShifts(records));
+  try{
+   for(const [index,row] of rows.entries()){
+    if(!matchesReportType(row,type)||selectedLeaveWorkDate(prefill,row,empId)!==date)continue;
+    const pairs=reportAttendancePairs(cloud.records,empId,date,report(row),buildRows);
+    if(pairs.length>1||pairs.some(p=>p.row.overlapIssue))return null;
+    if(pairs.length!==1)continue;
+    const pair=pairs[0];
+    // Test each active rule individually; inferRule's first-match ordering
+    // must not silently resolve two different valid periods/conversions.
+    const matched=matchingReportPeriod(date,roster,pair,[row],type);
+    if(matched&&JSON.stringify(report(matched))===JSON.stringify(report(row)))
+     candidates.push({index,row,start:pair.start,end:pair.end});
+   }
+  }catch(_){return null;}
+  return candidates.length===1?candidates[0]:null;
+ }
  // Only a fresh, attendance-origin draft may reuse its already verified pair
  // when the operator changes type. Never borrow another date/person's punches.
  function attendanceTypeSwitchIndex(prefill,date,empId,rows,type){
@@ -2743,6 +2772,15 @@
      el.querySelector('#p79OtStatus').textContent=approvedDates.length?'這位員工有 '+approvedDates.length+' 個核准請假日期，請先選擇正確日期，再儲存。':'目前無法核對這位員工的已核准請假紀錄，請先到請假系統查詢，不可沿用今天。';
     }
    }
+   function autoSelectLeaveHandoffPeriod(){
+    if(!prefill.leaveHandoffPunchContext||editingOriginal||manuallySelectedPeriod)return false;
+    const match=leaveHandoffActualPeriod(prefill,empSelect.value,dateInput.value,rows,kind.value);
+    if(!match)return false;
+    select.value=String(match.index);preview();
+    el.querySelector('#p79OtStatus').textContent='已依本人正式上下班打卡自動帶入 '+displayPeriodCode(match.row)+'，請確認後儲存。';
+    rosterHint.textContent='已核對本人完整出勤；儲存時再次核對最新打卡與原代班。';
+    return true;
+   }
    function autoSelectPeriodForCurrentType(){
     if(prefill.attendanceTypeAutoSelect===true&&!editingOriginal&&!manualSelection){
      const index=attendanceTypeSwitchIndex(prefill,dateInput.value,empSelect.value,rows,kind.value);
@@ -2796,7 +2834,7 @@
     manuallySelectedType=true;manuallySelectedPeriod=false;prefill.preferredType='';select.value='';refresh();
     if(prefill.attendanceTypeAutoSelect===true&&!editingOriginal&&!manualSelection&&!prefill.savedReport)
      autoSelectPeriodForCurrentType();
-    else el.querySelector('#p79OtStatus').textContent='已選擇加班類型，請自行選擇實際出勤時段。';
+    else if(!prefill.leaveHandoffPunchContext||!autoSelectLeaveHandoffPeriod())el.querySelector('#p79OtStatus').textContent='已選擇加班類型，請自行選擇實際出勤時段。';
     void refreshOfficialRosterHint();
    };
    select.onchange=()=>{manuallySelectedPeriod=true;preview();void refreshOfficialRosterHint();};
@@ -2812,7 +2850,7 @@
     syncApprovedLeaveDate();preview();void refreshOfficialRosterHint();
    };
    leaveDateSelect.onchange=()=>{if(prefill.leaveHandoffId)return;dateInput.value=leaveDateSelect.value;refresh();void refreshOfficialRosterHint();};
-   empSelect.onchange=()=>{if(calendarRange||prefill.attendanceTypeAutoSelect===true&&!editingOriginal){select.value='';preview();}manuallySelectedType=manualSelection||manuallySelectedType;manuallySelectedPeriod=manualSelection||manuallySelectedPeriod;lastOfficialShift='';lastRosterEmployee='';refresh();suggestBySelectedRole();leaveVerified=false;void refreshOfficialLeaveCandidates();void refreshOfficialRosterHint();};
+   empSelect.onchange=()=>{if(calendarRange||prefill.leaveHandoffPunchContext||prefill.attendanceTypeAutoSelect===true&&!editingOriginal){select.value='';preview();}manuallySelectedType=manualSelection||manuallySelectedType;manuallySelectedPeriod=manualSelection||manuallySelectedPeriod;lastOfficialShift='';lastRosterEmployee='';refresh();suggestBySelectedRole();leaveVerified=false;void refreshOfficialLeaveCandidates();void refreshOfficialRosterHint();};
    dateInput.onchange=()=>{if(calendarRange||prefill.attendanceTypeAutoSelect===true&&!editingOriginal){select.value='';preview();}if(prefill.leaveHandoffId){
      syncSelectedLeaveWorkDate(selectedRow());
      el.querySelector('#p79OtStatus').textContent='實際出勤日 '+dateInput.value+' 依所選時段核對；原請假日期不變。';
@@ -2887,6 +2925,7 @@
     const actual=actualPunchExtensionRule(Number(prefill.attendance.start),Number(prefill.attendance.end),String(dateInput.value),rows);
     if(actual){const index=rows.indexOf(actual);kind.value=ruleType(actual);refresh();select.value=String(index);preview();}
    }
+   autoSelectLeaveHandoffPeriod();
    if(compactLeaveReview){
     const name=people.find(e=>String(e.empId)===String(prefill.empId))?.name||prefill.empId;
     const date=String(prefill.date||''),credit=String(prefill.overtimeDate||prefill.coverDate||date);
@@ -2940,6 +2979,7 @@
     else if(code||prefill.requirePeriodSelection){select.selectedIndex=-1;select.value='';preview();}
     if(prefill.preferredType&&!previous)applyPreferredType();
     void refreshOfficialRosterHint();
+    autoSelectLeaveHandoffPeriod();
    }
    const optionsSaved=()=>{if(el.isConnected)applyReportRows(reportRules());};
    el.insertAdjacentHTML('beforeend','<button id="p79OtReloadOptions" type="button">更新雲端時段選項</button>');
@@ -3392,7 +3432,7 @@
   }
   return el.isConnected&&el.open?el:null;
  }
- global.P79Overtime={outboxWriteAheadV2:true,directRuleTypeName,actualPunchExtensionRule,formalActualCoverEditRequest,formalIndependentReceipt,overtimeFilingRelation,manualOvertimeRuleIndex,canChooseManualOvertime,manualOvertimePrefill,findConfirmedCrossDateReport,matchesActualLeaveCover,selectedLeaveWorkDate,directManualFiling,runQueuedReview,checkQueuedReview,rulesFromContext,chosenMatchesLeaveSplit,independentShiftOvertimeIssue,RECOVERY_STORAGE,overtimeRecoverySnapshot,rememberOvertimeOptions,recoverableOvertimeOptions,ruleGuide,prepareSaveValidation,takeSaveContext,ROLE_DEFAULTS_CONFIG,ARCHIVED_CONFIG,HIDDEN_MANAGER_RULES,reportPeriodDiagnostic,managerVisibleRules,normalizeRoleTypeDefaults,preferredOvertimeTypeForRole,DELETED_CONFIG,canonicalType,deletedBuiltins,activeReportRows,activeReportRules,activeSupportPeriods,officialOvertimeTypeHint,matchingReportPeriod,attendanceTypeSwitchIndex,resolvedRule,verifySavedReport,specialRows,ensureSpecialRule,suggestRule,activeSavedOvertimeReport,formalSavedOvertimeReport,specialPartReportState,specialPriorityPart,specialRegularExtensions,specialSplit,specialExtensionKind,isElectionRule,specialFullRuleKind,specialFullRuleAllowed,electionWorkParts,electionRuleIssue,matchElectionRule,plannedElectionReview,mixedRestExtensionPreview,declarationEnd,declarationWindow,canonicalReportPunchEpoch,reportAttendancePairs,reportAttendanceIssueDetail,ruleAttendanceIssue,manualPlannedReviewCovers,manualAdjustedPeriodOverlaps,advanceLeaveHandoff,KEY,CONFIG,defaults,validate,excelRows,parseExcelRows,report,interval,overtimeMinutes,inferRule,matchReport,reportRules,showReportLoading,loadRules,resolveLeaveCoverReport,normalizeLeaveCoverHandoffEntry,matchesReportType,displayPeriodCode,filterReportEmployees,reportEmployeeRole,prefillReportRole,reportPair,approvedLeaveDateChoices,deletedLeaveExtensionEligible,validateLeaveLinkedOvertimeDate,typeOptions,ruleType,openRules,openReport,time};
+ global.P79Overtime={outboxWriteAheadV2:true,leaveHandoffActualPeriod,directRuleTypeName,actualPunchExtensionRule,formalActualCoverEditRequest,formalIndependentReceipt,overtimeFilingRelation,manualOvertimeRuleIndex,canChooseManualOvertime,manualOvertimePrefill,findConfirmedCrossDateReport,matchesActualLeaveCover,selectedLeaveWorkDate,directManualFiling,runQueuedReview,checkQueuedReview,rulesFromContext,chosenMatchesLeaveSplit,independentShiftOvertimeIssue,RECOVERY_STORAGE,overtimeRecoverySnapshot,rememberOvertimeOptions,recoverableOvertimeOptions,ruleGuide,prepareSaveValidation,takeSaveContext,ROLE_DEFAULTS_CONFIG,ARCHIVED_CONFIG,HIDDEN_MANAGER_RULES,reportPeriodDiagnostic,managerVisibleRules,normalizeRoleTypeDefaults,preferredOvertimeTypeForRole,DELETED_CONFIG,canonicalType,deletedBuiltins,activeReportRows,activeReportRules,activeSupportPeriods,officialOvertimeTypeHint,matchingReportPeriod,attendanceTypeSwitchIndex,resolvedRule,verifySavedReport,specialRows,ensureSpecialRule,suggestRule,activeSavedOvertimeReport,formalSavedOvertimeReport,specialPartReportState,specialPriorityPart,specialRegularExtensions,specialSplit,specialExtensionKind,isElectionRule,specialFullRuleKind,specialFullRuleAllowed,electionWorkParts,electionRuleIssue,matchElectionRule,plannedElectionReview,mixedRestExtensionPreview,declarationEnd,declarationWindow,canonicalReportPunchEpoch,reportAttendancePairs,reportAttendanceIssueDetail,ruleAttendanceIssue,manualPlannedReviewCovers,manualAdjustedPeriodOverlaps,advanceLeaveHandoff,KEY,CONFIG,defaults,validate,excelRows,parseExcelRows,report,interval,overtimeMinutes,inferRule,matchReport,reportRules,showReportLoading,loadRules,resolveLeaveCoverReport,normalizeLeaveCoverHandoffEntry,matchesReportType,displayPeriodCode,filterReportEmployees,reportEmployeeRole,prefillReportRole,reportPair,approvedLeaveDateChoices,deletedLeaveExtensionEligible,validateLeaveLinkedOvertimeDate,typeOptions,ruleType,openRules,openReport,time};
 })(typeof window==='undefined'?globalThis:window);
 
 
