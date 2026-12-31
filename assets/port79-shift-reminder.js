@@ -47,6 +47,19 @@
  let busy=false,plan=null,planAt=0,owner='',sessionToken='',lastTry=0,retryAfter=0,failures=0,acks=new Map(),displayKey='';
  const doc=root.document;
  const close=()=>{doc.getElementById('p79ShiftReminderDialog')?.remove();displayKey='';};
+ // Explicit read-only state: settings being enabled is not proof that a plan was read.
+ let lastSnapshot=0,noticeState={code:'idle',text:'',at:0};
+ const status=(code,text='')=>{
+  noticeState={code,text,at:Date.now()};
+  let el=doc.getElementById('p79ShiftReminderStatus');
+  if(!text){el?.remove();return;}
+  const anchor=doc.getElementById('empExtraInfoDisplay');if(!anchor)return;
+  if(!el){el=doc.createElement('div');el.id='p79ShiftReminderStatus';el.className='text-[11px] mt-2 text-indigo-100';el.setAttribute('role','status');anchor.insertAdjacentElement('afterend',el);}
+  if(el.textContent!==text)el.textContent=text;
+ };
+ api.getStatus=()=>({...noticeState});
+ const clear=()=>{close();status('idle');};
+ const same=(id,token)=>typeof currentEmp!=='undefined'&&String(currentEmp?.empId||'').trim().toUpperCase()===id&&String(sessionStorage.getItem('port79_user_token')||'')===token&&typeof p79IsPunchEntryMode==='function'&&p79IsPunchEntryMode();
  const fmt=t=>new Date(t+8*3600000).toISOString().slice(0,16).replace('T',' ');
  function draw(items,c,now,emp){
   const key=items.map(x=>x.id+':'+x.start+':'+x.end+':'+x.missing.join(',')).join('|');
@@ -79,38 +92,41 @@
  async function tick(){
   try{
    if(doc.hidden){close();return;}
-   if(typeof currentEmp==='undefined'||!currentEmp||typeof p79IsPunchEntryMode!=='function'||!p79IsPunchEntryMode()){close();plan=null;owner='';acks.clear();return;}
+   if(typeof currentEmp==='undefined'||!currentEmp||typeof p79IsPunchEntryMode!=='function'||!p79IsPunchEntryMode()){clear();plan=null;owner='';sessionToken='';acks.clear();return;}
    const emp=currentEmp,id=String(emp.empId||'').trim().toUpperCase(),token=String(sessionStorage.getItem('port79_user_token')||'');
-   if(id!==owner||token!==sessionToken){close();plan=null;planAt=0;lastTry=0;retryAfter=0;failures=0;acks.clear();owner=id;sessionToken=token;}
-   if(!id||!token||root.p79PunchInProgress===true||!navigator.onLine){close();return;}
+   if(id!==owner||token!==sessionToken){clear();plan=null;planAt=0;lastTry=0;retryAfter=0;failures=0;lastSnapshot=0;acks.clear();owner=id;sessionToken=token;}
+   if(!id||!token){close();status('identity','漏打卡提醒：等待本人身分驗證');return;}
+   if(root.p79PunchInProgress===true){close();status('punch','漏打卡提醒：打卡處理中，暫停核對');return;}
+   if(!navigator.onLine){close();status('offline','漏打卡提醒：離線，尚未確認雲端資料');return;}
    if(busy)return;
    // Existing fast official punch snapshot is reused; never call the punch write or refresh functions.
-   if(!p79MobileHasOfficial(emp)||Date.now()-p79MobileOfficial.verifiedAt>90000){close();return;}
+   if(!p79MobileHasOfficial(emp)||Date.now()-p79MobileOfficial.verifiedAt>90000){close();status('attendance','漏打卡提醒：等待本人正式考勤更新');return;}
    const now=Date.now(),day=new Date(now+8*3600000).toISOString().slice(0,10);
    if(!plan||plan.day!==day||now-planAt>=120000){
-    if(now-lastTry<60000||now<retryAfter){close();return;}
-    busy=true;lastTry=now;
+    if(now-lastTry<60000||now<retryAfter){close();if(failures)status('plan-error','漏打卡提醒：雲端班表／請假核對未完成，稍後重試');return;}
+    busy=true;lastTry=now;status('plan','漏打卡提醒：正在核對本人班表與請假');
     try{
      const url=new URL(getActiveGasUrl());
      if(url.protocol!=='https:'||url.hostname!=='script.google.com')throw Error('invalid GAS');
      url.searchParams.set('action','getMyPunchReminderPlanV1');url.searchParams.set('token',token);url.searchParams.set('t',String(now));
      const ctl=new AbortController(),timer=setTimeout(()=>ctl.abort(),15000);
      let data;try{const res=await fetch(url.toString(),{cache:'no-store',signal:ctl.signal});if(!res.ok)throw Error('HTTP '+res.status);data=await res.json();}finally{clearTimeout(timer);}
-     if(String(currentEmp?.empId||'').trim().toUpperCase()!==id||String(sessionStorage.getItem('port79_user_token')||'')!==token){close();return;}
+     if(!same(id,token))return;
      if(data?.ok!==true||data.empId!==id||data.day!==day||data.complete!==true||!Array.isArray(data.periods)||!Array.isArray(data.previousRecords)||!data.settings)throw Error('提醒資料未讀齊');
      plan=data;planAt=Date.now();failures=0;retryAfter=0;
-    }catch(e){plan=null;failures=Math.min(failures+1,4);retryAfter=Date.now()+Math.min(300000,60000*Math.pow(2,failures-1))+Math.floor(Math.random()*10000);close();return;}finally{busy=false;}
+    }catch(e){if(!same(id,token))return;plan=null;failures=Math.min(failures+1,4);retryAfter=Date.now()+Math.min(300000,60000*Math.pow(2,failures-1))+Math.floor(Math.random()*10000);close();status('plan-error','漏打卡提醒：雲端班表／請假核對未完成，稍後重試');return;}finally{busy=false;}
    }
-   if(doc.hidden||!plan||root.p79PunchInProgress===true||String(currentEmp?.empId||'').trim().toUpperCase()!==id||!p79MobileHasOfficial(emp)||Date.now()-p79MobileOfficial.verifiedAt>90000){close();return;}
+   if(doc.hidden||!plan||root.p79PunchInProgress===true||!same(id,token)){close();return;}
+   if(plan.day!==new Date(Date.now()+8*3600000).toISOString().slice(0,10)||!p79MobileHasOfficial(emp)||Date.now()-p79MobileOfficial.verifiedAt>90000){close();status('attendance','漏打卡提醒：等待本人正式考勤更新');return;}
    const c=api.config(plan.settings);
-   if(!c.enabled){close();acks.clear();return;}
+   if(!c.enabled){close();acks.clear();status('disabled','漏打卡提醒：系統未啟用');return;}
    // Any pending local punch for this employee means absence is not yet proven.
    const legacyQueue=typeof readCloudOutbox==='function'?readCloudOutbox():[];
    const pending=[...(root.p79V5ReadPendingQueue?.()||[]),...legacyQueue].some(q=>{
     const r=q?.payload?.record;
     return r&&String(r.empId||'').trim().toUpperCase()===id;
    });
-   if(pending){close();return;}
+   if(pending){close();status('pending','漏打卡提醒：打卡尚待同步，暫不判定');return;}
    const records=[...plan.previousRecords,...p79MobileOfficial.rows].filter(r=>String(r.empId||'').trim().toUpperCase()===id||(!r.empId&&String(r.attNo||'')===String(emp.attNo||'')&&String(r.name||'').replace(/\s/g,'')===String(emp.name||'').replace(/\s/g,'')));
    const unique=[...new Map(records.filter(r=>r.id!=null&&String(r.id)!=='').map(r=>[String(r.id),r])).values()];
    // Independent reminder pairing only: original engine is called on copies, not replaced.
@@ -136,8 +152,11 @@
      if(a)rows.push({channel,in:getAttendanceTimestamp(a),inId:a.id});
     }
    }
-   draw(api.collect({periods:plan.periods,rows,settings:c,now:Date.now(),complete:true}),c,Date.now(),emp);
-  }catch(e){close();console.warn('漏打卡提醒已安全暫停',e);}
+   const items=api.collect({periods:plan.periods,rows,settings:c,now:Date.now(),complete:true});
+   lastSnapshot=p79MobileOfficial.verifiedAt;
+   status(items.length?'missing':plan.periods.length?'ready':'no-plan',items.length?'漏打卡提醒：有 '+items.length+' 筆待確認':plan.periods.length?'漏打卡提醒：目前無符合提醒條件的單邊漏卡':'漏打卡提醒：目前無可核對的班次');
+   draw(items,c,Date.now(),emp);
+  }catch(e){close();status('error','漏打卡提醒：資料核對未完成，稍後重試');console.warn('漏打卡提醒已安全暫停',e);}
  }
  // Spread shift-change traffic; keep the one-minute local checks and two-minute plan refresh.
  const stagger=Math.floor(Math.random()*20000);
@@ -146,5 +165,13 @@
  root.addEventListener('pageshow',wake);
  doc.addEventListener('visibilitychange',()=>{if(!doc.hidden)wake();else close();});
  // Hide a previously displayed notice immediately when a punch starts or identity changes.
- root.setInterval(()=>{if(root.p79PunchInProgress===true||doc.hidden||typeof currentEmp==='undefined'||!currentEmp||String(currentEmp.empId||'').trim().toUpperCase()!==owner)close();},1000);
+ root.setInterval(()=>{
+  if(doc.hidden||typeof currentEmp==='undefined'||!currentEmp||!same(owner,sessionToken)){clear();return;}
+  if(root.p79PunchInProgress===true){close();return;}
+  // A new formal punch snapshot can immediately clear an obsolete reminder.
+  // Re-evaluate an already verified, still-fresh plan locally only; this cannot
+  // cause a new cloud call or increase plan-query traffic.
+  const stamp=typeof p79MobileOfficial!=='undefined'?p79MobileOfficial.verifiedAt:0;
+  if(!busy&&plan&&plan.day===new Date(Date.now()+8*3600000).toISOString().slice(0,10)&&Date.now()-planAt<120000&&p79MobileHasOfficial(currentEmp)&&stamp&&stamp!==lastSnapshot){lastSnapshot=stamp;void tick();}
+ },1000);
 })(root,api);}})(typeof window!=='undefined'?window:null);
