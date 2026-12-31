@@ -7,6 +7,8 @@ using System.Linq;
 using System.Security.Cryptography;
 using System.Text;
 using System.Threading;
+using System.Drawing;
+using System.Windows.Forms;
 
 namespace Port79LiteNativeUpdater {
  // Small independent net48 executable: no PowerShell, no WebView2, no network.
@@ -20,6 +22,43 @@ namespace Port79LiteNativeUpdater {
   static int ParentPid;
   static bool TestOnly,ReadyWritten,Applied,RestartAttempted;
   static Process NewApp;
+  static Form ProgressWindow;
+  static Label ProgressText;
+  static ProgressBar ProgressBar;
+  // No UI in any safety test. UI failures must not affect verified file writes.
+  static void ShowProgress(){
+   if(TestOnly)return;
+   try{
+    Application.EnableVisualStyles();
+    ProgressWindow=new Form{
+     Text="79號碼頭｜安裝電腦版更新",ClientSize=new Size(470,145),
+     FormBorderStyle=FormBorderStyle.FixedDialog,StartPosition=FormStartPosition.CenterScreen,
+     MaximizeBox=false,MinimizeBox=false,ControlBox=false,
+     Font=new Font("Microsoft JhengHei",10),AutoScaleMode=AutoScaleMode.Dpi};
+    ProgressText=new Label{Location=new Point(20,20),Size=new Size(430,55)};
+    ProgressBar=new ProgressBar{Location=new Point(20,83),Size=new Size(430,22)};
+    ProgressWindow.Controls.Add(ProgressText);
+    ProgressWindow.Controls.Add(ProgressBar);
+    ProgressWindow.Show();
+    ReportProgress("準備安裝新版",0,0);
+   }catch(Exception error){Log("PROGRESS_UI_WARNING "+error.Message);}
+  }
+  static void ReportProgress(string text,int completed,int total){
+   if(TestOnly||ProgressWindow==null||ProgressWindow.IsDisposed)return;
+   try{
+    if(total>0){
+     int percent=(int)Math.Max(0,Math.Min(100,100L*completed/total));
+     ProgressBar.Style=ProgressBarStyle.Continuous;ProgressBar.Value=percent;
+     ProgressText.Text=text+"｜"+percent+"%";
+    }else{
+     ProgressBar.Style=ProgressBarStyle.Marquee;ProgressText.Text=text+"…";
+    }
+    Application.DoEvents();
+   }catch(Exception error){Log("PROGRESS_UI_WARNING "+error.Message);}
+  }
+  static void CloseProgress(){
+   try{if(ProgressWindow!=null&&!ProgressWindow.IsDisposed)ProgressWindow.Dispose();}catch{}
+  }
 
   [STAThread]
   static int Main(string[] args){
@@ -44,6 +83,7 @@ namespace Port79LiteNativeUpdater {
     ReadyWritten=true;
     Log("UPDATER_READY parent="+ParentPid);
     WaitForParent();
+    ShowProgress();
     Apply();
     Log("NATIVE_UPDATE_SUCCESS");
     return 0;
@@ -64,8 +104,14 @@ namespace Port79LiteNativeUpdater {
        error.GetType().Name+": "+error.Message);
     }catch{}
     if(Applied||Touched.Count>0)Rollback();
+    if(!TestOnly&&ProgressWindow!=null){
+     CloseProgress();
+     try{MessageBox.Show("新版安裝未完成，請查看本機更新紀錄；已嘗試保留或恢復原程式。\n"+error.Message,
+      "79號碼頭｜更新未完成",MessageBoxButtons.OK,MessageBoxIcon.Error);}catch{}
+    }
     return 1;
    }finally{
+    CloseProgress();
     try{
      if(!String.IsNullOrEmpty(Updates)){
      var stage=Path.Combine(Updates,"shell-staging");
@@ -183,7 +229,11 @@ namespace Port79LiteNativeUpdater {
    Directory.CreateDirectory(stage);
    Directory.CreateDirectory(rollback);
    using(var zip=ZipFile.OpenRead(Archive)){
+    int extracted=0;
+    ReportProgress("解壓正式更新包",0,zip.Entries.Count);
     foreach(var entry in zip.Entries){
+     ReportProgress("解壓正式更新包",extracted,zip.Entries.Count);
+     extracted++;
      var name=(entry.FullName??"").Replace('\\','/');
      var relative=NormalizedRelative(name);
      if(String.IsNullOrEmpty(relative)||relative.StartsWith("local-data/",StringComparison.OrdinalIgnoreCase))continue;
@@ -193,9 +243,12 @@ namespace Port79LiteNativeUpdater {
      Directory.CreateDirectory(Path.GetDirectoryName(destination));
      entry.ExtractToFile(destination,true);
     }
+    ReportProgress("解壓正式更新包",zip.Entries.Count,zip.Entries.Count);
    }
    var pkg=Path.Combine(stage,"79號碼頭_Windows輕量版");
    var all=Directory.GetFiles(pkg,"*",SearchOption.AllDirectories);
+   int applied=0;
+   ReportProgress("安裝新版程式",0,all.Length);
    foreach(var from in all){
     var rel=from.Substring(pkg.Length).TrimStart(Path.DirectorySeparatorChar);
     var normalized=rel.Replace('\\','/');
@@ -212,11 +265,13 @@ namespace Port79LiteNativeUpdater {
     Touched.Add(new Backup{Target=target,Stored=backup,HadOriginal=existed});
     Directory.CreateDirectory(Path.GetDirectoryName(target));
     File.Copy(from,target,true);
+    ReportProgress("安裝新版程式",++applied,all.Length);
    }
    Applied=true;
    Log("FILES_APPLIED "+Touched.Count+" program files; local-data untouched");
    var exe=Path.Combine(Root,"Port79WindowsLite.exe");
    if(!TestOnly){
+    ReportProgress("重新開啟系統並核對主視窗",0,0);
     RestartAttempted=true;
     Log("RESTART_REQUESTED "+exe);
     var psi=new ProcessStartInfo(exe){WorkingDirectory=Root,UseShellExecute=true};
@@ -226,6 +281,7 @@ namespace Port79LiteNativeUpdater {
     bool visible=false;
     while(DateTime.UtcNow<end){
      Thread.Sleep(750);
+     ReportProgress("重新開啟系統並核對主視窗",0,0);
      NewApp.Refresh();
      if(NewApp.HasExited)throw new InvalidOperationException("新版在開啟主視窗前結束");
      if(NewApp.MainWindowHandle!=IntPtr.Zero&&
