@@ -29,7 +29,7 @@ pending=[];ver='4';const again=read();a.equal(read({...params,confirmNoCoverRevi
 roster[0].schedule.__meta[day].overtimeReport.planned=false;ver='5';a.equal(read().rows[0].states[key],'reported');
 console.log('PASS individual exact plan, adjacent formal report, independent coworker, durable/idempotent receipt, source change, permissions, formal protection');
 const html=fs.readFileSync('leave/index.html','utf8');
-const fctx=vm.createContext({p79LeaveOvertimeVerified:new Map(),p79ApplyCompletion:()=>{}});
+const fctx=vm.createContext({p79LeaveOvertimeVerified:new Map(),p79ApplyCompletion:()=>{},p79LeaveReceiptScope:()=> 'fixture'});
 vm.runInContext(html.slice(html.indexOf('function p79LeaveUnitKey('),html.indexOf('function p79ApplyCompletion(')),fctx);
 const cov={complete:true,signature:'qa',units:[{empId:'A',date:day},{empId:'B',date:day}]};
 let v=fctx.p79RememberLeaveOvertime('L',cov,{[key]:'cover-waived',[other]:'planned'},'cloud-authoritative');
@@ -37,7 +37,13 @@ a.equal(v.complete,false);a.equal(v.waived,1);a.equal(v.reported,0);
 v=fctx.p79RememberLeaveOvertime('L',cov,{[key]:'cover-waived',[other]:'reported'},'cloud-authoritative');
 a.equal(v.complete,true);a.equal(v.reported,1);a.match(fctx.p79LeaveProgressText(v,true),/無須代班 1 筆/);
 v=fctx.p79RememberLeaveOvertime('L',cov,{[key]:'unverified',[other]:'reported'},'scoped-detail');
-a.equal(v.complete,false,'missing fresh receipt cannot keep stale waiver green');
+a.equal(v.complete,false,'missing fresh receipt cannot be used as current authority');
+a.equal(v.displayComplete,true,'last confirmed waiver remains visible only as a preview');
+a.equal(v.preview,true);a.match(fctx.p79LeaveProgressText(v,true),/上次已核對完成/);
+v=fctx.p79RememberLeaveOvertime('L',cov,{[key]:'pending',[other]:'reported'},'cloud-authoritative');
+a.equal(v.displayComplete,false,'an authoritative pending or revoked report invalidates the old display');
+v=fctx.p79RememberLeaveOvertime('L',cov,{[key]:'cover-waived',[other]:'reported'},'receipt-preview');
+a.equal(v.complete,false);a.equal(v.displayComplete,true);a.equal(Object.keys(v.states).length,0,'cache preview cannot be used for submission');
 a.match(html,/coverWaiverV1===true/);a.match(html,/cloudReceipt\.states\?\.\[p79LeaveUnitKey\(entry\)\]==='cover-waived'/);
 console.log('PASS frontend per-worker completion, separate waiver count and stale receipt safety');
 // Both workers have real punches but no new overtime report. Delete just their
