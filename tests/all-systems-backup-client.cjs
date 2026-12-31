@@ -15,9 +15,10 @@ function progressIDB(saved,failWrites=false,originals=new Map()){
 }
 function setup(options={}){
  const store=options.session||new Map([['port79_user_session',JSON.stringify({empId:'FIXTURE',adminRole:'superadmin',systemPermissions:{history:'manage'}})],['port79_user_token','fixture-token'],['port79_gas_url','https://script.google.com/macros/s/fixture/exec']]);const local=options.local||new Map(),nodes=new Map(),requests=[];let fail=options.fail,hold=null,excelRuns=0,serverErrorType=options.serverErrorType||'',receiptState=options.receiptState||'complete';const attempts=new Map();
- const node=(tag='')=>({tag,setAttribute(){},querySelector(t){let found=this.children.find(x=>x.tag===t);if(!found){found=node(t);this.children.push(found);}return found;},hidden:false,disabled:false,textContent:'',children:[],append(...v){this.children.push(...v.flatMap(x=>x.tag==='fragment'?x.children:[x]));},appendChild(v){this.children.push(v);},replaceChildren(...v){this.children=[];this.append(...v);},addEventListener(){}});
- const window={document:{readyState:'loading',addEventListener(){},getElementById(id){if(!nodes.has(id))nodes.set(id,node());return nodes.get(id);},createElement:node,createDocumentFragment:()=>node('fragment')},sessionStorage:{getItem:k=>store.get(k)||null,setItem:(k,v)=>{if(options.sessionQuota&&k.startsWith('p79_backup_progress'))throw Error('QuotaExceededError');store.set(k,v);},removeItem:k=>store.delete(k)},localStorage:{getItem:k=>local.get(k)||null,setItem:(k,v)=>{if(options.quota)throw Error('QuotaExceededError');local.set(k,v);},removeItem:k=>local.delete(k)},indexedDB:options.idb,crypto:{subtle:crypto.webcrypto.subtle,randomUUID:crypto.randomUUID},setTimeout:(fn,ms)=>options.busy&&ms<=15000?(Promise.resolve().then(()=>{if(options.changeDuringWait)store.set('port79_user_token','changed-during-wait');fn();}),0):setTimeout(fn,ms),clearTimeout,btoa:s=>Buffer.from(s,'binary').toString('base64'),fetch:async(url,init)=>{
+ const node=(tag='')=>({tag,setAttribute(){},querySelector(t){let found=this.children.find(x=>x.tag===t);if(!found){found=node(t);this.children.push(found);}return found;},hidden:false,disabled:false,textContent:'',children:[],append(...v){this.children.push(...v.flatMap(x=>x.tag==='fragment'?x.children:[x]));},appendChild(v){this.children.push(v);},replaceChildren(...v){this.children=[];this.append(...v);},addEventListener(k,fn){this['on'+k]=fn;}});
+ const window={document:{readyState:options.ready?'complete':'loading',addEventListener(){},getElementById(id){if(!nodes.has(id))nodes.set(id,node());return nodes.get(id);},createElement:node,createDocumentFragment:()=>node('fragment')},sessionStorage:{getItem:k=>store.get(k)||null,setItem:(k,v)=>{if(options.sessionQuota&&k.startsWith('p79_backup_progress'))throw Error('QuotaExceededError');store.set(k,v);},removeItem:k=>store.delete(k)},localStorage:{getItem:k=>local.get(k)||null,setItem:(k,v)=>{if(options.quota)throw Error('QuotaExceededError');local.set(k,v);},removeItem:k=>local.delete(k)},indexedDB:options.idb,crypto:{subtle:crypto.webcrypto.subtle,randomUUID:crypto.randomUUID},setTimeout:(fn,ms)=>options.stalledYard&&ms===180000?setTimeout(fn,5):options.busy&&ms<=15000?(Promise.resolve().then(()=>{if(options.changeDuringWait)store.set('port79_user_token','changed-during-wait');fn();}),0):setTimeout(fn,ms),clearTimeout,btoa:s=>Buffer.from(s,'binary').toString('base64'),fetch:async(url,init)=>{
   const u=new URL(url);const payload=init.body?JSON.parse(init.body):{action:u.searchParams.get('action'),type:u.searchParams.get('type'),requestId:u.searchParams.get('requestId')};requests.push(payload);if(hold)await hold;
+  if(options.stalledYard&&init.body&&payload.type==='yard')return {ok:true,json:()=>new Promise(()=>{})};
   if(payload.action==='historyBackupReceipt'&&payload.requestId===options.yardPriorId&&receiptState!=='complete')return {ok:true,json:async()=>({ok:true,state:receiptState})};
   if(payload.action==='historyBackupReceipt'&&options.serverErrorType===payload.type&&receiptState!=='complete')return {ok:true,json:async()=>({ok:true,state:receiptState})};
   if(payload.action==='historyBackupReceipt'&&options.lookupPendingType===payload.type)return {ok:true,json:async()=>({ok:true,state:'pending'})};
@@ -25,7 +26,7 @@ function setup(options={}){
   if(init.body&&serverErrorType===payload.type)return {ok:true,json:async()=>({ok:false,error:"We're sorry, a server error occurred. Please wait a bit and try again."})};
   if(init.body&&options.completionBusy)return {ok:true,json:async()=>({ok:false,error:'備份檔已寫入但完成紀錄尚未取得，請稍後重試'})};
   if(init.body&&options.recover)throw new TypeError('Failed to fetch');
-  if(!init.body)return {ok:true,json:async()=>({ok:true,allSystemsBackupVersion:options.old?undefined:1,backupReceiptLookupVersion:options.recover||options.lookup||options.completionBusy||options.serverErrorType?1:undefined,groups:window.Port79AllBackup.types,excelBackupVersion:options.excel&&!options.noExcelService?1:undefined})};
+  if(!init.body)return {ok:true,json:async()=>({ok:true,allSystemsBackupVersion:options.old?undefined:1,backupReceiptLookupVersion:options.recover||options.lookup||options.completionBusy||options.serverErrorType||options.stalledYard?1:undefined,groups:window.Port79AllBackup.types,excelBackupVersion:options.excel&&!options.noExcelService?1:undefined})};
   if(init.body&&options.busy&&['efficiency','vessel','sailing','routes'].includes(payload.type)){const n=(attempts.get(payload.type)||0)+1;attempts.set(payload.type,n);if(n<=(options.permanentBusy?100:2))return {ok:true,json:async()=>({ok:false,error:'其他資料正在儲存，請重試此分類'})};}
   if(payload.type===fail)return {ok:true,json:async()=>({ok:false,error:'測試分類未完成'})};
   return {ok:true,json:async()=>({ok:true,verified:!options.unverified,unchanged:!!options.unchanged,sourceUnchanged:true,type:payload.type,requestId:payload.requestId,backupId:'fixture-file',backupUrl:options.badLink?'https://untrusted.invalid/leak':'https://docs.google.com/spreadsheets/d/fixture-file/edit',rows:2})};
@@ -69,6 +70,11 @@ function setup(options={}){
  a.match(fs.readFileSync('index.html','utf8'),/if\(role==='superadmin'\)return\{[^\n]*history:'manage'/,'homepage normalized superadmin session includes history.manage');
  t=setup();t.local.set('p79_yard_private_v1_OTHER',JSON.stringify({rows:[{date:'2026-11-01',heavyTotal:99}]}));t.local.set('p79_yard_private_v1_FIXTURE',JSON.stringify({rows:[{date:'2026-11-02',heavyTotal:2}],fileName:'fixture.xlsx',updatedAt:'fixture'}));await t.window.Port79AllBackup.start();const yard=t.requests.find(x=>x.type==='yard').yard;a.equal(yard.rows.length,1);a.equal(yard.rows[0].heavyTotal,2);a.equal(t.local.has('port79_user_token'),false);
  t=setup({recover:true});await t.window.Port79AllBackup.start();a.equal(t.nodes.get('p79AllBackupProgress').value,11,'13 server receipts are preserved while visible progress shows 11');a.equal(t.requests.filter(x=>x.action==='historyBackupMonth').length,13,'receipt recovery does not duplicate a write');a.equal(t.requests.filter(x=>x.action==='historyBackupReceipt').length,13);
+ t=setup({stalledYard:true,excel:true});await t.window.Port79AllBackup.start();
+ a.equal(t.window.Port79AllBackup.isBusy(),false,'an unresponsive response body cannot freeze the backup button');
+ a.equal(t.requests.filter(p=>p.action==='historyBackupMonth'&&p.type==='yard').length,1,'timed-out POST is not repeated');
+ a.equal(t.requests.filter(p=>p.action==='historyBackupReceipt'&&p.type==='yard').length,1,'exact yard receipt recovers the stalled response');
+ a.equal(t.nodes.get('p79BackupDialogPercent').textContent,'100%');a.equal(t.excelRuns(),1);
  t=setup({completionBusy:true});await t.window.Port79AllBackup.start();a.equal(t.nodes.get('p79AllBackupProgress').value,11);a.equal(t.requests.filter(x=>x.action==='historyBackupMonth').length,13,'completion contention must lookup instead of repeating writes');a.equal(t.requests.filter(x=>x.action==='historyBackupReceipt').length,13);
  t=setup({serverErrorType:'personnel',receiptState:'complete',excel:true});await t.window.Port79AllBackup.start();
   a.equal(t.nodes.get('p79AllBackupProgress').value,11,'generic Apps Script error with authenticated receipt must not make the personnel backup red');
@@ -162,6 +168,16 @@ function setup(options={}){
  const newOriginal=setup({local:l,idb:progressIDB(progressStore,false,originalStore),lookup:true,lookupPendingType:'leave'});await newOriginal.window.Port79AllBackup.start();
  a.deepEqual(newOriginal.requests.filter(r=>r.action==='historyBackupMonth').map(x=>x.type),['yardFile','leave']);a.equal(newOriginal.requests.find(r=>r.type==='yardFile').original.name,'new.xlsx');a(originalStore.get('FIXTURE|new').receipt);a(!originalStore.get('OTHER|private').receipt);
  console.log('PASS changed-yard resume preserves other request IDs, waits for old running version, appends newly imported files, and resumes Excel');
+ const background=setup({ready:true,excel:true});
+ const dlg=background.nodes.get('p79HistoryArchiveDialog');dlg.open=true;dlg.close=()=>{dlg.open=false;};
+ let releaseBackground;background.hold(new Promise(r=>releaseBackground=r));
+ background.nodes.get('p79AllBackupRunButton').onclick();
+ a.equal(dlg.open,false,'starting backup immediately closes the blocking dialog');
+ a.equal(background.window.Port79AllBackup.isBusy(),true,'dialog close does not cancel authenticated backup');
+ a.equal(background.nodes.get('p79AllBackupButton').textContent,'背景備份中（查看進度）');
+ releaseBackground();for(let i=0;i<100&&background.window.Port79AllBackup.isBusy();i++)await new Promise(r=>setTimeout(r,5));
+ a.equal(background.window.Port79AllBackup.isBusy(),false);a.equal(background.excelRuns(),1);
+ a.equal(background.nodes.get('p79AllBackupButton').textContent,'備份資料庫');
  const navCode=homepage.slice(homepage.indexOf('function p79NavigateWhileBackingUp('),homepage.indexOf('function launchSystem('));
  let navClick,opened=0,stopped=false;
  const loc={href:'https://fixture.invalid/',origin:'https://fixture.invalid',pathname:'/',search:''};
