@@ -120,7 +120,7 @@
 <!-- PORT79 2026-10-04 ATTENDANCE-DIRECT-SUPERADMIN：只有超級管理員直接進考勤後台；一般管理員維持打卡頁。 -->
 
 <script src="../assets/port79-punch-device-identity.js?v=20261210-binding-persist&legacyProof=20261210-v1"></script>
-<script src="../assets/port79-punch-phone-proof.js?v=20261227-exempt-proof-v3"></script>
+<script src="../assets/port79-punch-phone-proof.js?v=20261231-exempt-proof-v4"></script>
 <script id="p79-v51029-cross-system-admin-entry">
 (function(){
 'use strict';
@@ -10146,6 +10146,7 @@ async function loadAttendanceCoreSyncData(showMessage = false) {
             const statusText = pendingFirstPunchStatus;
             const empId = String(currentEmp.empId || '').trim().toUpperCase();
             const currentDeviceId = getDeviceId();
+            const phoneOnly = currentEmp.allowPunchWithoutDeviceBinding===true && !!expectedPhone;
             const oldDeviceId = String(currentEmp.deviceId || '').trim();
             const forceRebind = pendingDeviceRebindAfterPhoneVerify === true || !!oldDeviceId;
 
@@ -10153,7 +10154,7 @@ async function loadAttendanceCoreSyncData(showMessage = false) {
             pendingFirstPunchBindingAttempt = attempt;
             const stillCurrent = () => pendingFirstPunchBindingAttempt === attempt &&
                 String(currentEmp?.empId || '').trim().toUpperCase() === empId &&
-                getDeviceId() === currentDeviceId && pendingFirstPunchStatus === statusText;
+                (phoneOnly || getDeviceId() === currentDeviceId) && pendingFirstPunchStatus === statusText;
 
             const finish = async (master) => {
                 if (!stillCurrent()) return;
