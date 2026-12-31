@@ -30,7 +30,7 @@ namespace Port79Lite {
   public sealed class Manifest {public Entry[] files {get;set;} public string baseBundleVersion {get;set;} }
   // A staged website update is valid only for the bundle from which it was
   // downloaded. Otherwise it could downgrade a newly extracted official ZIP.
-  private static string BundleVersion(string site){
+  internal static string BundleVersion(string site){
    var path=Path.Combine(site,"版本資訊.txt");
    if(!File.Exists(path))return "";
    var text=File.ReadAllText(path);
@@ -69,7 +69,7 @@ namespace Port79Lite {
    if(File.Exists(path))File.Delete(path);
    File.Move(next,path);
   }
-  public static int ApplyIfVerified(string site,string data,Action<string> log){
+  public static int ApplyIfVerified(string site,string data,Action<string> log,Action<string,int,int> progress=null){
    var updates=Path.Combine(data,"updates");
    var manifestFile=Path.Combine(updates,"pending.json");
    if(!File.Exists(manifestFile))return 0;
@@ -86,6 +86,7 @@ namespace Port79Lite {
    }
    var stage=Path.Combine(updates,"stage");
    // Atomic validation stage: no site files changed until every staged SHA matches the official main tree.
+   progress?.Invoke("校驗新版網頁程式",0,0);
    foreach(var e in manifest.files){
     if(e==null||e.type!="blob"||e.sha==null||e.sha.Length!=40)throw new InvalidDataException("更新檔清單損毀");
     var source=SecureFile(stage,e.path);
@@ -93,6 +94,8 @@ namespace Port79Lite {
    }
    var prior=new List<Tuple<string,byte[]>>();
    try {
+    int applied=0;
+    progress?.Invoke("套用新版網頁程式",0,manifest.files.Length);
     foreach(var e in manifest.files){
      var dest=SecureFile(site,e.path);
      var existed=File.Exists(dest)?File.ReadAllBytes(dest):null;
@@ -102,6 +105,7 @@ namespace Port79Lite {
      File.Copy(SecureFile(stage,e.path),next,true);
      if(File.Exists(dest))File.Delete(dest);
      File.Move(next,dest);
+     progress?.Invoke("套用新版網頁程式",++applied,manifest.files.Length);
     }
     File.Delete(manifestFile);
     log("程式已校驗更新 "+manifest.files.Length+" 個檔案；私人資料未變更");
@@ -115,7 +119,8 @@ namespace Port79Lite {
     throw;
    }
   }
-  public static async Task<int> StageFromOfficialAsync(string site,string data,Action<string> log) {
+  public static async Task<int> StageFromOfficialAsync(string site,string data,Action<string> log,
+   Func<bool> confirm=null,Action<string,int,int> progress=null) {
    var updates=Path.Combine(data,"updates");
    var pending=Path.Combine(updates,"pending.json");
    if(File.Exists(pending))return 0;
@@ -156,6 +161,9 @@ namespace Port79Lite {
      return !File.Exists(file)||Hash(File.ReadAllBytes(file))!=e.sha;
     }).ToArray();
     if(changed.Length==0){log("程式檔案與 GitHub 正式版一致");return 0;}
+    // Detect the changed public files before requesting consent or downloading.
+    if(confirm!=null&&!confirm())return -1;
+    progress?.Invoke("下載並校驗網站程式",0,changed.Length);
     var stage=Path.Combine(updates,"stage");
     if(Directory.Exists(stage))Directory.Delete(stage,true);
     Directory.CreateDirectory(stage);
@@ -171,6 +179,7 @@ namespace Port79Lite {
      Directory.CreateDirectory(Path.GetDirectoryName(target));
      File.WriteAllBytes(target,bytes);
      log("程式更新已下載 "+(i+1)+"／"+changed.Length+"（僅程式，不是資料庫）");
+     progress?.Invoke("下載並校驗網站程式",i+1,changed.Length);
     }
     SaveManifest(pending,new Manifest {files=changed,baseBundleVersion=BundleVersion(site)});
     return changed.Length;
