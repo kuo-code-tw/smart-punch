@@ -3,6 +3,7 @@
 'use strict';
 const d=g.document;
 let readyDownload=null,boundDownload=null;
+const EXCEL_RETRY_DELAYS=[3000,8000],EXCEL_STEP_BUDGET=180000,EXCEL_WORKERS=2;
 const downloadLockedTitle='全部備份及壓縮檔檢查完成後才能下載';
 function downloadButton(){
  let b=d.getElementById('p79BackupDownload');
@@ -70,33 +71,38 @@ function diagnose(payload,error,attempt){
  const at=new Intl.DateTimeFormat('zh-TW',{timeZone:'Asia/Taipei',dateStyle:'short',timeStyle:'medium'}).format(new Date());
  const scope=errorScope(payload),raw=rawError(error);let details=d.getElementById('p79BackupErrorDetails');
  if(!details){details=d.createElement('details');details.id='p79BackupErrorDetails';details.setAttribute('data-p79-raw-error','true');const title=d.createElement('summary');title.textContent='備份錯誤明細（分類、步驟及原始回應）';details.append(title);d.getElementById('p79AllBackupFeedback')?.append(details);}
- details.hidden=false;let pre=details.querySelector('pre');if(!pre){pre=d.createElement('pre');pre.style.whiteSpace='pre-wrap';details.append(pre);}pre.textContent='時間：'+at+'（台灣時間）\n位置：'+scope+'\n狀態：'+(attempt?'準備自動重試 '+attempt+'/5':'已停止，尚未確認完成')+'\n錯誤類型：'+String(error.name||'Error')+(error.httpStatus?'\nHTTP：'+error.httpStatus:'')+'\n原始錯誤：'+raw;
+ details.hidden=false;let pre=details.querySelector('pre');if(!pre){pre=d.createElement('pre');pre.style.whiteSpace='pre-wrap';details.append(pre);}pre.textContent='時間：'+at+'（台灣時間）\n位置：'+scope+'\n狀態：'+(attempt?'準備自動重試 '+attempt+'/'+EXCEL_RETRY_DELAYS.length:'已停止，尚未確認完成')+'\n錯誤類型：'+String(error.name||'Error')+(error.httpStatus?'\nHTTP：'+error.httpStatus:'')+'\n原始錯誤：'+raw;
  error.backupScope=scope;return scope+'｜'+raw;
 }
-async function callOnce(c,payload){
+async function callOnce(c,payload,timeout=EXCEL_STEP_BUDGET){
  if(!c.same())throw Error('登入已變更，已停止Excel備份');
- const ctrl=new AbortController(),timer=g.setTimeout(()=>ctrl.abort(),180000);
- try{
+ const ctrl=new AbortController();let timer;
+ const deadline=new Promise((_,reject)=>{timer=g.setTimeout(()=>{reject(Object.assign(Error('Excel 雲端連線逾時，原備份保留'),{name:'TimeoutError',transient:true}));ctrl.abort();},timeout);});
+ try{return await Promise.race([(async()=>{
   const r=await g.fetch(c.endpoint,{method:'POST',headers:{'Content-Type':'text/plain;charset=utf-8'},body:JSON.stringify({...payload,action:'historyBackupExcel',gcToken:c.token}),signal:ctrl.signal,redirect:'follow',cache:'no-store'});
   let result;try{result=await r.json();}catch(e){throw Object.assign(Error('雲端回應未完整傳回，將重新核對相同Excel'),{transient:true,httpStatus:r.status});}if(!c.same())throw Error('登入已變更，未套用備份結果');
   if(!r.ok||result.ok!==true)throw Object.assign(Error(String(result.error||'Excel備份未完成')),{httpStatus:r.status,serverRejected:result.ok===false,transient:[408,429,500,502,503,504].includes(r.status)});
   return result;
- }finally{g.clearTimeout(timer);}
+ })(),deadline]);}finally{g.clearTimeout(timer);}
 }
 function transient(error){
  if(error.serverRejected&&!error.transient)return /Excel正在產生|Excel備份正在準備|備份資料夾正在準備/.test(error.message);
  return !!error.transient||['AbortError','TimeoutError','TypeError'].includes(error.name)||/Failed to fetch|NetworkError|Load failed|網路連線失敗|連線逾時|網路連線中斷|回應未完整傳回/i.test(error.message);
 }
-async function call(c,payload,total){
- const scopePayload={...payload,_total:total};
- const delays=[3000,5000,10000,20000,30000];
+async function call(c,payload,total,notify=state,mayContinue=()=>true){
+ const scopePayload={...payload,_total:total},started=Date.now();
  for(let attempt=0;;attempt++){
-  try{return await callOnce(c,payload);}catch(error){
+  try{return await callOnce(c,payload,Math.max(1,EXCEL_STEP_BUDGET-(Date.now()-started)));}catch(error){
    if(!c.same()||!allowed())throw error;
-   const retry=transient(error)&&attempt<delays.length,detail=diagnose(scopePayload,error,retry?attempt+1:0);if(!retry)throw error;
-   state(errorScope(scopePayload)+'｜原始錯誤：'+rawError(error)+'｜雲端暫時無法確認，'+delays[attempt]/1000+'秒後自動重試（'+(attempt+1)+'/'+delays.length+'）；已完成項目保留，核對同一份Excel，不會從頭備份…');
-   await new Promise(resolve=>g.setTimeout(resolve,delays[attempt]));
+   // A full timeout is not a reason to wait another three minutes, repeatedly.
+   // The server's immutable source receipt protects the same file on continuation.
+   const delay=EXCEL_RETRY_DELAYS[attempt],retry=error.name!=='TimeoutError'&&transient(error)&&
+    Number.isFinite(delay)&&Date.now()-started+delay<EXCEL_STEP_BUDGET&&mayContinue();
+   diagnose(scopePayload,error,retry?attempt+1:0);if(!retry)throw error;
+   notify(errorScope(scopePayload)+'｜'+delay/1000+'秒後自動重試（'+(attempt+1)+'/'+EXCEL_RETRY_DELAYS.length+'），已完成項目保留…');
+   await new Promise(resolve=>g.setTimeout(resolve,delay));
    if(!c.same()||!allowed())throw Error('登入已變更，已停止Excel備份');
+   if(!mayContinue()||Date.now()-started>=EXCEL_STEP_BUDGET)throw error;
   }
  }
 }
@@ -233,20 +239,28 @@ function addCategoryMonths(X,files,label,snapshotMonth,months){
  const rows=(book,name)=>X.utils.sheet_to_json(book.Sheets[name],{header:1,blankrows:true,defval:''});
  const index=(book)=>{
   if(!book.Sheets['完整資料索引'])throw Error(label+'備份缺少完整資料索引');
-  return rows(book,'完整資料索引').slice(1).filter(r=>r[0]&&r[1]).map(r=>{
-   const sourceId=String(r[4]).match(/\/spreadsheets\/d\/([\w-]+)/)?.[1];
-   if(!sourceId)throw Error(label+'備份來源連結無法核對');
-   return {key:JSON.stringify([r[0],r[1]]),title:String(r[1]),id:sourceId,fresh:String(r[2]).startsWith('新增或異動')};
+  const sheet=book.Sheets['完整資料索引'];
+  const parseId=value=>/^https:\/\/docs\.google\.com\/spreadsheets\/d\/([A-Za-z0-9_-]+)(?:[/?#]|$)/.exec(String(value??'').trim())?.[1];
+  return rows(book,'完整資料索引').slice(1).flatMap((r,i)=>{
+   if(!r[0]||!r[1])return [];
+   // The native Sheets export can keep a friendly file name as the
+   // displayed value and put the real URL in the XLSX hyperlink.
+   // Use the exact hyperlink, never infer from the file name.
+   const displayed=parseId(r[4]),target=sheet['E'+(i+2)]?.l?.Target,linked=parseId(target);
+   const sourceId=displayed||linked;
+   if(!sourceId||(target&&!linked)||(displayed&&linked&&displayed!==linked))
+    throw Error(label+'備份來源連結無法核對（完整資料索引 E'+(i+2)+'：'+String(r[1])+'）');
+   return [{key:JSON.stringify([r[0],r[1]]),title:String(r[1]),id:sourceId,fresh:String(r[2]).startsWith('新增或異動')}];
   });
  };
- const authoritative=new Map();
- for(const item of index(read(files[0]))){
+ const authoritative=new Map(),firstBook=read(files[0]);
+ for(const item of index(firstBook)){
   if(authoritative.has(item.key))throw Error(label+'有重複來源識別，未合併');
   authoritative.set(item.key,item);
  }
  const seen=new Set();
- for(const file of files){
-  const book=read(file),fresh=index(book).filter(item=>item.fresh);
+ for(const [i,file] of files.entries()){
+  const book=i===0?firstBook:read(file),fresh=index(book).filter(item=>item.fresh);
   const numbered=book.SheetNames.filter(name=>/^\d+_/.test(name));
   if(numbered.length!==fresh.length)throw Error(label+'備份分頁與索引數量不同');
   for(const name of numbered){
@@ -268,7 +282,8 @@ function addCategoryMonths(X,files,label,snapshotMonth,months){
 function writeMonthlyWorkbooks(X,zip,months){
  for(const [month,tables] of [...months.entries()].sort(([a],[b])=>a.localeCompare(b))){
   const book=X.utils.book_new(),used=new Set();
-  for(const table of tables.values()){
+  const order=['本機',...Object.values(labels)];
+  for(const [,table] of [...tables].sort(([a],[b])=>order.indexOf(JSON.parse(a)[0])-order.indexOf(JSON.parse(b)[0]))){
    const base=table.name.replace(/[\[\]*?:/\\]/g,'_').slice(0,31);
    let name=base,n=1;
    while(used.has(name)){const suffix='_'+(++n);name=base.slice(0,31-suffix.length)+suffix;}
@@ -322,28 +337,38 @@ async function run(batch,c){
    }
    stateData.local=true;
   }
-  const items=batch.items.filter(x=>x.type!=='yardFile');
-  for(const [position,item] of items.entries()){if(stateData.completed[item.type])continue;
+  const items=batch.items.filter(x=>x.type!=='yardFile'),active=new Map();
+  let next=0,failure=null;
+  const remaining=items.filter(x=>!stateData.completed[x.type]);
+  const progress=()=>{
+   const count=items.filter(x=>stateData.completed[x.type]).length;
+   state('Excel 已完成 '+count+'/'+items.length+'｜'+([...active.values()].join('；')||'正在整理')+'｜可關閉視窗繼續操作，請保留首頁分頁。');
+  };
+  async function exportItem(item){
    if(!item.result?.verified)throw Error('仍有雲端分類未核對，未標記Excel完成');
    const label=labels[item.type],id=item.result.backupId;
-   const stage='Excel '+(position+1)+'/'+items.length+'｜'+label;
-   state(stage+'：正在讀取來源清單…');
-   const list=await call(c,{phase:'list',type:item.type,backupId:id});
+   const step=text=>{active.set(item.type,label+'：'+text);progress();};
+   const keepGoing=()=>!failure;
+   if(failure)return;
+   step('讀取來源清單…');
+   const list=await call(c,{phase:'list',type:item.type,backupId:id},undefined,step,keepGoing);
    if(!Number.isInteger(list.total)||list.total<1||list.total>1000)throw Error('Excel來源清單不完整');
    for(let i=0;i<list.total;i++){
     const key=item.type+'|'+id+'|'+i;if(downloaded[key])continue;
-    state(stage+'：正在取得及核對來源 '+(i+1)+'/'+list.total+'…');
-    const r=await call(c,{type:item.type,backupId:id,index:i},list.total);
-    if(!r.verified||r.backupId!==id||r.index!==i||!r.file||!/^[^\\/:*?"<>|]+\.xlsx$/.test(r.file.name))throw Error('Excel檔案回條不完整');
+    if(failure)return;
+    step('取得及核對來源 '+(i+1)+'/'+list.total+'…');
+    const r=await call(c,{type:item.type,backupId:id,index:i},list.total,step,keepGoing);
+    if(!r.verified||r.backupId!==id||r.index!==i||(r.total!==undefined&&r.total!==list.total)||!r.file||!/^[^\\/:*?"<>|]+\.xlsx$/.test(r.file.name))throw Error('Excel檔案回條不完整');
     const b=bytes(r.file.base64);if(await hash(b)!==r.file.hash)throw Error('Excel下載內容校驗不符');
     downloaded[key]=b;
    }
-   state(stage+'：正在核對雲端檔案…');
-   const done=await call(c,{phase:'complete',type:item.type,backupId:id});if(done.verified!==true)throw Error('雲端Excel尚未確認完整');
+   if(failure)return;
+   step('核對雲端檔案…');
+   const done=await call(c,{phase:'complete',type:item.type,backupId:id},undefined,step,keepGoing);if(done.verified!==true||(done.files!==undefined&&done.files!==list.total))throw Error('雲端Excel尚未確認完整');
    const snapshotMonth=exportMonth(item.result.backupAt);
    if(!snapshotMonth)throw Error(label+'備份日期無法確認');
    const files=Array.from({length:list.total},(_,i)=>downloaded[item.type+'|'+id+'|'+i]);
-   state(stage+'：正在按月份合併…');
+   step('按月份合併…');
    const categoryMonths=new Map();
    addCategoryMonths(g.XLSX,files,label,snapshotMonth,categoryMonths);
    for(const [month,tables] of categoryMonths){
@@ -353,6 +378,14 @@ async function run(batch,c){
    files.forEach((_,i)=>delete downloaded[item.type+'|'+id+'|'+i]);
    stateData.completed[item.type]=done;
   }
+  // Only two independent categories at a time. No parallel duplicate source,
+  // no extra requests, and no new category is started after a failed request.
+  async function worker(){while(!failure&&next<remaining.length){
+   const item=remaining[next++];try{await exportItem(item);}catch(error){if(!failure)failure=error;}
+   finally{active.delete(item.type);progress();}
+  }}
+  await Promise.all(Array.from({length:Math.min(EXCEL_WORKERS,remaining.length)},worker));
+  if(failure)throw failure;
   stateData.cloud=true;
   state('分類均已核對；正在建立 '+months.size+' 份月份 Excel 並打包…');
   writeMonthlyWorkbooks(g.XLSX,zip,months);

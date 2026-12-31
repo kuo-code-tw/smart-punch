@@ -28,8 +28,8 @@
 <script defer src="assets/port79-yard-account-sync.js?v=1&daily=20261207-idb-v1&mobileRead=20261209-v1"></script>
 <script defer src="assets/port79-home-drop-import.js?v=20261204-original-vessel-import-v2"></script>
 <script defer src="https://cdnjs.cloudflare.com/ajax/libs/jszip/3.10.1/jszip.min.js"></script>
-<script defer src="assets/port79-backup-excel.js?v=20261227-idb-queue-preserve&resume=20261227-yard-v2"></script>
-<script defer src="assets/port79-all-backup.js?v=20261116-receipt-recovery-v123&trim=20261203-dialog-cloud-sync&yard=20261207-idb-v1&progress=20261227-idb-journal&resume=20261227-yard-v2"></script>
+<script defer src="assets/port79-backup-excel.js?v=20261227-idb-queue-preserve&resume=20261227-yard-v2&backupFix=20261231-v2"></script>
+<script defer src="assets/port79-all-backup.js?v=20261116-receipt-recovery-v123&trim=20261203-dialog-cloud-sync&yard=20261207-idb-v1&progress=20261227-idb-journal&resume=20261227-yard-v2&backupFix=20261231-v2"></script>
 <script defer src="assets/port79-all-backup-shared-status.js?v=20261203-dialog-cloud-sync"></script>
 <script src="./assets/port79-vessel-name-directory.js?v=20261110-all-vessels-v1"></script>
 <style>
@@ -550,10 +550,10 @@ html[data-theme="dark"] #p79HomeYardPanel .p79-yard-detail,html[data-theme="dark
         <dialog id="p79HistoryArchiveDialog" aria-labelledby="p79HistoryArchiveTitle">
           <div class="p79-import-modal-head">
             <h2 id="p79HistoryArchiveTitle">備份資料庫</h2>
-            <form method="dialog"><button type="submit">關閉</button></form>
+            <form method="dialog"><button type="submit">返回操作</button></form>
           </div>
           <div class="p79-backup-dialog-actions">
-            <button type="button" id="p79AllBackupRunButton">執行備份</button>
+            <button type="button" id="p79AllBackupRunButton">背景執行備份</button>
             <button type="button" id="cardHistoryArchive" hidden onclick="p79PreviewHistoryArchive()">歷史資料歸檔預檢</button>
           </div>
           <section class="p79-backup-dialog-section" aria-label="備份進度">
