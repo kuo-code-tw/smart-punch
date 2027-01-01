@@ -523,14 +523,11 @@ html.p79-leave-reference-admin body.p79-workspace[data-p79-system="leave"] #p79S
 /* Annual balance is a REAL third tab beside the two original mode tabs:
    its contents are the original adminBalancePanel and adminBalanceBody.
    Hidden only on this tab are the other admin presentation cards. */
-html.p79-leave-reference-admin #tabLeaveBalances{
+html.p79-leave-reference-admin #tabBalance{
  min-width:236px!important;
 }
 html.p79-leave-reference-admin:not(.p79-leave-balance-only) #adminBalancePanel{
  display:none!important;
-}
-html.p79-leave-reference-admin.p79-leave-balance-only #adminMode{
- display:block!important;
 }
 html.p79-leave-reference-admin.p79-leave-balance-only #p79LeaveVisualStats,
 html.p79-leave-reference-admin.p79-leave-balance-only #p79LeaveVisualSide,
@@ -595,6 +592,6 @@ html.p79-leave-reference-admin.p79-leave-cloud-unverified #adminLeaveSummary{
  }
 }
 @media(max-width:560px){
- html.p79-leave-reference-admin #tabLeaveBalances{min-width:180px!important}
+ html.p79-leave-reference-admin #tabBalance{min-width:180px!important}
  html.p79-leave-reference-admin.p79-leave-balance-only #adminBalancePanel{padding:12px!important}
 }

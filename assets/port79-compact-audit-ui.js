@@ -48,7 +48,19 @@ function show(el,text){
   tip.style.cssText='position:fixed;z-index:2147483646;max-width:min(340px,calc(100vw - 16px));max-height:calc(100vh - 16px);overflow:auto;pointer-events:none;white-space:pre-wrap;overflow-wrap:anywhere;padding:9px 12px;border:1px solid #64748b;border-radius:8px;background:#172033;color:#fff;font:12px/1.55 system-ui,sans-serif;box-shadow:0 4px 16px #0004;box-sizing:border-box';
   d.body.appendChild(tip);
  }
- tip.textContent=title;tip.hidden=false;
+ tip.textContent=title;
+ if(/^(?:班表|申報|預排|請假|代班安排).*備註|^請假事由：|^(?:請假人員|代班人員|代班對象／請假人員)：/m.test(title)){
+ tip.replaceChildren();
+ // Preserve untrusted notes as text; highlight only existing note/relationship lines.
+ for(const [i,line] of String(title).split('\n').entries()){
+  if(i)tip.appendChild(d.createTextNode('\n'));
+  const span=d.createElement('span');span.textContent=line;
+  if(/^(?:班表|申報|預排|請假|代班安排).*備註|^請假事由：/.test(line)){span.style.color='#fde68a';span.style.fontWeight='800';}
+  else if(/^(?:請假人員|代班人員|代班對象／請假人員)：/.test(line)){span.style.color='#fda4af';span.style.fontWeight='800';}
+  tip.appendChild(span);
+ }
+ }
+ tip.hidden=false;
  el.setAttribute('aria-describedby',tip.id);
  const r=el.getBoundingClientRect(),vw=d.documentElement.clientWidth,vh=d.documentElement.clientHeight;
  tip.style.left=Math.max(8,Math.min(r.left,vw-tip.offsetWidth-8))+'px';
