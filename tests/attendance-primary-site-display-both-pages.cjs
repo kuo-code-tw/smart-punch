@@ -43,11 +43,14 @@ for (const path of paths) {
   assert.equal(JSON.stringify(raw), before,'original punch records never mutated');
   // Check actual record table uses formatter at the last output point,
   // not a cached pre-built locationText string.
-  assert(html.includes('formatAttendanceLocationDisplay(row.locationText)'),
-    path+' record table final display');
-  assert(html.includes("if (f.key === 'location') val = formatAttendanceLocationDisplay(r.location)"),
-    path+' company compatible location export');
-  assert(html.includes('const sheetRows = [selectedFields.map(f => f.label)]'),
-    path+' existing export columns retained');
+  if(path.startsWith('attendance/')){
+    assert(html.includes('data-p79-schedule-rest'),'attendance table now shows official rest statistics in place of location');
+    assert(html.includes("if(f.key==='location')return formatAttendanceLocationDisplay(r.location)"),path+' company compatible location export');
+    assert(html.includes('sheetRows=[selectedFields.map(f=>f.label)]'),path+' existing export columns retained');
+  }else{
+    assert(html.includes('formatAttendanceLocationDisplay(row.locationText)'),path+' record table final display');
+    assert(html.includes("if (f.key === 'location') val = formatAttendanceLocationDisplay(r.location)"),path+' company compatible location export');
+    assert(html.includes('const sheetRows = [selectedFields.map(f => f.label)]'),path+' existing export columns retained');
+  }
 }
 console.log('PASS two pages: stale primary aliases show 79號碼頭; new sites and original exports stay intact.');
