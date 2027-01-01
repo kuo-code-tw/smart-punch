@@ -4,6 +4,9 @@ on:
     paths:
       - 'attendance/index.html'
       - 'assets/port79-attendance-core.js'
+      - 'backend/attendance-edit-verify-v204.gs'
+      - 'scripts/apply-gas-attendance-edit-verify-v204.cjs'
+      - 'tests/attendance-edit-verify-v204.cjs'
       - 'tests/attendance-paused-conflict-workflow.cjs'
       - 'tests/attendance-paused-batch-decision.cjs'
       - 'tests/attendance-paused-batch-audit.cjs'
@@ -16,6 +19,9 @@ on:
     paths:
       - 'attendance/index.html'
       - 'assets/port79-attendance-core.js'
+      - 'backend/attendance-edit-verify-v204.gs'
+      - 'scripts/apply-gas-attendance-edit-verify-v204.cjs'
+      - 'tests/attendance-edit-verify-v204.cjs'
       - 'tests/attendance-paused-conflict-workflow.cjs'
       - '.github/workflows/attendance-paused-conflict-review.yml'
 permissions:
@@ -41,3 +47,6 @@ jobs:
           node tests/attendance-last-two-duplicate-resolution.cjs
           node tests/attendance-identical-edit-v1.cjs
           node tests/attendance-held-recovery.cjs
+          node tests/attendance-edit-verify-v204.cjs
+          node tests/attendance-edit-month-source.cjs
+          node tests/attendance-transient-recovery.cjs
