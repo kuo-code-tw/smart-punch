@@ -18,7 +18,7 @@ const people=['E1','E2','E3','E4','E5'].map((empId,i)=>({empId,
 const data=[
  ['E1',d(23),{overtimeReport:{id:'TY',category:'國',typeName:'颱風日加班',overtimeStart:'08',overtimeEnd:'11',declaredHours:3}},'早'],
  ['E2',d(22),{forEmpId:'LEAVE-1',overtimeReport:{id:'CV',category:'國',typeName:'國定假日加班',overtimeStart:'08',overtimeEnd:'16',declaredHours:8,leaveId:'L1'}},'休'],
- ['E3',d(12),{overtimeReport:{id:'NORMAL',category:'國',typeName:'國定假日加班',overtimeStart:'08',overtimeEnd:'16',declaredHours:8}},'早'],
+ ['E3',d(12),{restCategory:'國',restQuotaOvertime:true,overtimeReport:{id:'NORMAL',category:'國',typeName:'國定假日加班',overtimeStart:'08',overtimeEnd:'16',declaredHours:8}},'早'],
  ['E4',d(11),{overtimeRevocations:[{confirmed:true,reportId:'CANCEL',
    report:{id:'CANCEL',category:'國',overtimeStart:'08',overtimeEnd:'16',declaredHours:8},
    date:d(11),empId:'E4',actor:'主管甲',at:'2026-10-24',reason:'主管取消'}]},'早'],
@@ -31,7 +31,7 @@ const snapshot={
  leaveCoverAssignments:[{workerIds:['E2'],startDate:d(22),endDate:d(22),leaveEmpId:'LEAVE-1',leaveId:'L1'}],
  approvedLeaves:[{id:'L1',empId:'LEAVE-1',start:d(22),end:d(22),leaveType:'年假'}]
 };
-const balance=()=>({off:{例:4,休:5,國:2},reserved:{例:0,休:0,國:0},
+const balance=emp=>({off:{例:4,休:5,國:2},reserved:{例:0,休:0,國:0},reported:{例:0,休:0,國:emp.empId==='E3'?1:0},
  quota:{例:4,休:5,國:2},ledger:[]});
 const collected=g.P79OvertimeStatus.collect(snapshot,people,month,balance);
 const map=Object.fromEntries(collected.rows.map(row=>[row.id,row]));
@@ -41,7 +41,8 @@ for(const [id,status] of Object.entries({TY:'reported',CV:'reported',NORMAL:'rev
 assert.equal(map.TY.exempt,true);
 assert.match(map.TY.exemptionNote,/不計例／休／國超額/);
 assert.equal(map.CV.exempt,true);
-assert.match(map.CV.exemptionNote,/年假人員代班/);
+assert.match(map.CV.exemptionNote,/請假代班不列入未休假加班超額清單/);
+assert.match(map.CV.reasonLabel,/年假/);
 assert.equal(map.NORMAL.exempt,false);
 assert.equal(map.NORMAL.excessDays,1);
 assert.equal(map.CANCEL.revocation.reason,'主管取消');
@@ -61,8 +62,7 @@ for(let i=0;i<83;i++){
  const roster=Object.fromEntries(Array.from({length:31},(_,j)=>[d(j+1),
  rest.includes(j+1)?'休':'早']));
  if(mode==='typhoon')roster[date]='早';
- const meta={restCategory:'國',restQuotaOvertime:true,restAllocationSource:'manual',
-  ...(mode==='cover'?{forEmpId:'LEAVE-1'}:{}),
+ const meta={...(mode==='cover'?{forEmpId:'LEAVE-1'}:{restCategory:'國',restQuotaOvertime:true,restAllocationSource:'manual'}),
   overtimeReport:{id:'REP-'+id,category:'國',
    typeName:mode==='typhoon'?'颱風日加班':'國定假日加班',
    overtimeStart:'08',overtimeEnd:'16',declaredHours:8}};
@@ -70,11 +70,18 @@ for(let i=0;i<83;i++){
  const states=Object.fromEntries(Array.from({length:31},(_,j)=>
   [id+'|'+d(j+1),roster[d(j+1)]==='休'?'rest':'worked']));
  g.P79RestAttendance.state=(snap,emp,day)=>snap.states[emp+'|'+day]||'worked';
+ if(mode==='cover')states[id+'|'+date]='worked';
  const b=g.P79MonthlyRest.balance({empId:id,name:id},roster,month,
   {...snapshot,states,leaveCoverAssignments:[{workerIds:[id],leaveEmpId:'LEAVE-1',
      leaveId:'L1',startDate:d(22),endDate:d(22)}]},'');
  assert.equal(b.reported.國,0,'exempt category must never consume 國 for '+id);
  assert.equal(b.ledger.find(row=>row.date===date)?.kind,
-  mode==='cover'?'exemptOvertime':'typhoon');
+  mode==='cover'?'coverReported':'typhoon');
+ if(mode==='cover'){
+  states[id+'|'+date]='rest';
+  const pending=g.P79MonthlyRest.balance({empId:id,name:id},roster,month,{...snapshot,states},'');
+  assert.equal(pending.reported.國,0);
+  assert.equal(pending.ledger.find(row=>row.date===date)?.kind,'coverPendingAttendance');
+ }
 }
 console.log('PASS special-day/annual-leave cover, actual quota, original application notes, 5 accounting states, confirmed audit, CSV; 83 workers');
