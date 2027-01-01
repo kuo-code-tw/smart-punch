@@ -13,22 +13,37 @@
  const dateTaipei=()=>new Intl.DateTimeFormat('sv-SE',{timeZone:'Asia/Taipei',year:'numeric',month:'2-digit',day:'2-digit'}).format(new Date());
  const state={tab:'all',page:1,all:[],current:null};
  // Follow Taipei's current month while the default full-month range is selected.
- // Preserve a deliberate historical or custom date range.
+ // Preserve a deliberately selected historical month.
  let defaultMonth='';
  function monthRange(month){
   const [y,m]=month.split('-').map(Number);
   return [month+'-01',month+'-'+String(new Date(Date.UTC(y,m,0)).getUTCDate()).padStart(2,'0')];
  }
  function syncDefaultMonth(){
-  const start=id('prStart'),end=id('prEnd');if(!start||!end)return false;
+  const start=id('prStart'),end=id('prEnd'),picker=id('prMonth');if(!start||!end||!picker)return false;
   const month=dateTaipei().slice(0,7);
   if(month===defaultMonth)return false;
   const previous=defaultMonth?monthRange(defaultMonth):null;
   const follow=!previous||start.value===previous[0]&&end.value===previous[1];
   defaultMonth=month;
   if(!follow)return false;
+  picker.value=month;
   [start.value,end.value]=monthRange(month);
   state.page=1;state.all=[];
+  window.Port79YearMonthPicker?.sync?.();
+  return true;
+ }
+ function selectMonth(){
+  const month=id('prMonth')?.value||'';
+  if(!/^\d{4}-(0[1-9]|1[0-2])$/.test(month))return false;
+  const start=id('prStart'),end=id('prEnd');
+  const range=monthRange(month);
+  if(start.value===range[0]&&end.value===range[1])return false;
+  [start.value,end.value]=range;
+  state.page=1;state.all=[];
+  // The same cache-backed read and official reconciler run once for this month.
+  const cached=typeof p79WorkOvertimeMonths!=='undefined'?p79WorkOvertimeMonths.get(month):null;
+  refresh(!!cached?.error);lastAutoSignature=autoSignature();
   return true;
  }
  // Read-only, same-account local snapshots. Never inject preview rows into
@@ -607,7 +622,7 @@
   const host=id('viewAdmin')?.querySelector('.admin-desktop-content');
   if(!host||id('p79WorkhoursReference'))return;
   let markup;
-  try{const resp=await fetch('../assets/port79-workhours-reference-dashboard.html?v=20261117-approved-v1&columns=20261118-no-id-v1&kpis=20261118-ops-v1&listFilters=20261126-inline-v4&personfilter=20261127-v1&unfiledAttendance=20261215-v1',{cache:'default'});
+  try{const resp=await fetch('../assets/port79-workhours-reference-dashboard.html?v=20261117-approved-v1&columns=20261118-no-id-v1&kpis=20261118-ops-v1&listFilters=20261126-inline-v4&personfilter=20261127-v1&unfiledAttendance=20261215-v1&monthFilter=20270101-v1',{cache:'default'});
    if(!resp.ok)throw Error('HTTP '+resp.status);markup=await resp.text();
    if(!markup.includes('id="p79WorkhoursReference"')||!markup.includes('id="prTableBody"'))throw Error('版型檔格式錯誤');
   }catch(e){console.warn('工時版型尚未讀取完成，保留原本功能',e);return}
@@ -622,7 +637,8 @@
   back.addEventListener('click',()=>{if(showReference())window.P79OvertimeTabs?.syncTo?.('home')});
   host.insertBefore(back,id('p79WorkhoursReference').nextSibling);
   syncDefaultMonth();
-  id('prForm').addEventListener('submit',event=>{event.preventDefault();state.page=1;refresh(true)});
+  id('prForm').addEventListener('submit',event=>event.preventDefault());
+  id('prMonth').addEventListener('change',selectMonth);
   for(const key of ['prListUnit','prListJob','prListType','prListName']){
    id(key)?.addEventListener('change',()=>{
     if(key==='prListUnit'&&id('prListJob'))id('prListJob').value='ALL';

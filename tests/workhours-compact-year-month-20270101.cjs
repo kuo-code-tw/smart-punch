@@ -1,0 +1,31 @@
+'use strict';
+const assert=require('node:assert/strict'),fs=require('node:fs'),vm=require('node:vm');
+const js=fs.readFileSync('assets/port79-workhours-reference-dashboard.js','utf8');
+const html=fs.readFileSync('assets/port79-workhours-reference-dashboard.html','utf8');
+const css=fs.readFileSync('assets/port79-workhours-reference-dashboard.css','utf8');
+const otcss=fs.readFileSync('assets/port79-overtime-approved-dashboard.css','utf8');
+assert.match(html,/<input type="month" id="prMonth"/);
+assert.match(html,/<input type="hidden" id="prStart"><input type="hidden" id="prEnd">/);
+assert.doesNotMatch(html,/<input type="date"|class="pr-go"|type="submit"/);
+assert.ok(js.includes("id('prMonth').addEventListener('change',selectMonth)"));
+assert.match(css,/\.pr-period \.p79-ym-pair\{[^}]*flex-wrap:nowrap/);
+assert.match(otcss,/\[data-p79-ym-for="overtimeMonthFilter"\]\{[^}]*flex-wrap:nowrap/);
+assert.match(otcss,/\.p79-overtime-compact-filters>div\{grid-template-columns:[^}]*overflow-x:auto!important/);
+// Exercise the actual month selection logic independently of the existing
+// separately regression-tested data loader. Date fields remain internal.
+let clock='2027-01-01',reads=[],syncs=0;
+const nodes={prStart:{value:''},prEnd:{value:''},prMonth:{value:''}};
+const jsPart=js.slice(js.indexOf(' const dateTaipei='),js.indexOf(' // Read-only, same-account'));
+const ctx={id:k=>nodes[k],Intl:{DateTimeFormat:class{format(){return clock}}},Date,window:{Port79YearMonthPicker:{sync(){syncs++}}},refresh:f=>reads.push(f),autoSignature:()=>'',lastAutoSignature:'',p79WorkOvertimeMonths:new Map()};
+vm.runInNewContext(jsPart+'\n globalThis.api={syncDefaultMonth,selectMonth,monthRange};',ctx);
+const {api}=ctx;
+assert.equal(api.syncDefaultMonth(),true);
+assert.deepEqual([nodes.prMonth.value,nodes.prStart.value,nodes.prEnd.value],['2027-01','2027-01-01','2027-01-31']);
+nodes.prMonth.value='2026-12';assert.equal(api.selectMonth(),true);assert.equal(nodes.prStart.value,'2026-12-01');assert.equal(nodes.prEnd.value,'2026-12-31');assert.deepEqual(reads,[false]);
+assert.equal(api.selectMonth(),false);assert.equal(reads.length,1);
+clock='2027-02-01';assert.equal(api.syncDefaultMonth(),false);assert.equal(nodes.prMonth.value,'2026-12');
+nodes.prMonth.value='2027-02';ctx.p79WorkOvertimeMonths.set('2027-02',{error:'timeout'});assert.equal(api.selectMonth(),true);assert.equal(nodes.prEnd.value,'2027-02-28');assert.deepEqual(reads,[false,true]);
+clock='2027-03-01';assert.equal(api.syncDefaultMonth(),true);assert.equal(nodes.prMonth.value,'2027-03');assert.equal(nodes.prEnd.value,'2027-03-31');
+assert.deepEqual(Array.from(api.monthRange('2028-02')),['2028-02-01','2028-02-29']);
+assert.equal(syncs,2);
+console.log('PASS compact month-only workhours overview, historical month preserved, full-month boundaries, one read per actual selection, and one-line overtime controls');

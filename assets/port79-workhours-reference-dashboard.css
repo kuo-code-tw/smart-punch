@@ -35,9 +35,10 @@ body.p79-work-hours-page #viewAdmin:not(.p79-ref-active) #p79WorkhoursReference{
 #p79WorkhoursReference .pr-control{display:flex;align-items:center;gap:7px;flex:1 1 180px;min-width:0;white-space:nowrap}
 #p79WorkhoursReference .pr-control label{font-weight:900;font-size:13px;flex:none}
 #p79WorkhoursReference .pr-control select,#p79WorkhoursReference .pr-control input{height:37px;min-width:0;width:100%;border:1px solid #a9c5e6;border-radius:9px;background:#fff;color:#162e53;padding:5px 10px;font-size:13px;font-weight:800}
-#p79WorkhoursReference .pr-period{display:flex;gap:6px;align-items:center;flex:1.5 1 335px;min-width:235px}
-#p79WorkhoursReference .pr-period input{flex:1;width:0}
-#p79WorkhoursReference .pr-go{min-height:37px;padding:7px 20px;border-radius:9px;background:linear-gradient(#1989ff,#0063e1);border:1px solid #0066dc;color:white;font-weight:900;box-shadow:0 2px 7px #0062dd40;white-space:nowrap}
+#p79WorkhoursReference .pr-period{display:flex;gap:6px;align-items:center;flex:0 0 220px;min-width:220px}
+#p79WorkhoursReference .pr-period input[type=month]{flex:1;min-width:0}
+#p79WorkhoursReference .pr-period .p79-ym-pair{display:inline-flex;flex:1 1 auto;flex-wrap:nowrap;gap:5px;min-width:0}
+#p79WorkhoursReference .pr-period .p79-ym-pair>select{flex:1 1 auto;width:auto!important;min-width:0!important;padding:4px 6px!important;height:37px}
 #p79WorkhoursReference .pr-state{font-size:11px;padding:0 5px 6px;color:#597394;min-height:17px}
 #p79WorkhoursReference .pr-state[data-error="true"]{color:#b45309;font-weight:800}
 #p79WorkhoursReference .pr-kpis{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:12px;margin-bottom:12px}
