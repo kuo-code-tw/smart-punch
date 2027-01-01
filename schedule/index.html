@@ -6745,7 +6745,8 @@ document.documentElement.dataset.p79SchedulePage=new URLSearchParams(location.se
        if(day.earlyExtensionWithRegularShift)add('早08–16｜延04–08');
       if(day.nightSplitLabel)add('20–24加班｜00–08休假');
       if(day.normalShiftAudit)add(day.normalShiftAudit.detail);
-      if(day.normalAbsence)add('原排正常班無上下班卡｜缺勤／補卡待核，不計休息');
+      if(day.absenceUnresolved)add('原排班別暫保留｜整班無卡，雙來源或正式申報額度尚未核對完成，不計已出勤或休息');
+      else if(day.normalAbsence)add('原排正常班無上下班卡｜缺勤／補卡待核，不計休息');
       if(day.oldNationalLabel)add('國假額度0｜原紀錄待核');
       if(ownApprovedLeave)add((ownApprovedLeave.leaveType||'請假')+'已核准');
       if(!day.unworkedOvertime&&dayMeta?.overtimeReport?.code)add((dayMeta.overtimeReport.planned===true?'預排：':'申報：')+p79OvertimePeriodLabel(dayMeta.overtimeReport));
@@ -8087,7 +8088,7 @@ async function p79SaveScheduleOvertimeDraft(draft){
           const hasAssignment=!!(dayMeta?.forEmpId||dayMeta?.overtime||dayMeta?.overtimeReport||dayMeta?.note);
 
 
-          if(shiftVal==='待排班') { /* Future unplanned date is neither off nor work. */ } else if(shiftVal==='打卡待核') { /* Unverified date is neither off nor work. */ } else if(manualNoPunch || ['休','例','國','特','年','事','病','公','喪','颱','離','離職'].includes(shiftVal)) {
+          if(shiftVal==='待排班') { /* Future unplanned date is neither off nor work. */ } else if(shiftVal==='打卡待核'||selected.normalAbsence) { /* Unverified date is neither off nor work, even when the original shift is displayed. */ } else if(manualNoPunch || ['休','例','國','特','年','事','病','公','喪','颱','離','離職'].includes(shiftVal)) {
             offDays++;
           } else {
             workDays++;
@@ -8170,7 +8171,7 @@ async function p79SaveScheduleOvertimeDraft(draft){
           const fullStatusLabels=window.P79CombinedLeaveLink?.labels({
             reports:reportIndex.get(dayStr)||[],ownLeave:!!ownApprovedLeave,
             worker:!!coverRecord||!!dayMeta.forEmpId,
-            pending:(!resolvedRest&&((showRosterDifference&&!['auto-v1','auto-excess-v1'].includes(dayMeta.restAllocationSource))||selected.punchPending||selected.normalAbsence))||unworkedOvertime||
+            pending:(!resolvedRest&&((showRosterDifference&&!['auto-v1','auto-excess-v1'].includes(dayMeta.restAllocationSource))||selected.punchPending||(selected.normalAbsence&&!selected.absenceUnresolved)))||unworkedOvertime||
               !!selected.overtimeRuleAudit||pendingSpecial.length>0||pendingDetails.length>0||
               physical.leaves.some(l=>l.conflict)
           })||[];
@@ -8187,7 +8188,7 @@ async function p79SaveScheduleOvertimeDraft(draft){
           const longShiftLabel=visibleSubstituteLabel&&!earlyExtensionWithRegularShift&&visibleSubstituteLabel.length>7;
           const combinedMarker=statusLabels.length?`<div class="p79-cell-status-list">${statusLabels.map(label=>
             `<button type="button" class="p79-cell-status no-print" data-combined-emp="${scheduleEscapeHtml(emp.id)}" data-combined-date="${dayStr}" title="${scheduleEscapeHtml(compactTitle)}" aria-label="查看${label}明細" onclick="p79ShowCombinedShiftInfo(this)">${label}</button>`).join('')}</div>`:'';
-          const compactAudit=window.P79CompactAuditUI?.marker(selected.normalShiftAudit,selected.normalAbsence,selected.punchPending);
+          const compactAudit=selected.absenceUnresolved?null:window.P79CompactAuditUI?.marker(selected.normalShiftAudit,selected.normalAbsence,selected.punchPending);
           const compactAuditMarker=compactAudit&&(!resolvedRest||compactAudit.tone==='worked')?`<span class="p79-audit-marker" data-tone="${compactAudit.tone}" data-p79-compact-tip tabindex="0" title="${scheduleEscapeHtml(cellTitle)}" aria-label="${scheduleEscapeHtml(cellTitle)}">${compactAudit.text}</span>`:'';
           cellsHtml += `
             <td data-display-shift="${scheduleEscapeHtml(shownShift)}" data-rest-date="${dayStr}" data-rest-visible="${visibleRestKind}" data-typhoon-count="${typhoonCounted?(typhoonWorked?'work':'off'):''}" data-display-overtime="${visibleSubstituteLabel&&!selected.specialAttendancePreview&&!selected.mixedRestPreview ? '1' : '0'}" class="p79-day-cell border-r text-center align-top" title="${scheduleEscapeHtml(cellTitle)}"${noteAttribute}>
@@ -8823,9 +8824,9 @@ async function p79SaveScheduleOvertimeDraft(draft){
             const count=audit?audit.shiftMismatch+audit.shiftUnresolved+audit.punchMissing+audit.restDayWorked:0;
             const summary=audit&&state.evidence?.complete===true?
               (state.evidence.absenceAuditReady?
-                '全員無卡判休'+Object.keys(state.evidence.absenceConfirmedDays||{}).length+
+                '全員無卡確認'+Object.keys(state.evidence.absenceConfirmedDays||{}).length+
                 '格（雙來源'+(state.evidence.absenceDualCount||0)+
-                '／正式考勤完整度確認'+(state.evidence.absenceOfficialCoverageCount||0)+
+                '／單來源待雙來源核對'+(state.evidence.absenceOfficialCoverageCount||0)+
                 '）｜待核'+(state.evidence.absenceDiscrepancies||0)+'格｜':
                 '無卡判休暫停（'+(state.evidence.absenceAuditWarning||'資料未讀齊')+'）｜')+
               '考勤對帳 '+audit.employees+'人｜休假日出勤'+audit.restDayWorked+'｜班別差異'+audit.shiftMismatch+
@@ -9315,7 +9316,11 @@ async function p79SaveScheduleOvertimeDraft(draft){
         dayStr<scheduleTaipeiTodayKey()&&!ownApprovedLeave;
       const attendanceUnverified=!scheduledRest&&!evidenceReady&&
         dayStr<scheduleTaipeiTodayKey()&&!ownApprovedLeave;
-      const shiftVal=normalAbsence?'打卡待核':noPunchRest?'休':actualShift||
+      // A single-source zero-card finding or an unready report ledger is not
+      // a confirmed missing punch. Preserve the saved shift provisionally;
+      // do not count it as worked or allocate a new rest day.
+      const absenceUnresolved=normalAbsence&&(ctx.attendanceEvidence?.absenceConfirmationModes?.[String(emp.id).trim().toUpperCase()+'|'+dayStr]!=='dual'||ctx.restBalance.remaining===null);
+      const shiftVal=noPunchRest?'休':normalAbsence&&!absenceUnresolved?'打卡待核':actualShift||
         (verifiedRestAttendance||pairedWork&&rosterShift==='待排班'||pairedWork&&['休','例','國'].includes(rosterShift)?'已出勤':
         punchPending?'打卡待核':rosterShift);
       // Prefer the checked monthly ledger; if it is not ready yet, retain the
@@ -9450,6 +9455,7 @@ async function p79SaveScheduleOvertimeDraft(draft){
         actualShift&&shownShift===actualShift?'已配對正式考勤推定':
         coverageShift&&shownShift===coverageShift?'代班班別':
         attendanceUnverified?'暫顯原排班（正式考勤同步中；尚未確認出勤或無卡判休）':
+        absenceUnresolved?'暫顯原排班｜整班無卡，雙來源或正式申報額度尚未核對完成':
         shownShift===rosterShift?'原始儲存班表':
         noPunchRest?'已核實無出勤':
         attendanceUnverified?'考勤尚未完整讀取':'排班／考勤狀態計算';
@@ -9459,7 +9465,7 @@ async function p79SaveScheduleOvertimeDraft(draft){
         earlyExtensionWithRegularShift:earlyExtensionWithRegularShift&&!creditOnlyDisplay,creditOnlyDisplay,overtimeRuleAudit,mixedRestPreview,
         // Count the category visibly selected in each cell, including timed labels.
         // Cloud-confirmed overtime remains a separate quota deduction.
-        oldNationalLabel,normalShiftAudit,normalAbsence,inferredRest,
+        oldNationalLabel,normalShiftAudit,normalAbsence,absenceUnresolved,inferredRest,
         visibleRestKind:(ctx.typhoonDays.has(dayStr)||rosterShift==='颱')?'':inferredRest?.kind==='inferredRest'?'休'
           :p79VisibleRestKind(shownShift,overtimeRuleAudit?visibleSubstituteLabel:officialDisplayLabel,dayStr.slice(0,7))};
     }
