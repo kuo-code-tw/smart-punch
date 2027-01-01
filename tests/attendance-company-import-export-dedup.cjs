@@ -77,12 +77,12 @@ a.deepEqual(attendanceSelected.map(r=>r.id),['valid-I','valid-O']);
 for(const html of [work,attendance]) {
  const idx=html.indexOf('async function exportSelectedRecordsExcel()');
  a(idx>=0,'company import export still exists');
- const source=html.slice(idx,idx+8000);
- a(source.includes('const sheetRows = [selectedFields.map(f => f.label)]'),
+ const source=html===attendance?html.slice(html.indexOf('async function p79PrepareAttendanceExportRows('),idx):html.slice(idx,idx+8000);
+ a(source.includes(html===attendance?'sheetRows=[selectedFields.map(f=>f.label)]':'const sheetRows = [selectedFields.map(f => f.label)]'),
   'company-import header and selected field order unchanged');
- a(source.includes('visibleRecords.forEach(r => {'),
+ a(source.includes(html===attendance?'visibleRecords.push(r)':'visibleRecords.forEach(r => {'),
   'each chosen original punch remains one row');
- a(source.includes("if (f.key === 'time') val = formatDateTime(r.timeStr)"),
+ a(source.includes(html===attendance?"if(f.key==='time')return formatDateTime(r.timeStr)":"if (f.key === 'time') val = formatDateTime(r.timeStr)"),
   'existing company time column unchanged');
  a(!source.includes('clockInTime'),'no extra clock-in column added');
  a(!source.includes('clockOutTime'),'no extra clock-out column added');

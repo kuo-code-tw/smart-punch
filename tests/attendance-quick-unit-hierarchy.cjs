@@ -17,7 +17,7 @@ const renderer=extract('renderAdminRecordsTable');
 assert(!init.includes('recordDeptFilter.innerHTML'),'startup must not first populate unit filter from legacy departments');
 assert(builder.includes('p79AttendanceSectionValue(e)'),'quick unit dropdown must use canonical resolver');
 assert(renderer.includes('const currentDept = p79AttendanceSectionValue(emp, r);'),'actual record filter must agree with dropdown');
-assert(renderer.includes('const displayUnit = p79AttendanceSectionValue(displayEmp, row);'),'visible table must agree with dropdown');
+assert(renderer.includes('const displayUnit = p79AttendanceSectionValue(formalPerson || displayEmp, row);'),'visible table must agree with dropdown');
 assert(!builder.includes('e?.dept ||'),'an unknown unit cannot fall back to department');
 const people=[
  {empId:'DIV',name:'事業部只有部門',dept:'第二事業部',jobTitle:'課長'},
@@ -37,7 +37,7 @@ function node(id){
 }
 const env={window:{Port79OrgContext:Org},String,Object,Array,Map,Set,console,
  document:{getElementById:node},repairAttendanceNamesInMemory:()=>{},
- getAdminAttendanceEmployees:()=>people,
+ getAdminAttendanceEmployees:()=>people,getAttendanceRecordFilterRows:()=>people,
  escapeHtml:value=>String(value).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;','"':'&quot;'}[c])),
  attendanceEmployeeOptionValue:e=>e.empId,attendanceEmployeeDisplayLabel:e=>e.name};
 vm.createContext(env);

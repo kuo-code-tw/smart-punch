@@ -99,7 +99,7 @@ assert.equal(gpsCalls,1,'fast fix in configured site does not require a slow fal
     // without changing any row count, company-export columns or raw record.
     assert(html.includes('execPunch(statusText,location.name);'));
     assert(!html.includes('PRIMARY_IN_RANGE_LOCATION_LABEL'));
-    assert(html.includes("if (f.key === 'location') val = formatAttendanceLocationDisplay(r.location)"));
-    assert(html.includes('const sheetRows = [selectedFields.map(f => f.label)]'));
+    assert(html.includes("if(f.key==='location')return formatAttendanceLocationDisplay(r.location)"));
+    assert(html.includes('sheetRows=[selectedFields.map(f=>f.label)]'));
     console.log('PASS: primary-name aliases, new GPS locations, cloud validation, and company export format');
 })().catch(error=>{console.error(error);process.exitCode=1;});

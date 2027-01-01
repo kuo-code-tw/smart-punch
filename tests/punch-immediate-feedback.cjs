@@ -3,7 +3,7 @@ const fs=require('fs'),vm=require('vm'),assert=require('assert/strict');
 function fixture(path,{busy=false,reject=false}={}){
  const source=fs.readFileSync(path,'utf8'),events=[],frames=[],timers=[],queue=[];let finish;
  const c={window:{requestAnimationFrame:fn=>frames.push(fn)},navigator:{onLine:true},Date,Math,String,JSON,
-  writing:busy,syncBatchTotal:0,syncBatchDone:0,syncBatchStartedAt:0,lastDoneAt:0,activeSyncRecordId:'',currentOpText:'',
+  p79ExplicitPrewriteBusy:()=>false,writing:busy,syncBatchTotal:0,syncBatchDone:0,syncBatchStartedAt:0,lastDoneAt:0,activeSyncRecordId:'',currentOpText:'',
   isV5AttendanceWrite:()=>true,readQueue:()=>queue,opKey:p=>String(p.record.id),samePayload:(a,b)=>JSON.stringify(a)===JSON.stringify(b),
   p79OrderedReadyQueue:q=>q,p79PunchUploadPriority:()=>0,enqueue:p=>queue.push({key:String(p.record.id),payload:p}),
   remove:()=>{queue.length=0;return true},updateUi(){},desc:()=> 'punch',send:()=>new Promise((resolve,rejectFn)=>finish=()=>reject?rejectFn(Error('offline')):resolve({ok:true,id:'1',fastLane:true,punchWriteConfirmed:true})),

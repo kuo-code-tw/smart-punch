@@ -24960,7 +24960,34 @@ window.p79AttendanceRecordCounts = function(){
         keys.forEach(k=>aliasToIndex.set(k,idx));
       }
     }
-    return result.filter(r=>!isLocallyDeletedAttendanceRecord(r));
+    // Date-only snapshots lack the timed alias above. Reconcile only an
+    // unambiguous same-day ID/worker/direction, as the pairing engine does.
+    // Reused IDs with multiple actual punch times must remain separate.
+    const precisionKey=r=>{
+      const id=String(r.id??'').trim();
+      const worker=String(r.attNo||r.empId||r.name||'').replace(/\s+/g,'').toUpperCase();
+      const type=getAttendanceRecordType(r);
+      const day=getAttendanceDateKey(r.timeStr);
+      return id&&worker&&type!=='OTHER'&&/^\d{4}\/\d{2}\/\d{2}$/.test(day)
+        ? JSON.stringify([id,worker,type,day]) : '';
+    };
+    const dateOnly=r=>/^\d{3,4}[-/]\d{1,2}[-/]\d{1,2}$/.test(String(r.timeStr||'').trim());
+    const incompleteKeys=new Set(result.filter(dateOnly).map(precisionKey).filter(Boolean));
+    if(!incompleteKeys.size)return result.filter(r=>!isLocallyDeletedAttendanceRecord(r));
+    const preciseTimes=new Map();
+    for(const r of result){
+      const key=precisionKey(r);
+      if(!incompleteKeys.has(key))continue;
+      const time=normalizeImportedAttendanceTime(r.timeStr);
+      if(!time)continue;
+      if(!preciseTimes.has(key))preciseTimes.set(key,new Set());
+      preciseTimes.get(key).add(time);
+    }
+    return result.filter(r=>{
+      if(isLocallyDeletedAttendanceRecord(r))return false;
+      if(!dateOnly(r))return true;
+      return preciseTimes.get(precisionKey(r))?.size!==1;
+    });
   }
 
   let p79V2PersistTimer=null;
@@ -25139,6 +25166,7 @@ window.p79AttendanceRecordCounts = function(){
   }
 
   async function fetchBoundaryMonth(month, center){
+    if(p79MonthWriteBusy())throw new Error('考勤寫入中，跨月邊界尚未完整讀取');
     // A successful empty raw reply does not prove archived boundary events are absent.
     const replies=await Promise.allSettled([
       readApi('getAttendanceMonthRaw',{month},`跨月原始邊界 ${month}`,12000),
@@ -25153,6 +25181,9 @@ window.p79AttendanceRecordCounts = function(){
     // A nonempty archive is not proof that every worker's boundary punch is present.
     {
       // Archived data or a partial raw reply must not silently hide the matching event.
+      // A mutation may have started during the first two reads. Keep the
+      // ordinary partial-read retry instead of competing with its write.
+      if(p79MonthWriteBusy())throw new Error('考勤寫入中，跨月邊界尚未完整讀取');
       const fallback=await Promise.allSettled([
         readApi('getAttendanceMonthData',{month},`跨月相容邊界 ${month}`,30000),
         readApi('getAttendanceMainDirect',{month},`跨月主表邊界 ${month}`,30000)

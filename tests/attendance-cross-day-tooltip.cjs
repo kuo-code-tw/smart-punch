@@ -35,7 +35,7 @@ for(const [page,label] of [[att,'attendance'],[wh,'work-hours']]){
  assert(page.includes('備註：${escapeHtml(nightWorkdayNote.summary)}'),label+' displays note in the remarks cell');
  }
  assert(page.includes('title="${nightWorkdayTooltip}"'),label+' has native mouse-hover tooltip');
- assert(page.includes('>${nightWorkdayBadge}${statusBadge}'),label+' shows the cross-day warning before the clipped normal status');
+ assert(page.includes(label==='attendance'?'>'+'${nightWorkdayBadge}<span data-p79-effective-status>${statusBadge}</span>':'>${nightWorkdayBadge}${statusBadge}'),label+' shows the cross-day warning before the clipped normal status');
  if(label==='attendance'){
   assert(page.includes('title="${nightWorkdayTooltip}" aria-label="${nightWorkdayTooltip}"'),'attendance cross-day status keeps tooltip and accessibility');
  } else {
