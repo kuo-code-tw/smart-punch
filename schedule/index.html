@@ -40,7 +40,7 @@
 <script src="../assets/port79-overtime-reason.js?v=20261030-readonly-audit-v4"></script>
 <script src="../assets/port79-monthly-rest-overtime.js?v=20261123-true-simple-official-v2&sourceDateAudit=20261229-v3&fullRoster=20261124-v21&reconcile=20261028-shared-v2&exempt=20261028-typhoon-v3&tdz=20261030-options-v1&noWork=20261106&result=20261125-confirmed-popup-v1&electionGuard=20261127-v1&leaveQuota=20261127-v139&actualElection=20261129-v140b&electionQuota=20261129-v141&absenceAudit=20261129-v1&manualDateRange=20261130-v2&manualFormalDate=20261130-v1&approvedLeave=20261202-v1&coverSource=20261215-v1&openNationalRestPreplan=20261224-v2&specialRuleIsolation=20261226-v2&normalShiftAudit=20261227-v1&inferredRest=20261227-v1&quota=20261230-flexible-month-v4"></script>
 <script src="../assets/port79-schedule-rest-summary.js?v=20261030-confirmed-rest-count&leaveQuota=20261127-v139&restWorkDate=20261229-v2"></script>
-<script src="../assets/port79-schedule-rest-evidence.js?v=20261227-normal-shift-audit&inferredRest=20261227-v1"></script>
+<script src="../assets/port79-schedule-rest-evidence.js?v=20270101-archive-source-v1"></script>
 <script src="../assets/port79-schedule-transfer-roles.js?v=20261125-export-overtime-option-v1"></script>
 <script id="p79-default-light-v20261001">
 (function(){
@@ -8783,9 +8783,9 @@ async function p79SaveScheduleOvertimeDraft(draft){
         shiftForSession:row=>window.P79SchedulePunchRestore?.displayShiftFromClockIn(row.clockIn,row.clockOut)||null,
         read:async(month,token)=>{
           const ctl=new AbortController(),timer=setTimeout(()=>ctl.abort(),45000);
-          const get=async action=>{
+          const get=async (action,params={})=>{
             const url=new URL(GAS_URL);
-            for(const [k,v]of Object.entries({action,month,token,gcToken:token,_:Date.now()}))url.searchParams.set(k,v);
+            for(const [k,v]of Object.entries({action,month,token,gcToken:token,_:Date.now(),...params}))url.searchParams.set(k,v);
             const response=await fetch(url,{cache:'no-store',signal:ctl.signal});
             if(!response.ok)throw Error(action+' 讀取失敗');
             const data=await response.json();
@@ -8794,26 +8794,7 @@ async function p79SaveScheduleOvertimeDraft(draft){
             return data;
           };
           try{
-            const [official,reference]=await Promise.allSettled([
-              get('getAttendanceMainDirect'),get('getAttendanceMonthRaw')]);
-            // Both endpoints are real, authenticated attendance sources. If
-            // one fails, use the surviving feed ONLY under the strict
-            // complete-month/day coverage check; never mass-mark everyone off.
-            if(official.status!=='fulfilled'&&reference.status!=='fulfilled')
-              throw Error('正式考勤及原始打卡皆讀取失敗：'+
-                String(official.reason?.message||official.reason||'未知錯誤')+'；'+
-                String(reference.reason?.message||reference.reason||'未知錯誤'));
-            const rawHealthy=reference.status==='fulfilled'&&reference.value.records.length>0;
-            const mainEmpty=official.status==='fulfilled'&&official.value.records.length===0;
-            if(official.status!=='fulfilled'||mainEmpty&&rawHealthy){
-              return {...reference.value,absenceReferenceRecords:null,
-                absenceReferenceError:'正式考勤接口'+(mainEmpty?'沒有返回打卡紀錄':'讀取失敗')+
-                  '，改以原始打卡逐日完整度核對'+
-                  (mainEmpty?'':':'+String(official.reason?.message||official.reason))};
-            }
-            return {...official.value,
-              absenceReferenceRecords:reference.status==='fulfilled'?reference.value.records:null,
-              absenceReferenceError:reference.status==='rejected'?String(reference.reason?.message||reference.reason):''};
+            return await window.P79ScheduleRestEvidence.readMonthSources(month,get);
           }finally{clearTimeout(timer);}
         },
         update:(month,state)=>{if(currentScheduleMonthKey()!==month)return;const status=document.getElementById('scheduleRestEvidenceStatus');

@@ -15896,17 +15896,16 @@ async function p79TimingPrepare(shifts){const c=await p79LoadTimingConfig();if(!
                 read:async(target,token)=>{
                     const controller=new AbortController(),timer=setTimeout(()=>controller.abort(),45000);
                     try{
-                        const read=async action=>{
+                        const read=async (action,params={})=>{
                             const u=new URL(url);
-                            for(const [k,v] of Object.entries({action,month:target,token,gcToken:token,_:Date.now()}))u.searchParams.set(k,v);
+                            for(const [k,v] of Object.entries({action,month:target,token,gcToken:token,_:Date.now(),...params}))u.searchParams.set(k,v);
                             const response=await fetch(u,{cache:'no-store',signal:controller.signal});
                             if(!response.ok)throw Error('考勤來源未讀齊');
                             const data=await response.json();
                             if(!data?.ok||!Array.isArray(data.records)||data.month!=null&&String(data.month)!==target)throw Error('考勤月份不符');
                             return data;
                         };
-                        const [official,reference]=await Promise.all([read('getAttendanceMainDirect'),read('getAttendanceMonthRaw')]);
-                        return {...official,absenceReferenceRecords:reference.records};
+                        return await window.P79ScheduleRestEvidence.readMonthSources(target,read,Date.now(),true);
                     }finally{clearTimeout(timer);}
                 }
             });
@@ -26658,7 +26657,7 @@ setInterval(draw,4000);draw();
 </script>
 <script src="./v6-engine.js?v=20261101-ship-workday-tooltip&overlap=20261102&correctionLineage=20261201-v3"></script>
 <script src="../assets/port79-rest-allocation.js?v=20261029-attendance-export-parity&electionQuota=20261129-v141&inferredRest=20261227-v1&annual=20261227&quota=20261230-flexible-month-v4"></script>
-<script src="../assets/port79-schedule-rest-evidence.js?v=20261227-inferred-rest-v1"></script>
+<script src="../assets/port79-schedule-rest-evidence.js?v=20270101-archive-source-v1"></script>
 <script src="../assets/port79-monthly-rest-overtime.js?v=20261227-inferred-rest-v1&quota=20261230-flexible-month-v4"></script>
 <script src="../assets/port79-schedule-punch-restore.js?v=20261029-attendance-export-parity"></script>
 <script id="p79-v14-cloud-ack-reconciliation">
