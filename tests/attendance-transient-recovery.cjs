@@ -17,6 +17,6 @@ queue=[entry('busy','雲端目前正在處理其他資料，請稍後自動重�
 const before=queue.map(x=>JSON.stringify(x.payload));c.p79ResumeTransientAttendanceEdits();assert.equal(saved,1);
 assert.deepEqual(queue.map(x=>x.paused),[false,false,true,true,true,true,true]);assert.deepEqual(queue.map(x=>JSON.stringify(x.payload)),before);assert.equal(queue[0].attempts,3);assert(queue[0].nextRetryAt<Date.now()+3000);
 c.p79ResumeTransientAttendanceEdits();assert.equal(saved,1,'migration does not repeatedly reset backoff');
-assert(source.includes('const cloud=await p79ReadAttendanceEditCloud(payloadRecordId(payload),ctrl.signal,payload)'));
+assert(source.includes('cloud=await p79ReadAttendanceEditCloud(payloadRecordId(payload),ctrl.signal,payload,true)'));
 assert(source.includes('if(p79AttendanceEditAlreadySaved(payload,cloud))return {ok:true,alreadySaved:true}'));
 console.log('PASS transient failures retry safely; only known legacy transport/lock failures resume; original-time CAS, drafts, unknown/auth/conflict pauses preserved');

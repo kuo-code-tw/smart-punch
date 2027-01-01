@@ -38,7 +38,7 @@ function fixture(cloud,seed=payload()){
    const u=new URL(url);get.push(u);
    assert.equal(u.searchParams.get('action'),'getAttendanceMainDirect');
    const month=u.searchParams.get('month');
-   return {ok:true,json:async()=>({ok:true,month,records:cloud.filter(x=>normalize(x.timeStr).startsWith(month.replace('-','/')) ||
+   return {ok:true,json:async()=>({ok:true,editVerifyVersion:1,month,records:cloud.filter(x=>normalize(x.timeStr).startsWith(month.replace('-','/')) ||
     x.timeStr.replaceAll('/','-').startsWith(month))})};
   }
  };

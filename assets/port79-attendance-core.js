@@ -412,7 +412,7 @@ function p79IdenticalOriginalDuplicates(payload,rows){
  const full=/^\d{4}[-/]\d{1,2}[-/]\d{1,2}\s+\d{1,2}:\d{2}(?::\d{2})?$/;
  const type=r=>typeof getAttendanceRecordType==='function'?getAttendanceRecordType(r):String(r.status||'');
  const stable=r=>JSON.stringify(Object.keys(r).sort().map(k=>[k,r[k]]));
- const month=v=>String(v||'').replace(/\//g,'-').match(/^\d{4}-\d{2}/)?.[0];
+ const month=v=>String(v||'').trim().replace(/^(\d{4})[-/](\d)(?=[-/])/,'$1-0$2').replace(/\//g,'-').match(/^\d{4}-(?:0[1-9]|1[0-2])(?=-)/)?.[0];
  if(!full.test(String(first.timeStr||''))||!full.test(String(payload.originalTimeStr||''))||
     !full.test(String(expected.timeStr||''))||!month(first.timeStr)||month(first.timeStr)!==month(expected.timeStr)||
     !String(first.empId||'').trim()||!String(first.attNo||'').trim()||
@@ -424,16 +424,24 @@ function p79IdenticalOriginalDuplicates(payload,rows){
 async function p79ReadAttendanceEditCloud(id,signal,context=null,allowIdenticalRepair=false){
  const url=gasUrl();if(!url)throw new Error('未設定 GAS URL');
  const expected=context?.record||context;
- const months=[...new Set([context?.originalTimeStr,expected?.timeStr].map(value=>String(value||'').replace(/\//g,'-').match(/^\d{4}-\d{2}/)?.[0]).filter(Boolean))];
+ const months=[...new Set([context?.originalTimeStr,expected?.timeStr].map(value=>String(value||'').trim().replace(/^(\d{4})[-/](\d)(?=[-/])/,'$1-0$2').replace(/\//g,'-').match(/^\d{4}-(?:0[1-9]|1[0-2])(?=-)/)?.[0]).filter(Boolean))];
  if(expected&&['empId','attNo'].some(k=>String(expected[k]??'').trim())&&months.length){
   if(expected.id!=null&&String(expected.id)!==String(id))throw new Error('考勤編號與原始紀錄不同，修改草稿已保留');
   const batches=await Promise.all(months.map(async month=>{
-   const response=await fetch(url+(url.includes('?')?'&':'?')+'action=getAttendanceMainDirect&month='+encodeURIComponent(month)+'&token='+encodeURIComponent(token())+'&t='+Date.now(),{cache:'no-store',signal});
+   const response=await fetch(url+(url.includes('?')?'&':'?')+'action=getAttendanceMainDirect&editVerify=1&ids='+encodeURIComponent(id)+'&month='+encodeURIComponent(month)+'&token='+encodeURIComponent(token())+'&t='+Date.now(),{cache:'no-store',signal});
    const full=await response.json();
    if(!response.ok||!full?.ok||String(full.month)!==month||!Array.isArray(full.records))throw new Error(full?.error||'正式主表核對失敗，修改草稿已保留');
+   if(full.editVerifyVersion!==1)throw new Error('正式年度月份核對服務未更新，修改草稿已保留');
    return full.records;
   }));
   const rows=batches.flat(),sameId=rows.filter(r=>String(r.id)===String(id));
+  if(sameId.some(r=>r.p79EditSourceWritable===false)){
+   // Identical values already saved in the real annual row and every leftover
+   // main row can be acknowledged, but no cross-source repair is permitted.
+   if(sameId.some(r=>r.p79EditSourceWritable!==false)&&typeof p79EveryDuplicateAttendanceRowAlreadySaved==='function'&&
+      p79EveryDuplicateAttendanceRowAlreadySaved(context?.record?context:{record:expected},sameId))return sameId.find(r=>r.p79EditSourceWritable!==false);
+   throw Object.assign(new Error('考勤尚未歸入正確正式月份，修改草稿已保留，不強制重送'),{retryable:false});
+  }
   const matches=sameId.filter(r=>['empId','attNo'].every(k=>!String(expected[k]??'').trim()||normalizeCompareValue(r[k])===normalizeCompareValue(expected[k]))&&((typeof getAttendanceRecordType==='function')?getAttendanceRecordType(r)===getAttendanceRecordType(expected):String(r.status)===String(expected.status)));
   const unique=[...new Map(matches.map(r=>[JSON.stringify(r),r])).values()];
   // Different employee or IN/OUT rows with the same ID are collisions.
@@ -455,10 +463,13 @@ async function p79ReadAttendanceEditCloud(id,signal,context=null,allowIdenticalR
  // Older status replies can contain a date without its clock time. Never use
  // that truncated value as the compare-and-swap baseline for a correction.
  if(/^\d{4}[-/]\d{1,2}[-/]\d{1,2}$/.test(String(record.timeStr||'').trim())){
-  const month=String(record.timeStr).trim().replace(/\//g,'-').slice(0,7);
-  const fullResponse=await fetch(url+(url.includes('?')?'&':'?')+'action=getAttendanceMainDirect&month='+encodeURIComponent(month)+'&token='+encodeURIComponent(token())+'&t='+Date.now(),{cache:'no-store',signal});
+  const month=String(record.timeStr||'').trim().replace(/^(\d{4})[-/](\d)(?=[-/])/,'$1-0$2').replace(/\//g,'-').match(/^\d{4}-(?:0[1-9]|1[0-2])(?=-)/)?.[0];
+  if(!month)throw Object.assign(new Error('正式考勤日期格式無法辨識，修改草稿已保留'),{retryable:false});
+  const fullResponse=await fetch(url+(url.includes('?')?'&':'?')+'action=getAttendanceMainDirect&editVerify=1&ids='+encodeURIComponent(id)+'&month='+encodeURIComponent(month)+'&token='+encodeURIComponent(token())+'&t='+Date.now(),{cache:'no-store',signal});
   const full=await fullResponse.json();
   if(!fullResponse.ok||!full?.ok||String(full.month)!==month||!Array.isArray(full.records))throw new Error(full?.error||'正式主表核對失敗，修改草稿已保留');
+   if(full.editVerifyVersion!==1)throw new Error('正式年度月份核對服務未更新，修改草稿已保留');
+  if(full.records.some(r=>String(r.id)===String(id)&&r.p79EditSourceWritable===false))throw Object.assign(new Error('考勤尚未歸入正確正式月份，修改草稿已保留'),{retryable:false});
   const matches=full.records.filter(r=>String(r.id)===String(id)&&['empId','attNo','status'].every(k=>String(r[k]??'').trim()===String(record[k]??'').trim()));
   if(matches.length!==1||!/^\d{4}[-/]\d{1,2}[-/]\d{1,2}\s+\d{1,2}:\d{2}(?::\d{2})?$/.test(String(matches[0].timeStr||'').trim()))throw Object.assign(new Error('雲端這筆考勤只有日期、缺少完整打卡時間，無法核對原時間；修改草稿已保留，請管理員先修復正式主表的時間欄位後重新核對'),{retryable:false});
   return matches[0];
@@ -584,6 +595,17 @@ async function p79AuditPausedAttendanceQueue(reportProgress,options={}){
  // response/body must never keep the modal busy or count as an empty month.
  const auditDeadline=Date.now()+Math.min(30000,Math.max(1,Number(options.maxWaitMs)||30000));
  const monthCache=new Map();
+ const monthIds=new Map();
+ for(const x of candidates){
+  if(x.payload.action==='deleteRecord')continue;
+  const rid=payloadRecordId(x.payload);
+  if(!rid)continue;
+  for(const month of [x.payload.originalTimeStr,x.payload.record?.timeStr].map(v=>String(v||'').trim().replace(/^(\d{4})[-/](\d)(?=[-/])/,'$1-0$2').replace(/\//g,'-').match(/^\d{4}-(?:0[1-9]|1[0-2])(?=-)/)?.[0]).filter(Boolean)){
+   if(!monthIds.has(month))monthIds.set(month,new Set());
+   monthIds.get(month).add(rid);
+  }
+ }
+
  let deleteStatusRead=null;
  function officialDeleteStatus(){
   if(!deleteStatusRead)deleteStatusRead=(async()=>{
@@ -617,12 +639,17 @@ async function p79AuditPausedAttendanceQueue(reportProgress,options={}){
     let timer;
     try{
      const read=(async()=>{
-      const url=base+(base.includes('?')?'&':'?')+'action=getAttendanceMainDirect&month='+encodeURIComponent(month)+'&token='+encodeURIComponent(access)+'&t='+Date.now();
-      const response=await fetch(url,{cache:'no-store',signal:controller.signal});
-      const data=await response.json();
-      if(!response.ok||!data?.ok||String(data.month)!==month||!Array.isArray(data.records))
-       throw new Error(data?.error||month+' 正式月份主表核對失敗');
-      return data.records;
+      const ids=[...(monthIds.get(month)||[])],rows=[];
+      if(!ids.length)throw new Error('沒有正式核對的紀錄編號，保留原修改');
+      for(let offset=0;offset<ids.length;offset+=25){
+       const url=base+(base.includes('?')?'&':'?')+'action=getAttendanceMainDirect&editVerify=1&ids='+encodeURIComponent(ids.slice(offset,offset+25).join(','))+'&month='+encodeURIComponent(month)+'&token='+encodeURIComponent(access)+'&t='+Date.now();
+       const response=await fetch(url,{cache:'no-store',signal:controller.signal});
+       const data=await response.json();
+       if(!response.ok||!data?.ok||data.editVerifyVersion!==1||String(data.month)!==month||!Array.isArray(data.records))
+        throw new Error(data?.error||month+' 正式月份核對服務未完成，原修改保留');
+       rows.push(...data.records);
+      }
+      return rows;
      })();
      const timeout=new Promise((_,reject)=>{
       timer=setTimeout(()=>{
@@ -658,7 +685,7 @@ async function p79AuditPausedAttendanceQueue(reportProgress,options={}){
     continue;
    }
    const months=[...new Set([payload.originalTimeStr,expected.timeStr]
-    .map(v=>String(v||'').replace(/\//g,'-').match(/^\d{4}-\d{2}/)?.[0]).filter(Boolean))];
+    .map(v=>String(v||'').trim().replace(/^(\d{4})[-/](\d)(?=[-/])/,'$1-0$2').replace(/\//g,'-').match(/^\d{4}-(?:0[1-9]|1[0-2])(?=-)/)?.[0]).filter(Boolean))];
    if(!id||(expected.id!=null&&String(expected.id)!==id)||
       !['empId','attNo'].some(k=>String(expected[k]??'').trim())||!months.length){
     summary.needsReview++;continue;
@@ -668,6 +695,10 @@ async function p79AuditPausedAttendanceQueue(reportProgress,options={}){
    // A user may withdraw a paused edit while this read-only audit awaits the cloud.
    if(!readQueue().some(x=>x.key===candidate.key&&JSON.stringify(x.payload)===JSON.stringify(payload)))continue;
    const sameId=records.filter(row=>String(row.id)===id);
+   if(sameId.some(row=>row.p79EditSourceWritable===false)&&
+      !(sameId.some(row=>row.p79EditSourceWritable!==false)&&typeof p79EveryDuplicateAttendanceRowAlreadySaved==='function'&&p79EveryDuplicateAttendanceRowAlreadySaved(payload,sameId))){
+    summary.needsReview++;summary.lastError='考勤尚未歸入正確正式月份，原修改保留';continue;
+   }
    const matches=sameId.filter(row=>['empId','attNo'].every(k=>
      !String(expected[k]??'').trim()||normalizeCompareValue(row[k])===normalizeCompareValue(expected[k]))&&
      (typeof getAttendanceRecordType==='function'

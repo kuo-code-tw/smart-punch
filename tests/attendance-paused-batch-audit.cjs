@@ -55,7 +55,7 @@ function setup(items,cloudRecords,{failRead=false,failArchive=false}={}){
    assert.equal(parsed.searchParams.get('action'),'getAttendanceMainDirect','batch must use official month source');
    assert.equal(parsed.searchParams.get('month'),'2026-09');
    if(failRead)throw Error('cloud offline');
-   return{ok:true,json:async()=>({ok:true,month:'2026-09',records:cloudRecords})};
+   return{ok:true,json:async()=>({ok:true,editVerifyVersion:1,month:'2026-09',records:cloudRecords})};
   }
  };
  vm.createContext(c);vm.runInContext(fn,c);
