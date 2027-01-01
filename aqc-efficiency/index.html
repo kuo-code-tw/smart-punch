@@ -13310,6 +13310,20 @@ async function importExcelFiles(fileList){
 // The homepage is only another entry to the ordinary vessel Excel importer.
 let p79VesselHomeImportInitialized=false;
 window.P79VesselHomeImport={
+ startupStatus:function(){
+  // The parent polls only this read-only readiness contract; authorization
+  // and durable queue validation are still enforced again inside importFiles.
+  try{
+   const denied=document.getElementById('gcAccessDenied');
+   if(denied&&!denied.classList.contains('hidden')&&denied.dataset.transient!=='1')
+    return {ready:false,denied:true,stage:'船舶系統登入或權限核對未通過'};
+   if(!p79EfficiencyAuthReady)return {ready:false,stage:'正在核對船舶系統登入權限'};
+   if(!p79VesselHomeImportInitialized)return {ready:false,stage:'正在讀取船舶原系統本機資料'};
+   if(!canManageEfficiency()||!requireSuperAdminAccess())
+    return {ready:false,denied:true,stage:'船舶系統沒有匯入權限'};
+   return {ready:true,stage:'原系統已就緒'};
+  }catch(_){return {ready:false,stage:'正在啟動船舶原系統'};}
+ },
  importFiles:async function(files){
   const requested=Array.from(files||[]);
   if(!requested.length||requested.some(file=>!isExcelFile(file)))throw Error('沒有可匯入的船舶 Excel');
@@ -17723,6 +17737,6 @@ window.addEventListener('load',function(){
 <script src="../assets/port79-working-clock.js?v=20261125-v1"></script>
 <script src="./driver-workstation-dashboard.js?v=20261208-menu-names-v1"></script>
 <script>window.Port79OrgContext.configure({system:'efficiency',people:()=>systemEmployees,catalogRequest:()=>({gasUrl:GAS_URL,token:currentPort79SsoToken()}),render:()=>renderAll()});</script>
-<script defer src="../assets/port79-year-month-picker.js?v=20270101-independent-ym-v1"></script>
+<script defer src="../assets/port79-year-month-picker.js?v=20270101-independent-ym-v1&amp;embeddedFix=20270101"></script>
 </body></html>
 
