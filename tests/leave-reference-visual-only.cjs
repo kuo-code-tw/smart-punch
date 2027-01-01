@@ -53,11 +53,11 @@ assert(/num\.dataset\.leaveVisualStat=key/.test(visual),'metrics reflect actual 
 assert(visual.includes("leaveBalanceInfo(e)"),'quota uses existing read-only calculation');
 assert(visual.includes("const rs=records().filter(permitted)"),'admin visuals respect current org scope');
 
-// New view-only third tab must reuse the actual original annual-balance table.
-assert(visual.includes("balanceTab.id='tabLeaveBalances'"));
-assert(visual.includes("tabs.insertBefore(balanceTab,adminTab.nextSibling)"));
-assert(visual.includes("balancePanel.open=true"),'annual tab opens the real original balance panel');
-assert(visual.includes("renderAdminBalances()"),'annual tab uses the original quota calculation');
+// The single original annual tab owns permission, mode switching and balance reads.
+assert(!visual.includes("tabLeaveBalances"),'no second annual-balance tab');
+assert.match(html,/id="tabBalance"[^>]*onclick="switchMode\('balance'\)"/);
+assert(visual.includes("classList.toggle('p79-leave-balance-only',!!balanceMode&&!balanceMode.classList.contains('hidden'))"));
+assert(html.includes("if(m==='balance'){renderAdminBalances();void p79ReadAnnualLeavePolicy();}"),'original tab still loads the official annual ledger');
 assert(!visual.includes("adminBalanceBody.innerHTML="),'visual must not replace annual-balance source rows');
 assert(css.includes('html.p79-leave-reference-admin.p79-leave-balance-only #adminMode>div.card'),
  'new annual tab hides just the original records card, not data');

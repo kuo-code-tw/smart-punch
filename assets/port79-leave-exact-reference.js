@@ -48,7 +48,7 @@ function init(){
  // remain authoritative. The annual balance and employee tabs stay separate.
  const employeeTab=document.getElementById('tabEmployee');
  const adminTab=document.getElementById('tabAdmin');
- const balanceTab=document.getElementById('tabLeaveBalances');
+ const balanceTab=document.getElementById('tabBalance');
  document.documentElement.classList.remove('p79-pixel-history-view');
  if(balanceTab&&adminTab){
   tabs.insertBefore(balanceTab,adminTab.nextSibling);

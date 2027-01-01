@@ -13,43 +13,8 @@ function init(){
  heading.innerHTML='<div class="p79-leave-visual-heading-title"><span aria-hidden="true">♧</span><strong>請假管理</strong><small>請假申請・審核・紀錄查詢</small></div><div class="p79-leave-visual-heading-right">依原有權限與正式資料顯示</div>';
  main.insertBefore(heading,main.firstElementChild);
  const tabs=document.getElementById('leaveStickyTabs');
- const adminTab=document.getElementById('tabAdmin');
- const employeeTab=document.getElementById('tabEmployee');
- const balancePanel=document.getElementById('adminBalancePanel');
- if(tabs&&adminTab&&balancePanel){
-   // A third presentation tab reuses the actual existing annual-balance
-   // table. No table, leave record or quota is copied or recomputed.
-   const balanceTab=create('button','tab hidden');
-   balanceTab.id='tabLeaveBalances';
-   balanceTab.type='button';
-   balanceTab.textContent='🏖️ 員工年假剩餘天數';
-   balanceTab.setAttribute('aria-controls','adminBalancePanel');
-   tabs.insertBefore(balanceTab,adminTab.nextSibling);
-   const closeBalance=()=>{
-     document.documentElement.classList.remove('p79-leave-balance-only');
-     balanceTab.classList.remove('active');
-   };
-   const syncBalancePermission=()=>{
-     const unavailable=adminTab.classList.contains('hidden')||admin.classList.contains('hidden');
-     balanceTab.classList.toggle('hidden',adminTab.classList.contains('hidden'));
-     if(unavailable)closeBalance();
-   };
-   balanceTab.addEventListener('click',()=>{
-     if(adminTab.classList.contains('hidden'))return;
-     if(typeof switchMode==='function')switchMode('balance');
-     if(!balanceMode||balanceMode.classList.contains('hidden'))return;
-     document.documentElement.classList.add('p79-leave-balance-only');
-     adminTab.classList.remove('active');
-     balanceTab.classList.add('active');
-     balancePanel.open=true;
-     if(typeof renderAdminBalances==='function')renderAdminBalances();
-   });
-   adminTab.addEventListener('click',closeBalance);
-   employeeTab?.addEventListener('click',closeBalance);
-   const permissionWatcher=new MutationObserver(syncBalancePermission);
-   permissionWatcher.observe(adminTab,{attributes:true,attributeFilter:['class']});
-   syncBalancePermission();
- }
+ // The application already owns the authorized tabBalance control and switchMode.
+ // No presentation-only duplicate annual tab or permission watcher.
  const statusBanner=create('div','p79-leave-cloud-unverified-banner');
  statusBanner.id='p79LeaveCloudUnverified';
  statusBanner.setAttribute('role','status');
@@ -252,6 +217,7 @@ function init(){
      queued=false;
      const active=!admin.classList.contains('hidden')||!!balanceMode&&!balanceMode.classList.contains('hidden');
      document.documentElement.classList.toggle('p79-leave-reference-admin',active);
+     document.documentElement.classList.toggle('p79-leave-balance-only',!!balanceMode&&!balanceMode.classList.contains('hidden'));
      if(!active){
        statusBanner.hidden=true;
        document.documentElement.classList.remove('p79-leave-cloud-unverified');

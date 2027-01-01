@@ -29,7 +29,7 @@
 <!-- PORT79 2026-10-04 TOP-LAYOUT-FINAL：系統名左／七大置中／功能選單右／狀態列下方。 -->
 
 <script src="../assets/port79-rest-allocation.js?v=20261116-manual-example-v4&cycle=20261124-v21&reconcile=20261028-shared-v2&exempt=20261028-typhoon-v3&electionQuota=20261129-v141&approvedLeave=20261202-v1&inferredRest=20261227-v1&annual=20261227&quota=20261230-flexible-month-v4"></script>
-<script src="../assets/port79-rest-attendance.js?v=20261101-official-accounting-day-v1&noWork=20261106&inferredRest=20261227-v1"></script><script src="../assets/port79-normal-shift-audit.js?v=20261227-1"></script><script src="../assets/port79-compact-audit-ui.js?v=20261230-schedule-note-v1"></script><style id="p79-compact-audit-display-v1">
+<script src="../assets/port79-rest-attendance.js?v=20261101-official-accounting-day-v1&noWork=20261106&inferredRest=20261227-v1"></script><script src="../assets/port79-normal-shift-audit.js?v=20261227-1"></script><script src="../assets/port79-compact-audit-ui.js?v=20261230-schedule-note-v1&color=20270101-v1"></script><style id="p79-compact-audit-display-v1">
 /* Status markers must never participate in table width or row height. */
 .p79-audit-marker{position:absolute!important;left:2px;bottom:1px;z-index:3;display:inline-block!important;max-width:calc(100% - 4px);height:11px;line-height:11px!important;font-size:9px!important;font-weight:800;white-space:nowrap!important;overflow:hidden;text-overflow:clip;cursor:help;margin:0!important;padding:0 1px!important;border-radius:2px;background:#fff;color:#92400e}
 .p79-audit-marker[data-tone="worked"]{color:#166534}
@@ -8054,7 +8054,9 @@ async function p79SaveScheduleOvertimeDraft(draft){
           leaveNoteAccess=String(session.adminRole||'').toLowerCase()==='superadmin'||['view','manage'].includes(normalizeSchedulePermissionLevel(session.systemPermissions?.leave,'none'));
         }catch(_){}
       }
+      const officialRelationRows=new Map((p79ScheduleCloudRows||[]).filter(r=>!r.month||String(r.month).replace(/^(\d{4})-(\d)$/,'$1-0$2')===yearMonth).map(r=>[String(r.empId||'').trim().toUpperCase(),r.schedule?.__meta||{}]));
       roleEmps.forEach(emp => {
+        const officialRelationIndex=leaveNoteAccess?window.P79CombinedLeaveLink?.indexReports(officialRelationRows.get(String(emp.id).trim().toUpperCase())||{})||new Map():new Map();
         const automaticRestMeta = p79AutomaticRestMetadata(emp.id, yearMonth);
         const restBalance=p79ScheduleRestBalance(emp,yearMonth,automaticRestMeta);
         let workDays = 0;
@@ -8182,16 +8184,21 @@ async function p79SaveScheduleOvertimeDraft(draft){
           const noteText=noteAccess
             ?window.P79CompactAuditUI.scheduleNoteText({meta:storedRosterMeta,reports:reportIndex.get(dayStr)||[],
               leave:leaveNoteAccess?ownApprovedLeave:null,covers:p79LeaveCoverOnDay(emp.id,dayStr),includeLeaveReason:leaveNoteAccess}):'';
+          const relation=leaveNoteAccess?window.P79CombinedLeaveLink?.describeDay({empId:emp.id,date:dayStr,ownLeave:ownApprovedLeave,covers:p79LeaveCoverOnDay(emp.id,dayStr),reports:officialRelationIndex.get(dayStr)||[],leaveRecords,employees}):null;
+          const relationText=(relation?.lines||[]).join('\n');
           const showWorkedHover=selected.normalShiftAudit?.state==='worked'&&!selected.normalAbsence&&!selected.punchPending;
-          const noteAttribute=(noteText||showWorkedHover)?' data-p79-schedule-note="'+scheduleEscapeHtml(emp.name+'｜'+dayStr+'\n'+[noteText,compactTitle].filter(Boolean).join('\n'))+'"':'';
+          const noteAttribute=(noteText||relationText||showWorkedHover)?' data-p79-schedule-note="'+scheduleEscapeHtml(emp.name+'｜'+dayStr+'\n'+[relationText,noteText,compactTitle].filter(Boolean).join('\n'))+'"':'';
 
           const longShiftLabel=visibleSubstituteLabel&&!earlyExtensionWithRegularShift&&visibleSubstituteLabel.length>7;
           const combinedMarker=statusLabels.length?`<div class="p79-cell-status-list">${statusLabels.map(label=>
-            `<button type="button" class="p79-cell-status no-print" data-combined-emp="${scheduleEscapeHtml(emp.id)}" data-combined-date="${dayStr}" title="${scheduleEscapeHtml(compactTitle)}" aria-label="查看${label}明細" onclick="p79ShowCombinedShiftInfo(this)">${label}</button>`).join('')}</div>`:'';
+            `<button type="button" class="p79-cell-status no-print" data-p79-status-label="${scheduleEscapeHtml(label)}" data-combined-emp="${scheduleEscapeHtml(emp.id)}" data-combined-date="${dayStr}" title="${scheduleEscapeHtml(compactTitle)}" aria-label="查看${label}明細" onclick="p79ShowCombinedShiftInfo(this)">${label}</button>`).join('')}</div>`:'';
           const compactAudit=window.P79CompactAuditUI?.marker(selected.normalShiftAudit,selected.normalAbsence,selected.punchPending);
           const compactAuditMarker=compactAudit&&compactAudit.tone!=='worked'&&!resolvedRest?`<span class="p79-audit-marker" data-tone="${compactAudit.tone}" data-p79-compact-tip tabindex="0" title="${scheduleEscapeHtml(cellTitle)}" aria-label="${scheduleEscapeHtml(cellTitle)}">${compactAudit.text}</span>`:'';
+          const relationBadge=relation?.targets?.length?'代 '+relation.targets.join('、'):relation?.workers?.length?'代班 '+relation.workers.join('、'):'';
+          const relationHtml=relationBadge?`<span class="p79-leave-relation no-print" title="${scheduleEscapeHtml(relationText)}">${scheduleEscapeHtml(relationBadge)}</span>`:'';
+          const noteBadge=noteText?'<span class="p79-schedule-note-badge no-print" title="滑鼠移動查看備註">備註</span>':'';
           cellsHtml += `
-            <td data-display-shift="${scheduleEscapeHtml(shownShift)}" data-rest-date="${dayStr}" data-rest-visible="${visibleRestKind}" data-typhoon-count="${typhoonCounted?(typhoonWorked?'work':'off'):''}" data-display-overtime="${visibleSubstituteLabel&&!selected.specialAttendancePreview&&!selected.mixedRestPreview ? '1' : '0'}" class="p79-day-cell border-r text-center align-top" title="${scheduleEscapeHtml(cellTitle)}"${noteAttribute}>
+            <td data-display-shift="${scheduleEscapeHtml(shownShift)}" data-rest-date="${dayStr}" data-rest-visible="${visibleRestKind}" data-typhoon-count="${typhoonCounted?(typhoonWorked?'work':'off'):''}" data-display-overtime="${visibleSubstituteLabel&&!selected.specialAttendancePreview&&!selected.mixedRestPreview ? '1' : '0'}" class="p79-day-cell border-r text-center align-top" data-p79-approved-leave="${ownApprovedLeave?'1':'0'}" title="${scheduleEscapeHtml(cellTitle)}"${noteAttribute}>
               ${longShiftLabel?'<div class="p79-shift-label-wrap p79-shift-label-wrapped">':''}
               <select onchange="updateDailyShift('${emp.id}', '${dayStr}', this.value)" ${(ownApprovedLeave||p79LeaveCoverOnDay(emp.id,dayStr).length)?'disabled data-p79-leave-locked="1" title="請假鎖定｜先解除連動"':''} ${scheduleCanEditNow() ? '' : 'disabled'}
                 data-p79-roster-value="${scheduleEscapeHtml(editorRosterValue)}"
@@ -8219,6 +8226,7 @@ async function p79SaveScheduleOvertimeDraft(draft){
                ${pendingSpecialText?`<span class="block text-[9px] font-bold text-indigo-700" title="${scheduleEscapeHtml(pendingSpecialText)}">待申報 ${scheduleEscapeHtml(pendingSpecialText)}</span>`:''}
               ${specialLate?'<span class="block text-[9px] font-bold text-rose-700">遲到</span>':''}
               ${combinedMarker}
+              ${relationHtml}${noteBadge}
               ${'' /* 班別差異僅保留在日期格 title 與全員考勤對帳明細，避免誤把「原排中」當成目前班別。 */}
               ${'' /* 完整出勤已核實：不以無法推定早／中／晚班誤標「班別待核」；保留原始排班與真實缺卡提示。 */}
               ${typhoonCounted&&shownShift!=='颱'?'<span class="block text-[9px] leading-tight text-cyan-800 font-bold" title="颱風日｜保留原排">颱日</span>':''}
@@ -11613,7 +11621,7 @@ html.dark #app-main-container .p79-day-cell{border-color:#64748b!important}
 
 <script src="/smart-punch/assets/port79-management-link.js?v=20261019-group-explicit&rev=20261023-roster-preview&syncfix=20261114-no-loop-v1"></script><link rel="stylesheet" href="../assets/port79-vessel-theme.css?v=20261018-unified-design">
 <script src="../assets/port79-full-refresh.js?v=20261018.1"></script>
-<script src="../assets/port79-combined-leave-link.js?v=20261229-status-v2"></script>
+<script src="../assets/port79-combined-leave-link.js?v=20261229-status-v2&names=20270101-v1"></script>
 <style id="p79-schedule-frozen-quota-status-20261229">
 #app-main-container .p79-rest-quota-head,#app-main-container .p79-rest-count-compact[data-rest-category="例"],#app-main-container .p79-rest-count-compact[data-rest-category="休"],#app-main-container .p79-rest-count-compact[data-rest-category="國"]{width:30px!important;min-width:30px!important;max-width:30px!important;padding:0 2px!important;background:#f4f7fc!important;color:#334155!important;box-shadow:none!important;border-color:#e2e8f0!important;white-space:nowrap!important}
 #app-main-container .p79-rest-count-compact::after{content:none!important}
@@ -11814,6 +11822,17 @@ document.addEventListener('DOMContentLoaded',()=>{
 });
 </script>
 <script defer src="../assets/port79-year-month-picker.js?v=20270101-independent-ym-v2"></script>
+<style id="p79-schedule-leave-relation-color">
+#app-main-container .p79-day-cell[data-p79-approved-leave="1"]{box-shadow:inset 0 0 0 2px #e11d48!important;background-color:#fff1f2!important}
+#app-main-container .p79-day-cell[data-p79-approved-leave="1"] .p79-shift-select{color:#9f1239!important;background:#ffe4e6!important;font-weight:800!important;opacity:1!important}
+#app-main-container .p79-day-cell .p79-cell-status[data-p79-status-label="請假"]{color:#be123c!important;font-weight:800!important}
+#app-main-container .p79-day-cell .p79-cell-status[data-p79-status-label="代班"]{color:#1d4ed8!important;font-weight:800!important}
+#app-main-container .p79-leave-relation,#app-main-container .p79-schedule-note-badge{display:block;font-size:9px;line-height:12px;font-weight:800;max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:#1d4ed8}
+#app-main-container .p79-schedule-note-badge{color:#9a3412;background:#fef3c7;border-radius:3px;width:max-content;margin:1px auto}
+html.dark #app-main-container .p79-day-cell[data-p79-approved-leave="1"]{background-color:#4c0519!important}
+html.dark #app-main-container .p79-day-cell .p79-cell-status[data-p79-status-label="請假"]{color:#fda4af!important}
+html.dark #app-main-container .p79-leave-relation,html.dark #app-main-container .p79-day-cell .p79-cell-status[data-p79-status-label="代班"]{color:#93c5fd!important}
+</style>
 </body>
 </html>
 

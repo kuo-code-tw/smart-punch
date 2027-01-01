@@ -94,6 +94,19 @@ function labels({reports=[],ownLeave=false,worker=false,pending=false}={}){
  if(pending)result.add('待核對');
  return [...result];
 }
-root.P79CombinedLeaveLink={resolve,indexReports,reportsForDate,labels};
-if(typeof module!=='undefined'&&module.exports)module.exports={resolve,indexReports,reportsForDate,labels};
+// Names are derived only from approved leave and explicit official links, never from a same-day absence.
+function describeDay({empId,date,ownLeave,covers=[],reports=[],leaveRecords=[],employees=[]}={}){
+ const norm=x=>String(x||'').trim().toUpperCase(),id=norm(empId);
+ const people=new Map(employees.map(e=>[norm(e.id||e.empId),String(e.name||'').trim()]));
+ const unique=xs=>[...new Set(xs.filter(Boolean))];
+ const own=ownLeave&&['已核准','已核準'].includes(String(ownLeave.status||''))&&norm(ownLeave.empId||ownLeave.employeeId)===id;
+ const coversForOwn=own?covers.filter(x=>x.kind==='leave'&&x.data?.leaveId&&String(x.data.leaveId)===String(ownLeave.id)&&norm(x.data.leaveEmpId)===id):[];
+ const workers=unique(coversForOwn.flatMap(x=>(x.data.workerIds||[]).map(w=>people.get(norm(w)))));
+ const assignments=covers.filter(x=>x.kind==='worker').map(x=>x.data);
+ const refs=[{meta:{},assignments},...reports.map(x=>({meta:{overtimeReport:x.report},assignments:[]}))];
+ const targets=unique(refs.flatMap(x=>{const r=resolve({empId:id,date,meta:x.meta,assignments:x.assignments,leaveRecords,employees});return r.conflict?[]:r.links.filter(l=>l.approvalStatus&&people.has(l.targetId)).map(l=>people.get(l.targetId));}));
+ return {workers,targets,lines:[own?'請假人員：'+(people.get(id)||'本人'):'',workers.length?'代班人員：'+workers.join('、'):'',targets.length?'代班對象／請假人員：'+targets.join('、'):''].filter(Boolean)};
+}
+root.P79CombinedLeaveLink={resolve,indexReports,reportsForDate,labels,describeDay};
+if(typeof module!=='undefined'&&module.exports)module.exports={resolve,indexReports,reportsForDate,labels,describeDay};
 })(typeof window!=='undefined'?window:globalThis);
