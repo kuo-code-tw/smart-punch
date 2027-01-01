@@ -47,6 +47,14 @@ function create(destination='.'){
    (_,asset,query)=>asset+(query||'?v=1').replace(/&releaseCommit=[a-f0-9]{40}/g,'')+'&releaseCommit='+commit);
   if(after!==before)fs.writeFileSync(host,after,'utf8');
  }
+ // Version the changed work-hours-only dashboard assets together (including CSS).
+ const workhours=path.resolve(destination,'work-hours','index.html');
+ if(fs.existsSync(workhours)){
+  const before=fs.readFileSync(workhours,'utf8');
+  const after=before.replace(/(port79-(?:workhours-reference-dashboard\.(?:js|css)|overtime-approved-dashboard\.css))(\?[^"'\s<>]*)?(?=["'])/g,
+   (_,asset,query)=>asset+(query||'?v=1').replace(/&releaseCommit=[a-f0-9]{40}/g,'')+'&releaseCommit='+commit);
+  if(after!==before)fs.writeFileSync(workhours,after,'utf8');
+ }
  fs.writeFileSync(output,JSON.stringify(manifest,null,2)+'\n','utf8');
  process.stdout.write('Published website '+manifest.version+' '+commit+'\n');
  return manifest;
