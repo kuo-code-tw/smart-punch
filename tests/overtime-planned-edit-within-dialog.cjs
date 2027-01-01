@@ -67,7 +67,7 @@ for(const name of ['p79PlannedPunchNotice','p79SyncOvertimePlannedDialogState','
  add.classList.add('hidden');c.p79RestoreAttendanceModalFromPlannedDialog('addRecordModal');
  a.equal(add.parentNode,origin);
  c.p79CloseOvertimePlannedDialog();a.equal(dialog.closeCount,1,'parent closes once edit complete');
- dialog.open=true;planned.dateKey='2026-12-01';
+ dialog.open=true;planned.dateKey='2099-12-01';
  await c.p79OpenPlannedMissingPunchEditor(0,'OUT');
  a.equal(add.parentNode,origin,'future day never mounts form');
  planned.dateKey='2026-10-28';c.canPerformAdminAction=()=>false;

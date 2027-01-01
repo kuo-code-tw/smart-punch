@@ -24,12 +24,12 @@ assert(source.includes('JSON.stringify(normalizeRoleTypeDefaults(check.config))!
  'cloud readback must verify role mapping persistence');
 assert(source.includes('JSON.stringify(normalizeRoleTypeDefaults(fresh.config))!==loadedRoleDefaults'),
  'concurrent administrator edits must be guarded');
-assert(source.includes("roleSelect.onchange=()=>{manuallySelectedType=false;manuallySelectedPeriod=false;refreshPairPeople();preview();suggestBySelectedRole();"),
+assert(/roleSelect.onchange=\(\)=>\{[^\n]+refreshPairPeople\(\);[^\n]+suggestBySelectedRole\(\)/.test(source),
  'employee role selection suggests configured type');
-assert(source.includes("empSelect.onchange=()=>{manuallySelectedType=false;manuallySelectedPeriod=false;"),
+assert(/empSelect.onchange=\(\)=>\{[^\n]+suggestBySelectedRole\(\)/.test(source),
  'employee change suggests configured type');
 assert(source.includes("refresh();select.selectedIndex=-1;select.value='';preview();"),
- 'role recommendation may never choose overtime period/hours automatically');
+ 'role recommendation clears the previous period before any matching attendance suggestion');
 assert(source.includes('prefill.preferredType||prefill.lockOriginal||(prefill.attendance&&prefill.code)'),
  'saved reports and verified attendance must not be overwritten by role default');
 assert(source.includes('!prefill.preferredType&&!rolePreset'),
@@ -40,7 +40,17 @@ assert(source.includes('.filter(({row})=>matches(row));'),
  'saved periods remain visible even when the formal roster disagrees');
 assert(source.includes("if(!chosen)throw Error('請先選擇正確出勤時段"),
  'submissions require explicit actual selected period');
-assert(source.includes("const officialRoster=validation.cloud.schedules.find"),
- 'official roster still blocks false rest-day declarations');
+assert(source.includes('const ownRoster=validation.cloud.schedules.find')&&source.includes('independentShiftOvertimeIssue(ownRoster[date],chosen)')&&source.includes('if(!actual||JSON.stringify(report(actual))!==JSON.stringify(report(chosen)))throw Error(shiftIssue)'),
+ 'independent extension still checks formal roster and unique actual punch evidence');
+const extension=['延','延16-20',4,6.02,'08','16','16','20','after'];
+assert.equal(api.independentShiftOvertimeIssue('早',extension),'');
+assert.match(api.independentShiftOvertimeIssue('中',extension),/正常班時間不一致/);
+assert.match(api.independentShiftOvertimeIssue('早',['休','休08-16',8,12.7,'','','08','16','full']),/只能選/);
+const date='2026-10-28',row=['休','休08-16',8,12.7,'','','08','16','full'];
+const attendance={start:Date.parse(date+'T07:45:00+08:00'),end:Date.parse(date+'T15:48:00+08:00')};
+const prefill={attendanceTypeAutoSelect:true,empId:'E1',date,attendance,roster:{[date]:'休'}};
+assert.equal(api.attendanceTypeSwitchIndex(prefill,date,'OTHER',[row],'休息日加班'),-1,'role change cannot reuse another employee’s punches');
+assert.equal(api.attendanceTypeSwitchIndex({...prefill,attendance:null},date,'E1',[row],'休息日加班'),-1,'a role alone cannot infer hours');
+assert.equal(api.attendanceTypeSwitchIndex({...prefill,lockOriginal:true},date,'E1',[row],'休息日加班'),-1,'original report remains locked');
 new vm.Script(source);
-console.log('PASS overtime job-title defaults in options manager; cloud conflict/readback checks; deleted type/legacy alias; no automatic periods or history changes');
+console.log('PASS overtime job-title defaults in options manager; cloud conflict/readback checks; deleted type/legacy alias; no unverified automatic periods or history changes');

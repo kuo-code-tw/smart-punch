@@ -3,13 +3,13 @@ const assert=require('node:assert/strict');
 const fs=require('node:fs'),vm=require('node:vm');
 const html=fs.readFileSync('work-hours/index.html','utf8');
 
-assert.match(html,/＋ 申報加班<\/button>\s*<button id="p79OvertimePlannedToggle"/,'top toolbar modal button follows 申報加班');
+assert.match(html,/＋ 新增加班申報<\/button>\s*<button[^>]+>未休假加班預排<\/button>\s*<button id="p79OvertimePlannedToggle"/,'top toolbar modal button follows 申報加班');
 assert.match(html,/<button id="p79OvertimePlannedToggle"[^>]+aria-controls="p79OvertimePlannedDialog" aria-haspopup="dialog" aria-expanded="false"/,'modal button is accessible');
 assert.match(html,/<dialog id="p79OvertimePlannedDialog"[^>]+oncancel="p79PlannedDialogCancel\(event\)" onclose="p79PlannedDialogClosed\(\)"/,'native dialog protects in-progress edits and restores toolbar on close');
 assert.match(html,/<section id="p79OvertimePlannedSection"/,'same original planned list remains inside modal');
 assert.match(html,/#adminContentOvertime #p79OvertimePlannedDialog:not\(\[open\]\)\{display:none!important\}/,'modal is hidden until opened');
 assert.match(html,/id="p79OvertimePlannedPagination"/,'list retains original pagination');
-assert(html.includes("toggle.textContent='預排／待核對（'+rows.length+'）'"),'top button uses filtered count');
+assert(html.includes("toggle.textContent='加班預排與核對（'+rows.length+'）'"),'top button uses filtered count');
 assert.match(html,/onclick="p79CloseOvertimePlannedDialog\(\)"[^>]+>✕ 關閉<\/button>/,'modal has a close button');
 assert(!html.includes("p79CloseOvertimePlannedDialog();\n            // 原生考勤編輯器"),'editing must not jump back to main page');
 assert(html.includes("p79OpenPlannedMissingPunchEditor('+index+"),'missing punch edit stays inside planned dialog');
@@ -28,7 +28,7 @@ const dialog={
  showModal(){if(this.open)throw Error('already open');this.open=true;showCount++;},
  close(){if(!this.open)throw Error('already closed');this.open=false;closeCount++;}
 };
-const ctx={document:{getElementById:id=>id==='p79OvertimePlannedDialog'?dialog:id==='p79OvertimePlannedToggle'?button:null}};
+const ctx={p79PlannedBulkBusy:false,document:{getElementById:id=>id==='p79OvertimePlannedDialog'?dialog:id==='p79OvertimePlannedToggle'?button:null}};
 vm.createContext(ctx);vm.runInContext(code,ctx);
 ctx.p79ToggleOvertimePlanned();
 assert.equal(dialog.open,true,'toolbar opens centered native modal');
