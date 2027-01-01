@@ -4,7 +4,8 @@ const html=fs.readFileSync('schedule/index.html','utf8');
 const start=html.indexOf('    function p79ScheduleDisplayDay(');
 const end=html.indexOf('    // On-demand full staff check',start);
 assert(start>=0&&end>start,'real day-display function');
-const month='2026-12',date=n=>month+'-'+String(n).padStart(2,'0');
+function verifyMonth(month,today){
+const date=n=>month+'-'+String(n).padStart(2,'0');
 const people=Array.from({length:83},(_,i)=>({
  id:'E'+String(i+1).padStart(3,'0'),name:'員工'+(i+1),
  role:['領班','指揮手','ARMG','AQC','F/L'][i%5],group:['A組','B組','C組','D組'][i%4]
@@ -28,7 +29,7 @@ const ctx={
  p79VisibleRestKind:(shift,label)=>/^(休|例|國)/.exec(label||shift)?.[1]||'',
  p79ScheduleSpecialNoPunchCode:()=>'',p79SpecialAttendanceDecision:()=>({label:'',parts:[]}),p79SpecialNightDisplayCode:x=>x,p79AuditNationalPeriodLabel:x=>x,p79ScheduleMixedRestPreview:()=>null,p79ScheduleLeaveExportCode:x=>x,
  scheduleLeaveTypeText:x=>x,p79NightSplitRestLabel:()=> '',
- scheduleTaipeiTodayKey:()=> '2027-01-01'
+ scheduleTaipeiTodayKey:()=>today
 };
 ctx.window=ctx;
 ctx.P79RestAttendance={
@@ -43,7 +44,7 @@ function render(emp,d,e,balance={remaining:{例:0,休:0,國:0},ledger:[]}){
  ctx.activeEvidence=e;
  return ctx.p79ScheduleDisplayDay(emp,d,{automaticRestMeta:{},restBalance:balance,
   attendanceEvidence:e,attendanceSnapshot:{attendanceEvidence:e},
-  typhoonDays:new Set(),electionDays:new Set(),typhoonToday:'2027-01-01'});
+  typhoonDays:new Set(),electionDays:new Set(),typhoonToday:today});
 }
 const untouched=JSON.stringify({roster,meta});
 let checked=0;
@@ -80,9 +81,9 @@ absent.absenceConfirmationModes={[emp.id+'|'+d]:'dual'};
 result=render(emp,d,absent,{remaining:{例:0,休:0,國:0},ledger:[{date:d,kind:'inferredRest',category:'休',verifiedNoWorkRest:true}]});
 assert.equal(result.visibleCode,'休','fully audited no-punch day becomes 休');
 assert.equal(result.punchPending,false);
-// The same historical month may be temporarily covered by a single
-// surviving source after switching year/month. No extra missing-punch labels,
-// no invented rest quota, and no actual attendance are authorized.
+// Restore the December 31 presentation policy: a confirmed zero-card
+// ordinary shift stays pending until the full rest ledger authorizes rest.
+// This is an audit exception, not a confirmed worked or rest day.
 const fallback={complete:true,month,days:{},absenceAuditReady:true,absenceConfirmedDays:{},absenceConfirmationModes:{}};
 let fallbackChecks=0;
 for(const emp of people)for(const n of [1,2,3,6,7,8]){
@@ -91,23 +92,18 @@ for(const emp of people)for(const n of [1,2,3,6,7,8]){
  fallback.absenceConfirmedDays[key]=true;
  fallback.absenceConfirmationModes[key]='official-coverage';
  const cell=render(emp,day,fallback);
- assert.equal(cell.visibleCode,roster[emp.id][day]);
+ assert.equal(cell.visibleCode,'打卡待核','December policy, no invented shift or rest');
  assert.equal(cell.normalAbsence,true);
- assert.equal(cell.absenceUnresolved,true);
  assert.equal(cell.punchPending,false);
  assert.equal(cell.visibleRestKind,'');
- assert.match(cell.shiftSource,/暫顯原排班/);
  fallbackChecks++;
 }
 assert.equal(fallbackChecks,498);
 result=render(emp,d,absent,{remaining:null,ledger:[{date:d,kind:'inferredRest',category:'休',verifiedNoWorkRest:true}]});
-assert.equal(result.visibleCode,original,'dual punch proof without ready formal reports must not infer rest yet');
-assert.equal(result.absenceUnresolved,true);
+assert.equal(result.visibleCode,'打卡待核','December policy: dual punch proof without ready formal reports must not infer rest yet');
 result=render(emp,d,absent);
 assert.equal(result.visibleCode,'打卡待核','dual-source zero-card ordinary shift without inferred rest remains a real exception');
-assert.equal(result.absenceUnresolved,false);
-assert.match(html,/shiftVal==='打卡待核'\|\|selected.normalAbsence/,'provisional original shift must not count as worked or off');
-assert.match(html,/selected.absenceUnresolved\?null:window.P79CompactAuditUI/,'do not replace provisional shift with redundant per-cell badge');
+assert.match(html,/else if\(shiftVal==='打卡待核'\)/,'pending day does not count as worked or off');
 const insufficient={complete:true,days:{[emp.id+'|'+d]:{state:'unknown'}},
  absenceAuditReady:false,absenceConfirmedDays:{}};
 result=render(emp,d,insufficient);
@@ -125,4 +121,7 @@ assert(html.includes("punchPending?'打卡待核':rosterShift"),
 assert(html.includes("const attendanceEvidence=monthEvidence?.evidence||{complete:false,days:{}}"),
  'loading still uses empty unverified state (no stale punch assertion)');
 assert(html.includes('p79ScheduleExportCellCode(selected'), 'export retains existing shared code resolver');
-console.log('PASS: 664 unloaded cells, 498 single-source zero-card cells, dual-source rest/exception, unready reports, actual paired/missing punches, preserved roster and overtime; no cloud writes');
+}
+verifyMonth('2026-12','2027-01-01');
+verifyMonth('2027-01','2027-02-01');
+console.log('PASS: December 31 policy in December and January; 1328 unloaded cells, 996 single-source zero-card exceptions, dual-source rest/exception, unready reports, actual paired/missing punches, untouched roster and overtime; no cloud writes');

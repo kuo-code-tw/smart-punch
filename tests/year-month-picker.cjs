@@ -60,7 +60,7 @@ const monthBtn=new E('button','modeMonth');monthBtn.setAttribute('aria-pressed',
 const gt=fixture('/smart-punch/gate-dashboard/',[gate,monthBtn,yearBtn]);controls(gate)[1].value='02';controls(gate)[1].dispatchEvent({type:'change'});assert.equal(gate.value,'2027-02-28');
 monthBtn.setAttribute('aria-pressed','false');gt.sync();assert.equal(gate.nextElementSibling.hidden,true);
 for(const page of ['index.html','attendance/index.html','schedule/index.html','leave/index.html','work-hours/index.html','aqc-efficiency/index.html','history-data/index.html','gate-import/index.html','gate-dashboard/index.html','yard-dashboard/index.html']){
- const html=fs.readFileSync(path.join(root,page),'utf8');assert.equal((html.match(/port79-year-month-picker\.js\?v=20270101-independent-ym-v1/g)||[]).length,1,page);
+ const html=fs.readFileSync(path.join(root,page),'utf8');assert.equal((html.match(/port79-year-month-picker\.js\?v=20270101-independent-ym-v1/g)||[]).length,['attendance/index.html','schedule/index.html'].includes(page)?0:1,page);
 }
 assert.doesNotMatch(script,/\bfetch\s*\(|XMLHttpRequest|google\.script/);
-console.log('PASS: 2027 crossover, separate controls, chronological choices, ALL and disabled options, one change event, dynamic dialog, hidden/disabled controls, independent per-system memory, URL precedence, AQC shared year, Gate calendar and 10 page registrations; no cloud calls.');
+console.log('PASS: 2027 crossover, separate controls, chronological choices, ALL and disabled options, one change event, dynamic dialog, hidden/disabled controls, independent per-system memory, URL precedence, AQC shared year, Gate calendar and 8 page registrations; attendance and schedule retain December native controls; no cloud calls.');
