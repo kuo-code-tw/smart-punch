@@ -122,6 +122,8 @@ function mountRange(opts){
 
   let view=monthOf(start.value||end.value||todayIso());
   let phase='start';
+  // Only read-only date filters use the data-year catalog; leave entry and personnel dates keep full date choice.
+  const syncMonthJump=opts.allowClear!==false?installMonthJump(pop,()=>view,render,true):null;
 
   function values(){
     return {a:start.value||'',b:end.value||''};
@@ -140,7 +142,7 @@ function mountRange(opts){
     if(typeof opts.onChange==='function')try{opts.onChange(a,b)}catch(e){}
   }
   function render(){
-    pop.querySelector('.p79-ucr-month').textContent=`${view.y} 年 ${view.m} 月`;
+    if(syncMonthJump)syncMonthJump();else pop.querySelector('.p79-ucr-month').textContent=`${view.y} 年 ${view.m} 月`;
     const grid=pop.querySelector('.p79-ucr-grid');
     grid.innerHTML='';
     const first=new Date(view.y,view.m-1,1).getDay();
@@ -204,7 +206,7 @@ function mountRange(opts){
   return api;
 }
 
-function installMonthJump(pop,getView,render){
+function installMonthJump(pop,getView,render,restrictYears=false){
   const heading=pop.querySelector('.p79-ucr-month');
   heading.style.cssText='display:flex;justify-content:center;align-items:center;gap:6px;min-width:0';
   const year=document.createElement('select'),month=document.createElement('select');
@@ -213,7 +215,19 @@ function installMonthJump(pop,getView,render){
   [year,month].forEach(el=>el.style.cssText='width:auto;min-width:0;max-width:100%;padding:6px 3px;font-size:13px;border:1px solid #cbd5e1;border-radius:8px;background:var(--panel,#fff);color:inherit');
   month.innerHTML=Array.from({length:12},(_,i)=>`<option value="${i+1}">${i+1} 月</option>`).join('');
   heading.replaceChildren(year,month);
-  function sync(){const view=getView(),current=new Date().getFullYear(),first=Math.min(1900,view.y),last=Math.max(current+10,view.y);if(year.dataset.range!==first+':'+last){year.innerHTML=Array.from({length:last-first+1},(_,i)=>{const y=first+i;return `<option value="${y}">${y>=1912?'民國 '+(y-1911)+'（'+y+'）':'西元 '+y}</option>`}).join('');year.dataset.range=first+':'+last;}year.value=String(view.y);month.value=String(view.m);}
+  function sync(){
+    const view=getView(),current=Number(new Intl.DateTimeFormat('sv-SE',{timeZone:'Asia/Taipei',year:'numeric'}).format(new Date()));
+    const first=Math.min(1900,view.y),last=Math.max(current+10,view.y);
+    const years=restrictYears
+      ?[...new Set([String(current),'2026',...(global.Port79YearMonthPicker?.knownYears?.()||[])])].filter(y=>/^\d{4}$/.test(y)&&Number(y)<=current).sort((a,b)=>Number(b)-Number(a))
+      :Array.from({length:last-first+1},(_,i)=>String(first+i));
+    const selected=String(view.y),signature=years.join(',')+'|'+(years.includes(selected)?'':selected);
+    if(year.dataset.range!==signature){
+      year.innerHTML=[...(!years.includes(selected)?[`<option value="${selected}" disabled>${selected} 年</option>`]:[]),...years.map(y=>`<option value="${y}">${Number(y)>=1912?'民國 '+(Number(y)-1911)+'（'+y+'）':'西元 '+y}</option>`)].join('');
+      year.dataset.range=signature;
+    }
+    year.value=selected;month.value=String(view.m);
+  }
   year.onchange=()=>{getView().y=Number(year.value);render();};month.onchange=()=>{getView().m=Number(month.value);render();};
   return sync;
 }
