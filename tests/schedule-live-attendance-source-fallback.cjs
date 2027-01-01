@@ -1,6 +1,8 @@
 'use strict';
 const assert=require('node:assert/strict'),fs=require('node:fs');
 const html=fs.readFileSync('schedule/index.html','utf8');
+const shared=Function('window',fs.readFileSync('assets/port79-schedule-rest-evidence.js','utf8')+';return window.P79ScheduleRestEvidence;')({});
+const window={P79ScheduleRestEvidence:{readMonthSources:(month,get)=>shared.readMonthSources(month,get,Date.parse('2026-10-31T12:00:00+08:00'))}};
 const start=html.indexOf('read:async(month,token)=>{'),end=html.indexOf('\n        update:(month,state)=>{',start);
 assert(start>=0&&end>start,'schedule attendance client read function must exist');
 const fn=html.slice(start+'read:'.length,end).trim().replace(/,$/,'');
@@ -12,8 +14,8 @@ function create(routes){
   if(data instanceof Error)throw data;
   return {ok:true,json:async()=>data};
  };
- return Function('GAS_URL','fetch','URL','AbortController','setTimeout','clearTimeout','return ('+fn+')')(
-  'https://example.invalid/exec',mockFetch,URL,AbortController,setTimeout,clearTimeout);
+ return Function('GAS_URL','fetch','URL','AbortController','setTimeout','clearTimeout','window','return ('+fn+')')(
+  'https://example.invalid/exec',mockFetch,URL,AbortController,setTimeout,clearTimeout,window);
 }
 const month='2026-10',inRec={id:'1',empId:'E1',timeStr:'2026/10/27 08:00',status:'上班簽到'};
 const main={ok:true,month,records:[inRec]},raw={ok:true,month,records:[inRec]},empty={ok:true,month,records:[]};

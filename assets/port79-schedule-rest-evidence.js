@@ -75,6 +75,45 @@ const id=x=>String(x||'').trim().toUpperCase(),att=x=>String(x||'').trim().repla
    }
    return found;
  }
+// Archived months are no longer in the rolling main attendance sheet.
+// Keep the two existing authenticated reads; replace the official source for
+// a historical month with the month-aware formal API, not a raw-only fallback.
+// The explicit history endpoint is a bounded fallback for a missing month.
+async function readMonthSources(month,get,now=Date.now(),strictLive=false){
+ const current=new Intl.DateTimeFormat('sv-SE',{timeZone:'Asia/Taipei',year:'numeric',month:'2-digit'}).format(new Date(now));
+ const historical=month<current;
+ const valid=data=>data?.ok===true&&Array.isArray(data.records)&&
+   (data.month==null||String(data.month)===month)&&data.records.every(row=>row&&typeof row==='object'&&!Array.isArray(row));
+ const read=async(action,params={})=>{const data=await get(action,params);if(!valid(data))throw Error(action+' 月份資料不完整');return data;};
+ const primary=historical?'getAttendanceMonthData':'getAttendanceMainDirect';
+ const [officialResult,rawResult]=await Promise.allSettled([read(primary),read('getAttendanceMonthRaw')]);
+ let official=officialResult.status==='fulfilled'?officialResult.value:null;
+ const raw=rawResult.status==='fulfilled'?rawResult.value:null;
+ // No extra request on the normal path. A historical primary with no rows
+ // is not proof of absence; explicitly query that year's archived month.
+ if(historical&&(!official||!official.records.length)){
+   try{const archive=await read('historyGetMonthData',{type:'attendance'});
+     if(archive.records.length||!official)official=archive;
+   }catch(error){if(!official||raw?.records.length)throw Error('歷史正式考勤未讀齊：'+String(error?.message||error));}
+ }
+ if(historical){
+   if(!official||(!official.records.length&&raw?.records.length))throw Error('歷史正式考勤未讀齊，不能以原始打卡取代');
+   return {...official,historicalFormal:true,absenceReferenceRecords:raw?.records??null,
+     absenceReferenceError:raw?'':String(rawResult.reason?.message||'原始打卡來源無法核對')};
+ }
+ if(strictLive){
+   if(!official||!raw)throw Error('正式考勤或原始打卡來源未讀齊');
+   return {...official,absenceReferenceRecords:raw.records,absenceReferenceError:''};
+ }
+ // Preserve the existing live-month single-source coverage fallback. It
+ // cannot authorize inferred rest; the independent dual proof is unchanged.
+ if(!official||(!official.records.length&&raw?.records.length)){
+   if(!raw)throw Error('正式考勤及原始打卡皆讀取失敗');
+   return {...raw,absenceReferenceRecords:null,absenceReferenceError:'正式考勤接口'+(!official?'讀取失敗':'沒有返回打卡紀錄')+'，改以原始打卡逐日完整度核對'};
+ }
+ return {...official,absenceReferenceRecords:raw?.records??null,
+   absenceReferenceError:raw?'':String(rawResult.reason?.message||'原始打卡來源無法核對')};
+}
 function create(ctx){
  const states=new Map(),reads=new Map(),now=()=>ctx.now?ctx.now():Date.now();
  const MAX_MONTH_STATES=3,MAX_COMPLETED_READS=3;
@@ -100,7 +139,7 @@ function create(ctx){
     const reference=data.absenceReferenceRecords;
     entry.at=now();
     if(ctx.token()===token&&reads.get(key)===entry)pruneReads(token);
-    return {official:data.records,reference:Array.isArray(reference)&&reference.every(r=>r&&typeof r==='object'&&!Array.isArray(r))?reference:null,referenceError:data.absenceReferenceError||''};}).catch(e=>{if(reads.get(key)===entry)reads.delete(key);throw e;});reads.set(key,entry);return entry.promise;
+    return {official:data.records,historicalFormal:data.historicalFormal===true,reference:Array.isArray(reference)&&reference.every(r=>r&&typeof r==='object'&&!Array.isArray(r))?reference:null,referenceError:data.absenceReferenceError||''};}).catch(e=>{if(reads.get(key)===entry)reads.delete(key);throw e;});reads.set(key,entry);return entry.promise;
  }
  function status(month){const s=states.get(month);return s?.token===ctx.token()?s:{pending:false,error:'',evidence:{complete:false,days:{}}};}
  function refresh(month){
@@ -128,14 +167,19 @@ function create(ctx){
    const referenceByMonth=Object.fromEntries(requestedMonths.map((m,i)=>[m,Array.isArray(batches[i].reference)]));
    let referenceAvailable=referenceByMonth[month]===true;
    const referenceErrors=batches.map(batch=>batch.referenceError||'').filter(Boolean);
-   for(const batch of batches){
-     for(const r of batch.official){
-       if(!Number.isFinite(ctx.timestamp(r)))throw Error('正式考勤時間無效，不能判定整班無卡');
+   for(const [i,batch] of batches.entries()){
+     const batchMonth=requestedMonths[i];
+     const invalid=batch.official.some(r=>!Number.isFinite(ctx.timestamp(r)));
+     if(invalid&&batchMonth===month)throw Error('正式考勤時間無效，不能判定整班無卡');
+     if(invalid)officialByMonth[batchMonth]=false;
+     else for(const r of batch.official){
        const key=r.id?'ID:'+r.id:JSON.stringify([r.empId,r.attNo,r.timeStr,r.status]);records.set(key,r);
      }
-     if(Array.isArray(batch.reference))for(const r of batch.reference){
-       if(!Number.isFinite(ctx.timestamp(r))){referenceByMonth[requestedMonths[batches.indexOf(batch)]]=false;continue;}
-       const key=r.id?'ID:'+r.id:JSON.stringify([r.empId,r.attNo,r.timeStr,r.status]);referenceRecords.set(key,r);
+     if(Array.isArray(batch.reference)){
+       if(batch.reference.some(r=>!Number.isFinite(ctx.timestamp(r))))referenceByMonth[batchMonth]=false;
+       else for(const r of batch.reference){
+         const key=r.id?'ID:'+r.id:JSON.stringify([r.empId,r.attNo,r.timeStr,r.status]);referenceRecords.set(key,r);
+       }
      }
    }
    // An unexpectedly empty original-punch feed is not proof that everyone was off.
@@ -303,7 +347,7 @@ function create(ctx){
      const canUseDual=referenceAvailable&&endMonthPopulated&&officialByMonth[endMonth]===true&&referenceByMonth[endMonth]===true;
      if(canUseDual&&referenceEvidence?.days?.[key]?.state==='rest'){
        confirmed[key]=true;confirmationModes[key]='dual';dualCount++;
-     }else if(!canUseDual&&monthCoverage&&dayCovered(date)&&
+     }else if(!canUseDual&&!batches[ownIndex].historicalFormal&&monthCoverage&&dayCovered(date)&&
        (endDay===date||dayCovered(endDay))&&
        // Fail closed for dates requiring a month whose official feed failed.
        officialByMonth[endMonth]===true){
@@ -410,5 +454,5 @@ function create(ctx){
  }
  return{refresh,status,refreshIfStale,refreshAfterWrite};
 }
-g.P79ScheduleRestEvidence={create,detectNightSplitRest};
+g.P79ScheduleRestEvidence={create,detectNightSplitRest,readMonthSources};
 })(window);
