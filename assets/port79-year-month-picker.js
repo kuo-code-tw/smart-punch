@@ -11,13 +11,46 @@ const today=()=>new Intl.DateTimeFormat('sv-SE',{timeZone:'Asia/Taipei',year:'nu
 const SELECT_IDS=['filterMonthSelect','overtimeMonthFilter','attendanceAuditMonthFilter','empScheduleMonthSelect','filterMonth','routeTopMonthFilter','routeMonthFilter','terminalMonth','weeklyMonthFilter','personStatMonth','monthlyCompareMonth','yardMonth'];
 const AQC_SHARED=new Set(['filterMonth','routeTopMonthFilter','routeMonthFilter','terminalMonth','weeklyMonthFilter','personStatMonth','monthlyCompareMonth']);
 const REMEMBER=new Set(['p79DashMonth','filterMonthSelect','overtimeMonthFilter','attendanceStatsMonth','attendanceAuditMonthFilter','month-picker','filterMonth','gateLiveMonth','yardMonth','month']);
-const query='input[type="month"][id],'+SELECT_IDS.map(id=>'select#'+id).join(',')+',#periodDate';
+const query='input[type="month"][id],'+SELECT_IDS.map(id=>'select#'+id).join(',')+',#periodDate,#historyDriveYear';
 const states=new Map(),inputOptions=new WeakMap();
 const path=g.location.pathname;
 const aqc=path.includes('/aqc-efficiency/');
+const currentYear=()=>today().slice(0,4);
+// December 2026 is a verified historical system month. Older years may be discovered.
+// Extend only from existing authorized month catalogs/options, not a guessed year range.
+const archiveYears=new Set(['2026']),archiveMonths=new Set(['2026-12']);
+const allowedYear=y=>/^\d{4}$/.test(String(y))&&String(y)<=currentYear();
+function addMonths(rows){
+ for(const row of Array.isArray(rows)?rows:[]){
+  const key=monthKey(typeof row==='string'?row:row?.month);
+  if(key&&allowedYear(key.slice(0,4))){archiveYears.add(key.slice(0,4));archiveMonths.add(key);}
+ }
+}
+function knownYears(){return [...new Set([currentYear(),...archiveYears])].filter(allowedYear).sort((a,b)=>Number(b)-Number(a));}
+function collectExistingOptions(){
+ for(const id of SELECT_IDS){
+  const el=d.getElementById(id);if(el?.tagName==='SELECT')addMonths(Array.from(el.options).filter(o=>!o.disabled).map(o=>o.value));
+ }
+ // AQC's year list is computed from its loaded business records.
+ const el=d.getElementById('efficiencySharedYear');
+ if(el?.tagName==='SELECT')for(const o of el.options)if(!o.disabled&&allowedYear(o.value))archiveYears.add(o.value);
+}
+let catalogReadStarted=false;
+function readLocalCatalog(){
+ const cache=g.Port79DataCache;
+ if(catalogReadStarted||!cache?.getDisplaySnapshot)return;
+ catalogReadStarted=true;
+ // Existing scoped local snapshot only. Never create a cloud request or a storage write.
+ Promise.resolve(cache.getDisplaySnapshot('history')).then(row=>{
+  if(row?.data?.ok!==true)return;
+  for(const key of ['months','availableMonths','attendanceMonths','scheduleMonths','leaveMonths','vesselMonths','efficiencyMonths'])addMonths(row.data[key]);
+  refresh();
+ }).catch(()=>{});
+}
+
 const memoryKey=el=>'port79_ym_filter_v1:'+path.replace(/index\.html$/,'')+':'+el.id;
 const standalone=()=>!g.top||g.top===g;
-const rememberable=el=>standalone()&&REMEMBER.has(el.id)&&!el.closest('dialog')&&(!aqc||el.id==='filterMonth');
+const rememberable=el=>standalone()&&!/\/(schedule|attendance)\//.test(path)&&REMEMBER.has(el.id)&&!el.closest('dialog')&&(!aqc||el.id==='filterMonth');
 const getMode=()=>d.getElementById('modeYear')?.getAttribute('aria-pressed')==='true'?'year':d.getElementById('modeMonth')?.getAttribute('aria-pressed')==='true'?'month':'day';
 function saved(el){
  if(!rememberable(el))return '';
@@ -40,24 +73,25 @@ function yearLabel(y){
 function optionsFor(el){
  if(el.tagName==='SELECT'){
   const opts=Array.from(el.options);
-  const keys=opts.filter(o=>!o.disabled).map(o=>monthKey(o.value)).filter(Boolean);
+  const keys=opts.filter(o=>!o.disabled).map(o=>monthKey(o.value)).filter(k=>k&&allowedYear(k.slice(0,4)));
   const all=opts.find(o=>!o.disabled&&!monthKey(o.value)&&(/全部/.test(o.textContent)||o.value==='ALL'));
   return {keys:[...new Set(keys)],all:all?all.value:null,allLabel:all?all.textContent:'全部年月'};
  }
- const current=Number(today().slice(0,4)), value=Number((el.value||'').slice(0,4))||current;
  const min=monthKey(el.min?.slice(0,7)),max=monthKey(el.max?.slice(0,7));
- const first=Math.max(1,Math.min(min?Number(min.slice(0,4)):1900,value));
- const last=Math.min(9999,Math.max(max?Number(max.slice(0,4)):current+10,value));
- const cacheKey=[first,last,min,max].join("|"),cached=inputOptions.get(el);
+ const years=knownYears();
+ // An existing out-of-policy selected date may be displayed, but never offered
+ // as another selectable year. New selections use only known data years.
+ const cacheKey=[years.join(','),min,max].join("|"),cached=inputOptions.get(el);
  if(cached?.cacheKey===cacheKey)return cached.info;
  const keys=[];
- for(let y=first;y<=last;y++)for(let m=1;m<=12;m++){
-  const k=String(y).padStart(4,'0')+'-'+pad(m);
+ for(const y of years)for(let m=1;m<=12;m++){
+  const k=y+'-'+pad(m);
   if((!min||k>=min)&&(!max||k<=max))keys.push(k);
  }
  const info={keys,all:null,allLabel:'',signature:cacheKey};
  inputOptions.set(el,{cacheKey,info});return info;
 }
+
 function opt(select,value,label,disabled=false){
  const o=d.createElement('option');o.value=value;o.textContent=label;o.disabled=disabled;select.append(o);
 }
@@ -84,6 +118,16 @@ function setOriginal(s,key,save=true){
 }
 function sync(s,force=false){
  const {el,host,year,month}=s;
+ if(s.yearOnly){
+  const hidden=el.hidden||el.classList.contains('hidden')||g.getComputedStyle(el).display==='none';
+  host.hidden=hidden;if(hidden)return;
+  const years=knownYears(),raw=el.value,signature=[raw,years.join(','),el.disabled].join('|');
+  if(!force&&signature===s.signature)return;s.signature=signature;
+  year.replaceChildren();
+  if(raw&&!years.includes(raw))opt(year,raw,yearLabel(raw),true);
+  for(const y of years)opt(year,y,yearLabel(y));
+  year.value=raw;year.disabled=el.disabled;month.hidden=true;return;
+ }
  if(!el.isConnected||!host.isConnected)return;
  const mode=s.gate?getMode():'month';
  const hidden=el.hidden||el.classList.contains('hidden')||g.getComputedStyle(el).display==='none'||(s.gate&&mode==='day');
@@ -113,6 +157,7 @@ function sync(s,force=false){
  year.replaceChildren();
  if(info.all!==null)opt(year,'__all__','全部年份');
  if(!all&&!selectedYear)opt(year,'','選擇年份',true);
+ if(selectedYear&&!years.includes(selectedYear))opt(year,selectedYear,yearLabel(selectedYear),true);
  for(const y of years)opt(year,y,yearLabel(y));
  year.value=all?'__all__':selectedYear;
  month.replaceChildren();
@@ -128,9 +173,10 @@ function sync(s,force=false){
 function mount(el){
  if(states.has(el)||!el.id||el.closest('[data-p79-ym-ui]'))return;
  const gate=el.id==='periodDate'&&path.includes('/gate-dashboard/');
+ const yearOnly=el.id==='historyDriveYear';
  if(el.id==='periodDate'&&!gate)return;
  if(el.tagName==='SELECT'&&!optionsFor(el).keys.length)return;
- if(el.type!=='month'&&el.tagName!=='SELECT'&&!gate)return;
+ if(el.type!=='month'&&el.tagName!=='SELECT'&&!gate&&!yearOnly)return;
  const host=d.createElement('span');host.className='p79-ym-pair';host.dataset.p79YmUi='1';
  host.dataset.p79YmFor=el.id;host.setAttribute('role','group');host.setAttribute('aria-label',(el.getAttribute('aria-label')||'查詢年月'));
  const year=d.createElement('select'),month=d.createElement('select');
@@ -138,12 +184,20 @@ function mount(el){
  month.className='p79-ym-month';month.setAttribute('aria-label','月份');
  host.append(year,month);el.insertAdjacentElement('afterend',host);
  if(!gate){el.setAttribute('data-p79-ym-source','1');el.setAttribute('aria-hidden','true');el.tabIndex=-1;}
- const s={el,host,year,month,gate,signature:'',info:optionsFor(el),restored:false,originalTabIndex:el.tabIndex};
+ const s={el,host,year,month,gate,yearOnly,signature:'',info:optionsFor(el),restored:false,originalTabIndex:el.tabIndex};
  states.set(el,s);
  year.addEventListener('change',()=>{
+  if(yearOnly){
+   if(!el.disabled&&knownYears().includes(year.value)&&el.value!==year.value){el.value=year.value;el.dispatchEvent(new Event('change',{bubbles:true}));sync(s,true);}
+   return;
+  }
   if(year.value==='__all__'){setOriginal(s,s.info.all);return;}
   const preferred=monthKey(el.value.slice(0,7))?el.value.slice(5,7):today().slice(5,7);
-  const next=chooseForYear(s.info.keys,year.value,preferred);
+  // A year change to history initially shows a real known month, not an
+  // invented January read. Native select options are already authoritative.
+  const months=el.tagName!=='SELECT'&&year.value<currentYear()
+   ?s.info.keys.filter(k=>archiveMonths.has(k)&&k.startsWith(year.value+'-')):s.info.keys;
+  const next=chooseForYear(months.length?months:s.info.keys,year.value,preferred);
   if(next)setOriginal(s,next);
  });
  month.addEventListener('change',()=>{
@@ -155,10 +209,12 @@ function mount(el){
  sync(s,true);
 }
 function scan(){
+ collectExistingOptions();
  for(const el of d.querySelectorAll(query))mount(el);
  refresh();
 }
 function refresh(){
+ collectExistingOptions();
  for(const [el,s] of states){
   if(!el.isConnected){states.delete(el);s.host.remove();continue;}
   // Existing compact month-previous/next labels must not be duplicated.
@@ -201,10 +257,11 @@ function start(){
  new MutationObserver(records=>{
   if(records.some(r=>!r.target.closest?.('[data-p79-ym-ui]')&&(r.target.matches?.(query)||r.target.id==='modeMonth'||r.target.id==='modeYear'||r.addedNodes&&[...r.addedNodes].some(n=>n.nodeType===1&&(n.matches?.(query)||n.querySelector?.(query))))))schedule();
  }).observe(d.body,{childList:true,subtree:true,attributes:true,attributeFilter:['disabled','hidden','aria-pressed','class','min','max']});
- g.addEventListener('load',schedule,{once:true});
+ g.addEventListener('load',()=>{schedule();readLocalCatalog();},{once:true});
+ readLocalCatalog();
  d.addEventListener('visibilitychange',()=>{if(!d.hidden)schedule();});
  g.setInterval(()=>{if(!d.hidden)refresh();},1000);
 }
-g.Port79YearMonthPicker={sync:scan};
+g.Port79YearMonthPicker={sync:scan,knownYears};
  if(d.readyState==='loading')d.addEventListener('DOMContentLoaded',start,{once:true});else start();
 })(window);
