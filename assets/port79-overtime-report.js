@@ -898,6 +898,12 @@
     const response=await fetch(url+query,{cache:'no-store',signal:controller.signal});
     const cloud=await response.json();
     if(!response.ok||cloud?.ok!==true)throw cloudError(cloud,'出勤與班表核對失敗');
+    // A scoped response may include neighbouring employees/days for cover
+    // validation. Membership alone does not prove this is the requested scope.
+    if((cloud.empId!=null&&String(cloud.empId).trim().toUpperCase()!==scope.empId)||
+       (cloud.date!=null&&String(cloud.date)!==scope.date)||
+       (cloud.month!=null&&String(cloud.month)!==scope.date.slice(0,7)))
+     throw Error('雲端申報核對的員工或日期不符，尚未送出申報');
     if(cloud.revision==null||!Array.isArray(cloud.records)||!Array.isArray(cloud.schedules)||
        !cloud.schedules.some(row=>String(row.empId).trim().toUpperCase()===scope.empId))
      throw Error('雲端出勤或正式班表資料不完整，尚未送出申報');
