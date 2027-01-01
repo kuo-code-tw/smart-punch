@@ -2266,46 +2266,46 @@ html.dark body[data-p79-system="attendance"] #adminRecordsTableBody tr td[data-p
                     <button type="button" onclick="selectAllExportFields(false)" class="px-3 py-1.5 bg-slate-100 dark:bg-slate-700 text-slate-600 dark:text-slate-300 rounded-xl text-xs font-semibold hover:bg-slate-200 dark:hover:bg-slate-600">⬜ 全部取消</button>
                     <button type="button" onclick="resetExportFields()" class="px-3 py-1.5 bg-amber-50 dark:bg-amber-950/40 text-amber-700 dark:text-amber-300 rounded-xl text-xs font-semibold hover:bg-amber-100 dark:hover:bg-amber-900/50">↩️ 恢復預設</button>
                 </div>
-                <span id="exportFieldCount" class="text-[11px] font-semibold text-slate-500 dark:text-slate-400">已選 9 個欄位</span>
+                <span id="exportFieldCount" class="text-[11px] font-semibold text-slate-500 dark:text-slate-400">已選 0 個欄位</span>
             </div>
             </div>
 
             <div class="p79-export-section bg-slate-50 dark:bg-slate-900/50 border border-slate-200 dark:border-slate-700">
                 <div class="grid grid-cols-1 sm:grid-cols-2 gap-3" id="exportFieldList">
                     <label class="flex items-center gap-3 p-3 bg-white dark:bg-slate-800 rounded-xl border border-slate-200 dark:border-slate-700 cursor-pointer hover:border-indigo-300 dark:hover:border-indigo-600 transition">
-                        <input type="checkbox" class="export-field-checkbox w-4 h-4 accent-indigo-600" value="attNo" data-label="考勤號" checked onchange="updateExportFieldCount()">
+                        <input type="checkbox" class="export-field-checkbox w-4 h-4 accent-indigo-600" value="attNo" data-label="考勤號" onchange="updateExportFieldCount()">
                         <span class="text-xs font-semibold text-slate-700 dark:text-slate-200">考勤號</span>
                     </label>
                     <label class="flex items-center gap-3 p-3 bg-white dark:bg-slate-800 rounded-xl border border-slate-200 dark:border-slate-700 cursor-pointer hover:border-indigo-300 dark:hover:border-indigo-600 transition">
-                        <input type="checkbox" class="export-field-checkbox w-4 h-4 accent-indigo-600" value="empId" data-label="工號" checked onchange="updateExportFieldCount()">
+                        <input type="checkbox" class="export-field-checkbox w-4 h-4 accent-indigo-600" value="empId" data-label="工號" onchange="updateExportFieldCount()">
                         <span class="text-xs font-semibold text-slate-700 dark:text-slate-200">工號</span>
                     </label>
                     <label class="flex items-center gap-3 p-3 bg-white dark:bg-slate-800 rounded-xl border border-slate-200 dark:border-slate-700 cursor-pointer hover:border-indigo-300 dark:hover:border-indigo-600 transition">
-                        <input type="checkbox" class="export-field-checkbox w-4 h-4 accent-indigo-600" value="name" data-label="姓名" checked onchange="updateExportFieldCount()">
+                        <input type="checkbox" class="export-field-checkbox w-4 h-4 accent-indigo-600" value="name" data-label="姓名" onchange="updateExportFieldCount()">
                         <span class="text-xs font-semibold text-slate-700 dark:text-slate-200">姓名</span>
                     </label>
                     <label class="flex items-center gap-3 p-3 bg-white dark:bg-slate-800 rounded-xl border border-slate-200 dark:border-slate-700 cursor-pointer hover:border-indigo-300 dark:hover:border-indigo-600 transition">
-                        <input type="checkbox" class="export-field-checkbox w-4 h-4 accent-indigo-600" value="dept" data-label="部門" checked onchange="updateExportFieldCount()">
+                        <input type="checkbox" class="export-field-checkbox w-4 h-4 accent-indigo-600" value="dept" data-label="部門" onchange="updateExportFieldCount()">
                         <span class="text-xs font-semibold text-slate-700 dark:text-slate-200">部門</span>
                     </label>
                     <label class="flex items-center gap-3 p-3 bg-white dark:bg-slate-800 rounded-xl border border-slate-200 dark:border-slate-700 cursor-pointer hover:border-indigo-300 dark:hover:border-indigo-600 transition">
-                        <input type="checkbox" class="export-field-checkbox w-4 h-4 accent-indigo-600" value="jobTitle" data-label="職稱" checked onchange="updateExportFieldCount()">
+                        <input type="checkbox" class="export-field-checkbox w-4 h-4 accent-indigo-600" value="jobTitle" data-label="職稱" onchange="updateExportFieldCount()">
                         <span class="text-xs font-semibold text-slate-700 dark:text-slate-200">職稱</span>
                     </label>
                     <label class="flex items-center gap-3 p-3 bg-white dark:bg-slate-800 rounded-xl border border-slate-200 dark:border-slate-700 cursor-pointer hover:border-indigo-300 dark:hover:border-indigo-600 transition">
-                        <input type="checkbox" class="export-field-checkbox w-4 h-4 accent-indigo-600" value="time" data-label="考勤時間" checked onchange="updateExportFieldCount()">
+                        <input type="checkbox" class="export-field-checkbox w-4 h-4 accent-indigo-600" value="time" data-label="考勤時間" onchange="updateExportFieldCount()">
                         <span class="text-xs font-semibold text-slate-700 dark:text-slate-200">考勤時間</span>
-                    </label><label class="flex items-center gap-3 p-3"><input type="checkbox" class="export-field-checkbox" value="timingStatus" data-label="班別考勤判定" checked onchange="updateExportFieldCount()"><span>班別考勤判定</span></label><label class="flex items-center gap-3 p-3"><input type="checkbox" class="export-field-checkbox" value="lateMinutes" data-label="遲到分鐘" checked onchange="updateExportFieldCount()"><span>遲到分鐘</span></label><label class="flex items-center gap-3 p-3"><input type="checkbox" class="export-field-checkbox" value="earlyMinutes" data-label="早退分鐘" checked onchange="updateExportFieldCount()"><span>早退分鐘</span></label>
+                    </label><label class="flex items-center gap-3 p-3"><input type="checkbox" class="export-field-checkbox" value="timingStatus" data-label="班別考勤判定" onchange="updateExportFieldCount()"><span>班別考勤判定</span></label><label class="flex items-center gap-3 p-3"><input type="checkbox" class="export-field-checkbox" value="lateMinutes" data-label="遲到分鐘" onchange="updateExportFieldCount()"><span>遲到分鐘</span></label><label class="flex items-center gap-3 p-3"><input type="checkbox" class="export-field-checkbox" value="earlyMinutes" data-label="早退分鐘" onchange="updateExportFieldCount()"><span>早退分鐘</span></label>
                     <label class="flex items-center gap-3 p-3 bg-white dark:bg-slate-800 rounded-xl border border-slate-200 dark:border-slate-700 cursor-pointer hover:border-indigo-300 dark:hover:border-indigo-600 transition">
-                        <input type="checkbox" class="export-field-checkbox w-4 h-4 accent-indigo-600" value="status" data-label="出勤狀態" checked onchange="updateExportFieldCount()">
+                        <input type="checkbox" class="export-field-checkbox w-4 h-4 accent-indigo-600" value="status" data-label="出勤狀態" onchange="updateExportFieldCount()">
                         <span class="text-xs font-semibold text-slate-700 dark:text-slate-200">出勤狀態</span>
                     </label>
                     <label class="flex items-center gap-3 p-3 bg-white dark:bg-slate-800 rounded-xl border border-slate-200 dark:border-slate-700 cursor-pointer hover:border-indigo-300 dark:hover:border-indigo-600 transition">
-                        <input type="checkbox" class="export-field-checkbox w-4 h-4 accent-indigo-600" value="location" data-label="地點" checked onchange="updateExportFieldCount()">
+                        <input type="checkbox" class="export-field-checkbox w-4 h-4 accent-indigo-600" value="location" data-label="地點" onchange="updateExportFieldCount()">
                         <span class="text-xs font-semibold text-slate-700 dark:text-slate-200">地點</span>
                     </label>
                     <label class="flex items-center gap-3 p-3 bg-white dark:bg-slate-800 rounded-xl border border-slate-200 dark:border-slate-700 cursor-pointer hover:border-indigo-300 dark:hover:border-indigo-600 transition">
-                        <input type="checkbox" class="export-field-checkbox w-4 h-4 accent-indigo-600" value="note" data-label="備註" checked onchange="updateExportFieldCount()">
+                        <input type="checkbox" class="export-field-checkbox w-4 h-4 accent-indigo-600" value="note" data-label="備註" onchange="updateExportFieldCount()">
                         <span class="text-xs font-semibold text-slate-700 dark:text-slate-200">備註</span>
                     </label>
                 </div>
@@ -23447,15 +23447,15 @@ function p79EmployeeDateEligible(emp,date) {
         window.p79ClearExcelImportData = p79ClearExcelImportData;
 
         let exportFieldConfig = {
-            attNo: true,
-            empId: true,
-            name: true,
-            dept: true,
-            jobTitle: true,
-            time: true,
-            status: true,
-            location: true,
-            note: true
+            attNo: false,
+            empId: false,
+            name: false,
+            dept: false,
+            jobTitle: false,
+            time: false,
+            status: false,
+            location: false,
+            note: false
         };
 
         function openExportRecordsModal() {
@@ -23466,6 +23466,7 @@ function p79EmployeeDateEligible(emp,date) {
             document.getElementById('exportAttendanceMonth').value=/^\d{4}-(0[1-9]|1[0-2])$/.test(selectedMonth)
                 ? selectedMonth : getTodayAttendanceIso().slice(0,7);
             p79ResetExportDateRange();
+            resetExportFields();
             document.getElementById('exportRecordsModal').classList.remove('hidden');
             const progress=document.getElementById('p79AttendanceExportProgress');
             if(progress&&!document.querySelector('#exportRecordsModal button[onclick="exportSelectedRecordsExcel()"]')?.disabled)progress.textContent='';
@@ -23494,10 +23495,7 @@ function p79EmployeeDateEligible(emp,date) {
         }
 
         function resetExportFields() {
-            document.querySelectorAll('.export-field-checkbox').forEach(cb => {
-                cb.checked = true;
-            });
-            updateExportFieldCount();
+            selectAllExportFields(false);
         }
 
         function updateExportFieldCount() {
