@@ -56,5 +56,80 @@ function summary(emp,schedule,allocated,month,snapshot,start=''){
   return{quota,remaining:null,error:String(error.message||error)};
  }
 }
-g.P79ScheduleRestSummary={clear,acceptRows,summary,confirmedDates,confirmedEntries};
+// Official read-only display totals, not authorization to use overtime quota.
+// Both roster and attendance call this with the same saved month and evidence.
+// A date may only appear in one category, and a repeated report ID is counted once.
+function employmentDate(value){
+ const m=String(value||'').trim().match(/^(?:民國\s*)?(\d{2,4})[\/\.\-年](\d{1,2})[\/\.\-月](\d{1,2})(?:日)?(?=$|[T\s])/);
+ if(!m)return '';
+ let y=Number(m[1]);if(y<1911)y+=1911;
+ const month=Number(m[2]),day=Number(m[3]),check=new Date(y,month-1,day);
+ if(check.getFullYear()!==y||check.getMonth()!==month-1||check.getDate()!==day)return '';
+ return String(y).padStart(4,'0')+'-'+String(month).padStart(2,'0')+'-'+String(day).padStart(2,'0');
+}
+function employmentBounds(emp){
+ return {start:[emp?.startDate,emp?.reportingDate].map(employmentDate).filter(Boolean).sort().at(-1)||employmentDate(emp?.employmentStartDate)||employmentDate(emp?.hireDate),
+ end:employmentDate(emp?.lastWorkDate)||employmentDate(emp?.terminationDate)||employmentDate(emp?.resignationDate)};
+}
+function needsEvidence(month){
+ return month<=new Intl.DateTimeFormat('sv-SE',{timeZone:'Asia/Taipei',year:'numeric',month:'2-digit'}).format(new Date());
+}
+function readAttendanceSources(official,reference){
+ if(official.status!=='fulfilled'&&reference.status!=='fulfilled')throw Error('正式考勤及原始打卡皆讀取失敗');
+ const rawHealthy=reference.status==='fulfilled'&&reference.value.records.length>0;
+ const mainEmpty=official.status==='fulfilled'&&official.value.records.length===0;
+ if(official.status!=='fulfilled'||mainEmpty&&rawHealthy)return {...reference.value,absenceReferenceRecords:null,absenceReferenceError:'正式考勤來源未完整，採原始打卡逐日完整度核對'};
+ return {...official.value,absenceReferenceRecords:reference.status==='fulfilled'?reference.value.records:null,absenceReferenceError:reference.status==='rejected'?String(reference.reason?.message||reference.reason):''};
+}
+function officialCounts(emp,roster,month,snapshot,start='',end=''){
+ const kinds=['例','休','國'],employee=id(emp.empId||emp.id),quota=g.p79RestQuota(month);
+ const days=Array.from({length:quota.days},(_,i)=>month+'-'+String(i+1).padStart(2,'0'));
+ const resignation=days.find(d=>['離','離職'].includes(roster[d]))||'';
+ const eligible=d=>d.startsWith(month+'-')&&days.includes(d)&&(!start||d>=start)&&(!end||d<=end)&&(!resignation||d<resignation);
+ // Work with a private copy only; balance uses the first 離 date as an exclusive end.
+ const input={...roster,__meta:roster.__meta||{}};
+ if(end){const next=days.find(d=>d>end);if(next&&(!resignation||next<resignation))input[next]='離';}
+ const ledger=g.P79MonthlyRest.balance({...emp,id:employee,empId:employee},input,month,snapshot,start);
+ const metadata=input.__meta,byDay=new Map(),seen=new Map(),aliases=new Set();
+ const rows=ledger.ledger||[],blocked=new Set(rows.filter(x=>['typhoon','election','specialDayPreplanConflict','leavePreplanConflict'].includes(x.kind)).map(x=>x.date));
+ const noWork=new Map(rows.filter(x=>x.kind==='off'&&x.verifiedNoWorkRest).map(x=>[x.date,x.category]));
+ const valid=(d,k)=>eligible(d)&&kinds.includes(k)&&!(k==='國'&&ledger.quota.國===0)&&!blocked.has(d)&&
+   (noWork.has(d)?noWork.get(d)===k:!g.p79RestElectionQuotaExcluded?.(d,input,metadata[d]||{}));
+ const put=(d,k,priority)=>{if(!valid(d,k))return;const old=byDay.get(d);if(!old||old.priority<priority)byDay.set(d,{category:k,priority});};
+ const leaveSet=new Set((snapshot?.leaveDates||[]).map(x=>String(x).toUpperCase()));
+ const reportBlocked=d=>g.P79MonthlyRest.leaveOverlapQuotaState?.(snapshot,employee,d,input)==='excluded';
+ const checked=snapshot?.attendanceEvidence;
+ const worked=d=>checked?.complete===true&&g.P79RestAttendance?.state?.(snapshot,employee,d)==='worked'&&!checked.nightSplitRestConfirmed?.[employee+'|'+d];
+ const reportKinds=new Set(['reported','reportedPendingAttendance','coverReported','coverPendingAttendance']);
+ function formal(d,k,reportId,credit){
+  if(!valid(d,k)||reportBlocked(d)||!reportId)return;
+  const key=String(reportId);if(seen.has(key)){aliases.add(k+'|'+d);return;}
+  seen.set(key,d);if(credit&&credit!==d)aliases.add(k+'|'+credit);put(d,k,3);
+ }
+ // Ledger entries identify work-date category, not the accounting date alias.
+ for(const row of rows){if(!reportKinds.has(row.kind))continue;const r=metadata[row.date]?.overtimeReport;
+  formal(row.date,row.category,row.reportId,String(r?.id)===String(row.reportId)?r.overtimeDate:'');}
+ for(const d of days){const m=metadata[d]||{},r=m.overtimeReport;
+  if(String(r?.id||'').trim()&&m.overtimeExcluded!==true&&!(m.overtimeRevocations||[]).some(x=>x?.confirmed===true&&String(x.reportId)===String(r.id))&&!seen.has(String(r.id)))formal(d,r.category,r.id,r.overtimeDate);
+ }
+ for(const row of rows){
+  if(row.kind==='inferredRest'&&row.verifiedNoWorkRest){put(row.date,'休',2);continue;}
+  if(!['off','reserved'].includes(row.kind)||aliases.has(row.category+'|'+row.date))continue;
+  if(worked(row.date)&&!row.reportId)continue;put(row.date,row.category,noWork.has(row.date)?4:2);
+ }
+ // Retain real roster dates outside the ledger quota, but do not turn a worked
+ // rest day or approved leave into a day off. Timed roster labels stay visible.
+ for(const d of days){if(!eligible(d)||byDay.has(d)||blocked.has(d)||leaveSet.has(employee+'|'+d)||worked(d))continue;
+  const code=String(input[d]||'').trim(),m=metadata[d]||{};
+  if(g.P79RestAttendance?.isLeaveDay?.(snapshot,employee,d,input))continue;
+  if(rows.some(x=>x.date===d&&['exemptOvertime','workedRestUnreported','attendancePending'].includes(x.kind)))continue;
+  let kind=/^20-24[＋+]([例休國])$/.exec(code)?.[1]||/^(例|休|國)(?=$|[0-9])/.exec(code)?.[1]||'';
+  if(kind==='國'&&ledger.quota.國===0)kind=code==='國'?'休':'';
+  if(kind&&!aliases.has(kind+'|'+d))put(d,kind,1);
+ }
+ const dates=Object.fromEntries(kinds.map(k=>[k,[...byDay].filter(([,v])=>v.category===k).map(([d])=>d).sort()]));
+ const counts=Object.fromEntries(kinds.map(k=>[k,[dates[k].length,Math.max(0,ledger.quota[k]-dates[k].length)]]));
+ return {counts,dates,quota:ledger.quota};
+}
+g.P79ScheduleRestSummary={clear,acceptRows,summary,confirmedDates,confirmedEntries,officialCounts,employmentBounds,needsEvidence,readAttendanceSources};
 })(window);

@@ -39,7 +39,7 @@
 </style>
 <script src="../assets/port79-overtime-reason.js?v=20261030-readonly-audit-v4"></script>
 <script src="../assets/port79-monthly-rest-overtime.js?v=20261123-true-simple-official-v2&sourceDateAudit=20261229-v3&fullRoster=20261124-v21&reconcile=20261028-shared-v2&exempt=20261028-typhoon-v3&tdz=20261030-options-v1&noWork=20261106&result=20261125-confirmed-popup-v1&electionGuard=20261127-v1&leaveQuota=20261127-v139&actualElection=20261129-v140b&electionQuota=20261129-v141&absenceAudit=20261129-v1&manualDateRange=20261130-v2&manualFormalDate=20261130-v1&approvedLeave=20261202-v1&coverSource=20261215-v1&openNationalRestPreplan=20261224-v2&specialRuleIsolation=20261226-v2&normalShiftAudit=20261227-v1&inferredRest=20261227-v1&quota=20261230-flexible-month-v4"></script>
-<script src="../assets/port79-schedule-rest-summary.js?v=20261030-confirmed-rest-count&leaveQuota=20261127-v139&restWorkDate=20261229-v2"></script>
+<script src="../assets/port79-schedule-rest-summary.js?v=20261030-confirmed-rest-count&leaveQuota=20261127-v139&restWorkDate=20261229-v2&officialCounts=20270101-v2"></script>
 <script src="../assets/port79-schedule-rest-evidence.js?v=20261227-normal-shift-audit&inferredRest=20261227-v1"></script>
 <script src="../assets/port79-schedule-transfer-roles.js?v=20261125-export-overtime-option-v1"></script>
 <script id="p79-default-light-v20261001">
@@ -5658,6 +5658,7 @@ document.documentElement.dataset.p79SchedulePage=new URLSearchParams(location.se
       p79ScheduleBaseDigest=/^[0-9a-f]{64}$/.test(digest)?digest:'';
       saveAllDataToLocalStorage();
       p79MarkScheduleCloudWriteConfirmed(version);
+      try{localStorage.setItem('p79_schedule_roster_changed_v1',JSON.stringify({month,at:Date.now()}));}catch(_){}
       if(latest)try{buildRoleTabsAndRender();}catch(error){console.warn('正式排班已儲存，畫面更新待處理',error);}
       return true;
     }
@@ -9677,15 +9678,31 @@ async function p79SaveScheduleOvertimeDraft(draft){
       // as well as initial rendering, without modifying formal quota totals.
       const inferredExcessDates=[...new Set(ledgerRows.filter(x=>x.kind==='inferredRest'&&x.verifiedNoWorkRest===true).map(x=>x.date))];
       for(const date of inferredExcessDates)put(date,'休',2);
+      // Official month totals use exactly the same source and shared read-only
+      // reconciliation as attendance. Keep unsaved local edits provisional.
+      let officialDisplay=null,officialPending='';
+      if(typeof p79ScheduleHasOfficialData==='function'&&p79ScheduleHasOfficialData()&&
+         typeof port79ScheduleDirty!=='undefined'&&!port79ScheduleDirty&&
+         typeof p79ScheduleCloudRows!=='undefined'&&window.P79ScheduleRestSummary?.officialCounts){
+        const matches=p79ScheduleCloudRows.filter(r=>String(r.empId||'').trim().toUpperCase()===String(emp.id).trim().toUpperCase()&&(!r.month||r.month===month));
+        if(matches.length&&matches[0].schedule&&matches.every(r=>JSON.stringify(r.schedule)===JSON.stringify(matches[0].schedule)))try{
+          const {start,end}=window.P79ScheduleRestSummary.employmentBounds(emp);
+          if(reportSnapshot.attendanceEvidence?.complete!==true&&window.P79ScheduleRestSummary.needsEvidence(month))officialPending='整月考勤核對中';
+          else officialDisplay=window.P79ScheduleRestSummary.officialCounts(emp,matches[0].schedule,month,
+            {...reportSnapshot,leaveCoverAssignments:typeof leaveCoverAssignments==='undefined'?[]:leaveCoverAssignments},start,end);
+        }catch(_){officialPending='正式月統計尚未核對完成';}
+        else officialPending='正式班表尚未完整核對';
+      }
       const quotaCells=kinds.map(category=>{
+        if(officialPending)return '<td data-rest-category="'+category+'" class="p79-rest-count-compact text-center font-bold border-r text-xs" title="'+scheduleEscapeHtml(officialPending)+'"><span>…</span></td>';
         const shownDates=dates(category).filter(day=>!protectedTyphoonSet.has(day));
         const reportedDates=[...seenFormal.get(category)];
         const ledgerReportDates=ledgerRows.filter(x=>x.category===category&&consuming.includes(x.kind)&&x.reportId).map(x=>x.date);
         const formalMetaDates=reportedDates;
-        const categoryDates=[...daily.entries()].filter(([,x])=>x.category===category).map(([day])=>day).sort();
+        const categoryDates=officialDisplay?.dates?.[category]||[...daily.entries()].filter(([,x])=>x.category===category).map(([day])=>day).sort();
         const extraReportedDates=categoryDates.filter(day=>!shownDates.includes(day));
         const displayDates=categoryDates.map(day=>day.slice(-2));
-        const limit=Number.isFinite(ledger?.quota?.[category])?ledger.quota[category]:quota[category];
+        const limit=officialDisplay?.quota?.[category]??(Number.isFinite(ledger?.quota?.[category])?ledger.quota[category]:quota[category]);
         // Use the official quota ledger, not the set of visible calendar labels.
         // remaining may be deliberately suppressed by an audit/write guard:
         // do not confuse a blocked proposal with a fully occupied quota.
@@ -9704,7 +9721,7 @@ async function p79SaveScheduleOvertimeDraft(draft){
         const invalidNationalCount=category==='國'&&limit===0?invalidNationalDates.size:0;
         const detailedCount=quotaLedgerDates.length;
         const legacyAggregate=issues.size||aliases.size||detailedCount>=(ledgerUsed??0)?0:(ledgerUsed??0);
-        const count=category==='國'&&limit===0?0:Math.max(categoryDates.length,legacyAggregate);
+        const count=officialDisplay?.counts?.[category]?.[0]??(category==='國'&&limit===0?0:Math.max(categoryDates.length,legacyAggregate));
         const verified=Number.isFinite(ledger?.remaining?.[category]);
         // Counter and remainder share the actual date cells for this one render.
         // Official reports on OTHER dates consume quota once without double counting.
