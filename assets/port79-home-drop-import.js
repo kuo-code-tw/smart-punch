@@ -160,8 +160,52 @@ function waitGateResult(){
   check();
  });
 }
+// The vessel importer is a hidden frame, not a visible dashboard. A window
+// load event can be delayed by unrelated styles/CDN assets and can also arrive
+// before async SSO/local restoration. Wait for the original authenticated
+// importer itself and never send the workbook to a stale navigation.
+function loadVesselOriginal(){
+ const request=String(Date.now())+'-'+taskId;
+ const expected=new URL(targets.vessel,w.location.href||w.location.origin+'/');
+ expected.searchParams.set('homeDropVersion','20270101-vessel-ready-v1');
+ expected.searchParams.set('homeDropRequest',request);
+ return new Promise((resolve,reject)=>{
+  let settled=false,poll=null,lastStage='等待船舶匯入程式載入';
+  const timer=setTimeout(()=>finish(Error('船舶原系統啟動逾時（'+lastStage+'）；尚未交付 Excel，未執行匯入')),110000);
+  function finish(err){
+   if(settled)return;settled=true;
+   clearTimeout(timer);clearTimeout(poll);frame.onload=null;frame.onerror=null;
+   if(err)reject(err);else resolve();
+  }
+  function check(){
+   if(settled)return;
+   clearTimeout(poll);
+   if(!canUse()){finish(Error('登入狀態已變更，尚未交付 Excel'));return;}
+   try{
+    const child=frame.contentWindow;
+    const actual=new URL(child.location.href);
+    if(actual.origin===expected.origin&&actual.pathname===expected.pathname&&actual.searchParams.get('homeDropRequest')===request){
+     const api=child.P79VesselHomeImport;
+     if(typeof api?.importFiles==='function'&&typeof api?.startupStatus==='function'){
+      const state=api.startupStatus();
+      if(state?.ready===true){finish();return;}
+      lastStage=String(state?.stage||'等待原系統初始化');
+      if(state?.denied===true){finish(Error(lastStage+'；尚未交付 Excel'));return;}
+     }else lastStage='等待原系統匯入元件';
+    }
+   }catch(_){ /* navigation or an incompletely parsed child; no data passed */ }
+   display('船舶作業｜'+lastStage+'…','info',24);
+   poll=setTimeout(check,250);
+  }
+  frame.onload=check;
+  frame.onerror=()=>finish(Error('船舶原系統頁面載入失敗；尚未交付 Excel'));
+  frame.src=expected.href;
+  check();
+ });
+}
 async function loadOriginal(kind){
  const url=targets[kind];if(!url)throw Error('不支援的匯入類型');
+ if(kind==='vessel')return loadVesselOriginal();
  return new Promise((resolve,reject)=>{
   let settled=false;
   const timer=setTimeout(()=>finish(Error(names[kind]+' 原系統載入逾時')),45000);
