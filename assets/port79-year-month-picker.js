@@ -2,6 +2,9 @@
 (function(g){
 'use strict';
 if(g.Port79YearMonthPicker||!g.document)return;
+// The homepage's hidden import frame has no interactive year/month filter.
+// Do not mount controls or observers while the original importer initializes.
+if(new URLSearchParams(g.location.search).get('homeImport')==='1')return;
 const d=g.document, pad=n=>String(n).padStart(2,'0');
 const monthKey=v=>/^\d{4}-(0[1-9]|1[0-2])$/.test(String(v||''))?String(v):'';
 const today=()=>new Intl.DateTimeFormat('sv-SE',{timeZone:'Asia/Taipei',year:'numeric',month:'2-digit'}).format(new Date());

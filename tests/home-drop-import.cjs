@@ -18,7 +18,7 @@ assert.match(html,/id="p79HomeImportProgressBar"/);
 assert.match(html,/id="p79HomeImportReviewYes"/);
 assert.match(html,/id="p79HomeImportInput"/);
 assert.match(css,/#p79HomeImportProgressBar/);
-assert.match(html,/port79-home-drop-import.js\?v=20261120-webview2-explicit-iframe-v1/);
+assert.match(html,/port79-home-drop-import.js\?v=20270101-vessel-ready-v1/);
 for(const route of ['gate-import','yard-dashboard','aqc-efficiency'])
  assert(js.includes("./"+route+"/index.html"),"Native Windows iframe needs explicit index.html: "+route);
 assert(!js.includes('launchSystem('),'no homepage redirect');
@@ -96,7 +96,7 @@ Object.defineProperty(frame,'src',{
  set(value){
   this._src=value;
   const path=new URL(value,origin).pathname;
-  frame.contentWindow={location:{origin,pathname:path}};
+  frame.contentWindow={location:{origin,pathname:path,href:new URL(value,origin).href}};
   if(path.includes('/gate-import/')){
    const msg=element();msg.textContent='正在核對';
    frame.contentDocument={getElementById:id=>id==='gateMessage'?msg:null};
@@ -114,12 +114,12 @@ Object.defineProperty(frame,'src',{
    }};
   }else if(path.includes('/aqc-efficiency/')){
    frame.contentDocument={getElementById:()=>null};
-   frame.contentWindow.P79VesselHomeImport={importFiles:async files=>{
+   frame.contentWindow.P79VesselHomeImport={startupStatus:()=>({ready:true}),importFiles:async files=>{
     assert.equal(await host.Port79HomeDropImport.confirmImport('匯入前檢查',frame.contentWindow),true,'validated workbook imports without another question');
     assert.equal(review.hidden,true,'manual approval controls stay hidden');
     assert.equal(await host.Port79HomeDropImport.confirmImport('untrusted',{}),false,'unrelated frame cannot auto-approve');
     calls.push(['vessel',files.map(f=>f.name).join(',')]);
-    return {processed:files.length,success:files.length,failed:0,cloudConfirmed:vesselVerified,cloudIssue:vesselVerified?'':'雲端資料尚未讀回'};
+    return {processed:files.length,success:files.length,failed:0,cloudSaved:vesselVerified,cloudConfirmed:vesselVerified,cloudIssue:vesselVerified?'':'雲端資料尚未讀回'};
    }};
   }
   queueMicrotask(()=>{onloadTrigger++;frame.onload?.();});
