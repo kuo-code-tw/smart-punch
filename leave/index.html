@@ -1935,7 +1935,7 @@ function renderAdminBalances(){
  const dateField=$('annualPreviewDate'),statusField=$('annualPreviewStatus');
  if(dateField&&!dateField.value&&window.P79AnnualLeave){const today=window.P79AnnualLeave.today();dateField.value=today.endsWith('-12-31')?String(Number(today.slice(0,4))+1)+'-01-01':today;}
  const asOf=dateField?.value||'';
- if(statusField)statusField.textContent=mode?(mode==='calendar'?'曆年制（按實際日數分段）':'週年制')+'｜本期帳本已讀取；試算基準日僅供參考。原資料不覆寫。':p79AnnualPolicy.state==='loading'?'正在核對正式年假制度…':p79AnnualPolicy.state==='failed'?'無法核對年假制度，保留既有餘額。':'尚未選擇年假制度，請至系統設置確認。';
+ if(statusField)statusField.textContent=mode?(mode==='calendar'?'曆年制（按實際日數分段）':'週年制')+'｜本期帳本已讀取；試算基準日僅供參考。不覆寫原正式資料。':p79AnnualPolicy.state==='loading'?'正在核對正式年假制度…':p79AnnualPolicy.state==='failed'?'無法核對年假制度，保留既有餘額。':'尚未選擇年假制度，請至系統設置確認。';
  const rows=employees.filter(e=>typeof window==='undefined'||!window.p79OrgScope||window.p79OrgScope.matches(e)).filter(e=>e&&e.empId&&String(e.empId).toUpperCase()!=='ADMIN'&&leaveEmployeeIsActive(e)&&(mode||e.leaveBalance&&Number.isFinite(Number(e.leaveBalance.remaining)))).filter(e=>!kw||`${e.empId||''} ${e.name||''} ${p79LeaveUnitOfPerson(e)}`.toLowerCase().includes(kw)).sort((a,b)=>String(a.empId||'').localeCompare(String(b.empId||''),'zh-Hant',{numeric:true}));
  const summary=leaveBalanceMonthSummary(employees.filter(e=>e.empId&&String(e.empId).toUpperCase()!=='ADMIN'&&leaveEmployeeIsActive(e)&&e.leaveBalance&&Number.isFinite(Number(e.leaveBalance.remaining))));
  if($('adminBalanceMonthSummary'))$('adminBalanceMonthSummary').textContent=summary.text;
