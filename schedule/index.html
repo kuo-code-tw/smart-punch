@@ -8182,13 +8182,14 @@ async function p79SaveScheduleOvertimeDraft(draft){
           const noteText=noteAccess
             ?window.P79CompactAuditUI.scheduleNoteText({meta:storedRosterMeta,reports:reportIndex.get(dayStr)||[],
               leave:leaveNoteAccess?ownApprovedLeave:null,covers:p79LeaveCoverOnDay(emp.id,dayStr),includeLeaveReason:leaveNoteAccess}):'';
-          const noteAttribute=noteText?' data-p79-schedule-note="'+scheduleEscapeHtml(emp.name+'｜'+dayStr+'\n'+noteText+'\n'+compactTitle)+'"':'';
+          const showWorkedHover=selected.normalShiftAudit?.state==='worked'&&!selected.normalAbsence&&!selected.punchPending;
+          const noteAttribute=(noteText||showWorkedHover)?' data-p79-schedule-note="'+scheduleEscapeHtml(emp.name+'｜'+dayStr+'\n'+[noteText,compactTitle].filter(Boolean).join('\n'))+'"':'';
 
           const longShiftLabel=visibleSubstituteLabel&&!earlyExtensionWithRegularShift&&visibleSubstituteLabel.length>7;
           const combinedMarker=statusLabels.length?`<div class="p79-cell-status-list">${statusLabels.map(label=>
             `<button type="button" class="p79-cell-status no-print" data-combined-emp="${scheduleEscapeHtml(emp.id)}" data-combined-date="${dayStr}" title="${scheduleEscapeHtml(compactTitle)}" aria-label="查看${label}明細" onclick="p79ShowCombinedShiftInfo(this)">${label}</button>`).join('')}</div>`:'';
           const compactAudit=window.P79CompactAuditUI?.marker(selected.normalShiftAudit,selected.normalAbsence,selected.punchPending);
-          const compactAuditMarker=compactAudit&&(!resolvedRest||compactAudit.tone==='worked')?`<span class="p79-audit-marker" data-tone="${compactAudit.tone}" data-p79-compact-tip tabindex="0" title="${scheduleEscapeHtml(cellTitle)}" aria-label="${scheduleEscapeHtml(cellTitle)}">${compactAudit.text}</span>`:'';
+          const compactAuditMarker=compactAudit&&compactAudit.tone!=='worked'&&!resolvedRest?`<span class="p79-audit-marker" data-tone="${compactAudit.tone}" data-p79-compact-tip tabindex="0" title="${scheduleEscapeHtml(cellTitle)}" aria-label="${scheduleEscapeHtml(cellTitle)}">${compactAudit.text}</span>`:'';
           cellsHtml += `
             <td data-display-shift="${scheduleEscapeHtml(shownShift)}" data-rest-date="${dayStr}" data-rest-visible="${visibleRestKind}" data-typhoon-count="${typhoonCounted?(typhoonWorked?'work':'off'):''}" data-display-overtime="${visibleSubstituteLabel&&!selected.specialAttendancePreview&&!selected.mixedRestPreview ? '1' : '0'}" class="p79-day-cell border-r text-center align-top" title="${scheduleEscapeHtml(cellTitle)}"${noteAttribute}>
               ${longShiftLabel?'<div class="p79-shift-label-wrap p79-shift-label-wrapped">':''}
@@ -11306,7 +11307,7 @@ document.addEventListener('click',function(e){
 </script>
 
 
-<script src="../assets/port79-calendar-range.js?v=20261018-month-navigation"></script>
+<script src="../assets/port79-calendar-range.js?v=20270101-query-years-v2"></script>
 <script>
 document.addEventListener("DOMContentLoaded",()=>{
 
@@ -11812,6 +11813,7 @@ document.addEventListener('DOMContentLoaded',()=>{
  if(host){if(lock)host.appendChild(lock);if(banner)host.appendChild(banner);}
 });
 </script>
+<script defer src="../assets/port79-year-month-picker.js?v=20270101-independent-ym-v2"></script>
 </body>
 </html>
 
