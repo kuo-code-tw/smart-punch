@@ -14540,6 +14540,12 @@ async function p79ExportOvertimeComparison(printMode){
             p79PlannedBulkBusy=true;p79OvertimeWritePriority++;
             p79MainPlannedSubmittingKey=item.key;
             const started=Date.now(),operation={stopped:false,writeStarted:false,controller:new AbortController()};
+            const token=currentPort79SsoToken(),url=getActiveGasUrl(),parentWasOpen=!!parent?.open;
+            // The direct row belongs to the original signed-in source and
+            // dialog, not whichever session happens to be active after GET.
+            // A sent POST may still be verified if only the parent closed.
+            operation.guard=()=>!!token&&currentPort79SsoToken()===token&&getActiveGasUrl()===url&&p79CanReportOvertime()&&
+                (!parentWasOpen||operation.writeStarted||parent.isConnected&&parent.open);
             let ticker,verified=false,failure='';
             const identity=(row.name||row.empId)+'｜'+item.date+'｜'+(item.mixed?item.mixed.attendanceCode:item.rule[1]);
             const progress=stage=>{
@@ -16913,7 +16919,7 @@ function p79OvertimePeriodLabel(report){
                 if(!token||token!==currentPort79SsoToken()||url!==getActiveGasUrl()||!p79CanReportOvertime())
                     throw Error('登入、權限或資料來源已變更，請重新核對');
             };
-            const read=(prewrite=true)=>api.prepareSaveValidation(scope,false,undefined,{onStage:progress,signal:operation?.controller?.signal,guard:()=>!operation?.stopped&&(!prewrite||!batchGuard||batchGuard())});
+            const read=(prewrite=true)=>api.prepareSaveValidation(scope,false,undefined,{onStage:progress,signal:operation?.controller?.signal,guard:()=>!operation?.stopped&&(!operation?.guard||operation.guard())&&(!prewrite||!batchGuard||batchGuard())});
             active();
             const {cloud}=await read();
             active();
@@ -17101,7 +17107,7 @@ function p79OvertimePeriodLabel(report){
             // conversion-table check as the individual report editor.
             // Batch confirmation gets bounded retries without the short direct-row deadline.
             if(progress){draft.onProgress=progress;if(operation){draft.directRow=true;draft.directOperation=operation;}else draft.batchReview=true;}
-            const policy=operation?{maxAttempts:3,maxDelay:2500,rulesTimeout:10000,contextTimeout:12000,onStage:progress,signal:operation.controller?.signal,guard:()=>!operation.stopped}:draft.batchReview?{maxAttempts:4,maxDelay:6500,rulesTimeout:15000,contextTimeout:25000,onStage:progress}:{};
+            const policy=operation?{maxAttempts:3,maxDelay:2500,rulesTimeout:10000,contextTimeout:12000,onStage:progress,signal:operation.controller?.signal,guard:()=>!operation.stopped&&(!operation.guard||operation.guard())}:draft.batchReview?{maxAttempts:4,maxDelay:6500,rulesTimeout:15000,contextTimeout:25000,onStage:progress}:{};
             if(batchGuard){policy.guard=batchGuard;draft.beforeFormalWrite=batchActive;}
             const validation=await api.prepareSaveValidation(draft,true,progress?()=>progress('雲端忙碌，重試'):undefined,policy);
             batchActive();

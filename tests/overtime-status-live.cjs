@@ -6,7 +6,7 @@ a.throws(()=>api.collect({...snapshot,attendanceEvidence:{complete:false}},[emp]
 result=api.collect(snapshot,[emp],month,()=>{throw Error('班表未完整')});a.equal(api.status(result.rows[0]),'unverified');a.equal(api.filter(result.rows,{status:'review'}).length,0);
 const audit={confirmed:true,reason:'休假超額',reportId:'R1',empId:emp.empId,date:month+'-01',actor:'TEST',at:'2026-10-22T05:00:00Z',report};roster.__meta[month+'-01']={overtimeExcluded:true,overtimeRevocations:[audit]};result=api.collect(snapshot,[emp],month,c.P79MonthlyRest.balance);a.equal(result.rows.length,1);a.equal(api.status(result.rows[0]),'revoked');a.equal(api.filter(result.rows,{name:'test1',dept:'部門',job:'ARMG',category:'休',status:'revoked'}).length,1);a.equal(result.rows[0].report.id,'R1');
 roster.__meta[month+'-01'].overtimeReport={...report,id:'R2'};delete roster.__meta[month+'-01'].overtimeExcluded;result=api.collect(snapshot,[emp],month,c.P79MonthlyRest.balance);a.equal(result.rows.length,2);a.equal(result.rows.filter(r=>api.status(r)==='revoked').length,1,'re-report never inherits old cancellation');
-const html=fs.readFileSync('work-hours/index.html','utf8');a(html.includes('每日加班人員統計'));a(html.includes('onclick="P79OvertimeStatus.open()"'));a(html.includes('>申報／異動紀錄</button>'));a(html.includes('overtimeRevocationVersion!==1'));a(html.includes("reason:'rest_quota_excess'"));a(html.includes('expectedReportId:row.id'));a(html.includes('P79OvertimeStatus.fetch'));a(html.includes("snapshot(month,true,true,true)"),'revocation reads directly from current cloud data');a.equal(api.filter(result.rows,{employee:'TEST1'}).length,2,'employee picker matches the exact employee ID');
+const html=fs.readFileSync('work-hours/index.html','utf8');a(html.includes('每日加班人員統計'));a(html.includes('onclick="P79OvertimeStatus.open()"'));a(html.includes('>申報異動紀錄</button>'));a(html.includes('overtimeRevocationVersion!==1'));a(html.includes("reason:'rest_quota_excess'"));a(html.includes('expectedReportId:row.id'));a(html.includes('P79OvertimeStatus.fetch'));a(html.includes("snapshot(month,true,true,true)"),'revocation reads directly from current cloud data');a.equal(api.filter(result.rows,{employee:'TEST1'}).length,2,'employee picker matches the exact employee ID');
 a.equal(api.filter(result.rows,{employee:'TEST2'}).length,0,'employee picker never matches another employee');
 const statusUi=fs.readFileSync('assets/port79-overtime-status.js','utf8');
 a(statusUi.includes("new Intl.Collator('zh-Hant-u-co-stroke'"),'all name options must use Traditional Chinese stroke order');
@@ -70,7 +70,7 @@ console.log('PASS order-independent exact report comparison and fresh cloud revo
 a(statusUi.includes('if(reuseReadback){reuseReadback=false;'));
 a(statusUi.includes('reuseReadback=data.limited!==true&&loaded?.saveContext?.cloud?.overtimeRevocationVersion===1;'));
 a(statusUi.includes("const receipt=await ctx.revoke(current,loaded)"));
-a(html.includes('batchCancelFresh=20261129-v3'));
+a(html.includes('batchCancelFresh=20261129-v5'));
 
 // A cancelled report is not proof of a restored shift.
 const fixDay='2026-11-30',fixRow={empId:'TEST1',date:fixDay,id:'P30'};
