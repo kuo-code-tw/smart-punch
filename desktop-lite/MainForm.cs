@@ -33,10 +33,14 @@ namespace Port79Lite {
   private bool exit=false;
   private bool updateBusy=false;
   private bool manualUpdateQueued=false;
-  private readonly Label updateNotice;
-  private readonly Label updateAvailableBadge;
-  private bool verifiedUpdateAvailable=false;
-  // Only restart in the background when the user has not begun working.
+  private Form updateProgressWindow;
+  private Label updateProgressText;
+  private ProgressBar updateProgressBar;
+  private bool updateAccepted=false;
+  private bool updateDeclined=false;
+  private bool updatePromptOpen=false;
+  private DateTime updateDeferredUntil=DateTime.MinValue;
+  // Retain the interaction signal for deciding when to recheck.
   private bool userInteractedSinceLaunch=false;
   private bool initiated=false;
   private bool cacheInProgress=false;
@@ -92,33 +96,6 @@ namespace Port79Lite {
    Icon=System.Drawing.Icon.ExtractAssociatedIcon(Application.ExecutablePath) ?? SystemIcons.Application;
    web=new WebView2{Dock=DockStyle.Fill};
    Controls.Add(web);
-   // A manual tray update must have an immediate, visible response even when
-   // another startup version check is already running.
-   updateNotice=new Label {
-    Width=460,Height=56,Visible=false,BorderStyle=BorderStyle.FixedSingle,
-    BackColor=Color.FromArgb(255,248,224),ForeColor=Color.FromArgb(91,61,20),
-    Anchor=AnchorStyles.Top|AnchorStyles.Right,
-    Padding=new Padding(12,6,12,6),TextAlign=ContentAlignment.MiddleLeft,
-    AutoEllipsis=true,Font=new Font("Microsoft JhengHei",9,FontStyle.Bold),
-    Cursor=Cursors.Hand
-   };
-   updateNotice.Click+=(s,e)=>updateNotice.Visible=false;
-   Controls.Add(updateNotice);
-   updateNotice.BringToFront();
-   // Persistent toolbar indicator only when the official website or Windows
-   // update has actually been verified and staged. Clicking uses the same
-   // existing updater (including sync/unsaved-work protections).
-   updateAvailableBadge=new Label {
-    Width=280,Height=35,Visible=false,Text="有79號碼頭電腦版更新｜點此更新",
-    BorderStyle=BorderStyle.FixedSingle,
-    BackColor=Color.FromArgb(255,237,192),ForeColor=Color.FromArgb(117,61,12),
-    Font=new Font("Microsoft JhengHei",9,FontStyle.Bold),
-    Padding=new Padding(9,5,9,5),TextAlign=ContentAlignment.MiddleCenter,
-    Cursor=Cursors.Hand,Anchor=AnchorStyles.Top|AnchorStyles.Right,
-    AccessibleName="有79號碼頭電腦版更新，點擊執行安全更新"
-   };
-   updateAvailableBadge.Click+=(s,e)=>{if(!exit) _=CheckUpdates(true);};
-   Controls.Add(updateAvailableBadge);
    // Tiny icon and slim progress at the upper-right; no full-width strip.
    cachePanel=new Panel {
     Width=222,Height=52,BackColor=Color.FromArgb(246,251,255),
@@ -152,10 +129,7 @@ namespace Port79Lite {
    cacheTooltip=new ToolTip { ShowAlways=true };
    cacheTooltip.SetToolTip(cachePanel,"本機資料下載進度");
    cacheTooltip.SetToolTip(cacheTitle,"本機資料下載進度");
-   cacheTooltip.SetToolTip(updateAvailableBadge,"已驗證79號碼頭電腦版有更新。點擊使用安全更新程序；不會刪除本機資料。");
    cachePanel.BringToFront();
-   updateAvailableBadge.BringToFront();
-   updateNotice.BringToFront();
    cacheDismissTimer=new System.Windows.Forms.Timer { Interval=6000 };
    cacheDismissTimer.Tick+=(s,e)=>{cacheDismissTimer.Stop();cachePanel.Visible=false;};
    SizeChanged+=(s,e)=>PositionCachePanel();
@@ -194,12 +168,8 @@ namespace Port79Lite {
    };
   }
   private void PositionCachePanel(){
-   // Keep the cache progress and manual status visible below the update badge.
-   updateAvailableBadge.Location=new Point(Math.Max(8,ClientSize.Width-updateAvailableBadge.Width-12),8);
-   cachePanel.Location=new Point(Math.Max(8,ClientSize.Width-cachePanel.Width-12),
-    verifiedUpdateAvailable?50:8);
-   updateNotice.Location=new Point(Math.Max(8,ClientSize.Width-updateNotice.Width-12),
-    verifiedUpdateAvailable?108:70);
+   // Cloud data synchronization retains the original compact overlay.
+   cachePanel.Location=new Point(Math.Max(8,ClientSize.Width-cachePanel.Width-12),8);
   }
   private void ShowWindow(){Show();WindowState=FormWindowState.Maximized;Activate();}
   private void ExitApp(){exit=true;tray.Visible=false;Close();}
@@ -221,7 +191,14 @@ namespace Port79Lite {
     // Only apply staged patches created for THIS bundle, never old ZIPs.
     int appliedSiteFiles=0;
     try {
-     appliedSiteFiles=Updater.ApplyIfVerified(site,DataRoot,Log);
+     if(File.Exists(Path.Combine(DataRoot,"updates","pending.json"))){
+      updateBusy=true;
+      ShowUpdateProgress();
+      ReportUpdateProgress("校驗及套用新版網頁",0,0);
+      try{
+       appliedSiteFiles=await Task.Run(()=>Updater.ApplyIfVerified(site,DataRoot,Log,ReportUpdateProgress));
+      }finally{CloseUpdateProgress();updateBusy=false;}
+     }
      if(appliedSiteFiles>0)systemUpdateStatusMenu.Text="系統檔案：已套用 "+appliedSiteFiles+" 項新版";
     }catch(Exception error){
      Log("staged system update rejected, preserved existing site: "+error.Message);
@@ -239,7 +216,7 @@ namespace Port79Lite {
     web.CoreWebView2.SetVirtualHostNameToFolderMapping(Host,Path.Combine(root,"site"),CoreWebView2HostResourceAccessKind.DenyCors);
     web.CoreWebView2.Settings.IsWebMessageEnabled=true;
     web.CoreWebView2.WebMessageReceived+=OnCacheMessage;
-    // The native updater may restart unattended only before any human input.
+    // Track human input to avoid unnecessary checks while the user works.
     await web.CoreWebView2.AddScriptToExecuteOnDocumentCreatedAsync(
      "(function(){var sent=false;function used(){if(sent)return;sent=true;"+
      "try{window.chrome.webview.postMessage('port79-user-interaction-v1')}catch(e){}}"+
@@ -528,8 +505,8 @@ namespace Port79Lite {
      cloudWorkerJobActive=false;
     UpdateCacheStatus(payload);
     // An optional history catalog timeout must not strand a verified Windows
-    // update behind an apparently perpetual cloud download. Retry applying
-    // staged code only after background sync finishes and before human edits.
+    // update behind an apparently perpetual cloud download. Recheck only
+    // after background sync finishes and before human edits; consent still required.
     if(sender==cloudWorker?.CoreWebView2&&!cloudWorkerJobActive&&
        !userInteractedSinceLaunch&&!updateBusy&&
        (payload.phase=="complete"||payload.phase=="partial"||payload.phase=="failed"))
@@ -674,40 +651,104 @@ namespace Port79Lite {
       "window.dispatchEvent(new CustomEvent('port79-system-update-status',{detail:"+detail+"}));");
    }catch(Exception error){Log("homepage update status unavailable: "+error.Message);}
   }
-  // Visible native WinForms feedback: independent of the web page and any
-  // Windows notification settings, so clicking tray update cannot be silent.
+  // A separate native, centered update window; it does not occupy the
+  // application header or depend on the WebView2 page being visible.
   private void SetUpdateAvailable(bool available){
-   verifiedUpdateAvailable=available;
-   updateAvailableBadge.Visible=available;
    checkUpdatesMenu.Text=available?"有79號碼頭電腦版更新｜點此更新":"檢查79號碼頭電腦版更新";
    checkUpdatesMenu.ForeColor=available?Color.FromArgb(160,77,12):SystemColors.ControlText;
    Text="79號碼頭雲端智慧系統｜"+
     (displayVersion.Length>0?displayVersion:"版本待驗證")+
     (available?"｜有79號碼頭電腦版更新":"");
-   if(available)updateAvailableBadge.BringToFront();
-   PositionCachePanel();
+  }
+  private void ShowUpdateProgress(){
+   if(updateProgressWindow!=null&&!updateProgressWindow.IsDisposed)return;
+   ShowWindow();
+   updateProgressWindow=new Form{
+    Text="79號碼頭｜電腦版更新",ClientSize=new Size(470,155),
+    FormBorderStyle=FormBorderStyle.FixedDialog,StartPosition=FormStartPosition.CenterParent,
+    ShowInTaskbar=false,ControlBox=false,MaximizeBox=false,MinimizeBox=false,
+    Font=new Font("Microsoft JhengHei",10),AutoScaleMode=AutoScaleMode.Dpi
+   };
+   updateProgressText=new Label{Location=new Point(20,20),Size=new Size(430,65),
+    Text="正在檢查正式版本…",TextAlign=ContentAlignment.MiddleLeft};
+   updateProgressBar=new ProgressBar{Location=new Point(20,90),Size=new Size(430,22),
+    Style=ProgressBarStyle.Marquee,MarqueeAnimationSpeed=35};
+   updateProgressWindow.Controls.Add(updateProgressText);
+   updateProgressWindow.Controls.Add(updateProgressBar);
+   updateProgressWindow.Show(this);
+   web.Enabled=false;
+  }
+  private void CloseUpdateProgress(){
+   var window=updateProgressWindow;
+   updateProgressWindow=null;
+   if(window!=null&&!window.IsDisposed)window.Dispose();
+   if(!web.IsDisposed&&!exit)web.Enabled=true;
+  }
+  private void ReportUpdateProgress(string message,int completed,int total){
+   if(IsDisposed||exit)return;
+   if(InvokeRequired){
+    try{BeginInvoke(new Action(()=>ReportUpdateProgress(message,completed,total)));}catch(InvalidOperationException){}
+    return;
+   }
+   if(updateProgressWindow==null||updateProgressWindow.IsDisposed||updateProgressBar.IsDisposed)return;
+   if(total>0){
+    int percent=(int)Math.Max(0,Math.Min(100,100L*completed/total));
+    updateProgressBar.Style=ProgressBarStyle.Continuous;
+    updateProgressBar.Value=percent;
+    updateProgressText.Text=message+"｜"+percent+"%";
+   }else{
+    updateProgressBar.Style=ProgressBarStyle.Marquee;
+    updateProgressText.Text=message+"…";
+   }
+  }
+  private bool ConfirmUpdate(){
+   if(InvokeRequired)return (bool)Invoke(new Func<bool>(ConfirmUpdate));
+   if(exit||IsDisposed)return false;
+   if(updateAccepted)return true;
+   if(updateDeclined)return false;
+   SetUpdateAvailable(true);
+   CloseUpdateProgress();
+   ShowWindow();
+   updatePromptOpen=true;
+   try{using(var dialog=new Form{Text="79號碼頭｜發現新版",ClientSize=new Size(470,220),
+    FormBorderStyle=FormBorderStyle.FixedDialog,StartPosition=FormStartPosition.CenterParent,
+    ShowInTaskbar=false,MaximizeBox=false,MinimizeBox=false,
+    Font=new Font("Microsoft JhengHei",10),AutoScaleMode=AutoScaleMode.Dpi}){
+    var heading=new Label{Text="有新的電腦版可以更新",Font=new Font("Microsoft JhengHei",14,FontStyle.Bold),
+     Location=new Point(20,18),Size=new Size(430,35)};
+    var info=new Label{Text="更新只套用正式程式及網頁，不刪除本機資料。\n請先儲存正在處理的表單；完成後將重新開啟系統。",
+     Location=new Point(20,65),Size=new Size(430,85)};
+    var later=new Button{Text="稍後再說",DialogResult=DialogResult.Cancel,Location=new Point(218,168),Size=new Size(108,36)};
+    var update=new Button{Text="立即更新",DialogResult=DialogResult.OK,Location=new Point(336,168),Size=new Size(114,36)};
+    dialog.Controls.AddRange(new Control[]{heading,info,later,update});
+    dialog.AcceptButton=update;dialog.CancelButton=later;dialog.ActiveControl=later;
+    updateAccepted=dialog.ShowDialog(this)==DialogResult.OK;
+   }}finally{updatePromptOpen=false;}
+   manualUpdateQueued=false;
+   updateDeclined=!updateAccepted;
+   if(updateDeclined){updateDeferredUntil=DateTime.Now.AddMinutes(30);return false;}
+   updateDeferredUntil=DateTime.MinValue;
+   ShowUpdateProgress();
+   return true;
   }
   private void UpdateStatus(string message,bool visible=false){
    systemUpdateStatusMenu.Text=SafeStatus("電腦版更新："+message,100);
    systemUpdateStatusMenu.ToolTipText=SafeStatus(message,220);
    NotifyHomeUpdateStatus(message);
-   if(visible){
-    ShowWindow();
-    updateNotice.Text="🔄 79號碼頭電腦版更新｜"+SafeStatus(message,160)+"  （點擊可關閉提示）";
-    updateNotice.Visible=true;
-    updateNotice.BringToFront();
-   }
+   if(visible){ShowUpdateProgress();ReportUpdateProgress(message,0,0);}
   }
 
   private async Task CheckUpdates(bool manual=false){
    if(updateBusy){
-    if(manual){
+    if(manual&&!updateAccepted&&!updateDeclined&&!updatePromptOpen){
      manualUpdateQueued=true;
      UpdateStatus("背景版本檢查尚未完成；已記下你的手動更新要求，完成後會接著檢查。",true);
     }
     return;
    }
+   if(!manual&&DateTime.Now<updateDeferredUntil)return;
    updateBusy=true;
+   updateAccepted=false;updateDeclined=false;
    if(manual)UpdateStatus("正在查詢79號碼頭網頁版與電腦版最新版本；請看此處的檢查結果…",true);
    int stagedSite=0;
    bool websitePending=false;
@@ -719,8 +760,10 @@ namespace Port79Lite {
     UpdateStatus("正在比對正式版本與本機程式…",manual);
     try{
      websitePending=File.Exists(pending);
+     if(websitePending&&!ConfirmUpdate())return;
      if(!websitePending){
-      stagedSite=await Updater.StageFromOfficialAsync(site,DataRoot,Log);
+      stagedSite=await Updater.StageFromOfficialAsync(site,DataRoot,Log,ConfirmUpdate,ReportUpdateProgress);
+      if(stagedSite<0||updateDeclined)return;
       websitePending=stagedSite>0;
      }
     }catch(Exception e){
@@ -730,23 +773,24 @@ namespace Port79Lite {
     // Never make an explicit second ZIP download step mandatory for the user.
     // A release is verified in the app, and kept staged until a safe restart.
     try{
-     UpdateStatus(websitePending?"79號碼頭網頁版更新檔已驗證，繼續核對電腦版主程式…":"正在核對79號碼頭電腦版主程式及更新檔…",manual);
-     shell=await ReleaseUpdater.PrepareAsync(root,DataRoot,Log);
+     UpdateStatus(websitePending?"79號碼頭網頁版更新檔已驗證，繼續核對電腦版主程式…":"正在核對79號碼頭電腦版主程式及更新檔…",manual||updateAccepted);
+     shell=await ReleaseUpdater.PrepareAsync(root,DataRoot,Log,ConfirmUpdate,ReportUpdateProgress);
+     if(updateDeclined)return;
     }catch(Exception e){
      shellFailure=e.Message;
      Log("Windows shell auto update deferred: "+e.Message);
     }
-    // Only show the persistent badge after the update has been downloaded and
-    // verified (or a previously verified site stage is already pending).
-    // Incomplete network checks never fabricate an available update.
+    // Advertise only an actual update, not a manual check or network failure.
     if(shell!=null||websitePending)SetUpdateAvailable(true);
     else if(siteFailure==null&&shellFailure==null)SetUpdateAvailable(false);
     // A manual click intentionally requests an update. If cloud sync is active,
     // ask before interrupting it; already saved local-data is never deleted.
     // No pending patch means no restart is needed.
-    bool restartSafe=!cloudWorkerJobActive&&!cacheInProgress&&
-     (manual||!userInteractedSinceLaunch);
-    if((shell!=null||websitePending)&&manual&&!restartSafe){
+    // No automatic restart: all install paths require the same explicit choice.
+    if((shell!=null||websitePending)&&(!updateAccepted||exit))return;
+    bool restartSafe=!cloudWorkerJobActive&&!cacheInProgress;
+    if((shell!=null||websitePending)&&!restartSafe){
+     CloseUpdateProgress();
      var pendingType=shell!=null?"79號碼頭電腦版程式及網頁畫面":"79號碼頭網頁版畫面";
      var answer=MessageBox.Show(this,
       "已找到並驗證"+pendingType+"更新，但目前仍有雲端資料同步。\n\n"+
@@ -754,15 +798,16 @@ namespace Port79Lite {
       "選「否」：保留目前工作，更新檔保存在本機，稍後再按「檢查79號碼頭電腦版更新」。",
       "79號碼頭｜新版已準備完成",MessageBoxButtons.YesNo,
       MessageBoxIcon.Warning,MessageBoxDefaultButton.Button2);
-     if(answer==DialogResult.Yes)restartSafe=true;
+     if(answer==DialogResult.Yes){restartSafe=true;ShowUpdateProgress();}
+     else updateDeferredUntil=DateTime.Now.AddMinutes(30);
     }
     if(shell!=null){
      if(!restartSafe){
-      UpdateStatus("79號碼頭電腦版更新檔已下載；同步進行中，等待下次手動套用。",manual);
+      UpdateStatus("79號碼頭電腦版更新檔已下載；同步進行中，等待下次手動套用。");
       Log("Windows update staged; restart deferred until next explicit manual choice");
       return;
      }
-     UpdateStatus("79號碼頭電腦版更新檔已驗證，正在安裝更新；完成後會自動重新開啟。",manual);
+     UpdateStatus("79號碼頭電腦版更新檔已驗證，正在安裝更新；完成後會自動重新開啟。",true);
      await ReleaseUpdater.LaunchAsync(shell,root,Process.GetCurrentProcess().Id);
      Log("Windows updater accepted handoff; old app closing for automatic restart");
      ExitApp();
@@ -770,35 +815,38 @@ namespace Port79Lite {
     }
     if(websitePending){
      if(!restartSafe){
-      UpdateStatus("79號碼頭網頁版更新檔已下載；同步進行中，等待下次手動套用。",manual);
+      UpdateStatus("79號碼頭網頁版更新檔已下載；同步進行中，等待下次手動套用。");
       Log("Website update staged; restart deferred until next explicit manual choice");
       return;
      }
-     UpdateStatus("79號碼頭網頁版更新檔已驗證，正在重新啟動電腦版套用新版畫面。",manual);
-     Log("Website update verified; restart to apply staged site without a prompt");
+     UpdateStatus("79號碼頭網頁版更新檔已驗證，正在重新啟動電腦版套用新版畫面。",true);
+     Log("Website update verified; restart after explicit operator confirmation");
      exit=true;Application.Restart();Close();
      return;
     }
     if(siteFailure!=null||shellFailure!=null){
      var detail="網站："+(siteFailure??"已完成檢查")+"；Windows："+(shellFailure??"已完成檢查");
-     UpdateStatus("更新檢查未完成，原有程式與本機資料保持不變。",manual);
+     UpdateStatus("更新檢查未完成，原有程式與本機資料保持不變。");
      Log("Update check incomplete. Website: "+siteFailure+"; Windows: "+shellFailure);
-     if(manual)MessageBox.Show(this,
+     CloseUpdateProgress();
+     if(manual||updateAccepted)MessageBox.Show(this,
       "未能完整檢查正式更新，因此沒有關閉程式。\n\n"+
       SafeStatus(detail,600)+"\n\n"+
       "更新紀錄：開啟本機資料夾 → logs → windows-lite.log",
       "79號碼頭｜檢查更新未完成",MessageBoxButtons.OK,MessageBoxIcon.Warning);
      return;
     }
-    UpdateStatus("已是目前正式版本，沒有需要套用的更新，因此不必關閉視窗。",manual);
-    if(manual)MessageBox.Show(this,
+    UpdateStatus("已是目前正式版本，沒有需要套用的更新，因此不必關閉視窗。");
+    CloseUpdateProgress();
+    if(manual||updateAccepted)MessageBox.Show(this,
      "已完成79號碼頭網頁版與電腦版的版本檢查。\n\n"+
      "79號碼頭電腦版已是最新版，沒有需要下載或套用的檔案，因此程式不會自動關閉。",
      "79號碼頭電腦版｜已是最新版",MessageBoxButtons.OK,MessageBoxIcon.Information);
    }catch(Exception e){
     Log("unified system update error: "+e.Message);
-    UpdateStatus("更新執行失敗；現有程式與本機資料已保留。",manual);
-    if(manual)MessageBox.Show(this,
+    UpdateStatus("更新執行失敗；現有程式與本機資料已保留。");
+    CloseUpdateProgress();
+    if(manual||updateAccepted)MessageBox.Show(this,
      "無法套用新版，為安全起見已保留目前程式及本機資料。\n\n"+
      SafeStatus(e.Message,550)+"\n\n"+
       (e.Message.Contains("更新工具無法接手")||e.Message.Contains("更新工具未完成接手")||e.Message.Contains("原生更新未能啟動")
@@ -809,6 +857,7 @@ namespace Port79Lite {
      "更新紀錄：開啟本機資料夾 → logs → windows-lite.log",
      "79號碼頭電腦版｜更新未完成",MessageBoxButtons.OK,MessageBoxIcon.Error);
    }finally{
+    CloseUpdateProgress();
     updateBusy=false;
     // Keep the manual tray item actionable while an automatic check is
     // running; do not silently discard a click on a disabled menu item.
