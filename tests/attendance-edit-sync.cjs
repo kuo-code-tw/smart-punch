@@ -3,7 +3,7 @@ const source=fs.readFileSync('assets/port79-attendance-core.js','utf8');
 function fn(name){let a=source.indexOf('function '+name+'(');if(source.slice(a-6,a)==='async ')a-=6;return source.slice(a,source.indexOf('\n}',a)+2)}
 const cloud={id:'1',empId:'E1',attNo:'1',status:'上班簽到',timeStr:'2026/10/18 08:00:00',note:''};
 let posts=0,gets=0,queueInfo=null;
-const c={Date,JSON,AbortController,setTimeout,clearTimeout,encodeURIComponent,gasUrl:()=> 'https://example.invalid',token:()=> 'token',payloadRecordId:p=>p.record.id,queueInfoForId:()=>queueInfo,getAttendanceRecordType:r=>r.status.includes('上班')?'IN':'OUT',fetch:async(url,opts)=>{if(opts.method==='POST'){posts++;return {text:async()=>JSON.stringify({ok:true})}}gets++;return {ok:true,json:async()=>url.includes('getAttendanceMainDirect')?{ok:true,month:'2026-10',records:[cloud]}:{ok:true,found:{'1':cloud}}}}};
+const c={Date,JSON,AbortController,setTimeout,clearTimeout,encodeURIComponent,gasUrl:()=> 'https://example.invalid',token:()=> 'token',payloadRecordId:p=>p.record.id,queueInfoForId:()=>queueInfo,getAttendanceRecordType:r=>r.status.includes('上班')?'IN':'OUT',fetch:async(url,opts)=>{if(opts.method==='POST'){posts++;return {text:async()=>JSON.stringify({ok:true})}}gets++;return {ok:true,json:async()=>url.includes('getAttendanceMainDirect')?{ok:true,editVerifyVersion:1,month:'2026-10',records:[cloud]}:{ok:true,found:{'1':cloud}}}}};
 vm.createContext(c);for(const n of ['normalizeCompareValue','p79ReadAttendanceEditCloud','p79PrepareAttendanceEdit','p79AttendanceEditAlreadySaved','send'])vm.runInContext(fn(n),c);
 (async()=>{
 const payload={action:'updateRecord',originalTimeStr:'2026-10-18 8:00',originalPunchType:'IN',record:{...cloud,timeStr:'2026/10/18 09:00:00'}};
@@ -17,7 +17,7 @@ assert(!c.p79AttendanceEditAlreadySaved({...payload,record:{...cloud,note:'chang
 cloud.timeStr='2026/10/17';
 const fullRow={...cloud,timeStr:'2026/10/17 00:03:12'};
 let fullRows=[fullRow],fullMonth='2026-10',fullReads=0;
-c.fetch=async(url,opts)=>{if(opts.method==='POST'){posts++;return{text:async()=>JSON.stringify({ok:true})}}return{ok:true,json:async()=>{if(url.includes('action=getAttendanceMainDirect')){fullReads++;return{ok:true,month:fullMonth,records:fullRows}}return{ok:true,found:{'1':cloud}}}}};
+c.fetch=async(url,opts)=>{if(opts.method==='POST'){posts++;return{text:async()=>JSON.stringify({ok:true})}}return{ok:true,json:async()=>{if(url.includes('action=getAttendanceMainDirect')){fullReads++;return{ok:true,editVerifyVersion:1,month:fullMonth,records:fullRows}}return{ok:true,found:{'1':cloud}}}}};
 assert.equal((await c.p79PrepareAttendanceEdit('1')).timeStr,fullRow.timeStr);
 assert.equal(fullReads,1);
 fullRows=[{...fullRow,empId:'OTHER'}];await assert.rejects(c.p79PrepareAttendanceEdit('1'),/缺少完整打卡時間/);
@@ -27,7 +27,7 @@ fullRows=[fullRow];fullMonth='2026-09';await assert.rejects(c.p79PrepareAttendan
 assert.equal(posts,1,'incomplete and ambiguous time checks must never write');
 // Missing status index must fall back to the official month with strict identity.
 fullMonth='2026-10';fullRows=[fullRow];
-c.fetch=async(url)=>({ok:true,json:async()=>url.includes('action=getAttendanceMainDirect')?{ok:true,month:fullMonth,records:fullRows}:{ok:true,found:{}}});
+c.fetch=async(url)=>({ok:true,json:async()=>url.includes('action=getAttendanceMainDirect')?{ok:true,editVerifyVersion:1,month:fullMonth,records:fullRows}:{ok:true,found:{}}});
 assert.equal((await c.p79ReadAttendanceEditCloud('1',undefined,{record:fullRow,originalTimeStr:'2026/10/17 00:00'})).timeStr,fullRow.timeStr);
 fullRows=[{...fullRow,empId:'OTHER'}];await assert.rejects(c.p79ReadAttendanceEditCloud('1',undefined,{record:fullRow}),/找不到/);
 fullRows=[fullRow,{...fullRow,timeStr:'2026/10/17 12:00'}];await assert.rejects(c.p79ReadAttendanceEditCloud('1',undefined,{record:fullRow}),/無法唯一確認/);
