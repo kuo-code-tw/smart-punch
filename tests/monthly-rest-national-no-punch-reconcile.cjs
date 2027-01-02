@@ -21,7 +21,7 @@ for(const emp of people){
 }
 const c={window:null,Date,Intl,Set,Map,Array,Math,Object,String,Number,JSON,console,
  employees:people,monthlyScheduleData,monthlyScheduleMeta,
- p79TyphoonDates:()=>[],p79EmploymentStartDate:()=>'',p79EmployeeDateEligible:()=>true,
+ p79TyphoonDates:()=>[],p79EmploymentStartDate:()=>'',p79EmploymentEndDate:()=>'',p79ScheduleRestLeaveDates:()=>[],p79EmployeeDateEligible:()=>true,
  approvedLeaveForEmployee:()=>null,p79LeaveCoverOnDay:()=>[],
  p79MonthlyRestContext:{employmentStart:()=>''},
  p79ScheduleRestClient:()=>({status:()=>({evidence})}),
@@ -43,23 +43,24 @@ for(const name of ['p79ScheduleHasVerifiedPunch','p79RestAutomaticExcludedDates'
  'p79ScheduleDisplayDay','p79VisibleRestDayAudit','p79DailyRestCount',
  'p79ScheduleSpecialSummaryColumns','p79ScheduleElectionSummaryDates','p79ScheduleRestCountCells','p79ScheduleExportDay'])
  vm.runInContext(extract(name),c);
+vm.runInContext(require('./schedule-display-fixture')(html),c);
 c.p79ScheduleNoPunchRest=()=>false;
 const snapshot={attendanceEvidence:evidence,leaveDates:[],leaveCoverAssignments:[]};
 c.p79ScheduleRestBalance=(emp,mo,meta)=>
  c.P79MonthlyRest.balance({...emp,empId:emp.id},
  {...monthlyScheduleData[emp.id],__meta:meta},mo,snapshot,'');
 const json=x=>JSON.parse(JSON.stringify(x));
-const categories=['例','休','國'],expected={例:4,休:5,國:1};
+const categories=['例','休','國'],expected={例:4,休:4,國:2};
 const count=meta=>Object.fromEntries(categories.map(cat=>
  [cat,dates.filter(d=>meta[d]?.restCategory===cat&&!meta[d]?.restQuotaOvertime).length]));
 const original=JSON.stringify({monthlyScheduleData,monthlyScheduleMeta});
 for(const emp of people){
  const plan=c.p79RestAutomaticPlan(emp,month);
- a.deepEqual(count(plan.meta),expected,emp.id+' 11 real rest days must cover the 2nd 國 quota');
- a.equal(plan.unresolved.length,1,emp.id+' ordinary absence leaves original national quota unresolved');
+ a.deepEqual(count(plan.meta),expected,emp.id+' ten real rest days preserve both national dates');
+ a.equal(plan.unresolved.length,1,emp.id+' ordinary absence leaves one rest quota unresolved');
  const balance=c.p79ScheduleRestBalance(emp,month,plan.meta);
  a.deepEqual(json(balance.off),expected,emp.id+' shared overtime ledger must agree');
- a.deepEqual(json(balance.remaining),{國:1,休:0,例:0},emp.id+' absence does not erase the national quota');
+ a.deepEqual(json(balance.remaining),{國:0,休:1,例:0},emp.id+' absence does not erase the national quota');
  a.equal(Object.values(balance.reported).reduce((sum,n)=>sum+n,0),0,'never create approved overtime');
  const context=c.p79ScheduleDisplayContext(emp,month,plan.meta);
  const selected=c.p79VisibleRestDayAudit(emp,month,plan.meta);
@@ -70,8 +71,8 @@ for(const emp of people){
  a.deepEqual(exported,expected,'every exported date matches the same category totals');
  const row=c.p79ScheduleRestCountCells(emp,month,plan.meta,[],[],selected);
  a.match(row,/<span>4\/0<\/span>/);
- a.match(row,/<span>5\/0<\/span>/);
- a.match(row,/<span>1\/1<\/span>/);
+ a.match(row,/<span>4\/1<\/span>/);
+ a.match(row,/<span>2\/0<\/span>/);
  a.doesNotMatch(row,/休超額/,'false over-rest badge must disappear only after real allocation');
  const repeat=c.p79RestAutomaticPlan(emp,month,plan.meta);
  a.deepEqual(repeat.meta,plan.meta,'refresh must be idempotent');
@@ -105,14 +106,14 @@ monthlyScheduleData.E0[extraOff]='早';
 // A verified punch must reverse the inferred no-punch off day.
 evidence.days['E0|'+extraOff].state='worked';
 let recheck=c.p79RestAutomaticPlan(people[0],month);
-a.deepEqual(count(recheck.meta),{例:4,休:5,國:1},'new attendance retracts a former day off');
-a.equal(recheck.unresolved.filter(x=>x.category==='國').length,1);
+a.deepEqual(count(recheck.meta),{例:4,休:4,國:2},'new attendance retracts a former day off');
+a.equal(recheck.unresolved.filter(x=>x.category==='休').length,1);
 evidence.days['E0|'+extraOff].state='rest';
 // Manual shift locks, formal reports, and insufficient cloud evidence never become inferred rest.
 monthlyScheduleMeta.E0[extraOff]={manualRosterShift:'早'};
 recheck=c.p79RestAutomaticPlan(people[0],month);
-a.deepEqual(count(recheck.meta),{例:4,休:5,國:1},'manual work shift not rewritten');
-a.deepEqual(json(c.p79ScheduleRestBalance(people[0],month,recheck.meta).off),{例:4,休:5,國:1},'manual work day must not reenter the monthly ledger as an extra rest');
+a.deepEqual(count(recheck.meta),{例:4,休:4,國:2},'manual work shift not rewritten');
+a.deepEqual(json(c.p79ScheduleRestBalance(people[0],month,recheck.meta).off),{例:4,休:4,國:2},'manual work day must not reenter the monthly ledger as an extra rest');
 monthlyScheduleMeta.E0[extraOff]={overtimeReport:{id:'CLOUD-REPORT',category:'休',code:'休08-16'}};
 recheck=c.p79RestAutomaticPlan(people[0],month);
 a.deepEqual(count(recheck.meta),{例:4,休:4,國:2},'confirmed 休 report reserves its own day; other ten rest days fill the remaining quota once');
@@ -120,5 +121,5 @@ a.equal(recheck.meta[extraOff].overtimeReport.id,'CLOUD-REPORT');
 monthlyScheduleMeta.E0={};
 evidence.complete=false;
 recheck=c.p79RestAutomaticPlan(people[0],month);
-a.deepEqual(count(recheck.meta),{例:4,休:5,國:1},'incomplete evidence cannot invent a rest day');
+a.deepEqual(count(recheck.meta),{例:4,休:4,國:2},'incomplete evidence cannot invent a rest day');
 console.log('PASS 83 people: ordinary absences never become holidays; explicit holiday allocation, independent typhoon reports, ledger/export/UI and lock/evidence guards');

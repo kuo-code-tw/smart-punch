@@ -3,8 +3,8 @@ const fs=require('node:fs'),vm=require('node:vm'),assert=require('node:assert/st
 const file=fs.readFileSync('assets/port79-monthly-rest-overtime.js','utf8');
 const a=file.indexOf('function existingRestOvertimeRows('),b=file.indexOf('// 與正式申報候選分開',a);
 assert(a>=0&&b>a,'read-only previously submitted declaration collector exists');
-const ctx={cats:['國','休','例'],id:x=>String(x||'').trim().toUpperCase()};
-vm.createContext(ctx);vm.runInContext(file.slice(a,b),ctx);
+const ctx={window:{},Intl,Date,console};
+vm.createContext(ctx);vm.runInContext(file,ctx);
 const month='2026-10',d='2026-10-15',t='2026-10-23';
 const report=(id,code,category='國',status='已核對出勤')=>({id,code,category,status});
 const employee={empId:'AN1150006',name:'沈裕峰',jobTitle:'F/L'};
@@ -16,7 +16,7 @@ const actual={empId:employee.empId,month,schedule:{__personnel:{role:'F/L'},__me
    overtimeRevocations:[{reportId:'REVOKED',confirmed:true}]},
  '2026-10-22':{overtimeReport:report('COVER','代08-16','代')}
  }}};
-const raw=JSON.stringify(actual),rows=ctx.existingRestOvertimeRows({schedules:[actual]},[employee],month);
+const raw=JSON.stringify(actual),rows=ctx.window.P79MonthlyRest.existingRestOvertimeRows({schedules:[actual]},[employee],month);
 assert.equal(JSON.stringify(actual),raw,'collector never modifies official roster or reporting');
 assert.equal(rows.length,4,'deduplicates current report from report history; excludes substitute');
 const byId=Object.fromEntries(rows.map(r=>[r.reportId,r]));
@@ -26,7 +26,7 @@ assert.equal(byId['FL-CONFIRMED'].role,'F/L');
 assert.equal(byId.OLDER.historical,true,'prior report is not current approval');
 assert.equal(byId['FL-TYPHOON'].typhoon,true,'typhoon cannot count as ordinary unused leave');
 assert.equal(byId.REVOKED.cancelled,true,'revocation cannot reappear as current report');
-assert.equal(ctx.existingRestOvertimeRows({schedules:[actual]},[employee],'2026-11').length,0);
+assert.equal(ctx.window.P79MonthlyRest.existingRestOvertimeRows({schedules:[actual]},[employee],'2026-11').length,0);
 assert.match(file,/id="mrExistingRows"/);
 assert.match(file,/existingRestOvertimeRows\(snapshot,a\.employees\(\),loadedMonth\)/);
 assert.match(file,/現行申報/);

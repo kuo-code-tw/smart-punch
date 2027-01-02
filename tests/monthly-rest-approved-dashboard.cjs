@@ -60,8 +60,8 @@ assert(source.includes("q('#mrUxMonth').onchange"));
 assert(source.includes("q('#mrUxDept').onchange"));
 assert(source.includes('id="mrUxJob"'));
 assert(source.includes("originalJob.dispatchEvent(new Event('change',{bubbles:true}))"));
-assert(source.includes("el.p79OpenMonthlyRestPlan?.(row.id)"));
-assert(original.includes('manualRestPlanIssue(fresh,chosen,month,date,rule,today(),q(\'#mrCutoff\').value)'));
+assert(source.includes("el.p79OpenMonthlyRestPlan?.(row.empId||row.id)"));
+assert(original.includes('manualRestPlanIssue(fresh,target,month,date,rule,today(),cutoff)'));
 assert(original.includes('visiblePlannedRows().filter(r=>r.checked&&!r.saved)'));
 assert(original.includes("result.report?.planned!==true"),'draft must be acknowledged as planned');
 assert(original.includes("manualPlan:true,preventReplace:false,note:'每月未休假加班預排"),'new drafts use create mode; native same-date ID/revision guard prevents replacing other reports');
@@ -76,7 +76,7 @@ assert(!/\b(?:saveReport|updateSchedule|saveConfig|hrGetOrgOptions)\s*\(/.test(s
  'New dashboard may not write cloud records or invoke extra backend actions');
 assert(original.includes("g.P79MonthlyRestDashboard?.mount(el)"),
  'Actual monthly modal must mount dashboard');
-assert(/port79-monthly-rest-dashboard\.js\?v=20261124-quota-progress-v\d+/.test(original),
+assert(/port79-monthly-rest-dashboard\.js\?v=20261125-cloud-preplan-v\d+/.test(original),
  'Production load path must bypass browser cache');
 assert(original.includes("if(!fullDayEvidence(fresh,r.empId,r.date,attendance[0]))"),
  'Official eight-hour attendance guard must remain');

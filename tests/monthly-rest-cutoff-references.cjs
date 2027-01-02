@@ -23,7 +23,8 @@ function test(core,ui){
  const rows=window.P79MonthlyRestDashboard.dailyPendingRows({roster:[person],ready:[],planned:[]});
  assert(rows.filter(r=>r.residualOnly).length===1&&rows.filter(r=>!r.residualOnly).every(r=>r.date>=day(18)),'residual separate from dated rows');
  assert(rows.filter(r=>!r.residualOnly).every(r=>window.P79MonthlyRestDashboard.selectionMode(r)==='review'),'reference never formally submitted');
- assert(ui.includes('const pending=daily.filter(r=>!r.residualOnly)'),'blank row removed from filing list');
+ assert(ui.includes('const pending=daily'),'residual remains visible for review');
+ assert(rows.filter(r=>r.residualOnly).every(r=>window.P79MonthlyRestDashboard.selectionMode(r)!=='native'),'residual cannot become a native filing');
  return 'PASS cutoff 17 -> completed work from 18, exclusions, references not payable, residual separated';
 }
 console.log(test(fs.readFileSync('assets/port79-monthly-rest-overtime.js','utf8'),fs.readFileSync('assets/port79-monthly-rest-dashboard.js','utf8')));

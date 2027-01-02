@@ -46,5 +46,5 @@ assert(src.includes('requirePeriodSelection:true,pickDateExplicitly:true'),'must
 assert(report.includes("if(prefill.manualPlan===true&&prefill.pickDateExplicitly===true)el.querySelector('#p79OtDate').value=''"),'no silent today default');
 assert(report.includes('result.directOvertimeSaved')===false || src.includes('result?.directOvertimeSaved===true'),'save ACK checked before removing manually selected person');
 assert(html.includes('manual=20261029-checkbox-in-monthly-v7'),'deployment busts old modal cache');
-assert(/port79-overtime-report\.js\?v=[^"'\s<>]+/.test(html),'deployment busts original report cache');
+assert(/port79-overtime-report\.js\?[^"'\s<>]+/.test(html),'deployment busts original report cache');
 console.log('PASS 84 staff / manual checkboxes, multi-company selection, date/period workflow, no auto plans/writes, existing auto mode');

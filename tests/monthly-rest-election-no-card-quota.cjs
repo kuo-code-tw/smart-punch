@@ -21,12 +21,13 @@ assert.equal(e.days[who+'|'+d(27)].state,'worked');assert.equal(e.days[who+'|'+d
 e.absenceAuditReady=true;e.absenceConfirmedDays={[who+'|'+d(28)]:true};
 const snapshot={schedules,attendanceEvidence:e,pairs:sessions.map(x=>({...x,date:x.workDate})),requiresVerifiedAbsence:true};
 const before=JSON.stringify(roster),balance=()=>g.P79MonthlyRest.balance(emp,roster,month,snapshot,'');
-const b=balance();assert.equal(b.quotaAudit.totalQuota,9);assert.equal(b.quotaAudit.totalOccupied,10);assert.equal(b.quotaAudit.totalExcess,1);
-assert.equal(b.quotaAudit.categoryExcess.休,1);assert.deepEqual(b.quotaAudit.excessPlanIds,['PLAN']);
-assert.equal(b.ledger.find(x=>x.date===d(28)).verifiedNoWorkRest,true);
+const b=balance();assert.equal(b.quotaAudit.totalQuota,9);assert.equal(b.quotaAudit.totalOccupied,9);assert.equal(b.quotaAudit.totalExcess,0);
+assert.equal(b.quotaAudit.categoryExcess.休,0);assert.deepEqual(b.quotaAudit.excessPlanIds,[]);
+assert.equal(b.ledger.find(x=>x.date===d(28)).kind,'attendancePending');
+assert.equal(b.quotaAudit.absenceReviewPending,true);
 assert.equal(b.remaining.休,0);assert.equal(JSON.stringify(roster),before);
 delete e.absenceConfirmedDays[who+'|'+d(28)];const pending=balance();assert.equal(pending.quotaAudit.absenceReviewPending,true);assert.equal(pending.remaining.休,0);assert(!pending.ledger.some(x=>x.date===d(28)&&x.verifiedNoWorkRest));
-console.log('PASS previous night work date, verified election-date no-card shift, 10 occupied versus 9 quota, latest excess preplan, incomplete evidence guard');
+console.log('PASS previous night work date, election-date ordinary absence remains pending, 9 occupied versus 9 quota, no false excess preplan, incomplete evidence guard');
 
 // A past formal report with zero paired attendance but without completed
 // absence verification still occupies one day in EVERY quota category.

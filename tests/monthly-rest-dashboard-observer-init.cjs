@@ -35,13 +35,15 @@ const nodes=new Map(
   '#mrAutoSupplementRows','#mrAuditSummary','#mrStatus','#mrSave','#mrSavePlans']
   .map(selector=>[selector,{selector}])
 );
-const sandbox={el:{},$:(_el,selector)=>nodes.get(selector),
+const sandbox={el:{selector:'dialog'},originalDept:{selector:'#mrDept'},originalJob:{selector:'#mrJob'},$:(_el,selector)=>nodes.get(selector),
  MutationObserver:StrictBrowserMutationObserver,
  render:()=>{renders++;}};
 vm.createContext(sandbox);
 vm.runInContext(fragment,sandbox);
-assert.equal(seen.length,9,'all nine observers must install without throwing');
-for(const entry of seen){
+assert.equal(seen.length,12,'all twelve observers including lock and filters must install');
+assert.deepEqual([...seen[0].options.attributeFilter],['data-preplan-locked']);
+for(const filter of seen.slice(1,3))assert.deepEqual([...filter.options.attributeFilter],['disabled']);
+for(const entry of seen.slice(3)){
  const isButton=['#mrSave','#mrSavePlans'].includes(entry.selector);
  assert.equal(entry.options.childList,true);
  if(isButton){
