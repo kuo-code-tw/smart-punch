@@ -66,7 +66,7 @@ const fresh={ok:true,employees:[{empId:'A'}],leaveRecords:[],leaveCoverAssignmen
  assert.equal(independent.data?.ok,true);
  assert.equal(count(),1,'explicit fresh read never reuses cache');
  assert(html.includes('p79LeaveCloudDataReady=false;'),'failed cloud GET must invalidate stale cloud-readiness state');
- assert(html.includes('目前顯示上次資料，不能當作已儲存確認'),'stale values must be labeled');
+ assert(html.includes('保留上次資料'),'stale values must be labeled');
  const save=between('async function postCloud(payload){','function readHash(){');
  assert(save.includes('d.rejectedBeforeWrite===true'),'POST remains protected against unsafe replay');
  assert(!readFns.includes("method:'POST'")&&!preflight.includes("method:'POST'"),'new retries only issue read-only GET');

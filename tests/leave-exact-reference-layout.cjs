@@ -42,7 +42,7 @@ assert(css.includes('grid-template-columns:minmax(0,1fr) 342px'),
 assert(css.includes('#p79PixelFilterBar')&&css.includes('#p79PixelQuotaTable'));
 assert(css.includes('#p79PixelPages')&&css.includes('.p79-leave-visual-calendar'));
 assert(css.includes('#p79LeaveVisualStats')&&css.includes('repeat(5,minmax(0,1fr))'));
-assert(js.includes('let pageSize=7,lastRowHeight=38'),'initial fallback is replaced by measured viewport capacity');
+assert(js.includes('const pageSize=10'),'stable ten-record pages avoid skip or duplicate during resize');
 assert(js.includes("const createButton=document.getElementById('adminCreateLeaveBtn')"),
  'must reuse the real new-leave action');
 assert(js.includes("filter.append(createButton)"),'must move existing real button, never clone');
@@ -109,16 +109,16 @@ console.log('PASS leave reference visual: header/nav/KPIs/records/quotas/calenda
  admin:{},balanceMode:null,heading:{},tabs:{},Promise,Set};
  vm.createContext(pagerContext);vm.runInContext(pagerCode+';globalThis.pager={queueTableUpdate,updateTable};',pagerContext);
  const visibleCount=()=>rows55.filter(r=>!r.hidden).length;
- pagerContext.pager.updateTable();assert.equal(visibleCount(),5,'unstable initial row size yields only five visible records');
+ pagerContext.pager.updateTable();assert.equal(visibleCount(),10,'initial row sizes do not alter fixed page boundary');
  pagerContext.pager.queueTableUpdate();
  rowHeight=38; // Delayed compact styles finish before the scheduled second frame.
  while(frames.length)frames.shift()();
  assert.equal(visibleCount(),10,'initial reload must refit to ten visible rows without a pagination click');
  assert.match(paragraph.textContent,/顯示 1–10 筆，共 55 筆/);
  // A layout observer also handles a later header/footer resize without user input.
- top=110;observers[0]();while(frames.length)frames.shift()();
- assert.equal(visibleCount(),11);
- hidden=true;top=0;pagerContext.pager.updateTable();assert.equal(visibleCount(),11,'hidden tabs cannot collapse page size');
+ top=110;events.resize();while(frames.length)frames.shift()();
+ assert.equal(visibleCount(),10);
+ hidden=true;top=0;pagerContext.pager.updateTable();assert.equal(visibleCount(),10,'hidden tabs cannot collapse page size');
  hidden=false;top=150;events.resize();while(frames.length)frames.shift()();
  assert.equal(visibleCount(),10);
  const page2=buttons.children.find(b=>b.label==='2');page2.click();assert.match(paragraph.textContent,/顯示 11–20 筆，共 55 筆/);

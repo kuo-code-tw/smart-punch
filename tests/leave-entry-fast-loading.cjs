@@ -8,7 +8,7 @@ function setup({admin=true,cache=null}={}){
  const calls=[],statuses=[],renders=[];let token='manager-token';
  const data={ok:true,employees:[{empId:'E1'}],leaveRecords:[{id:'OLD',startDate:'2026-09-01'},{id:'CROSS',startDate:'2026-10-31',endDate:'2026-11-02'}],leaveCoverAssignments:[],leaveCoverCancellations:[]};
  const nodes={filterMonth:{value:'2026-11'},employeeLeaveReauth:{hidden:true}};
- const c={Promise,Map,Date,Error,URL,encodeURIComponent,setTimeout:fn=>{queueMicrotask(fn);return 0},clearTimeout:()=>{},console:{warn(){}},GAS_URL:'https://script.google.com/macros/s/test/exec',adminSession:admin?{}:null,adminToken:token,employees:[],leaveRecords:[],currentEmployee:null,p79LeaveCloudDataReady:false,p79LeaveLoadGeneration:0,p79LeaveReads:new Map(),
+ const c={Promise,Map,Date,Error,URL,encodeURIComponent,setTimeout:(fn,ms)=>{if(ms!==60000)queueMicrotask(fn);return 0},clearTimeout:()=>{},console:{warn(){}},GAS_URL:'https://script.google.com/macros/s/test/exec',adminSession:admin?{}:null,adminToken:token,employees:[],leaveRecords:[],currentEmployee:null,p79LeaveCloudDataReady:false,p79LeaveLastSync:0,p79LeaveSyncState:'loading',p79LeaveHasPreview:false,p79LeaveSyncToken:null,p79LeaveRetryTimer:null,p79LeaveListAudit:null,p79LeaveVerifiedToken:null,p79LeaveOvertimeVerified:new Map(),p79LeaveNoWorkResults:new Map(),p79LeaveReceiptChecked:new Map(),p79LeaveReceiptDirty:new Set(),p79LeaveReceiptScope:()=>token,p79LeaveCoverage:()=>({signature:'fixture'}),p79ReadAnnualLeavePolicy:async()=>{},document:{visibilityState:'hidden'},p79LeaveLoadGeneration:0,p79LeaveReads:new Map(),
  window:{Port79DataCache:{getDisplaySnapshot:async()=>cache}},storedToken:()=>token,leaveRequestToken:()=>token,p79LeaveEmployeeEntry:()=>false,
  $:id=>nodes[id],setStatus:m=>statuses.push(m),populateDepartments(){},renderAll(){renders.push(c.leaveRecords.map(l=>l.id))},p79ShowPendingLeavePrompt(){},p79ReconcileLeaveHandoff:async()=>{},p79LeaveMatchesMonth:()=>true,p79LeaveAuthError:m=>/auth/.test(m),p79EmployeeLeaveReauth(){c.reauth=true},p79RenewEmployeeLeaveSession:async()=>false,
  jsonFetch:(url,options,timeout)=>{const d=deferred();calls.push({url,options,timeout,...d});return d.promise;}};
@@ -42,7 +42,7 @@ function setup({admin=true,cache=null}={}){
   x.calls[attempt].reject(Error('timeout'));await tick();
  }
  assert.equal(await failed,false);assert.equal(x.calls.length,3);
- assert.equal(x.c.leaveRecords[0].id,'CACHE');assert(x.statuses.at(-1).includes('未完成'));
+ assert.equal(x.c.leaveRecords[0].id,'CACHE');assert(x.statuses.at(-1).includes('保留上次資料'));
  // A fresh post-write read bypasses an older active read and rejects failure even with rows present.
  x=setup();const old=x.c.loadCloud();const fresh=x.c.loadCloud(false,true);assert.equal(x.calls.length,2);assert.equal(x.calls[1].timeout,18000);
  x.calls[1].reject(Error('readback failed'));await assert.rejects(fresh,/readback failed/);x.calls[0].resolve(x.data);assert.equal(await old,false);assert.equal(x.renders.length,0);
