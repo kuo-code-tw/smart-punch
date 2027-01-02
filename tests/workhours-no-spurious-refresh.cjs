@@ -25,13 +25,15 @@ const sigContext={
  id:()=>({value:'2026-11-01'}),p79WorkOvertimeMonths:new Map([['2026-11',monthState]]),
  currentPort79SsoToken:()=> 'token',lastAttendanceCloudRevision:'rev-1',
  window:{sessionStorage:{getItem:()=>''},Port79JobTitleVisibility:{status:()=> 'ready',revision:()=>1}},
- rawCloud:{readAt:123, fingerprint:'same',error:''},JSON
+ localDisplay:{revision:0},rawCloud:{readAt:123, fingerprint:'same',error:''},JSON
 };
 vm.createContext(sigContext);vm.runInContext(sigSource+'\nthis.signature=autoSignature;',sigContext);
 const unchanged=sigContext.signature();
-monthState.at=99999;sigContext.rawCloud.readAt=876543;
+sigContext.rawCloud.readAt=876543;
 assert.equal(sigContext.signature(),unchanged,
- 'new fetch timestamps alone must not redraw the dashboard');
+ 'unchanged raw evidence fetch timestamps alone must not redraw the dashboard');
+monthState.at=99999;assert.notEqual(sigContext.signature(),unchanged,'new official snapshot advances retry timing');monthState.at=100;
+sigContext.localDisplay.revision++;assert.notEqual(sigContext.signature(),unchanged,'new local snapshot triggers display');sigContext.localDisplay.revision--;
 sigContext.rawCloud.fingerprint='new-verified-records';
 assert.notEqual(sigContext.signature(),unchanged,'changed verified records must repaint');
 sigContext.rawCloud.fingerprint='same';

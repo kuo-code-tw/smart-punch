@@ -11,7 +11,7 @@ function setup(disk=new Map()){
  if(action==='getOvertimeReportCacheMeta'){data={ok:true,month:m,viewer:viewer.split('@')[0],cacheSchemaVersion:1,version,revisions};if(churn)version+='x';}
  else if(action==='getScheduleDataSecure')data={ok:true,month:m,employees:[{empId:viewer.split('@')[0]}],schedules:[{empId:viewer.split('@')[0],month:m,schedule:{__meta:{}}}],revision:'S1:L1:E1:'+m,overtimeLinkedDelete:true};
  else if(action==='getOvertimeConfig')data={ok:true,config:{overtimeConversionRowsV1:[['休','fixture',8,12.7]]}};
- else data={ok:true,month:m,records:[{id:'fixture-'+m,empId:viewer.split('@')[0]}],revision:corrupt?'wrong':rev,deltaSeq:'D1'};
+ else data={ok:true,month:m,records:[{id:'fixture-'+m,empId:viewer.split('@')[0],timeStr:m+'-15 08:00:00'}],revision:corrupt?'wrong':rev,deltaSeq:'D1'};
  return {ok:true,json:async()=>clone(data)};};
  const c={window:win,URL,Date,Intl,Map,Set,Object,Array,JSON,String,Number,Promise,AbortController,setTimeout,clearTimeout};vm.createContext(c);vm.runInContext(source,c);
  return {api:win.P79WorkhoursCache,win,calls,disk,applied,setToken:x=>token=x,setViewer:x=>viewer=x,change:()=>{version+='x';rev+='x'},scope:x=>{scope=x;version+='s'},stamp:x=>stamp=x,deny:x=>deny=x,fail:x=>failAction=x,hold:action=>{const d=deferred();hold={action,...d};return d;},corrupt:x=>corrupt=x,churn:x=>churn=x,diskFailure:x=>diskFailure=x};
@@ -181,7 +181,7 @@ await test('actual page hydrators keep previews pending, deduplicate calculation
   mergeAttendanceRecordCollections:(a,b)=>[...a,...b],applyPendingOperationsToCloudData:x=>x,
   p79BuildWorkRestAttendance:()=>{calculations++;return {attendanceEvidence:{complete:true}}},
   lastAttendanceCloudRevision:'',lastCloudLoadSuccessAt:0,p79DeferredOvertimeDisplay:false,
-  p79OvertimeCalculationCache:null,p79WorkOvertimeRenderTimer:null,initDropdowns(){},renderOvertimeStats(){},
+  p79OvertimeCalculationCache:null,p79WorkOvertimeRenderTimer:null,p79VerifiedPunchMonthVersions:new Map(),p79WorkhoursLosslessMerge:groups=>groups.flat(),p79SuspectSourceBundle:()=>null,p79WorkRestMonths:m=>[m],p79ReconcileOfficialReports:()=>{},initDropdowns(){},renderOvertimeStats(){},
   setTimeout:()=>1,clearTimeout(){}
  };
  vm.createContext(page);vm.runInContext(html.slice(start,end),page);const c=page.window.P79WorkhoursCacheContext;
