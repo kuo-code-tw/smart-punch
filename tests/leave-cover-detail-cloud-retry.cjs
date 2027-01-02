@@ -15,7 +15,7 @@ function fixture(responses){
 const busy={ok:false,error:'雲端目前正在更新資料，請稍後自動重試',retryAfterMs:2300};
 const success={ok:true,leaveRecords:[],leaveCoverAssignments:[]};
 (async()=>{
- let f=fixture([busy,busy,success]);assert.deepEqual(await f.run(),success);assert.equal(f.calls(),3);assert.deepEqual(f.retry,[1,2]);assert.deepEqual(f.delays,[2300,2300]);
+ let f=fixture([busy,busy,success]);assert.deepEqual(await f.run(),success);assert.equal(f.calls(),3);assert.deepEqual(f.retry,[1,2]);assert.deepEqual(f.delays,[2300,3000],'respect server retry-after and increasing V206 backoff without extra requests');
  f=fixture([busy,busy,busy]);await assert.rejects(f.run(),/暫時未完成/);assert.equal(f.calls(),3);
  f=fixture([{ok:false,error:'登入已失效，請重新登入',retryable:true},success]);assert.equal((await f.run()).ok,false);assert.equal(f.calls(),1);
  f=fixture([{ok:false,error:'沒有操作權限'},success]);assert.equal((await f.run()).ok,false);assert.equal(f.calls(),1);
