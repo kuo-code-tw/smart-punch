@@ -1,19 +1,9 @@
 'use strict';
 const fs=require('node:fs'),vm=require('node:vm'),assert=require('node:assert/strict');
 const html=fs.readFileSync('schedule/index.html','utf8');
-const getFunction=(name)=>{
- const begin=html.indexOf('function '+name+'(');
- assert(begin>=0,name+' exists');
- const start=html.indexOf('{',begin);
- let depth=0,quote='',esc=false,end=-1;
- for(let i=start;i<html.length;i++){
-  const c=html[i];
-  if(quote){if(esc)esc=false;else if(c==='\\')esc=true;else if(c===quote)quote='';continue;}
-  if("'\"\`".includes(c)){quote=c;continue;}
-  if(c==='{')depth++;
-  if(c==='}'&&--depth===0){end=i+1;break;}
- }
- assert(end>start,name+' balanced');
+const getFunction=name=>{
+ const begin=html.indexOf('    function '+name+'('),end=html.indexOf('\n    }',begin)+6;
+ assert(begin>=0&&end>begin,name+' exists');
  return html.slice(begin,end);
 };
 const noPunchCode=getFunction('p79ScheduleNoPunchRest');
@@ -21,7 +11,7 @@ const displayCode=getFunction('p79ScheduleDisplayDay');
 const day='2026-10-31',id='AP0920091';
 let state='rest',complete=true,leave=null,shift='早',overtime=false;
 const mock={
- window:{P79RestAttendance:{state:()=>!complete?'unknown':state}},
+ window:{P79RestAttendance:{state:()=>!complete?'unknown':state,verifiedNoWork:()=>complete&&state==='rest'}},
  p79EmployeeDateEligible:()=>true,
  approvedLeaveForEmployee:()=>leave,
  p79ScheduleHasVerifiedPunch:()=>complete&&state==='worked',
@@ -42,7 +32,7 @@ const mock={
  monthlyScheduleMeta:{[id]:{[day]:{}}}
 };
 const context=vm.createContext(mock);
-vm.runInContext(noPunchCode+'\n'+displayCode,context);
+vm.runInContext(fs.readFileSync('assets/port79-normal-shift-audit.js','utf8'),context);vm.runInContext(require('./schedule-display-fixture.js')(html)+noPunchCode+'\n'+displayCode,context);
 const emp={id,name:'測試',role:'AQC'};
 const get=()=>{
  mock.monthlyScheduleData[id][day]=shift;
@@ -51,8 +41,8 @@ const get=()=>{
  attendanceEvidence:evidence,typhoonDays:new Set(),electionDays:new Set(),typhoonToday:'2026-11-01'};
  return context.p79ScheduleDisplayDay(emp,day,ctx);
 };
-assert.equal(get().visibleCode,'休','confirmed whole-day no punches is rest');
-assert.equal(get().visibleRestKind,'休');
+assert.equal(get().visibleCode,'打卡待核','confirmed normal workday without punches is an exception');
+assert.equal(get().visibleRestKind,'');
 state='worked';assert.equal(get().visibleCode,'早','verified punches override rest');
 state='missing';assert.equal(get().visibleCode,'打卡待核','single punch stays pending');
 state='rest';complete=false;assert.equal(get().visibleCode,'早','unverified month source displays saved 早 provisionally rather than a fabricated missing punch');
@@ -60,14 +50,14 @@ assert.equal(get().attendanceUnverified,true,'pending official source remains ma
 assert.equal(get().punchPending,false,'unloaded attendance never creates a missing-punch alert');
 complete=true;shift='國';assert.equal(get().visibleCode,'國','statutory holiday is not erased');
 shift='早';leave={leaveType:'年假'};assert.equal(get().visibleCode,'年','approved leave has precedence');leave=null;
-overtime=true;assert.equal(get().visibleCode,'休','old overtime display is suppressed when there are no punches');overtime=false;
+overtime=true;mock.monthlyScheduleMeta[id][day]={overtimeReport:{id:'OT1',category:'休',code:'休08-16'}};assert.equal(get().visibleCode,'打卡待核','verified no-work suppresses the overtime label without converting a normal shift to rest');assert.equal(mock.monthlyScheduleMeta[id][day].overtimeReport.id,'OT1');overtime=false;mock.monthlyScheduleMeta[id][day]={};
 shift='晚';state='open';assert.equal(get().visibleCode,'晚','not-yet-ended night shift stays planned');
 assert.match(html,/else if\(shiftVal==='打卡待核'\)/,'pending state excluded from worked-day count');
-assert.match(html,/const noPunchRest=\(!hasOfficialOvertimeReport\|\|verifiedNoWork\)&&/,
+assert.match(html,/const noPunchRest=!!inferredRest\|\|\(!hasOfficialOvertimeReport\|\|verifiedNoWork\)&&/,
  'formal overtime is protected until its zero-punch status is verified');
 assert.match(html,/p79ScheduleNoPunchRest\(emp.id,dayStr,rosterShift/,
  'screen still invokes the shared no-card resolution');
-assert.match(html,/row\[String\(d\)\]=selected\.visibleCode/,'Excel uses exactly the same resolved day code');
+assert.match(html,/row\[String\(d\)\]=p79ScheduleExportCellCode\(selected,showOvertime\)/,'Excel uses exactly the same resolved day code');
 const scripts=[...html.matchAll(/<script\b[^>]*>([\s\S]*?)<\/script>/gi)].map(m=>m[1]).filter(Boolean);
 scripts.forEach(code=>new vm.Script(code));
 console.log('PASS: 10/31 no-punch rest, real punches, single-sided, unverified, official holidays, approved leave, overtime precedence, ongoing night shift, counts and export');
