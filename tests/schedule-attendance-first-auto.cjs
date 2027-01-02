@@ -28,12 +28,12 @@ const client=ctx.window.P79ScheduleRestEvidence.create({
  assert.equal(evidence.actualShifts['E1|2026-10-25'],'中','Sunday cross-midnight OUT yields Sunday work shift');
  assert.equal(evidence.actualShifts['E2|2026-10-24'],undefined,'lone punch never auto-assigns a shift');
  assert.equal(ctx.window.P79RestAttendance.state({attendanceEvidence:evidence},'E1','2026-10-24'),'worked');
- assert(html.includes("const shiftVal=noPunchRest?'休':actualShift||((verifiedRestAttendance||pairedWork&&rosterShift==='待排班')?'已出勤':rosterShift);"),'complete paired short work displays 已出勤');
- assert(html.includes("visibleRestKind:(ctx.typhoonDays.has(dayStr)||rosterShift==='颱')?''")&&
-  html.includes(':p79VisibleRestKind(shownShift,visibleSubstituteLabel)};')&&
-  html.includes("return /^(例|休|國)(?=$|[0-9])/.exec(value)?.[1]||'';"),
-  'actual early/middle/night display is not classified as used 例休國');
- assert(html.includes('punchShifts?.[String(emp.id).trim().toUpperCase()+\'|\'+date]'),'summary skips proven work as taken rest');
+ assert(html.includes("const shiftVal=normalAbsence?'打卡待核':noPunchRest?'休':actualShift||"),'complete paired short work displays 已出勤');
+ const start=html.indexOf('    function p79VisibleRestKind('),end=html.indexOf('\n    }',start)+6;
+ const visibleKind=new Function(html.slice(start,end)+';return p79VisibleRestKind')();
+ for(const shift of ['早','中','晚','已出勤','打卡待核'])assert.equal(visibleKind(shift),'');
+ for(const shift of ['例','休','國'])assert.equal(visibleKind(shift),shift);
+ assert(html.includes('!!punchShifts?.[key]'),'summary skips proven work as taken rest');
  assert(html.includes('allowUnmarked:true'),'legacy incorrect roster fixed automatically, not by manual button');
  assert(!html.includes('補卡後修正排班'),'manual button removed');
  assert(!html.includes('p79RecheckCorrectedAttendance'),'manual workflow removed');

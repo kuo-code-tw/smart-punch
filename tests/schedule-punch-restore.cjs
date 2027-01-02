@@ -27,7 +27,7 @@ const records=[
 ];
 const schedules={
  E1:{'2026-10-24':'休','2026-10-25':'休'},
- E2:{'2026-10-24':'休'},E3:{'2026-10-24':'休'},
+ E2:{'2026-10-24':'休'},E3:{'2026-10-24':'休','2026-10-25':'休'},
  E4:{'2026-10-24':'休'}
 };
 const metadata={E1:{'2026-10-24':{noPunchOriginalShift:'早'},'2026-10-25':{restCategory:'例',restAllocationSource:'auto-v1'}},E2:{'2026-10-24':{restAllocationSource:'auto-v1'}}};
@@ -38,7 +38,7 @@ assert.deepEqual(Array.from(auto.corrections,r=>r.empId+'|'+r.date+'|'+r.shift).
 ].sort(),'only known auto-rest days are automatically corrected');
 const manual=plan({allowUnmarked:true});
 assert.equal(manual.corrections.length,4,'explicit preview includes legacy unmarked work/rest collision');
-assert(manual.corrections.some(r=>r.empId==='E3'&&r.date==='2026-10-24'&&r.shift==='晚'),'00:06 clock-in restores previous roster date');
+assert(manual.corrections.some(r=>r.empId==='E3'&&r.date==='2026-10-25'&&r.shift==='晚'),'00:06 clock-in stays on its actual calendar date');
 assert(!manual.corrections.some(r=>r.empId==='E4'),'single punch never restores');
 assert.equal(plan({isProtected:(id,date)=>id==='E1'&&date==='2026-10-24'}).corrections.length,2,'approved leave remains unchanged');
 const hasManual={...metadata,E1:{'2026-10-24':{manualRosterShift:'休'},'2026-10-25':{overtimeReport:{id:'SAVE-1'}}}};

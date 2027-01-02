@@ -8898,7 +8898,7 @@ async function p79SaveScheduleOvertimeDraft(draft){
     }
     function p79ScheduleNoPunchRest(empId,date,shift,meta,leave,knownState=null) {
       // A normal scheduled shift without punches is an attendance exception, not an authorized rest day.
-      if(!window.P79NormalShiftAudit?.restKind(shift,meta))return false;
+      if(!window.P79NormalShiftAudit?.restKind(shift,meta||{}))return false;
       // 全公司一套規則：正式原排休才可在跨月考勤核實後保留休假，
       // 不以正常工作班無卡新增休假額度。
       // 不修改原班表、既有申報、人工核准假、颱風假及跨日夜班。
