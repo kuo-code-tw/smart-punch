@@ -141,8 +141,9 @@ assert(html.includes('port79-monthly-dashboard.js?v=20261121-punch-visible-v6'),
 const block=html.slice(html.indexOf('<section class="p79d-section p79d-attendance"'),html.indexOf('<dialog id="p79DashEarlyPunchDialog"'));
 const head=block.slice(0,block.indexOf('<div class="p79d-kpis">'));
 const cards=block.slice(block.indexOf('<div class="p79d-kpis">'));
-assert.equal((cards.match(/class="p79d-kpi(?:\s|")/g)||[]).length,4,'exactly four full-size KPI cards');
+assert.equal((cards.match(/class="p79d-kpi(?:\s|")/g)||[]).length,5,'five existing full-size KPI cards including overtime report');
 assert(cards.includes('class="p79d-kpi p79d-early-alert"'),'fourth card is ONE standalone early-punch alert');
+assert(cards.includes('id="p79HomeOvertimeReport"'),'existing fifth overtime report card retained');
 assert(!block.includes('p79d-kpi-combined')&&!block.includes('p79d-kpi-subcard'),'no cramped nested KPI card');
 assert(head.includes('id="p79DashPendingReviewTrigger"'),'pending-review link remains in section heading');
 assert(head.includes('id="p79DashAnomalies"')&&head.includes('id="p79DashReviewHint"'),'pending-review count and details retained');
@@ -150,7 +151,7 @@ assert(!cards.includes('id="p79DashPendingReviewTrigger"'),'pending review does 
 assert(cards.includes('id="p79DashEarlyPunchTrigger"'),'early alert remains independently clickable');
 assert(/#p79Dashboard \.p79d-attendance \.p79d-kpis\{[\s\S]*?repeat\(4,minmax\(0,1fr\)\)!important;/.test(css),'desktop is explicitly four columns');
 assert(/#p79Dashboard \.p79d-attendance \.p79d-kpis\{[\s\S]*?overflow:visible!important;/.test(css),'desktop four-card row has no inner scrollbar');
-assert(!css.includes('grid-template-columns:repeat(5,minmax(0,1fr))'),'no fifth column');
+assert(!css.includes('grid-template-columns:repeat(5,minmax(0,1fr))'),'existing desktop four-column layout retained');
 assert(!css.includes('p79d-kpi-combined'),'old nested-card layout fully removed');
 assert(css.includes('min-height:84px!important;height:84px!important'),'equal KPI heights, content fits');
 assert(css.includes('repeat(4,minmax(190px,1fr))'),'narrow screens stay in one scrollable row');
@@ -159,10 +160,10 @@ assert(js.includes('P79ScheduleRestEvidence.create('),'home uses same rest audit
 assert(js.includes("requestOfficialAttendanceAudit('getAttendanceMonthRaw'"),'home verifies independent raw punches');
 assert(html.includes('port79-schedule-rest-evidence.js?v=20261111-home-rest-proof-v1'),'home loads shared audit');
 assert(js.includes('root.P79HomeEarlyPunchAlert?.bind(async()=>'),'card opens fresh official comparison');
-assert(js.includes('requestApprovedLeave(token)'),'homepage and dialog use the official getLeaveData source');
+assert(js.includes('requestApprovedLeave(token,attempt===0?16000:30000)'),'homepage and dialog use the official getLeaveData source');
 assert(js.includes('leaveSnapshot=data'),'monthly card waits for approved leave before verification');
 assert(html.includes('早／中／晚班表出勤待核明細'),'dialog covers all scheduled shifts');
 new vm.Script(fs.readFileSync(path.join(__dirname,'../assets/port79-home-early-punch-alert.js'),'utf8'));
 new vm.Script(js);
 delete globalThis.P79AttendanceV6;
-console.log('PASS 早班漏卡警示：08:30 上班、17:00 下班、加班延長、休假排除、空資料保護、重複排班、早中晚班、跨午夜、核准請假排除、四卡同列與唯讀核對');
+console.log('PASS 早班漏卡警示：08:30 上班、17:00 下班、加班延長、休假排除、空資料保護、重複排班、早中晚班、跨午夜、核准請假排除、既有五卡與四欄配置與唯讀核對');

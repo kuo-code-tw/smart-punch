@@ -8,7 +8,7 @@ globalThis.P79HomeAuditInlineEditor={open:args=>{bridgeCalls.push(args);return t
 const listeners=new Map(),nodes=new Map();
 function node(id){
  if(nodes.has(id))return nodes.get(id);
- const n={id,hidden:false,textContent:'',innerHTML:'',dataset:{},classList:{contains:()=>true},
+ const n={id,hidden:false,textContent:'',innerHTML:'',dataset:{},classList:{contains:()=>true,toggle(){}},
  setAttribute(){},addEventListener:(name,fn)=>listeners.set(id+':'+name,fn),
  insertAdjacentHTML(_,value){this.innerHTML+=value;}};
  nodes.set(id,n);return n;
