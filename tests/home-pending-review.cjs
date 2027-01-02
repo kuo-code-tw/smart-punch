@@ -21,14 +21,16 @@ assert.match(result.pendingDetails.find(r=>r.name==='乙').suggestion,/補登上
 const markup=fs.readFileSync(path.join(__dirname,'../index.html'),'utf8');
 assert.match(markup,/<button[^>]+id="p79DashPendingReviewTrigger"/);
 assert.match(markup,/id="p79DashReviewHint"/);
-assert.match(markup,/port79-monthly-dashboard\.js\?v=20261031-private-sheet-all-vessels-v2/);
+assert.match(markup,/port79-monthly-dashboard\.js\?v=20261121-punch-visible-v6/);
 const css=fs.readFileSync(path.join(__dirname,'../assets/port79-monthly-dashboard.css'),'utf8');
 assert.match(css,/p79d-kpi-review:focus-visible/);
 const source=fs.readFileSync(path.join(__dirname,'../assets/port79-monthly-dashboard.js'),'utf8');
 for(const needle of ['function openPendingReview','card.addEventListener(\'click\',openPendingReview)','function enrichPendingReview','pendingReviewItems=a.pendingDetails','function renderPendingReview','function refreshPendingReviewFromCloud','系統為什麼列為待核？'])assert(source.includes(needle),needle);
 assert(!source.includes('refreshPendingOnReturn'),'首頁不可在重新取得焦點時背景刷新考勤');
 assert(!source.includes("root.addEventListener('focus'"),'首頁不可註冊自動焦點重讀');
-assert(!source.includes("root.document.addEventListener('visibilitychange'"),'首頁不可註冊背景重讀');
+const visibility=source.slice(source.indexOf("root.document.addEventListener('visibilitychange'"),source.indexOf("root.addEventListener?.('pagehide',()=>"));
+assert(!visibility.includes('requestHomeAttendance(')&&!visibility.includes('load(true)'),'首頁不得在分頁恢復時無條件重讀完整考勤');
+assert(source.includes('now-homeVersionProbe.at<30000')&&source.includes('previous.version!==data.version)queueHomeFormalRefresh()'),'正式資料版本有變化才排程核對');
 delete globalThis.P79AttendanceV6;
 assert.equal(api.analyzeAttendance({records:[]},'2026-10').pendingShifts,null);
 console.log('PASS: homepage pending review count equals detail rows, preserves dates and record identifiers, accessible drill-down and cloud refresh');

@@ -116,7 +116,7 @@ function fixture({role='admin',loggedIn=true,punchOnly=false,folder=true}={}){
  assert.match(cache,/data-cache-action="folder">選擇電腦資料夾/);
  assert.match(cache,/data-cache-action="all">下載六項基本資料（歷史按月）/);
  assert.match(cache,/data-cache-action="quick">快速預載常用資料/);
- assert.match(cache,/window\.Port79DataCache=\{preloadCurrent,[^\n]*openCenter/);
+ assert.match(cache,/window\.Port79DataCache=\{[^\n]*\bpreloadCurrent,[^\n]*\bopenCenter/);
  assert.doesNotMatch(source,/\.downloadAll\(|\.downloadSystem\(|\.connectFolder\(|showDirectoryPicker\(/,
   'Homepage button must never silently bulk-download or initiate directory selection');
  const build=fs.readFileSync('desktop-lite/build-portable.ps1','utf8');
