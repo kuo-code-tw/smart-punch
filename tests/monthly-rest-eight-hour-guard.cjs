@@ -50,7 +50,8 @@ const afterCutoff=api.plan(snapshot,[{empId:'E1',name:'測試員工'}],'2026-10'
 assert(afterCutoff.rows.every(r=>r.date>'2026-10-24'),'explicit operator cutoff excludes already processed dates');
 assert(plan.plannedRows.every(r=>r.planned&&!plan.rows.includes(r)),'future plans never appear in formal report');
 assert(plan.rows.every(r=>!r.planned&&r.rule[2]===8));
-assert(source.includes('if(selected.some(r=>!fullDayRule(r.rule)))'),'no confirm override for short hours');
+assert(source.includes('const invalid=rows.filter(r=>!fullDayRule(r.rule))'));
+assert(source.includes('const hoursWarning=selectedHoursWarning(selected);if(hoursWarning){setStatus(hoursWarning);g.alert?.(hoursWarning);return;}'),'whole batch blocked for short hours, no confirm override');
 assert(source.includes('if(!fullDayEvidence(fresh,r.empId,r.date,attendance[0]))'),'save rechecks fresh official attendance');
 assert(source.includes('attendance.length!==1'),'save requires a unique actual attendance pair on the original date');
 assert(source.includes("cats.includes(roster?.[r.date])&&roster[r.date]!==r.category"),'save preserves the original rest category');

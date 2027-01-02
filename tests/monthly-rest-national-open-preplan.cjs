@@ -8,7 +8,11 @@ const rules=['休','國'].flatMap(c=>[['08','16'],['16','24'],['24','08']].map((
 const rows=people.map((emp,i)=>{const schedule=Object.fromEntries(Array.from({length:31},(_,j)=>[day(j+1),j>=23?(['中','晚','早'][i%3]):'早']));schedule.__meta={};for(const d of [1,2,3,4])schedule[day(d)]='例';for(const d of [5,6,7,8])schedule[day(d)]='休';return {empId:emp.empId,schedule};});
 const slots=[...Array.from({length:4},(_,i)=>({category:'例',sourceDate:day(i+1)})),...Array.from({length:4},(_,i)=>({category:'休',sourceDate:day(i+5)})),{category:'國',sourceDate:day(25)}];
 const window={P79RestAttendance:{state:(snap,emp,d)=>d<today?(Number(d.slice(-2))<=8?'rest':'worked'):'open',isLeaveDay:(snap,emp,d)=>snap.leaveDates?.includes(emp+'|'+d),verifiedNoWork:()=>false,period:(d,r)=>({known:true,start:Date.parse(d+'T00:00:00+08:00')+({早:8,中:16,晚:24}[r[d]]||8)*3600000,end:Date.parse(d+'T00:00:00+08:00')+({早:16,中:24,晚:32}[r[d]]||16)*3600000})},P79Overtime:{inferRule:()=>null,ruleAttendanceIssue:()=>''},p79RestQuota:()=>({days:31,slots}),p79MonthlyRestContext:{employmentStart:()=>null},p79AllocateRestMonth:(r)=>({meta:Object.fromEntries(Object.entries(r).filter(([d,v])=>['例','休','國'].includes(v)).map(([d,v])=>[d,{restCategory:v}]))})};
-const ctx={window,Date:Clock,Intl,crypto:{randomUUID},console};vm.createContext(ctx);vm.runInContext(fs.readFileSync('assets/port79-monthly-rest-overtime.js','utf8'),ctx);
+// Reuse equivalent Intl formatters in this deterministic VM. Creating thousands
+// of identical ICU formatters measures harness overhead, not the 32-person logic.
+const formatters=new Map();
+const fixtureIntl={DateTimeFormat:function(locale,options){const key=JSON.stringify([locale,options]);if(!formatters.has(key))formatters.set(key,new Intl.DateTimeFormat(locale,options));return formatters.get(key);}};
+const ctx={window,Date:Clock,Intl:fixtureIntl,crypto:{randomUUID},console};vm.createContext(ctx);vm.runInContext(fs.readFileSync('assets/port79-monthly-rest-overtime.js','utf8'),ctx);
 const api=window.P79MonthlyRest;
 const snapshot={schedules:rows,pairs:[],leaveDates:[],leaveCoverAssignments:[],attendanceEvidence:{month,complete:true,absenceAuditReady:true},requiresVerifiedAbsence:true,saveContext:{ready:true,cloud:{revision:'r1'}}};
 const model=()=>api.plan(snapshot,people,month,rules,{cutoff:day(20)});

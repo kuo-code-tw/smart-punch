@@ -43,8 +43,8 @@ assert(efficiency.includes('const superseded=new Set(versioned?.collapse?.(shipM
  'AQC person summary excludes only proven superseded edit rows');
 assert(efficiency.includes('const current=versioned?.collapse?.(masters)?.rows||masters'),
  'AQC vessel count uses current view rather than raw suffix rows');
-assert(efficiency.includes('port79-vessel-versions.js?v=20261204-source-working-no'));
-assert(home.includes('port79-vessel-versions.js?v=20261204-source-working-no'));
+assert(efficiency.includes('port79-vessel-versions.js?v=20261208-shared-shift-v1'));
+assert(home.includes('port79-vessel-versions.js?v=20261208-shared-shift-v1'));
 
 // The original error shadowed the selector-building function options()
 // with a later block-scoped const options in the click handler.

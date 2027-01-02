@@ -40,7 +40,7 @@ assert.equal(audited.roster.filter(r=>r.reviewType==='exception').length,14);
 assert.equal(audited.roster.filter(r=>r.reviewType==='missing').length,1);
 assert(audited.roster.filter(r=>r.reviewType==='exception').every(r=>r.due===0&&r.category==='無缺額'&&r.source.includes('待核打卡')));
 assert.match(src,/const daily=dailyPendingRows\(data\)/);
-assert.match(src,/const audit=\[\.\.\.pendingReports,\.\.\.exceptions,\.\.\.daily\.filter/);
+assert.match(src,/const audit=\[\.\.\.pendingReports,\.\.\.savedPlanRows,\.\.\.exceptions\.filter/);
 assert.match(src,/const pendingTotal=pending\.filter\(r=>r\.kind!=='roster'\)\.length/);
 assert.match(src,/const needs=deficits\.length/);
 const set=new Set();

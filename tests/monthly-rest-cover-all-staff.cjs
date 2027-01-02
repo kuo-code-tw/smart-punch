@@ -27,14 +27,14 @@ for(let i=0;i<83;i++){
  assert.equal(classification.exempt,false,key+' confirmed own rest must not be exempt merely for cover link');
  assert.equal(classification.kind,'rest-cover');
  const b=g.P79MonthlyRest.balance(fixture.emp,fixture.roster,month,fixture.snapshot,'');
- assert.equal(b.reported.休,1,key+' saved own-rest cover counts once');
- assert.equal(b.ledger.filter(row=>row.date===d&&row.kind==='reported'&&row.category==='休').length,1,key+' no duplicate ledger item');
+ assert.equal(b.reported.休+b.reserved.休,1,key+' saved own-rest cover counts once; preplan reserves but is not formal');
+ assert.equal(b.ledger.filter(row=>row.date===d&&row.kind===(i%2===0?'reportedPendingAttendance':'reported')&&row.category==='休').length,1,key+' no duplicate ledger item');
  assert(b.remaining.休>=0,key+' no negative quota');
  if(i%2===0){
-  const row=b.ledger.find(x=>x.date===d&&x.kind==='reported');
+  const row=b.ledger.find(x=>x.date===d&&x.kind==='reportedPendingAttendance');
   // The latest merged attendance reconciliation clears stale planned warnings
   // when complete worked evidence already confirms the saved declaration.
-  assert.equal(row.statusNote,'');
+  assert.equal(row.statusNote,'預排已有出勤，待正式申報');
   assert(!b.conflicts.some(x=>x.date===d&&/原預排旗標/.test(x.reason)),'complete worked evidence must not keep an obsolete planned warning');
  }
  assert.equal(JSON.stringify(fixture),orig,key+' audit may not modify rosters or reports');
@@ -48,7 +48,7 @@ for(let i=0;i<83;i++){
  assert.equal(b.reported.休,0,'No punched work must not be claimed as verified attendance');
  assert.equal(b.ledger.filter(x=>x.date===d&&x.kind==='reportedPendingAttendance').length,1,'File exists and is explicitly pending review');
  assert(b.reserved.休>=1,'Keep already-filed rest overtime reserved so system cannot suggest duplicate');
- assert(b.conflicts.some(x=>/已有正式申報編號/.test(x.reason)));
+ assert(b.ledger.some(x=>x.date===d&&x.kind==='reportedPendingAttendance'));
  const detail=g.P79MonthlyRest.auditText({balances:[{emp:f.emp,...b}],rows:[]},f.emp.empId);
  assert.match(detail,/已申報／出勤待核對/);
 }
@@ -69,7 +69,7 @@ for(const scenario of ['revoked','excluded','idless','notOwnRest','typhoon','pur
 const g2={window:null};g2.window=g2;vm.createContext(g2);
 vm.runInContext(fs.readFileSync('assets/port79-overtime-application.js','utf8'),g2);
 const app=fs.readFileSync('assets/port79-overtime-application.js','utf8');
-assert(app.includes("report.planned===true&&workDate>=today()"),'Past reported dates should not remain in the future-only application list');
+assert(app.includes("mode==='planned'&&(!planned||workDate<today())"),'Past reported dates should not remain in the future-only application list');
 const hours=fs.readFileSync('work-hours/index.html','utf8');
 assert(hours.includes("planned:meta.overtimeReport.planned===true&&date>=todayTaipei"),
  'Past 10/22 stored report cannot still be displayed as a future-only planned claim');

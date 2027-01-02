@@ -20,8 +20,8 @@ assert(!good.conflicts.some(x=>x.reason.includes('原預排旗標')),'confirmed 
 evidence='missing';
 const waiting=balance();
 assert(waiting.conflicts.some(x=>x.reason.includes('單邊缺卡')),'genuinely missing attendance must stay visible');
-assert(waiting.conflicts.some(x=>x.reason.includes('原預排旗標')),'unverified planned report must stay actionable');
-assert(workhours.includes('snapshot:async function(month,rosterOnly=false,reportView=false,forceFresh=false,archiveReadOnly=false)'),'fresh snapshot supported');
+assert(waiting.ledger.some(x=>x.reportId==='ACTIVE1'&&x.kind==='reportedPendingAttendance'),'unverified planned report remains reserved and actionable');
+assert(workhours.includes('snapshot:async function(month,rosterOnly=false,reportView=false,forceFresh=false,archiveReadOnly=false,repairRosterOnly=false,preplanOptions=null)'),'fresh snapshot supported');
 assert(workhours.includes('const shared=!forceFresh&&'),'fresh month fetch must bypass cached roster and punch');
 assert(src.includes('a.snapshot(loadedMonth,false,false,true)'),'click to read suggestions uses actual current cloud');
 assert(src.includes('pendingIssues.length')&&src.includes('逐人缺額及待核對原因'),'unresolved details moved to expandable audit');

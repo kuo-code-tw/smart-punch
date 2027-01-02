@@ -12,13 +12,13 @@ const ctx={
  p79ScheduleRestBalance:()=>ledger,p79ScheduleTyphoonDays:()=>[],
  scheduleEscapeHtml:x=>String(x||'')
 };
-vm.createContext(ctx);vm.runInContext(html.slice(from,to),ctx);
+const fixtureQuota=ctx.p79RestQuota;ctx.window=ctx;ctx.p79ScheduleRestLeaveDates=()=>[];ctx.p79ScheduleRestClient=()=>({status:()=>({evidence:{complete:true}})});vm.createContext(ctx);vm.runInContext(fs.readFileSync("assets/port79-rest-allocation.js","utf8")+"\nwindow.p79RestElectionQuotaExcluded=p79RestElectionQuotaExcluded;",ctx);ctx.p79RestQuota=fixtureQuota;vm.runInContext(html.slice(from,to),ctx);
 const selected={例:[date(1),date(2),date(3),date(4)],休:[date(5),date(6),date(7)],國:[date(10),date(25)]};
 const render=(person=0,typhoon=[])=>ctx.p79ScheduleRestCountCells({id:'E'+person,name:person===1?'胡毓麒':'測試員工'+person},month,{},typhoon,[],selected,{typhoon:typhoon.length>0,election:false});
 const span=(html,category)=>html.match(new RegExp('data-rest-category="'+category+'"[^>]*><span>([^<]+)<\/span>'))?.[1];
 let output=render();
 assert.equal(span(output,'例'),'4/0');assert.equal(span(output,'休'),'3/2');assert.equal(span(output,'國'),'2/0','two visibly selected national dates must not show a phantom 2/1');
-assert.match(output,/班格與正式帳本差異須核對/,'a mismatching official ledger remains visible for review');
+assert.match(output,/仍有額度防護或考勤待核/,'a mismatching official ledger remains visible for review');
 const first=['例','休','國'].map(k=>span(output,k)).join('|');
 ledger={...ledger,remaining:{例:3,休:4,國:2}};
 assert.equal(['例','休','國'].map(k=>span(render(),k)).join('|'),first,'late official ledger refresh must not change visible quotas');
@@ -49,7 +49,7 @@ const c=ec.P79ScheduleRestEvidence.create({
  assert.equal((await c.refresh(month)).complete,true);
  offline=true;time+=61000;await c.refresh(month);
  assert.equal(c.status(month).evidence.complete,false,'a failed official read cannot retain verified=true');
- assert(html.includes('if(!state.error)renderRoleScheduleView();'),'the screen preserves its last rendered counts during failed refresh');
+ assert(html.includes('if(state.error){p79ScheduleLastRenderedEvidence=null;}')&&html.includes('renderRoleScheduleView();p79ScheduleLastRenderedEvidence=key;'),'the screen preserves its last rendered counts during failed refresh');
  assert.match(c.status(month).error,/temporary offline/);
  shift='早';time+=61000;await c.refresh(month);
  assert.equal(c.status(month).evidence.complete,false,'changed roster cannot reuse an earlier attendance classification');

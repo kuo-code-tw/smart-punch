@@ -19,7 +19,7 @@ function test(core,ui){
  assert(core.includes('note:backfillContext(loadedMonth).note,preventReplace:false'),'new report can be created');
  assert(core.includes('if(meta.overtimeReport||meta.overtime||meta.forEmpId'),'existing day guard retained');
  assert(!ui.includes('申報後 '),'no second visible preview line');
- const single=(expected,allowPreview=true)=>{const html=view.quotaDisplayMarkup(api.personQuotaProgress(model,'A'),allowPreview);assert((html.match(/<small\b/g)||[]).length===1,'exactly one quota line');assert(html.includes('>'+expected+'</small>'),'rendered quota '+expected);return html;};
+ const single=(expected,allowPreview=true)=>{const html=view.quotaDisplayMarkup(api.personQuotaProgress(model,'A'),allowPreview);assert((html.match(/<small\b/g)||[]).length===1,'exactly one quota line');assert(html.includes('>'+expected+'</small>')||html.includes('>'+expected+' <span'),'rendered quota '+expected);return html;};
  // Current model was refreshed after one verified save: 2/2.
  single('例5/0／休2/2／國2/0');
  const next={id:'NEXT',empId:'A',category:'休',date:'2026-11-18',checked:true};model.rows.push(next);

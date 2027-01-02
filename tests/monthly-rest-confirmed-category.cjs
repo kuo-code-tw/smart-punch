@@ -10,7 +10,7 @@ const c={window:null,Set,Map,JSON,Number,String,
  p79DailyRestCount:()=>({dates:{例:[],休:[],國:[]}}),
  p79ScheduleRestBalance:()=>({quota:{例:4,休:5,國:2},remaining:{例:4,休:2,國:2},reported:{例:0,休:0,國:0},reserved:{例:0,休:0,國:0},ledger:[]}),
  p79ScheduleTyphoonDays:()=>[],scheduleEscapeHtml:x=>String(x||'')};
-c.window=c;vm.createContext(c);
+c.window=c;const fixtureQuota=c.p79RestQuota;c.window=c;c.p79ScheduleRestLeaveDates=()=>[];c.p79ScheduleRestClient=()=>({status:()=>({evidence:{complete:true}})});vm.createContext(c);vm.runInContext(fs.readFileSync("assets/port79-rest-allocation.js","utf8")+"\nwindow.p79RestElectionQuotaExcluded=p79RestElectionQuotaExcluded;",c);c.p79RestQuota=fixtureQuota;
 vm.runInContext(fs.readFileSync('assets/port79-schedule-rest-summary.js','utf8'),c);
 vm.runInContext(html.slice(start,end),c);
 const selected={例:[],休:[day(5),day(11),day(22)],國:[day(6),day(24)]};
