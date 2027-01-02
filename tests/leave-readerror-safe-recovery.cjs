@@ -22,7 +22,7 @@ const simulate=(arr)=>{
  ctx.jsonFetch=async(url,opts,timeout)=>{
   assert.match(url,/action=getLeaveData/);
   assert.equal(opts.cache,'no-store');
-  assert(timeout<=18000);
+  assert(timeout<=40000&&timeout>0,'read budget remains bounded while allowing slow GAS responses');
   calls++;
   const item=items.shift();
   if(item instanceof Error)throw item;
