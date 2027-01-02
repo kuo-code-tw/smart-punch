@@ -1,0 +1,15 @@
+'use strict';
+const assert=require('node:assert/strict'),fs=require('node:fs'),path=require('node:path'),vm=require('node:vm');
+const p=process.argv[2]||path.join(__dirname,'../work-hours/index.html');
+const html=fs.readFileSync(p,'utf8');
+const start=html.indexOf('function p79WorkOvertimeLedgerMonth('),end=html.indexOf('function initOvertimeFilters',start);
+const ctx=vm.createContext({p79WorkOvertimeIsUnconfirmedPlan:r=>r.overtimeReport?.planned===true,p79WorkOvertimeOfficialReport:r=>r?.official===true});
+vm.runInContext(html.slice(start,end<0?html.length:end),ctx);
+const month=ctx.p79WorkOvertimeLedgerMonth;
+assert.equal(month({workMonthKey:'2026-12',monthKey:'2027-01',overtimeReport:{planned:true,overtimeDate:'2027-01-01'}}),'2026-12');
+assert.equal(month({rosterDate:'2026/12/31',monthKey:'2027-01'}),'2026-12');
+assert.equal(month({workMonthKey:'2027-01',monthKey:'2026-12'}),'2027-01');
+assert.equal(month({workMonthKey:'2026-12',monthKey:'2027-01',reportVerified:true,overtimeReport:{official:true,overtimeDate:'2027-01-01'}}),'2027-01');
+assert.equal(month({workMonthKey:'2026-12',monthKey:'2027-01',reportVerified:true,overtimeReport:{official:true,attendanceReview:true,overtimeDate:'2027-01-01'}}),'2026-12');
+assert.equal(month({monthKey:'2026/12'}),'2026-12');
+console.log('PASS: pending plans use work date, confirmed credit date remains intact, reverse and legacy fallback.');
