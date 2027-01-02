@@ -237,12 +237,12 @@ function init(){
      const hasPreview=typeof p79LeaveHasPreview!=='undefined'&&p79LeaveHasPreview;
      const syncing=typeof p79LeaveSyncState==='undefined'||p79LeaveSyncState==='loading';
      const notice=hasPreview||lastSync
-       ?(syncing?'背景同步中':'暫時無法同步')+'｜保留上次資料'+(lastSync?'｜上次同步 '+new Date(lastSync).toLocaleTimeString('zh-TW'):'（本機快取）')
+       ?(syncing?'背景同步中':'暫時無法同步')+(lastSync?'｜統計為上次已核對資料':'｜保留上次資料')+(lastSync?'｜上次同步 '+new Date(lastSync).toLocaleTimeString('zh-TW'):'（本機快取）')
        :(syncing?'正在同步正式請假紀錄，筆數待確認。':'暫時無法同步正式請假紀錄，筆數待確認。');
      if(statusBanner.textContent!==notice)statusBanner.textContent=notice;
      statusBanner.hidden=!unverified;
      const officialSummary=document.getElementById('adminLeaveSummary');
-     if(unverified&&rs.length===0){
+     if(unverified&&!lastSync&&rs.length===0){
        // The original controller's zero-row fallback is NOT an official
        // getLeaveData result. Replace ONLY these UI text nodes with an
        // explicit unknown state; never touch leaveRecords or cloud storage.
@@ -256,7 +256,9 @@ function init(){
          if(emptyRow.textContent!==message)emptyRow.textContent=message;
        }
      }
-     updateStats(rs,m,unverified);updateCalendar(rs,m);
+     // Only a prior confirmed cloud read in the same active session may supply stale counts.
+     // Disk-only previews and HR-only fallbacks are still unknown, not zero.
+     updateStats(rs,m,unverified&&!lastSync);updateCalendar(rs,m);
    });
  }
  personSelect.addEventListener('change',updateQuota);
