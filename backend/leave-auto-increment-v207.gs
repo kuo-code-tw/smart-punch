@@ -31,6 +31,7 @@ function p79AutoLeaveDecisionV207_(input,engine){
  const active=api.activeReportRows(config?.[api.CONFIG]||[],config||{});
  const dates=resolved.state==='planned'?[resolved.date]:engine.dates(unit);
  const old=resolved.report||null,choices=[];
+ const flex=old?.flexibleLeaveCoverPlanV208===true&&cover.mode==='two'&&resolved.date===credit;
  const rowOf=r=>[r.category,r.code,r.declaredHours,r.convertedHours??'',r.normalStart||'',r.normalEnd||'',r.overtimeStart,r.overtimeEnd,r.position||'full',r.typeName||''];
  for(const date of dates){
   const own=roster(worker,date),m=own?.__meta?.[date]||{};
@@ -44,17 +45,17 @@ function p79AutoLeaveDecisionV207_(input,engine){
   const normalStart={早:480,中:960,晚:0}[normal];
   const candidates=active.filter(r=>Number(r[2])===requiredHours&&!api.specialFullRuleKind(r)&&!api.isElectionRule(r)&&!api.specialExtensionKind(r)&&
    (cover.mode==='one'?['休','例','國','代'].includes(r[0])&&r[8]==='full'&&(['休','例','國'].includes(normal)||!!old):
-    r[0]==='延'&&normalStart!==undefined));
+    r[0]==='延'&&(flex||normalStart!==undefined)));
   for(const rule of candidates){
    let span=api.interval(date,rule[6],rule[7]);
    if(rule[0]==='延'){
     const n=api.interval(date,rule[4],rule[5]),offset=rule[8]==='after'?n[1]-span[0]:n[0]-span[1];
-    if(offset%86400000!==0||(n[0]-Date.parse(date+'T00:00:00+08:00'))/60000%1440!==normalStart)continue;
+    if(offset%86400000!==0||!flex&&(n[0]-Date.parse(date+'T00:00:00+08:00'))/60000%1440!==normalStart)continue;
     span=span.map(t=>t+offset);
    }
    const sameDay=cover.mode==='two'&&date===credit&&span[0]===api.interval(credit,idx===0?'16':'20',idx===0?'20':'24')[0]&&span[1]===api.interval(credit,idx===0?'16':'20',idx===0?'20':'24')[1];
    const explicitSameDay=cover.periodMode==='same-day'||cover.coverPeriodMode==='same-day';
-   if(explicitSameDay?!sameDay:!sameDay&&(span[0]!==expected[0]||span[1]!==expected[1]))continue;
+   if(!flex&&(explicitSameDay?!sameDay:!sameDay&&(span[0]!==expected[0]||span[1]!==expected[1])))continue;
    if(!old&&cover.mode==='one'&&(date!==credit||rule[0]!==normal))continue;
    const pairs=api.reportAttendancePairs(records,worker,date,api.report(rule),engine.buildRows);
    if(pairs.length!==1)continue;
@@ -62,7 +63,7 @@ function p79AutoLeaveDecisionV207_(input,engine){
    if(!inId||!outId||p.row.overlapIssue||p.row.pairingIssue||p.row.timePrecisionIssue||
      p.end>input.now||p.end-p.start>18*3600000||input.punchId&&![inId,outId].includes(String(input.punchId)))continue;
    if(api.specialPriorityPart(p.start,p.end,date,own,active)||api.specialSplit(p.start,p.end,date,active).length)continue;
-   if(api.ruleAttendanceIssue(p.start,p.end,date,rule,own))continue;
+   if(api.ruleAttendanceIssue(p.start,p.end,date,rule,flex?null:own))continue;
    if(rule[0]==='延'){
     const original=old?api.report(rowOf(old)):null;
     const inferred=original&&api.actualPunchExtensionRule(p.start,p.end,date,active,original)||api.actualPunchExtensionRule(p.start,p.end,date,active);
@@ -71,7 +72,7 @@ function p79AutoLeaveDecisionV207_(input,engine){
    // Credit follows workday except the established following-morning night-cover rule.
    const actualCredit=shift==='晚'&&cover.mode==='two'&&idx===1?credit:date;
    if(actualCredit!==credit&&!sameDay)continue;
-   if(old&&JSON.stringify(api.report(rowOf(old)))!==JSON.stringify(api.report(rule))&&!sameDay)continue;
+   if(old&&JSON.stringify(api.report(rowOf(old)))!==JSON.stringify(api.report(rule))&&!sameDay&&!flex)continue;
    choices.push({date,rule,p,inId,outId,sameDay,span});
   }
  }
@@ -109,7 +110,7 @@ function p79AutoLeaveDecisionV207_(input,engine){
  return {state:'ready',request:{id:old?String(old.id):input.makeId(unit),replaceReportId:old?String(old.id):'',empId:worker,date,workDate:date,
   overtimeDate:credit,coverDate:credit,leaveHandoffId:unit.leaveId,forEmpId:target,planned:false,category:r.category,code:r.code,typeName:r.typeName,
   ruleIdentityV1:[r.category,r.code,r.declaredHours,r.convertedHours??'',r.normalStart||'',r.normalEnd||'',r.overtimeStart,r.overtimeEnd,r.position||'full',r.typeName||''],
-  coverPeriodMode:c.sameDay?'same-day':'',actualPunchCoverV1:r.category==='延'&&!c.sameDay,
+  coverPeriodMode:c.sameDay?'same-day':'',actualPunchCoverV1:r.category==='延'&&!c.sameDay&&!flex,
   attendanceInId:c.inId,attendanceOutId:c.outId,note:old?String(old.note||''):'請假代班加班'},evidence:{start:c.p.start,end:c.p.end,originalId:old?String(old.id):''}};
 }
 

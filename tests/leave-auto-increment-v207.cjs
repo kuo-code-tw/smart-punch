@@ -85,6 +85,18 @@ test('missing adjacent month is not guessed',()=>{
  const x=input();x.coverDate='2027-01-01';x.covers[0].startDate=x.covers[0].endDate=x.coverDate;x.leaves[0].startDate=x.leaves[0].endDate=x.coverDate;
  assert.equal(decide(x).state,'blocked');
 });
+test('flexible support marker permits actual early extension even with unchanged legacy mid roster and late target',()=>{
+ const x=input();own(x)[day]='中';x.months.get('2027-01').schedules[1].schedule.__meta[day].leaveOriginalShift='晚';
+ x.covers[0].workerIds=['PEER','WORKER'];const r=engine.api.report(rules[0]);
+ own(x).__meta[day]={forEmpId:'ABSENT',overtimeReport:{...r,id:'support-id',leaveId:'leave1',coverDate:day,workDate:day,overtimeDate:day,planned:true,flexibleLeaveCoverPlanV208:true}};
+ const v=decide(x);assert.equal(v.state,'ready',JSON.stringify(v));assert.equal(v.request.code,'延16-20');assert.equal(v.request.id,'support-id');
+ x.records.pop();assert.equal(decide(x).state,'blocked');
+});
+test('unmarked legacy plan cannot bypass original coverage',()=>{
+ const x=input();own(x)[day]='中';x.months.get('2027-01').schedules[1].schedule.__meta[day].leaveOriginalShift='晚';x.covers[0].workerIds=['PEER','WORKER'];
+ const r=engine.api.report(rules[0]);own(x).__meta[day]={forEmpId:'ABSENT',overtimeReport:{...r,id:'legacy-id',leaveId:'leave1',coverDate:day,workDate:day,overtimeDate:day,planned:true}};
+ assert.equal(decide(x).state,'blocked');
+});
 for(const t of checks)console.log(t.ok?'PASS':'FAIL',t.name,t.error||'');
 console.log(checks.filter(x=>x.ok).length+'/'+checks.length);
 process.exitCode=checks.every(x=>x.ok)?0:1;
