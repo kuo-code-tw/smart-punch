@@ -40,7 +40,7 @@ ctx.P79RestAttendance={
   snapshot.attendanceEvidence.absenceAuditReady===true&&
   snapshot.attendanceEvidence.absenceConfirmedDays?.[id+'|'+d]===true
 };
-vm.createContext(ctx);vm.runInContext(html.slice(start,end),ctx);
+vm.createContext(ctx);vm.runInContext(require('./schedule-display-fixture.js')(html)+html.slice(start,end),ctx);
 function render(emp,d,e){
  ctx.activeEvidence=e;
  return ctx.p79ScheduleDisplayDay(emp,d,{automaticRestMeta:{},restBalance:{ledger:[]},
@@ -79,7 +79,7 @@ assert.equal(result.punchPending,false);
 const absent={complete:true,days:{[emp.id+'|'+d]:{state:'rest'}},
  absenceAuditReady:true,absenceConfirmedDays:{[emp.id+'|'+d]:true}};
 result=render(emp,d,absent);
-assert.equal(result.visibleCode,'休','fully audited no-punch day becomes 休');
+assert.equal(result.visibleCode,'打卡待核','fully audited normal no-punch workday remains an attendance exception');
 assert.equal(result.punchPending,false);
 const insufficient={complete:true,days:{[emp.id+'|'+d]:{state:'unknown'}},
  absenceAuditReady:false,absenceConfirmedDays:{}};
@@ -97,6 +97,6 @@ assert(html.includes("punchPending?'打卡待核':rosterShift"),
  'date cell only marks confirmed missing punches as pending');
 assert(html.includes("const attendanceEvidence=monthEvidence?.evidence||{complete:false,days:{}}"),
  'loading still uses empty unverified state (no stale punch assertion)');
-assert(html.includes('row[String(d)]=selected.visibleCode'),
+assert(html.includes('row[String(d)]=p79ScheduleExportCellCode(selected,showOvertime)'),
  'Excel still exports shared resolved calendar code without rewriting source');
 console.log('PASS 83 employees x 8 historical dates: navigation/reload does not mass-show 打卡待核; real missing, worked, absent and saved overtime remain correct; no cloud writes');

@@ -6075,7 +6075,7 @@ document.documentElement.dataset.p79SchedulePage=new URLSearchParams(location.se
       const name=p79ScheduleValidCustomRole(input);
       if(!name){alert('請輸入有效職稱（1～24字，僅文字、數字、空格、斜線、底線或連字號）');return false;}
       if(p79ScheduleTitleHidden(name)){alert('此職稱已在人資設定隱藏，請先解除隱藏');return false;}
-      if(p79ScheduleViewRoles().some(r=>p79ScheduleTitleKey(r)===p79ScheduleTitleKey(name))){alert('此排班職稱已存在');return false;}
+      if([...p79ScheduleViewRoles(),...p79ScheduleCurrentCustomRoles()].some(r=>p79ScheduleTitleKey(r)===p79ScheduleTitleKey(name))){alert('此排班職稱已存在');return false;}
       p79ScheduleRoleAddBusy=true;
       try{
         if(!await flushSchedulePendingWrites()||month!==currentScheduleMonthKey()||token!==currentPort79SsoToken()||!requireScheduleEditLock(false))throw Error('原有排班尚未完成儲存或編輯權已變更');

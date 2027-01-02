@@ -6,7 +6,7 @@ assert(a>0&&b>a);
 const state=new Function('window','MAIN_ROLES','ALL_ROLE_ORDER','employees', 'let p79ScheduleHiddenJobTitles=new Set(),p79ScheduleCanonicalOrg=null;'+h.slice(a,b)+';return {set(config){p79ScheduleHiddenJobTitles=p79ScheduleParseHiddenTitles(config);p79ScheduleCanonicalOrg=p79ScheduleReadOrgChoices(config)},roles:p79ScheduleViewRoles,assign:p79ScheduleAssignableRoles,org:()=>p79ScheduleCanonicalOrg};')({},['領班','AQC'],['領班','AQC','F/L'],[{role:'歷史職稱'},{role:'AQC'},{role:'隱藏職稱'}]);
 const config={hrOrgOptionsV1:{departments:[],units:[],jobTitles:['領班','AQC','組長','組長','副組長','隱藏職稱','ALL','EMP_MGMT',"O'Neil <組>"]},hrOrgOptionsV2:{headquarters:['新總公司'],divisions:['新事業部'],offices:['新事業處'],sections:['新組'],hiddenJobTitles:['隱藏職稱']}};
 const before=JSON.stringify(config);state.set(config);
-assert(state.roles().includes('組長'));assert(state.roles().includes('副組長'));assert(state.roles().includes('歷史職稱'));assert(!state.roles().includes('隱藏職稱'));assert(!state.roles().includes('ALL'));assert.equal(state.roles().filter(x=>x==='組長').length,1);
+assert(!state.roles().includes('組長'));assert(!state.roles().includes('副組長'));assert(state.assign().includes('組長'));assert(state.assign().includes('副組長'));assert(state.roles().includes('歷史職稱'));assert(!state.roles().includes('隱藏職稱'));assert(!state.roles().includes('ALL'));assert.equal(state.assign().filter(x=>x==='組長').length,1);
 assert(!state.assign().includes('歷史職稱'));assert(state.assign().includes("O'Neil <組>"));
 assert.deepEqual(state.org().sections,['新組']);assert.deepEqual(state.org().headquarters,['新總公司']);
 assert.equal(JSON.stringify(config),before);
@@ -15,6 +15,6 @@ assert(h.includes('data-role-tab="${scheduleEscapeHtml(rName)}" onclick="switchR
 assert(h.includes('p79ScheduleViewRoles().forEach(rName'));
 assert(h.includes("container:()=>document.getElementById('p79ScheduleOrgFilterHost')"));
 assert(h.includes("if(activeRoleTab==='EMP_MGMT')renderEmployeeManagementView();else renderRoleScheduleView()"));
-assert(shared.includes("!filterLevels.slice(0,at).some(([k])=>selection[k])"));
+assert(shared.includes("!filterLevels.slice(0,at).every(([k])=>!selection[k]||filterValue(e,k)===selection[k])"));
 assert.equal((h.match(/MAIN_ROLES\.forEach\(roleName/g)||[]).length,2,'existing rotation generation remains separate');
 console.log('PASS configured zero-person titles, historical title visibility, hidden titles, deduplication, safe dynamic markup, organization catalog and unchanged generation');
