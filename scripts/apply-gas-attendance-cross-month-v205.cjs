@@ -30,6 +30,9 @@ function apply(source,helper=fs.readFileSync(path.join(__dirname,'../backend/att
   replaceIn('p79ListPendingPunchRecords_', '  }); return records;', '  }); return records.length?p79CrossMonthFilterV205_(getSpreadsheet_(true),records,true):records;');
   replaceIn('p79ProtectedPunchBeforeEdit_', 'if(before&&normalizeId_(before.id)===normalizeId_(record.id))return', 'if(before&&normalizeId_(before.id)===normalizeId_(record.id)&&p79CrossMonthVisibleV205_(p79CrossMonthIndexV205_(ss).entries.get(normalizeId_(before.id)),before,true))return');
   replaceIn('p79GetAttendanceWriteStatus_', "    if(!record||String(record.id||'')!==id)continue;", "    if(!record||String(record.id||'')!==id||!p79CrossMonthVisibleV205_(p79CrossMonthIndexV205_(ss).entries.get(id),record,false))continue;");
+  replaceIn('persistEmployeePunchFast_', '    const ss=getSpreadsheet_(true);', "    const ss=getSpreadsheet_(true);\n    if(p79CrossMonthIndexV205_(ss).entries.has(requestedId))return {ok:false,retryable:false,id:requestedId,error:'此打卡已由管理員修改日期，請依正式考勤紀錄核對'};");
+  replaceIn('addEmployeePunchFast_', '  p79AssertFastPunchAllowed_(ss, data, record);', "  p79AssertFastPunchAllowed_(ss, data, record);\n  if(p79CrossMonthIndexV205_(ss).entries.has(normalizeId_(record.id)))return {ok:false,retryable:false,id:record.id,error:'此打卡已由管理員修改日期，請依正式考勤紀錄核對'};");
+  replaceIn('addEmployeePunchFast_', '    // 取鎖後再檢查一次 ACK，避免同一 ID 同時重送。', "    p79CrossMonthIndexCacheV205_=null;\n    if(p79CrossMonthIndexV205_(ss).entries.has(normalizeId_(record.id)))return {ok:false,retryable:false,id:record.id,error:'此打卡已由管理員修改日期，請依正式考勤紀錄核對'};\n    // 取鎖後再檢查一次 ACK，避免同一 ID 同時重送。");
   return source+'\n'+helper+'\n';
 }
 module.exports={apply};
