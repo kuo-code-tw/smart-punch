@@ -16149,7 +16149,8 @@ async function p79ExportOvertimeComparison(printMode){
                p79WorkOvertimeOfficialReport(report)&&!report?.attendanceReview&&
                report?.attendanceState!=='rest'&&/^\d{4}-\d{2}-\d{2}$/.test(credit))
                 return credit.slice(0,7);
-            return String(row?.monthKey||'').replace(/\//g,'-');
+            const work=String(row?.workMonthKey||row?.rosterDate||row?.dateKey||'').replace(/\//g,'-').slice(0,7);
+            return /^\d{4}-(?:0[1-9]|1[0-2])$/.test(work)?work:String(row?.monthKey||'').replace(/\//g,'-');
         }
         function initOvertimeFilters(precomputedRows = null) {
             const monthEl = document.getElementById('overtimeMonthFilter');
