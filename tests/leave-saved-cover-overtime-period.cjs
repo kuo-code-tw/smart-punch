@@ -47,7 +47,7 @@ assert(html.includes("period.originalCode?'原申報代碼 '"),'traceable cloud 
 assert(html.includes('period.warning||'), 'mismatched reports require explicit warning');
 assert(html.includes('resolved=await p79FetchScopedLeaveOvertime(id,entry,token,run=>readLane(')&&html.includes('const report=resolved.report;'),
  'dialog must use the scoped authenticated receipt when monthly data cannot confirm the report');
-assert(html.includes("if(report.planned===true){")&&html.includes("cell.textContent='已預排（尚未正式申報）｜'")&&html.includes("report.planned===false&&String(report.id||'').trim()")&&html.includes("cell.textContent=p79FormalOvertimeSummary(report,period,'請假代班')")&&html.includes("cell.textContent=p79FormalOvertimeSummary(report,period,'本人加班')"),
+assert(html.includes("const isPlan=resolved.state==='planned'")&&html.includes("isPlan?['已預排（尚未正式申報）'")&&html.includes("report.planned===false&&String(report.id||'').trim()")&&html.includes("cell.textContent=p79FormalOvertimeSummary(report,period,'請假代班')")&&html.includes("cell.textContent=p79FormalOvertimeSummary(report,period,'本人加班')"),
  'planned and formal identity must be preserved');
 // Formal summaries use the shared formatter introduced by the previous update.
 const formal={...before,planned:false};

@@ -7,14 +7,14 @@ function get(id){
 }
 const ctx={window,document:{getElementById:get},Date,Map,Set,Error};
 vm.createContext(ctx);
-for(const file of ['assets/port79-leave-cover-suggest.js','assets/port79-smart-cover-picker.js','assets/port79-approved-cover-auto.js'])
+for(const file of ['assets/port79-leave-cover-org.js','assets/port79-leave-cover-suggest.js','assets/port79-smart-cover-picker.js','assets/port79-approved-cover-auto.js'])
  vm.runInContext(fs.readFileSync(file,'utf8'),ctx,{filename:file});
 const date='2026-11-08';
 const people=[
- {empId:'LEAVER',name:'請假甲',dept:'A',jobTitle:'指揮手'},
- {empId:'REST',name:'休假乙',dept:'A',jobTitle:'指揮手'},
- {empId:'BUSY',name:'上班丙',dept:'A',jobTitle:'指揮手'},
- {empId:'LEAVE',name:'請假丁',dept:'A',jobTitle:'指揮手'}
+ {empId:'LEAVER',name:'請假甲',dept:'A',section:'A',jobTitle:'指揮手'},
+ {empId:'REST',name:'休假乙',dept:'A',section:'A',jobTitle:'指揮手'},
+ {empId:'BUSY',name:'上班丙',dept:'A',section:'A',jobTitle:'指揮手'},
+ {empId:'LEAVE',name:'請假丁',dept:'A',section:'A',jobTitle:'指揮手'}
 ];
 const leave={id:'L-A',empId:'LEAVER',status:'已核准',startDate:date,endDate:date};
 const schedule={ok:true,month:'2026-11',schedules:people.map(p=>({empId:p.empId,schedule:{8:p.empId==='REST'?'休':p.empId==='LEAVER'?'中':'中'}}))};

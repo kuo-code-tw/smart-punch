@@ -25,6 +25,7 @@ const lctx={window:{Port79OrgContext:Org,Port79JobTitleVisibility:{ready:()=>tru
  String,Object,Array,Set,Intl,console,esc:x=>String(x??'')};
 vm.createContext(lctx);
 vm.runInContext(between(leave,'function p79LeaveUnitOfPerson(','function normalizeLeaveFilterDate('),lctx);
+vm.runInContext(between(leave,'function normalizeLeaveFilterDate(','function p79LeaveJobForRecord('),lctx);
 vm.runInContext(between(leave,'function p79LeaveJobForRecord(','async function p79ComparisonOutput('),lctx);
 assert.equal(lctx.p79LeaveUnitOfPerson(staff[0]),'79W作業課');
 assert.equal(lctx.p79LeaveUnitOfPerson(staff[1]),'');

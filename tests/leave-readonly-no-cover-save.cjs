@@ -4,10 +4,11 @@ const fs=require('node:fs'),vm=require('node:vm'),assert=require('node:assert/st
  const fresh={ok:true,leaveRecords:[{id:'EXISTING',empId:'E1',leaveType:'特休假',status:'已核准',startDate:'2026-11-28',endDate:'2026-11-28',source:'manual-admin'}],leaveCoverAssignments:[{leaveId:'EXISTING',workerIds:['E2']},{leaveId:'OLD_ORPHAN',workerIds:['E3']}]};
  let reads=0,writes=0;const nodes=new Map(),el=id=>{if(!nodes.has(id))nodes.set(id,{value:'',disabled:false,textContent:'',close(){this.closed=true;}});return nodes.get(id);};
  const c={console,Date,JSON,Set,Map,Error,adminCreateLeaveBusy:false,adminCreateLeaveId:'NEW-ID',
-  GAS_URL:'https://fixture.invalid',leaveRequestToken:()=> 'MANAGER',
+  GAS_URL:'https://fixture.invalid',p79LeaveAuthError:()=>false,leaveRequestToken:()=> 'MANAGER',
   jsonFetch:async()=>{reads++;return fresh;},postCloud:async()=>{writes++;throw Error('unexpected mutation');},
   $:el,normalizeLeaveFilterDate:v=>v,setStatus(){},loadCloud:async()=>true,p79ToggleCreateNoCover(){}};
  vm.createContext(c);
+ vm.runInContext(html.slice(html.indexOf('const p79LeaveReads=new Map();'),html.indexOf('function p79PrepareLeaveEntryRead()')),c);
  vm.runInContext(html.slice(html.indexOf('async function p79ReadCurrentLeaveCoverState(){'),html.indexOf('function leaveBalanceNumber')),c);
  vm.runInContext(html.slice(html.indexOf('async function p79SaveCreateLeaveWithoutCover('),html.indexOf('async function saveAdminCreateLeave(')),c);
  el('adminCreateLeaveStart').value=el('adminCreateLeaveEnd').value='2026-11-28';el('adminCreateLeaveType').value='特休假';
