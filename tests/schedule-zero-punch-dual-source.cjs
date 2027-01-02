@@ -57,9 +57,9 @@ assert(a>=0&&b>a,'roster-day resolver available');
   p79CoverageShift:()=>'',p79SubstituteShiftLabel:()=>'',p79LeaveCoverOnDay:()=>[],
   p79ScheduleLeaveExportCode:()=>'',scheduleLeaveTypeText:()=>'',p79ScheduleSpecialNoPunchCode:()=>'',scheduleTaipeiTodayKey:()=> '2026-11-01'
  };
- const day=Function('env','with(env){'+html.slice(a,b)+';return p79ScheduleDisplayDay;}')(env);
+ const day=Function('env','with(env){'+require('./schedule-display-fixture.js')(html)+html.slice(a,b)+';return p79ScheduleDisplayDay;}')(env);
  const cases=[
-  [{complete:true,absenceAuditReady:true,absenceConfirmedDays:{'E1|2026-10-30':true},days:{'E1|2026-10-30':{state:'rest'}}},'休'],
+  [{complete:true,absenceAuditReady:true,absenceConfirmedDays:{'E1|2026-10-30':true},days:{'E1|2026-10-30':{state:'rest'}}},'打卡待核'],
   [{complete:true,absenceAuditReady:false,absenceConfirmedDays:{},days:{'E1|2026-10-30':{state:'unknown'}}},'早'],
   [{complete:true,absenceAuditReady:true,absenceConfirmedDays:{},days:{'E1|2026-10-30':{state:'missing'}}},'打卡待核'],
   [{complete:true,absenceAuditReady:true,absenceConfirmedDays:{},days:{'E1|2026-10-30':{state:'worked'}},actualShifts:{'E1|2026-10-30':'晚'},actualWorkedMinutes:{'E1|2026-10-30':78}},'晚']
@@ -71,7 +71,7 @@ assert(a>=0&&b>a,'roster-day resolver available');
  assert.equal(env.monthlyScheduleData.E1['2026-10-30'],'早','display must never rewrite cloud roster');
  // Unverified auto quota metadata is not permission to relabel an absent workday as 國.
  context.attendanceEvidence=cases[0][0];context.attendanceSnapshot={attendanceEvidence:cases[0][0]};
- assert.equal(day({id:'E1'},'2026-10-30',context).visibleCode,'休','zero-punch scheduled workday must show 休 even with stale 國 allocation metadata');
+ assert.equal(day({id:'E1'},'2026-10-30',context).visibleCode,'打卡待核','verified no-punch workday must not become statutory rest even with stale 國 metadata');
  assert(html.includes("if(yearMonth==='2026-10'){"),'October bulk-write safety remains enabled');
  console.log('PASS: 6 dual-source attendance scenarios and 4 roster display scenarios');
 })().catch(e=>{console.error(e);process.exitCode=1});

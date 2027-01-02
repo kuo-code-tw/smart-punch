@@ -7,7 +7,7 @@ const classify=Function("engine","const window={P79AttendanceV6:engine};let modu
 const api=Function("window",file('assets/port79-schedule-rest-evidence.js')+";return window.P79ScheduleRestEvidence;")({P79RestAttendance:rest});
 const html=file('schedule/index.html'),start=html.indexOf("      const scheduledRest=['休','例','國'"),end=html.indexOf('      // Prefer the checked monthly ledger;',start);
 assert.ok(start>=0&&end>start);
-const choose=Function('rosterShift','attendanceState','ctx','dayStr','ownApprovedLeave','noPunchRest','actualShift','verifiedRestAttendance','pairedWork','scheduleTaipeiTodayKey',html.slice(start,end)+';return {shiftVal,punchPending};');
+const choose=Function('rosterShift','attendanceState','ctx','dayStr','ownApprovedLeave','noPunchRest','actualShift','verifiedRestAttendance','pairedWork','scheduleTaipeiTodayKey','normalAbsence',html.slice(start,end)+';return {shiftVal,punchPending};');
 const date='2026-10-24',month='2026-10',now=Date.parse('2026-10-27T18:00:00+08:00');
 const people=[{id:'E1',attNo:'11',company:'A',group:'1'},{id:'E2',attNo:'12',company:'B',group:'2'}];
 const schedules=people.map(e=>({empId:e.id,schedule:{[date]:'休'}}));
@@ -31,7 +31,7 @@ async function main(){
  assert.equal(evidence.actualShifts['E1|'+date],'早');
  assert.equal(evidence.days['E1|'+date].state,'worked');
  assert.equal(evidence.days['E2|'+date].state,'missing');
- const display=(shift,state,complete=true,leave=null,actual='',paired=false)=>choose(shift,state,{attendanceEvidence:{complete}},date,leave,false,actual,false,paired,()=> '2026-10-27');
+ const display=(shift,state,complete=true,leave=null,actual='',paired=false)=>choose(shift,state,{attendanceEvidence:{complete}},date,leave,false,actual,false,paired,()=> '2026-10-27',false);
  for(const shift of ['休','例','國','早'])assert.equal(display(shift,'missing').shiftVal,'打卡待核');
  assert.equal(display('休','rest').shiftVal,'休');
  assert.equal(display('國','missing',false).shiftVal,'國');

@@ -58,8 +58,8 @@ const make=(records,ref,badMonth=null)=>{
   p79CoverageShift:()=>'',p79SubstituteShiftLabel:()=>'',p79LeaveCoverOnDay:()=>[],
   p79ScheduleLeaveExportCode:()=>'',scheduleLeaveTypeText:()=>'',p79ScheduleSpecialNoPunchCode:()=>'',scheduleTaipeiTodayKey:()=> '2026-11-02'
  };
- const displayed=Function('env','with(env){'+html.slice(from,until)+';return p79ScheduleDisplayDay;}')(env);
- assert.equal(displayed({id:'E001'},'2026-10-27',displayContext).visibleCode,'休','測試領班-type saved 中 must display 休');
+ const displayed=Function('env','with(env){'+require('./schedule-display-fixture.js')(html)+html.slice(from,until)+';return p79ScheduleDisplayDay;}')(env);
+ assert.equal(displayed({id:'E001'},'2026-10-27',displayContext).visibleCode,'打卡待核','verified normal working shift without punches is an attendance exception, not rest');
  assert.equal(env.monthlyScheduleData.E001['2026-10-27'],'中','read-only display must not overwrite saved roster');
  const partial=await make(healthy.slice(0,12),null);
  assert.notEqual(partial.days[key]?.state,'rest','incomplete month must never mark all staff rest');
