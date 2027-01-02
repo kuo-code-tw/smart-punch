@@ -452,7 +452,7 @@ function leaveRequestToken(){
  return String(sessionStorage.getItem('port79_user_token')||sessionStorage.getItem('port79_admin_token')||'').trim();
 }
 let p79LeaveCloudDataReady=false;
-let p79LeaveLastSync=0,p79LeaveSyncState='loading',p79LeaveHasPreview=false,p79LeaveSyncToken=null,p79LeaveRetryTimer=null;
+let p79LeaveLastSync=0,p79LeaveSyncState='loading',p79LeaveHasPreview=false,p79LeaveSyncToken=null,p79LeaveSyncEndpoint=null,p79LeaveRetryTimer=null;
 let p79LeaveLoadGeneration=0;
 const p79LeaveReads=new Map();
 // ReadError / transient transport faults are safe to retry ONLY for GET reads.
@@ -473,7 +473,7 @@ async function p79ReadOfficialLeaveWithRetry(token,{fresh=false,deadlineMs=50000
   if(remaining<2500)break;
   try{
    const d=await jsonFetch(GAS_URL+'?action=getLeaveData&token='+encodeURIComponent(token)+'&t='+Date.now(),
-    {cache:'no-store',redirect:'follow'},Math.min(fresh?18000:14000,remaining-1000));
+    {cache:'no-store',redirect:'follow'},Math.min(fresh?40000:36000,remaining-1000));
    checkCurrent();
    if(d?.ok===true||!p79LeaveIsTransientReadFailure(d))return d;
    previous=Error(String(d.error||'ReadError'));
@@ -485,7 +485,7 @@ async function p79ReadOfficialLeaveWithRetry(token,{fresh=false,deadlineMs=50000
   }
   checkCurrent();
   if(attempt===2)break;
-  const delay=Math.min(6000,Math.max(650*(attempt+1),retryAfter));
+  const delay=Math.min(6000,Math.max(1500*(attempt+1),retryAfter));
   if(Date.now()+delay+2500>=deadline)break;
   if(typeof onRetry==='function')onRetry(attempt+1);
   await new Promise(resolve=>setTimeout(resolve,delay));
@@ -499,7 +499,7 @@ function p79StartLeaveRead(token,requireFresh=false){
  if(requireFresh)p79LeaveReads.clear();
  const key=GAS_URL+'|'+String(token)+'|'+requireFresh;
  if(!requireFresh&&p79LeaveReads.has(key))return p79LeaveReads.get(key);
- const read=p79ReadOfficialLeaveWithRetry(token,{fresh:requireFresh,deadlineMs:requireFresh?46000:38500})
+ const read=p79ReadOfficialLeaveWithRetry(token,{fresh:requireFresh,deadlineMs:requireFresh?82000:75000})
   .then(data=>({data}),error=>({error}));
  if(!requireFresh){p79LeaveReads.set(key,read);void read.then(()=>{if(p79LeaveReads.get(key)===read)p79LeaveReads.delete(key);});}
  return read;
@@ -548,7 +548,11 @@ async function loadCloud(show=false,requireFresh=false,identityReady=null,entryR
  const session=adminSession;
  let token=leaveRequestToken(),cloudFinished=false,last;
  const endpoint=GAS_URL,storedIdentity=session?storedToken():'';
- if(p79LeaveSyncToken!==token){p79LeaveLastSync=0;p79LeaveHasPreview=false;p79LeaveCloudDataReady=false;p79LeaveSyncToken=token;}
+ if(p79LeaveSyncToken!==token||p79LeaveSyncEndpoint!==endpoint){
+  // Never display another login or endpoint's last-confirmed counts. Only reset this page's volatile view; leave on-disk caches untouched.
+  if(p79LeaveSyncToken!==null){employees=[];leaveRecords=[];window.p79LeaveCoverAssignments=[];window.p79LeaveCoverCancellations=[];}
+  p79LeaveLastSync=0;p79LeaveHasPreview=false;p79LeaveCloudDataReady=false;p79LeaveSyncToken=token;p79LeaveSyncEndpoint=endpoint;
+ }
  clearTimeout(p79LeaveRetryTimer);p79LeaveSyncState='loading';
  const canApply=()=>generation===p79LeaveLoadGeneration&&adminSession===session&&leaveRequestToken()===token&&GAS_URL===endpoint&&(!session||storedToken()===storedIdentity);
  // Disk hydration runs alongside the cloud read; fresh cloud always wins.
@@ -608,7 +612,7 @@ async function loadCloud(show=false,requireFresh=false,identityReady=null,entryR
  await preview;
  if(!canApply()){if(requireFresh)throw new Error('登入或資料來源已變更，尚未確認最新雲端資料');return false;}
  cloudFinished=true;
- if(adminSession&&employees.length){
+ if(adminSession&&(employees.length||p79LeaveLastSync)){
   const reason=/ReadError/i.test(String(last?.message||last||''))?'（ReadError）':'';
   setStatus('☁️ 暫時無法同步'+reason+'｜'+(p79LeaveHasPreview?'保留上次資料':'請假紀錄待確認')+(p79LeaveLastSync?'｜上次同步 '+new Date(p79LeaveLastSync).toLocaleTimeString('zh-TW'):'')+'｜背景重試','warn');return false;
  }
@@ -4662,7 +4666,7 @@ html.p79-leave-reference-admin body[data-p79-system="leave"] > main > #p79LeaveV
 <script defer src="../assets/port79-leave-ui-v115.js?v=20261117-production-v115b"></script>
 <script>window.p79AuthorizedManagementFilters=()=>{try{return !!adminSession&&!!adminToken&&['admin','superadmin'].includes(adminSession.adminRole)&&['view','manage'].includes(leaveAccess);}catch(_){return false}};</script>
 <script src="../assets/port79-hidden-job-titles.js?v=20261117-hr-hidden-v1&adminFilters=20261130-v1"></script>
-<script src="../assets/port79-leave-reference-visual.js?v=20261116-reference-tab-stroke-v3&compat=20261117-production-reference-repaired-v1&picker=20261117-hidden-job-v4&statsScope=20261202-v1&remarks=20261217-v1&syncNotice=20261217-v2&singleBalance=20270101-v1"></script>
+<script src="../assets/port79-leave-reference-visual.js?v=20261116-reference-tab-stroke-v3&compat=20261117-production-reference-repaired-v1&picker=20261117-hidden-job-v4&statsScope=20261202-v1&remarks=20261217-v1&syncNotice=20270102-v206&singleBalance=20270101-v1"></script>
 <script src="../assets/port79-leave-exact-reference.js?v=20261116-reference-match-v3&field=20261117-number-hidden-v1&compat=20261117-production-reference-repaired-v1&compact=20261117-clean-header-v1&picker=20261117-hidden-job-v4&singleTab=20261202-v1&pageCount=20261202-v1&viewportRefit=20261217-v1&noNameSearch=20261217-v1&stablePageSize=20261222-v1&singleBalance=20270101-v1"></script>
 <!-- Match the common seven-system sidebar; loaded after both leave-only screenshot skins. -->
 <link rel="stylesheet" href="../assets/port79-leave-unified-sidebar.css?v=20261118-common-sidebar-v1">
