@@ -10,7 +10,7 @@ assert(sourceStart>=0&&sourceEnd>sourceStart);
 const overtimeSource=html.slice(sourceStart,sourceEnd);
 assert(!overtimeSource.includes('canCurrentAdminViewEmployee(employee)'),'overtime must not apply unrelated admin/employee account visibility rule');
 assert(!overtimeSource.includes('rowVisibility.has(rowId)'),'records must use workhours scoped employee set');
-assert(overtimeSource.includes('p79WorkOvertimeScopedPunches(records.filter(record=>'),'overtime uses shared scoped punch resolver');
+assert(overtimeSource.includes('p79WorkOvertimeScopedPunches(rawSource.filter(record=>'),'overtime uses shared scoped punch resolver');
 const scopeStart=html.indexOf('        function p79WorkOvertimeScopedPunches('),scopeEnd=html.indexOf('\n        }',scopeStart)+10;
 const sc=html.slice(scopeStart,scopeEnd);
 assert(sc.includes('p79WorkhoursDisplayPairingRows(raw)')&&sc.includes('!record.__p79PairIdentity&&visibleIds.has('),'resolve HR identity before filtering, deny conflicts and out-of-scope IDs');

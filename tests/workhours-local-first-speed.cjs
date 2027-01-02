@@ -15,8 +15,9 @@ assert.equal(dashboardParams.get('reuse'),'20261117-local-first-v3','local reuse
 assert.equal(dashboardParams.get('query'),'20261125-official-retry-v1','browser must load the official read retry update');
 assert(dashboard.includes("{cache:'default'}"),'versioned static HTML should use normal browser caching');
 assert(page.includes("'p79-workhours-data-changed'"),'official bundle must signal the cached month as soon as it is applied');
-assert(dashboard.includes("window.addEventListener('p79-workhours-data-changed',refreshOnChange)"),
+assert(dashboard.includes("window.addEventListener('p79-workhours-data-changed',event=>"),
  'dashboard must update promptly on source changes, not after another timer cycle');
+assert(dashboard.includes('event?.detail?.invalidated')&&dashboard.includes('refreshOnChange();'),'changed or invalidated data refreshes promptly');
 assert(dashboard.includes('setInterval(refreshOnChange,12000)'),
  'unchanged data must not rebuild the entire dashboard at fixed intervals');
 assert(!dashboard.includes("window.addEventListener('focus',refresh);"),

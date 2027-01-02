@@ -5,7 +5,7 @@ function fn(name){let a=html.indexOf('function '+name+'(');assert(a>=0,'missing 
 assert(workflow.includes('paths:'),'the site deployment must be filtered to production source changes');
 const watched=workflow.split('paths:')[1].split('workflow_dispatch:')[0];
 for(const path of ['index.html','assets/**','work-hours/**','leave/**','schedule/**','hr/**','attendance/**'])assert(watched.includes(path),'production path not watched: '+path);
-assert(!watched.includes('tests/**'),'test-only commits must not trigger deployment');
+assert(watched.includes('tests/**'),'regression harness repairs must trigger unchanged production gate');
 assert(!watched.includes('docs/**'),'documentation-only commits must not trigger deployment');
 assert(workflow.includes('workflow_dispatch:'),'manual deployment must remain possible');
 assert(workflow.includes('for test_file in tests/*.cjs'),'production site must keep the full test gate');
@@ -41,12 +41,12 @@ vm.createContext(ctx);vm.runInContext(html.slice(versionStart,versionEnd),ctx);
  assert(notice,'new version must show a non-blocking notice');
  assert.equal(notice.dataset.version,currentServerVersion);
  const button=notice.children[1];
- active={matches:()=>true,getClientRects:()=>[1]};
+ active={matches:selector=>selector.includes('input:not'),closest:()=>null,getClientRects:()=>[1]};
  button.onclick();
  assert.equal(replaced.length,0,'cannot replace the page when editing');
  assert(messages.length,'user should be warned to finish edits');
  active=null;
- handlers.input({target:{matches:()=>true}});
+ handlers.input({target:{matches:selector=>selector.startsWith('input,select'),closest:()=>null}});
  assert.equal(ctx.p79WorkhoursIsEditing(),true,'blurred dirty form needs a grace period');
  vm.runInContext('p79LastUnsavedFormInteractionAt=0',ctx);
  assert.equal(ctx.p79WorkhoursIsEditing(),false);
@@ -66,20 +66,20 @@ vm.createContext(ctx);vm.runInContext(html.slice(versionStart,versionEnd),ctx);
     normalizeScheduleDateKey:v=>v,getAttendanceDateKey:v=>v,
     getActiveGasUrl:()=> 'https://fixture.invalid',p79WorkhoursIsEditing:()=>editing,
     p79WorkOvertimeMonths:new Map(),p79WorkOvertimeLoadLanes:[Promise.resolve(),Promise.resolve(),Promise.resolve()],
-    p79WorkOvertimeLoadQueue:Promise.resolve(),p79WorkOvertimeNextLane:0,p79WorkOvertimeRenderTimer:null,
+    p79WorkOvertimeLoadQueue:Promise.resolve(),p79WorkOvertimeNextLane:0,p79WorkOvertimeRenderTimer:null,p79OvertimeWritePriority:0,
     p79OvertimeCalculationCache:{},lastAttendanceCloudRevision:revision,window:{},
-    renderOvertimeStats:()=>{},
-    fetch:async()=>{refreshes++;return{ok:true,json:async()=>({ok:true,schedules:[],leaveCoverAssignments:[],revision})}}};
+    renderOvertimeStats:()=>{},p79ReconcileOfficialReports:()=>{},
+    fetch:async(url)=>{if(new URL(url).searchParams.get('month')==='2026-10')refreshes++;return{ok:true,json:async()=>({ok:true,schedules:[],leaveCoverAssignments:[],revision})}}};
  vm.createContext(fixtures);vm.runInContext(fn('p79LoadWorkOvertimeMonths'),fixtures);
  fixtures.p79LoadWorkOvertimeMonths([]);
- await fixtures.p79WorkOvertimeMonths.get('2026-10').promise;
+ await fixtures.p79WorkOvertimeLoadQueue;
  assert.equal(refreshes,1,'first read should load');
  fixtures.p79WorkOvertimeMonths.get('2026-10').at=Date.now()-3600000;
  fixtures.p79LoadWorkOvertimeMonths([]);
  assert.equal(refreshes,1,'unchanged cloud revision should not refetch due to time');
  fixtures.lastAttendanceCloudRevision='r2';revision='r2';
  fixtures.p79LoadWorkOvertimeMonths([]);
- await fixtures.p79WorkOvertimeMonths.get('2026-10').promise;
+ await fixtures.p79WorkOvertimeLoadQueue;
  assert.equal(refreshes,2,'actual cloud revision should trigger fresh read');
  editing=true;fixtures.lastAttendanceCloudRevision='r3';revision='r3';
  const activeState=fixtures.p79WorkOvertimeMonths.get('2026-10');
@@ -88,25 +88,25 @@ vm.createContext(ctx);vm.runInContext(html.slice(versionStart,versionEnd),ctx);
  assert.equal(refreshes,2,'background data read must be deferred while editing');
  editing=false;
  fixtures.p79LoadWorkOvertimeMonths([]);
- await fixtures.p79WorkOvertimeMonths.get('2026-10').promise;
+ await fixtures.p79WorkOvertimeLoadQueue;
  assert.equal(refreshes,3,'deferred cloud revision should load after editing stops');
  // Editing can start after a fetch begins; its eventual response must not replace the last safe snapshot.
  const verifiedState=fixtures.p79WorkOvertimeMonths.get('2026-10');
  let resolveHeld;revision='r4';fixtures.lastAttendanceCloudRevision='r4';
- fixtures.fetch=async()=>{refreshes++;await new Promise(resolve=>{resolveHeld=resolve});return{ok:true,json:async()=>({ok:true,schedules:[],revision:'r4'})}};
+ fixtures.fetch=async(url)=>{if(new URL(url).searchParams.get('month')==='2026-10'){refreshes++;await new Promise(resolve=>{resolveHeld=resolve});}return{ok:true,json:async()=>({ok:true,schedules:[],revision:'r4'})}};
  fixtures.p79LoadWorkOvertimeMonths([]);
  const heldState=fixtures.p79WorkOvertimeMonths.get('2026-10');
- editing=true;resolveHeld();await heldState.promise;
+ editing=true;resolveHeld();await fixtures.p79WorkOvertimeLoadQueue;
  assert.equal(fixtures.p79WorkOvertimeMonths.get('2026-10'),verifiedState,'edit started in flight should restore last verified snapshot');
- editing=false;fixtures.fetch=async()=>{refreshes++;return{ok:true,json:async()=>({ok:true,schedules:[],revision:'r4'})}};
+ editing=false;fixtures.fetch=async(url)=>{if(new URL(url).searchParams.get('month')==='2026-10')refreshes++;return{ok:true,json:async()=>({ok:true,schedules:[],revision:'r4'})}};
  fixtures.p79LoadWorkOvertimeMonths([]);
- await fixtures.p79WorkOvertimeMonths.get('2026-10').promise;
+ await fixtures.p79WorkOvertimeLoadQueue;
  assert.equal(refreshes,5,'deferred in-flight revision can be fetched after editor closes');
 
  let evidenceReads=0;
  const visible={Date,document:{visibilityState:'visible',getElementById:()=>({getClientRects:()=>[1],value:'2026-10'})},
     p79WorkhoursIsEditing:()=>editing,renderOvertimeStats:()=>{},
-    p79DeferredOvertimeDisplay:false,
+    p79DeferredOvertimeDisplay:false,p79StandaloneSuspectReviews:new Map(),
     p79WorkOvertimeMonths:new Map([['2026-10',{token:'fixed-token',ready:true,pending:false,restEvidencePending:false,restEvidenceLoaded:true,restEvidenceRevision:'r1'}]]),
     currentPort79SsoToken:()=> 'fixed-token',lastAttendanceCloudRevision:'r1',
     p79EnsureWorkRestEvidence:()=>{evidenceReads++}};
