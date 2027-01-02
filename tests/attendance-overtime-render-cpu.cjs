@@ -13,7 +13,7 @@ const roster=Array.from({length:500},(_,i)=>({
 }));
 const state={token:'TOKEN',ready:true,rows:roster,covers:[],people:[]};
 const ctx={
-  String,Number,Math,Array,Set,Map,WeakMap,Date,console,
+  String,Number,Math,Array,Set,Map,WeakMap,Date,console,document:{getElementById:()=>null},
   p79AttendanceOvertimeMonths:new Map([[month,state]]),
   attendanceRowDateIso:row=>row.dateKey,
   p79AttendanceOvertimeDate:row=>row.dateKey,
@@ -41,7 +41,7 @@ for(let i=0;i<50;i++){
   const emp={empId:'E'+i};
   a.equal(ctx.p79AttendanceOvertimeSubmissionState(row,emp,view),'none');
   a.equal(ctx.p79AttendanceRosterGroup(row,emp,view),'A組');
-  a.equal(ctx.attendanceRowOvertimeText(row,view),'','no overtime must stay blank across all visible staff');
+  a.equal(ctx.attendanceRowOvertimeText(row,view),'—','no overtime uses the existing empty placeholder across all visible staff');
   a.equal(ctx.p79AttendanceSpecialParts(row,view).length,0);
 }
 a.equal(tokenReads,1,'all visible rows share one auth-token read');

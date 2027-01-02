@@ -30,7 +30,7 @@ console.log(JSON.stringify({passed,failed:0}));
 
 const inverted=[{empId:'E1',clockIn:{empId:'E1',timeStr:'2026/10/09 23:36'}},{empId:'E1',clockOut:{empId:'E1',timeStr:'2026/10/09 07:48'}}];
 const marked=c.p79MarkAttendanceDateConflicts(inverted);
-assert(marked.every(r=>c.p79AttendanceRowAssessment(r).status==='補卡日期待核對'));
+assert(marked.every(r=>r.dateConflict===true));const oldNow=Date.parse('2026-10-12T00:00:00+08:00');assert.equal(c.p79AttendanceRowAssessment(marked[0],oldNow).status,'缺少簽退');assert.equal(c.p79AttendanceRowAssessment(marked[1],oldNow).status,'缺少簽到');
 assert(!inverted.some(r=>r.dateConflict),'source records must not mutate');
 assert.equal(marked[1].clockOut.timeStr,'2026/10/09 07:48');
 const unrelated=[inverted[0],{empId:'E2',clockOut:{empId:'E2',timeStr:'2026/10/09 07:48'}}];assert(!c.p79MarkAttendanceDateConflicts(unrelated).some(r=>r.dateConflict));
@@ -43,5 +43,5 @@ assert(cells.formatAttendanceTimeCell({timeStr:'2026/10/17 15:30'},'OUT').includ
 assert(!cells.formatAttendanceTimeCell({timeStr:'2026/10/17 15:00'},'OUT').includes('bg-violet-100'));
 assert(!cells.formatAttendanceTimeCell({timeStr:'2026/10/17 07:15',manuallyEdited:true},'IN').includes('bg-amber-100'));
 assert(html.includes("const statusText=hiddenTimeOnly?'':row.attendanceStatus"));
-assert(html.includes('上班時間需核對｜01–30 分'));
+assert(html.includes('上班時間需核對｜依系統設置的簽到分鐘'));
 console.log('PASS restored time-cell colors and legend, manual confirmation exemption, status-column-only suppression');
