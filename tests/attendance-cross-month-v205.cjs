@@ -13,7 +13,7 @@ function fixture(initialMonth='2027-01',initial=rec('2027/01/01 03:43:20')){
  const sheets=new Map();
  const ss={getId:()=> 'mock',getSheetByName:n=>sheets.get(n)||null,insertSheet:n=>make(n,true),getSpreadsheetTimeZone:()=> 'Asia/Taipei'};
  function make(n,empty=false){
-  const rows=empty?[]:[hdr.slice()];let s={rows,getName:()=>n,getParent:()=>ss,getLastRow:()=>{let p=rows.length;while(p>1&&rows[p-1].every(v=>v===''||v===undefined))p--;return p;},getLastColumn:()=>cols,
+  const rows=empty?[]:[hdr.slice()];let s={rows,getName:()=>n,getParent:()=>ss,getLastRow:()=>{let p=rows.length;while(p>1&&rows[p-1].every(v=>v===''||v===undefined))p--;return p;},getLastColumn:()=>cols,getMaxRows:()=>1000,insertRowsAfter(){},
    appendRow:r=>rows.push(copy(r)),hideSheet(){},getRange(r,c,h=1,w=1){
     const values=()=>Array.from({length:h},(_,i)=>Array.from({length:w},(_,j)=>rows[r-1+i]?.[c-1+j]??''));
     const write=vals=>{if(failWrite&&n==='2026-12'&&c===1){failWrite=false;throw Error('simulated destination write failure');}for(let i=0;i<h;i++){rows[r-1+i]||=[];for(let j=0;j<w;j++)rows[r-1+i][c-1+j]=vals[i][j];}return range;};
