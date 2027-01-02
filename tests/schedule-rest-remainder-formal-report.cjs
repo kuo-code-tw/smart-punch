@@ -14,21 +14,22 @@ for(let i=0;i<83;i++)for(const nationalOff of [0,1]){
  const snapshot={attendanceEvidence:{complete:true,days:Object.fromEntries(dates.map(d=>[emp.id+'|'+d,{state:['例','休','國'].includes(roster[d])?'rest':'worked'}]))}};
  const selected={例:dates.slice(0,4),休:dates.slice(4,9),國:nationalOff?[dates[9]]:[]};
  c.p79DailyRestCount=()=>({counts:{例:4,休:5,國:nationalOff},dates:{例:['01','02','03','04'],休:['05','06','07','08','09'],國:nationalOff?['10']:[]}});
+ c.monthlyScheduleData={[emp.id]:roster};c.monthlyScheduleMeta={[emp.id]:meta};c.p79ScheduleRestLeaveDates=()=>[];c.p79ScheduleRestClient=()=>({status:()=>({evidence:snapshot.attendanceEvidence})});
  c.p79ScheduleRestBalance=()=>c.P79ScheduleRestSummary.summary(emp,roster,meta,month,snapshot,'');
  c.P79ScheduleRestSummary.clear();c.P79ScheduleRestSummary.acceptRows([{empId:emp.id,schedule:{...roster,__meta:meta}}],month);
  const before=JSON.stringify({roster,meta,snapshot});
- const rendered=c.p79ScheduleRestCountCells(emp,month,meta,[],[],selected);
+ const rendered=c.p79ScheduleRestCountCells(emp,month,meta,[],[],selected,{typhoon:false,election:false});
  const national=rendered.match(/<td data-rest-category="國"[\s\S]*?<\/td>/)[0];
  a.match(national,/<span>2\/0<\/span>/,'visible dates and formally reported dates share the category numerator, without double counting');
- a.match(national,new RegExp('正式已報 '+(2-nationalOff)+' 天'));
+ a.match(national,new RegExp('已申報 '+(2-nationalOff)+' 日'));
  a.equal(JSON.stringify({roster,meta,snapshot}),before,'counter does not edit attendance, roster or reports');
  c.P79ScheduleRestSummary.clear();
- const unknown=c.p79ScheduleRestCountCells(emp,month,meta,[],[],selected);
- a.match(unknown,/雲端申報額度待核/,'no cloud confirmation must not claim a verified zero');
+ const unknown=c.p79ScheduleRestCountCells(emp,month,meta,[],[],selected,{typhoon:false,election:false});
+ a.match(unknown,new RegExp('<span>'+nationalOff+'/'+(2-nationalOff)+'</span>'),'without receipt, only visible rest dates count');a.equal(c.p79ScheduleRestBalance().remaining,null,'no confirmed quota ledger');
  // A confirmed revocation releases the quota again without changing visible days.
  for(const m of Object.values(meta)){m.overtimeExcluded=true;m.overtimeRevocations=[{confirmed:true,reportId:m.overtimeReport.id}];}
  c.P79ScheduleRestSummary.acceptRows([{empId:emp.id,schedule:{...roster,__meta:meta}}],month);
- const revoked=c.p79ScheduleRestCountCells(emp,month,meta,[],[],selected).match(/<td data-rest-category="國"[\s\S]*?<\/td>/)[0];
+ const revoked=c.p79ScheduleRestCountCells(emp,month,meta,[],[],selected,{typhoon:false,election:false}).match(/<td data-rest-category="國"[\s\S]*?<\/td>/)[0];
  a.match(revoked,new RegExp('<span>'+nationalOff+'/'+(2-nationalOff)+'</span>'),'revoked reports no longer occupy remaining quota');
 }
 console.log('PASS 83 people x 2 report/rest distributions: confirmed reports included in category numerator, no duplication, revocations and unknown evidence; no writes');

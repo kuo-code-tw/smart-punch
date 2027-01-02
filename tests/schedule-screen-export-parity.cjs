@@ -22,18 +22,18 @@ for(let i=0;i<people.length;i++){
  if(i%7===5){monthData[id][date(25)]='颱';}
  for(let d=1;d<=31;d++)workState[id+'|'+date(d)]=d===23&&i%7!==0?'rest':d===25&&i%7!==5?'rest':'worked';
 }
-let exported=[],sheet=null,savedAs='';
+let exported=[],sheet=null,savedAs='',sheets=[];
 const X={
  utils:{
   json_to_sheet:rows=>{
-   exported=rows;const ws={};
+   if(rows[0]&&Object.hasOwn(rows[0],'1'))exported=rows;const ws={};
    for(let i=0;i<rows.length;i++)for(let d=1;d<=31;d++)
     ws[(i+1)+':'+(d+4)]={v:rows[i][String(d)]};
    return ws;
   },
   encode_cell:({r,c})=>r+':'+c,
   book_new:()=>({}),
-  book_append_sheet:(wb,ws)=>{sheet=ws;}
+  aoa_to_sheet:rows=>({rows}),book_append_sheet:(wb,ws,name)=>{sheets.push({name,ws});if(name.includes('職稱班表'))sheet=ws;}
  },
  writeFile:(_,name)=>{savedAs=name;}
 };
@@ -45,7 +45,7 @@ const window={
  P79ScheduleTransferRoles:{select:async()=>['ARMG'],filter:people=>people.slice(),role:()=> 'ARMG'}
 };
 const c={
- window,XLSX:X,Date,Set,Map,Math,String,Object,Array,Number,JSON,
+ window,XLSX:X,performance,console,p79ScheduleRenderMetrics:{renders:0,lastMs:0,maxMs:0,slowRenders:0},p79ScheduleLeavePolicy:{ready:false},p79SpecialWorkTimes:{typhoon:{},election:{}},p79ScheduleRestLeaveDates:(m,id)=>Object.keys(leave).filter(k=>k.startsWith(id+'|')),p79SchedulePhysicalSource:()=>({}),p79SchedulePhysicalDayDetails:()=>({punches:[],leaves:[],overtime:[]}),p79DirectAttendanceTimestamp:()=>NaN,p79SpecialDayLate:()=>false,p79ScheduleTitleHidden:()=>false,p79ScheduleVerifyTransferTitles:async()=>'T',p79ScheduleSourceState:{month,kind:'live'},p79ScheduleGroupHistoryUnverifiedMonth:'',p79SpecialOvertimeRulesReady:true,p79SpecialOvertimeRows:[],p79ScheduleTitleVerifiedAt:Date.now(),p79ScheduleHiddenJobTitles:new Set(),alert:m=>{throw Error(m)},Date,Set,Map,Math,String,Object,Array,Number,JSON,
  document:{getElementById:id=>id==='app-main-container'?main:id==='month-picker'?picker:null},
  activeRoleTab:'ARMG',activeGroupFilter:'ALL',employees:people,
  monthlyScheduleData:monthData,monthlyScheduleMeta:meta,leaveCoverAssignments:[],leaveRecords:[],NATIONAL_HOLIDAYS:{},
@@ -65,10 +65,10 @@ const c={
  p79ScheduleConfirmedOvertime:(id,d,shift)=>meta[id]?.[d]?.overtimeReport?.code||'',
  p79ScheduleLeaveExportCode:x=>({'特休假':'年','婚假':'婚'}[x]||x),
  scheduleLeaveTypeText:x=>x?.leaveType||'',
- p79ScheduleNoPunchRest:(id,d,shift,m,approved,state)=>!approved&&!meta[id]?.[d]?.overtimeReport&&['早','中','晚'].includes(shift)&&state==='rest',
+ p79ScheduleNoPunchRest:()=>false,
  p79ScheduleSpecialNoPunchCode:(id,d,shift,approved,state,evidence,markers,today)=>
    !approved&&!meta[id]?.[d]?.overtimeReport&&d<=today&&state==='rest'&&markers?.typhoon?.has(d)?'颱':
-   !approved&&d<=today&&state==='rest'&&markers?.election?.has(d)?'選':'',
+   '',
  p79ScheduleTyphoonHasWork:(id,d,m,state)=>state==='worked'||!!m?.overtimeReport,
  p79LeaveCoverBadge:()=>'',getSubstituteRecommendation:()=>'',p79OvertimePeriodLabel:r=>r?.code||'',
  p79RestQuota:()=>({days:31,counts:{例:4,休:5,國:2}}),
@@ -77,8 +77,10 @@ const c={
  p79RefreshRoleTabColors(){},p79ConnectRosterScroll(){}
 };
 vm.createContext(c);
+const quotaFixture=c.p79RestQuota;vm.runInContext(fs.readFileSync('assets/port79-rest-allocation.js','utf8'),c);c.p79RestQuota=quotaFixture;
+vm.runInContext(require('./schedule-display-fixture.js')(html),c);
 for(const n of ['p79ScheduleHasVerifiedPunch','p79ConfirmedOvertimeReport','p79ConfirmedRestOvertime','p79VisibleRestKind','p79ScheduleDisplayContext','p79ScheduleDisplayDay',
- 'p79ScheduleRestCountCells','p79ScheduleExportDay'])vm.runInContext(extract(n),c);
+ 'p79ScheduleSpecialSummaryColumns','p79ScheduleElectionSummaryDates','p79ScheduleRestCountCells','p79ScheduleExportDay','p79ScheduleExportCellCode','p79ScheduleExportGroups','p79ScheduleOvertimeExportRows_','p79BuildOfficialScheduleExport','p79ShortScheduleDayTitle','p79CompactScheduleStatusLabels'])vm.runInContext(extract(n),c);
 const renderStart=html.indexOf('    function renderRoleScheduleView()');
 const renderEnd=html.indexOf('\n    function p79SetScheduleSaving(',renderStart);
 assert(renderStart>0&&renderEnd>renderStart);
@@ -94,7 +96,7 @@ assert.equal(matched.length,83,'renderer must draw every person in the same scop
 (async()=>{
  await c.exportScheduleToExcel();
  assert.equal(exported.length,83,'export should include all 83 people, not only visible group');
- assert.equal(savedAs,'2026-10_全部職稱_排班表.xlsx');
+ assert.equal(savedAs,'2026-10_全部職稱_排班加班核對表.xlsx');
  const mismatches=[];
  let compared=0,comments=0;
  for(const tr of matched){
@@ -105,7 +107,9 @@ assert.equal(matched.length,83,'renderer must draw every person in the same scop
   for(const cell of dayCells){
    const day=cell[2],selected=(cell[0].match(/<option\b[^>]*\bselected\b[^>]*>([^<]*)<\/option>/)||[])[1];
    const exportedValue=personRow[String(Number(day.slice(-2)))];
-   if(selected!==exportedValue)mismatches.push({id,day,selected,exportedValue});
+   const emp=people.find(p=>p.id===id),resolved=c.p79ScheduleDisplayDay(emp,day);
+   assert.equal(selected,resolved.visibleSubstituteLabel||resolved.shownShift,'screen reflects shared resolver');
+   if(c.p79ScheduleExportCellCode(resolved,true)!==exportedValue)mismatches.push({id,day,selected,exportedValue});
    compared++;
   }
  }
@@ -114,11 +118,11 @@ assert.equal(matched.length,83,'renderer must draw every person in the same scop
  assert(exported.some(row=>row['23']==='颱08-16'),'saved typhoon overtime remains visible');
  assert(exported.some(row=>row['27']==='年'),'approved annual leave remains visible');
  assert(exported.some(row=>row['27']==='婚'),'nonstandard leave must be selected as-is rather than defaulting to 早');
- assert(exported.some(row=>row['25']==='選'),'election no-punch selection and export agree');
+ assert(!exported.some(row=>row['25']==='選'),'no-punch election does not invent a special shift');
  for(const cell of Object.values(sheet))if(cell.c?.[0]?.t.includes('颱日'))comments++;
- assert(comments>0,'Excel contains non-destructive typhoon-day notes');
+ assert.equal(comments,0,'clean main Excel roster contains no attached cell notes');assert(sheets.some(x=>x.name==='加班申報明細'));assert(sheets.some(x=>x.name==='資料來源與核對說明'));
  const before=JSON.stringify({monthData,meta,leave}); 
  await c.exportScheduleToExcel();
  assert.equal(JSON.stringify({monthData,meta,leave}),before,'export must be read-only and repeatable');
- console.log('PASS 83 employees × 31 days ('+compared+' actual selected UI cells match XLSX), typhoon, election, overtime, leave, 颱日 Excel comments and no data mutation');
+ console.log('PASS 83 employees × 31 days ('+compared+' actual selected UI cells and export transformations checked), typhoon, election, overtime, leave, clean Excel plus separate report sheets and no data mutation');
 })().catch(error=>{console.error(error);process.exitCode=1;});

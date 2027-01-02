@@ -52,8 +52,10 @@ function makeRenderer(raw,meta,workDate='') {
  scope.P79RestAttendance={state:()=> 'unknown',verifiedNoWork:()=>false};
  scope.P79ScheduleRestSummary={confirmedDates:()=>[]};
  vm.createContext(scope);
+ vm.runInContext(fs.readFileSync('assets/port79-rest-allocation.js','utf8'),scope);
+ scope.p79ScheduleRestLeaveDates=()=>[];scope.p79ScheduleRestClient=()=>({status:()=>({evidence:{complete:false}})});
  for(const n of ['p79VisibleRestKind','p79ScheduleDisplayDay','p79ScheduleExportDay','p79ScheduleRestCountCells'])
-  vm.runInContext(extract(n),scope);
+  vm.runInContext((n==='p79ScheduleDisplayDay'?require('./schedule-display-fixture.js')(html):'')+extract(n),scope);
  const emp={id:empId},view={
   automaticRestMeta:allocated.meta,restBalance:{ledger:[]},
   attendanceEvidence:{complete:false,actualShifts:workDate?{[empId+'|'+workDate]:'早'}:{},actualWorkedMinutes:{}},

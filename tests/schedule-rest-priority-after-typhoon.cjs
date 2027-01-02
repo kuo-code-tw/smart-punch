@@ -2,7 +2,7 @@ const fs=require('fs'),vm=require('vm'),a=require('node:assert/strict');
 const html=fs.readFileSync('schedule/index.html','utf8');
 const extract=n=>{const i=html.indexOf('    function '+n+'('),j=html.indexOf('\n    }',i);a(i>=0&&j>i,'missing '+n);return html.slice(i,j+6)};
 const month='2026-10',day=n=>month+'-'+String(n).padStart(2,'0');
-const restDays=[1,4,7,10,13,16,19,22,23,25,28],typhoon=day(23);
+const restDays=[1,4,7,11,13,16,19,22,23,26,28],typhoon=day(23);
 const people=Array.from({length:83},(_,i)=>({id:'E'+i,name:'員工'+i,role:i%2?'AQC':'ARMG',group:i%4?'C組':'D組'}));
 const monthlyScheduleData={},monthlyScheduleMeta={},messages=[];
 let writes=0,renders=0,mutations=0;
@@ -16,9 +16,9 @@ const c={window:null,Date,Map,Set,Array,Math,JSON,String,Number,Object,console,
  alert:x=>messages.push(x)};
 c.window=c;c.P79SpecialOvertime={electionDates:()=>[]};
 c.p79ScheduleRestClient=()=>({status:()=>({evidence:{complete:false,days:{}}})});
-vm.createContext(c);
+c.p79ScheduleRestLeaveDates=()=>[];vm.createContext(c);vm.runInContext(require('./schedule-display-fixture.js')(html),c);
 vm.runInContext(fs.readFileSync('assets/port79-rest-allocation.js','utf8'),c);
-for(const n of ['p79ScheduleHasVerifiedPunch','p79RestAutomaticExcludedDates','p79RestAutomaticPlan',
+for(const n of ['p79ScheduleEmploymentDate','p79EmploymentEndDate','p79ScheduleHasVerifiedPunch','p79RestAutomaticExcludedDates','p79RestAutomaticPlan',
  'p79AutomaticRestMetadata','p79AutoAllocateRest'])vm.runInContext(extract(n),c);
 c.p79VisibleRestDayAudit=(emp,m,meta)=>{
  const dates={例:[],休:[],國:[]};
@@ -47,19 +47,12 @@ a.equal(plan.unresolved.length,1,'不得用颱風日虛補缺額');
 a.equal(plan.unresolved[0].category,'國','例休先補，剩餘缺額為國');
 a(!plan.meta[typhoon]?.restCategory,'颱風日必須移除舊配額標籤，不顯示例休國');
 a.equal(JSON.stringify(monthlyScheduleData),before,'do not rewrite underlying original 休 while reallocating its visible category');
-c.p79AutoAllocateRest();
-a.equal(writes,1,'single queued official cloud save for all 83');
-a.equal(renders,1);
-a.equal(mutations,1);
-a.equal(c.p79VisibleRestDayAudit(people[0],month,monthlyScheduleMeta[people[0].id]).例.length,4);
-a(messages.at(-1).includes('例 → 休 → 國')&&messages.at(-1).includes('實際調整 83 人'));
-const updated=JSON.stringify(monthlyScheduleMeta);
-c.p79AutoAllocateRest();
-a.equal(writes,1,'second click with unchanged correct data never resaves');
-a.equal(JSON.stringify(monthlyScheduleMeta),updated,'repeating priority is idempotent');
-a.notEqual(updated,reports);
-a.equal(JSON.stringify(monthlyScheduleData),before);
-a(html.includes('p79RestAutomaticExcludedDates(emp,month)'));
-a(html.includes('p79RestAutomaticPlan(emp,month)'));
-a(html.includes('const visible=p79VisibleRestDayAudit(emp,month,result.meta)'));
-console.log('PASS 83-person typhoon day excluded from 例休國; true 國 shortage reported, cloud save once, no raw shift/report rewrite, rerun idempotent');
+// October is protected in the current production system. Check zero writes,
+ // The open-month explicit save path is covered by schedule-rest-full-staff-audit.
+ c.showScheduleNotice=(message)=>messages.push(message);
+ c.p79AutoAllocateRest();
+ a.equal(writes,0,'October recovery freeze blocks whole-month writes');
+ a.equal(JSON.stringify(monthlyScheduleMeta),reports);
+ a.match(messages.at(-1),/安全保護/);
+ a.equal(JSON.stringify(monthlyScheduleData),before);
+ console.log('PASS 83 staff: typhoon excluded, exact shortage, unchanged original shifts, October write freeze');

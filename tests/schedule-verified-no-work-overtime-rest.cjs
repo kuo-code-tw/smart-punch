@@ -20,7 +20,7 @@ function extract(name){
 
 const day='2026-11-05',month='2026-11',id='E1';
 const report={id:'OT-05',category:'休',code:'休24-08',status:'已核對出勤',convertedHours:8,declaredHours:8};
-const meta={restCategory:'休',overtime:true,overtimeReport:report};
+const meta={reportOriginalShift:'休',restCategory:'休',overtime:true,overtimeReport:report};
 const fullRoster=Object.fromEntries(Array.from({length:30},(_,i)=>[month+'-'+String(i+1).padStart(2,'0'),'早']));
 fullRoster[day]='晚';fullRoster.__meta={[day]:meta};
 let proof=true,absenceState='rest',ownLeave=null;
@@ -39,7 +39,7 @@ const c={Date,Set,Map,Intl,console,monthlyScheduleData:{[id]:fullRoster},monthly
  p79RestQuota:()=>({days:30,slots:[{category:'休',sourceDate:day}]}),
  p79MonthlyRestContext:{employmentStart:()=>''},
  p79AllocateRestMonth:()=>({meta:{}})};
-c.window=c;vm.createContext(c);vm.runInContext(rest,c);vm.runInContext(ledger,c);
+c.window=c;vm.createContext(c);vm.runInContext(rest,c);vm.runInContext(fs.readFileSync('assets/port79-normal-shift-audit.js','utf8'),c);vm.runInContext(require('./schedule-display-fixture.js')(html),c);vm.runInContext(ledger,c);
 for(const name of ['p79CompactOvertimeCode','p79ConfirmedOvertimeReport','p79ScheduleHasVerifiedPunch',
  'p79ScheduleNoPunchRest','p79VisibleRestKind','p79ScheduleDisplayDay','p79ScheduleOvertimeExportRows_'])
  vm.runInContext(extract(name),c);
@@ -61,9 +61,9 @@ assert.equal(exported.detail[0]['核對小計時數'],0);
 assert.equal(exported.totals[0]['已核對換算時數'],0);
 let balance=c.P79MonthlyRest.balance({empId:id,name:'陳韋陞'},fullRoster,month,{attendanceEvidence:evidence()});
 assert.equal(balance.reported.休,0,'proved absent report does not count as overtime');
-assert.equal(balance.reserved.休,0,'proved absent report does not reserve overtime');
-assert.equal(balance.off.休,1,'verified absent overtime becomes day off');
-assert(balance.ledger.some(x=>x.date===day&&x.kind==='off'&&x.reportId==='OT-05'));
+assert.equal(balance.reserved.休,1,'existing formal report remains reserved until authorized cancellation');
+assert.equal(balance.off.休,0,'formal report must not simultaneously create an approved rest day');
+assert(balance.ledger.some(x=>x.date===day&&x.kind==='reportedPendingAttendance'&&x.reportId==='OT-05'));
 
 proof=false;result=c.p79ScheduleDisplayDay({id},day,context());
 assert.equal(result.unworkedOvertime,false,'incomplete absence audit cannot cancel declaration');

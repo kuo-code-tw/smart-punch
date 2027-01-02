@@ -20,14 +20,14 @@ const c={
  p79ScheduleRestBalance:()=>({ledger:[]}),p79ScheduleNoPunchRest:()=>false,
  p79CoverageShift:()=>'',p79ScheduleLeaveExportCode:x=>x,scheduleLeaveTypeText:x=>x,
  p79ScheduleSpecialNoPunchCode:()=>'',scheduleTaipeiTodayKey:()=>day(31)
-};c.window=c;vm.createContext(c);
+};c.window=c;c.p79ScheduleRestLeaveDates=()=>[];vm.createContext(c);vm.runInContext(require('./schedule-display-fixture.js')(html),c);
 vm.runInContext(source,c);
 vm.runInContext(fs.readFileSync('assets/port79-monthly-rest-overtime.js','utf8'),c);
 const extract=n=>{
  const i=html.indexOf('    function '+n+'('),j=html.indexOf('\n    }',i);
  assert(i>=0&&j>i,'missing function '+n);return html.slice(i,j+6);
 };
-for(const n of ['p79CompactOvertimeCode','p79OvertimePeriodLabel','p79SubstituteShiftLabel',
+for(const n of ['p79ScheduleEmploymentDate','p79EmploymentEndDate','p79CompactOvertimeCode','p79OvertimePeriodLabel','p79SubstituteShiftLabel',
  'p79ConfirmedOvertimeReport','p79ConfirmedRestOvertime','p79ScheduleConfirmedOvertime',
  'p79RestAutomaticExcludedDates','p79RestAutomaticPlan','p79ScheduleHasVerifiedPunch','p79VisibleRestKind',
  'p79ScheduleDisplayContext','p79ScheduleDisplayDay',
