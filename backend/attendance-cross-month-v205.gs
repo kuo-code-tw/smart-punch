@@ -101,7 +101,7 @@ function p79CrossMonthMoveV205_(ss,record,data,from,to){
       if(!sheet){sheet=ss.insertSheet('考勤跨月修改V205');sheet.appendRow(['記錄ID','原月份','新月份','狀態','原資料JSON','新資料JSON','修改歷程列','準備時間']);sheet.hideSheet();}
       const n=sheet.getLastRow()+1;
       if(n>sheet.getMaxRows())sheet.insertRowsAfter(sheet.getMaxRows(),1);
-      sheet.getRange(n,1,1,1).setNumberFormat('@');
+      sheet.getRange(n,1,1,4).setNumberFormat('@');
       sheet.getRange(n,1,1,8).setValues([[id,from,to,'prepared',p79AttendanceHistoryJson_(before),p79AttendanceHistoryJson_(record),receipt.row,new Date().toISOString()]]);
       SpreadsheetApp.flush();p79CrossMonthIndexCacheV205_=null;
       journal=p79CrossMonthIndexV205_(ss);entry=journal.entries.get(id);
