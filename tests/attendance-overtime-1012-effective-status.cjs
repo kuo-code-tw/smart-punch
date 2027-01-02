@@ -26,7 +26,7 @@ function view(expected,label){
  return {color:styleValues['background-color'],kind:button.dataset.p79OvertimeAudit,title:button.title};
 }
 let r=view('#dcfce7','historically cancelled but newly reported => green');
-assert.equal(r.kind,'reported');assert.match(r.title,/已取消 1/);
+assert.equal(r.kind,'reported');assert.doesNotMatch(r.title,/已取消|REVOKED/,'cancelled history is retained but no longer shown in the day strip');assert.equal(meta.overtimeRevocations.length,1);
 meta.overtimeReport={...meta.overtimeReport,reportedAt:'original',modifiedAt:'corrected'};
 r=view('#fef3c7','current amended effective report needs review');
 assert.equal(r.kind,'amended');
@@ -38,10 +38,10 @@ meta.overtimeReport.code='休16-24';
 r=view('#fef3c7','new amendment invalidates previous review');
 assert(!api.isReviewed(date));
 meta.overtimeReport=null;
-r=view('#fee2e2','only old cancelled report left => red');
+r=view('#ffffff','cancelled-only day has no active report');assert.equal(meta.overtimeRevocations.length,1);assert(!api.markReviewed(date,true));
 meta.overtimeRevocations=[];
 r=view('#ffffff','no effective or historical report => white');
 month.ready=false;
 r=view('#f1f5f9','unverified cloud => grey');
 assert(!api.markReviewed(date,true),'cannot review without confirmed cloud');
-console.log('PASS 10/12: newly reported overrides past cancellation; reviewed amendments turn green; new edits invalidate; cancellation/red; no reports/white; unknown/grey');
+console.log('PASS 10/12: newly reported overrides past cancellation; reviewed amendments turn green; new edits invalidate; cancelled history retained/white; no reports/white; unknown/grey');

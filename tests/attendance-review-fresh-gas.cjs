@@ -40,11 +40,11 @@ ctx.window=ctx;vm.createContext(ctx);vm.runInContext(source,ctx);
 const api=ctx.P79AttendanceOvertimeDayStatus;
 function color(){api.decorateOvertimeDateStrip([date],date);return styles['background-color'];}
 (async()=>{
- assert.equal(color(),'#fee2e2','stale revoked month initially red');
+ assert.equal(color(),'#ffffff','cancelled-only snapshot has no effective report');
  responses.push({ok:true,json:async()=>makeCloud('new')});
  const fixed=await api.recheckAndMarkReviewed(date,true);
  assert.equal(fixed.ok,true);
- assert.match(fixed.message,/已確認 1 筆有效申報/);
+ assert.match(fixed.message,/已確認 1 筆有效正式申報/);
  assert.equal(color(),'#dcfce7','fresh effective report is green after checking');
  assert(requests.some(request=>request.action==='getScheduleDataSecure'),'the active read always queries official GAS');
  assert(requests.filter(request=>request.action==='getScheduleDataSecure').every(request=>request.url.includes('month=2026-10')));
@@ -52,14 +52,14 @@ function color(){api.decorateOvertimeDateStrip([date],date);return styles['backg
  responses.push({ok:true,json:async()=>makeCloud('old')});
  const missing=await api.recheckAndMarkReviewed(date,true);
  assert.equal(missing.ok,false);
- assert.match(missing.message,/本次班表回傳 0 筆申報候選資料、2 筆已確認取消歷史/);
- assert.match(missing.message,/不代表你沒有正式申報/);
- assert.equal(color(),'#fee2e2','refuse to paint revoked-only date green');
+ assert.equal(missing.evidence.candidate,0);assert.equal(missing.evidence.revoked,2);
+ assert.match(missing.message,/尚未確認有效申報.*請核對兩邊資料/);
+ assert.equal(color(),'#ffffff','refuse to paint revoked-only date green');
  responses.push({ok:true,json:async()=>makeCloud('same-id')});
  const conflict=await api.recheckAndMarkReviewed(date,true);
  assert.equal(conflict.ok,false,'same report ID conflicts with historical revocation');
- assert.match(conflict.message,/1 筆申報編號與取消紀錄相同/);
- assert.match(conflict.message,/不代表你沒有正式申報/);
+ assert.equal(conflict.evidence.matchedCancelId,1);
+ assert.match(conflict.message,/尚未確認有效申報.*請核對兩邊資料/);
  responses.push({ok:false,json:async()=>({ok:false,error:'權限不足'})});
  const error=await api.recheckAndMarkReviewed(date,true);
  assert.equal(error.ok,false);assert.match(error.message,/權限不足/);
