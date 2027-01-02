@@ -8,7 +8,7 @@ function setup({admin=true,cache=null}={}){
  const calls=[],statuses=[],renders=[];let token='manager-token';
  const data={ok:true,employees:[{empId:'E1'}],leaveRecords:[{id:'OLD',startDate:'2026-09-01'},{id:'CROSS',startDate:'2026-10-31',endDate:'2026-11-02'}],leaveCoverAssignments:[],leaveCoverCancellations:[]};
  const nodes={filterMonth:{value:'2026-11'},employeeLeaveReauth:{hidden:true}};
- const c={Promise,Map,Date,Error,URL,encodeURIComponent,setTimeout:(fn,ms)=>{if(ms!==60000)queueMicrotask(fn);return 0},clearTimeout:()=>{},console:{warn(){}},GAS_URL:'https://script.google.com/macros/s/test/exec',adminSession:admin?{}:null,adminToken:token,employees:[],leaveRecords:[],currentEmployee:null,p79LeaveCloudDataReady:false,p79LeaveLastSync:0,p79LeaveSyncState:'loading',p79LeaveHasPreview:false,p79LeaveSyncToken:null,p79LeaveRetryTimer:null,p79LeaveListAudit:null,p79LeaveVerifiedToken:null,p79LeaveOvertimeVerified:new Map(),p79LeaveNoWorkResults:new Map(),p79LeaveReceiptChecked:new Map(),p79LeaveReceiptDirty:new Set(),p79LeaveReceiptScope:()=>token,p79LeaveCoverage:()=>({signature:'fixture'}),p79ReadAnnualLeavePolicy:async()=>{},document:{visibilityState:'hidden'},p79LeaveLoadGeneration:0,p79LeaveReads:new Map(),
+ const c={Promise,Map,Date,Error,URL,encodeURIComponent,setTimeout:(fn,ms)=>{if(ms!==60000)queueMicrotask(fn);return 0},clearTimeout:()=>{},console:{warn(){}},GAS_URL:'https://script.google.com/macros/s/test/exec',adminSession:admin?{}:null,adminToken:token,employees:[],leaveRecords:[],currentEmployee:null,p79LeaveCloudDataReady:false,p79LeaveLastSync:0,p79LeaveSyncState:'loading',p79LeaveHasPreview:false,p79LeaveSyncToken:null,p79LeaveSyncEndpoint:null,p79LeaveRetryTimer:null,p79LeaveListAudit:null,p79LeaveVerifiedToken:null,p79LeaveOvertimeVerified:new Map(),p79LeaveNoWorkResults:new Map(),p79LeaveReceiptChecked:new Map(),p79LeaveReceiptDirty:new Set(),p79LeaveReceiptScope:()=>token,p79LeaveCoverage:()=>({signature:'fixture'}),p79ReadAnnualLeavePolicy:async()=>{},document:{visibilityState:'hidden'},p79LeaveLoadGeneration:0,p79LeaveReads:new Map(),
  window:{Port79DataCache:{getDisplaySnapshot:async()=>cache}},storedToken:()=>token,leaveRequestToken:()=>token,p79LeaveEmployeeEntry:()=>false,
  $:id=>nodes[id],setStatus:m=>statuses.push(m),populateDepartments(){},renderAll(){renders.push(c.leaveRecords.map(l=>l.id))},p79ShowPendingLeavePrompt(){},p79ReconcileLeaveHandoff:async()=>{},p79LeaveMatchesMonth:()=>true,p79LeaveAuthError:m=>/auth/.test(m),p79EmployeeLeaveReauth(){c.reauth=true},p79RenewEmployeeLeaveSession:async()=>false,
  jsonFetch:(url,options,timeout)=>{const d=deferred();calls.push({url,options,timeout,...d});return d.promise;}};
@@ -32,7 +32,7 @@ function setup({admin=true,cache=null}={}){
  // Cache appears while the network is pending; cloud replaces it. No extra fetch for overlapping refreshes.
  x=setup({cache:{data:{ok:true,employees:[{empId:'E1'}],leaveRecords:[{id:'CACHE'}]}}});
  const first=x.c.loadCloud();await tick();assert.equal(x.renders[0][0],'CACHE');
- const second=x.c.loadCloud();assert.equal(x.calls.length,1);assert.equal(x.calls[0].timeout,14000);
+ const second=x.c.loadCloud();assert.equal(x.calls.length,1);assert.equal(x.calls[0].timeout,36000,'allow observed 26–34 second GAS cold reads to finish without duplicate GETs');
  x.calls[0].resolve(x.data);assert.equal(await first,false);assert.equal(await second,true);assert.equal(x.renders.at(-1)[0],'OLD');
  // A transient timeout retries only GET up to three times, then keeps old rows visibly unconfirmed.
  x=setup({cache:{data:{ok:true,employees:[{empId:'E1'}],leaveRecords:[{id:'CACHE'}]}}});
@@ -44,7 +44,7 @@ function setup({admin=true,cache=null}={}){
  assert.equal(await failed,false);assert.equal(x.calls.length,3);
  assert.equal(x.c.leaveRecords[0].id,'CACHE');assert(x.statuses.at(-1).includes('保留上次資料'));
  // A fresh post-write read bypasses an older active read and rejects failure even with rows present.
- x=setup();const old=x.c.loadCloud();const fresh=x.c.loadCloud(false,true);assert.equal(x.calls.length,2);assert.equal(x.calls[1].timeout,18000);
+ x=setup();const old=x.c.loadCloud();const fresh=x.c.loadCloud(false,true);assert.equal(x.calls.length,2);assert.equal(x.calls[1].timeout,40000,'post-write read retains a separate bounded deadline');
  x.calls[1].reject(Error('readback failed'));await assert.rejects(fresh,/readback failed/);x.calls[0].resolve(x.data);assert.equal(await old,false);assert.equal(x.renders.length,0);
  x=setup();const staleFresh=x.c.loadCloud(false,true);x.setToken('other-account');x.calls[0].resolve(x.data);await assert.rejects(staleFresh,/尚未確認/);
  // An approval/submission invalidates pre-write reads, including normal refreshes that follow it.
@@ -59,6 +59,12 @@ function setup({admin=true,cache=null}={}){
  // A change of account or endpoint invalidates already-started reads and cache hydration.
  for(const change of [x=>x.setToken('new-manager'),x=>x.c.adminSession={},x=>x.c.GAS_URL+='-new']){
   x=setup();const pending=x.c.loadCloud();change(x);x.calls[0].resolve(x.data);assert.equal(await pending,false);assert.equal(x.renders.length,0);
+ }
+ // A prior confirmed count is held only for the identical account and endpoint; changing either clears the volatile rows.
+ for(const change of [x=>x.setToken('new-manager'),x=>x.c.GAS_URL+='-new']){
+  x=setup();const confirmed=x.c.loadCloud();x.calls[0].resolve(x.data);assert.equal(await confirmed,true);
+  change(x);const pending=x.c.loadCloud();assert.equal(x.c.p79LeaveLastSync,0);assert.equal(x.c.leaveRecords.length,0);assert.equal(x.c.p79LeaveCloudDataReady,false);
+  x.calls[1].resolve({...x.data,leaveRecords:[{id:'NEW-SCOPE'}]});assert.equal(await pending,true);assert.equal(x.c.leaveRecords[0].id,'NEW-SCOPE');
  }
  // With no preview, the one bounded roster fallback is visibly incomplete and never returns success.
  x=setup();const fallback=x.c.loadCloud();x.calls[0].reject(Error('busy'));await tick();assert.equal(x.calls.length,2);assert.equal(x.calls[1].timeout,8000);
