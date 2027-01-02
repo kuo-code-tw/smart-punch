@@ -1,0 +1,28 @@
+name: Leave auto increment candidate regression
+on:
+  pull_request:
+    paths:
+      - 'backend/leave-auto-increment-v207*'
+      - 'backend/flexible-leave-cover-plan-v208*'
+      - 'scripts/apply-gas-flexible-leave-cover-plan-v208.cjs'
+      - 'tests/flexible-leave-cover-plan-v208.cjs'
+      - 'scripts/*leave-auto-increment-v207.cjs'
+      - 'tests/leave-auto-increment-v207.cjs'
+      - 'assets/port79-overtime-report.js'
+      - 'attendance/v6-engine.js'
+      - 'backend/leave-overtime-receipts-v1.gs'
+      - '.github/workflows/leave-auto-increment-v207.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  isolated:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: node --check < backend/leave-auto-increment-v207.gs
+      - run: node tests/leave-auto-increment-v207.cjs
+      - run: node tests/flexible-leave-cover-plan-v208.cjs

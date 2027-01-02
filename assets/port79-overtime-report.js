@@ -3183,7 +3183,7 @@
      // New manual selections are checked by the authoritative GAS.
      // Existing linked reports retain the authorized correction flow.
      if(!deletedLeaveIndependent&&prefill.sameDayCover&&expected&&!chosenMatchesLeaveSplit(chosen,expected)&&
-        (editingOriginal||prefill.editPlannedOnly===true))
+        (editingOriginal||prefill.editPlannedOnly===true)&&prefill.editPlannedOnly!==true)
       throw Error('原代班申報須保留正確時段與關聯；請依原紀錄的正式修改程序核對，未覆蓋原申報。');
      const manualCoverage=verifyPlannedReviewSelection(chosen)===true;
      if(prefill.editPlannedOnly===true&&((prefill.leaveHandoffId&&!['延','代'].includes(chosen[0]))||(!prefill.leaveHandoffId&&chosen[0]==='代')))throw Error('請保留原代班關聯，另行核對申報類型');
@@ -3245,7 +3245,14 @@
        throw Error('所選加班類型或時段已從雲端刪除、停用或換算已更新，請重新讀取雲端選項後核對。');
      }
      const selectedCategoryNow=chosen?.[0];
-     if((independentFiling||actualLinked||linkedPeriodDiffers)&&chosen[0]==='延'){
+     // A future shift-support plan is a manager's chosen period, not punch evidence.
+     // Defer shift validation only if the server explicitly supports it.
+     const flexibleCoverPlan=validation.cloud?.capabilities?.flexibleLeaveCoverPlanV208===true&&
+      !!prefill.leaveHandoffId&&!independentFiling&&!prefill.plannedReview&&chosen[0]==='延'&&Number(chosen[2])===4&&
+      date===String(prefill.coverDate||date)&&date>=planToday()&&
+      (prefill.editPlannedOnly===true||date>planToday()||
+       reportAttendancePairs(validation.cloud.records,empId,date,report(chosen)).length===0);
+     if((independentFiling||actualLinked||linkedPeriodDiffers)&&chosen[0]==='延'&&!flexibleCoverPlan){
       const ownRoster=validation.cloud.schedules.find(row=>
        String(row.empId).trim().toUpperCase()===String(empId).trim().toUpperCase())?.schedule||{};
       const shiftIssue=independentShiftOvertimeIssue(ownRoster[date],chosen);
