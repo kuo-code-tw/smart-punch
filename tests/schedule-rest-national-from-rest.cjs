@@ -5,7 +5,7 @@ const extract=n=>{
  a(x>=0&&y>x,'missing '+n);return html.slice(x,y+6);
 };
 const month='2026-10',day=n=>month+'-'+String(n).padStart(2,'0'),typhoon=day(23);
-const days=Array.from({length:31},(_,i)=>day(i+1)),restDays=[1,4,7,10,13,16,19,22,23,25,28];
+const days=Array.from({length:31},(_,i)=>day(i+1)),restDays=[1,4,7,11,13,16,19,22,23,26,28];
 const employees=Array.from({length:83},(_,i)=>({id:'E'+i,name:'員工'+i,role:i%2?'AQC':'ARMG',group:'A組'}));
 const monthlyScheduleData={},monthlyScheduleMeta={};
 const c={window:null,Date,Set,Map,Array,Math,Object,String,Number,JSON,
@@ -14,9 +14,9 @@ const c={window:null,Date,Set,Map,Array,Math,Object,String,Number,JSON,
  approvedLeaveForEmployee:()=>null,p79LeaveCoverOnDay:()=>[]};
 c.window=c;c.P79SpecialOvertime={electionDates:()=>[]};
 c.p79ScheduleRestClient=()=>({status:()=>({evidence:{complete:false,days:{}}})});
-vm.createContext(c);
+c.p79ScheduleRestLeaveDates=()=>[];vm.createContext(c);vm.runInContext(require('./schedule-display-fixture.js')(html),c);
 vm.runInContext(fs.readFileSync('assets/port79-rest-allocation.js','utf8'),c);
-for(const name of ['p79ScheduleHasVerifiedPunch','p79RestAutomaticExcludedDates','p79RestAutomaticPlan'])vm.runInContext(extract(name),c);
+for(const name of ['p79ScheduleEmploymentDate','p79EmploymentEndDate','p79ScheduleHasVerifiedPunch','p79RestAutomaticExcludedDates','p79RestAutomaticPlan'])vm.runInContext(extract(name),c);
 for(let i=0;i<employees.length;i++){
  const id=employees[i].id;
  const roster=Object.fromEntries(days.map((d,j)=>[d,restDays.includes(j+1)?'休':'早']));

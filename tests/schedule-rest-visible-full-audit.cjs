@@ -26,8 +26,10 @@ const c={window:null,Map,Set,Array,Number,Object,Date,Math,JSON,String,console,
  p79ScheduleLeaveExportCode:x=>x==='颱風假'?'颱':'',scheduleLeaveTypeText:x=>x.leaveType||''};
 c.window=c;c.P79RestAttendance={state:()=> 'unknown'};
 c.P79SpecialOvertime={electionDates:()=>[]};
-vm.createContext(c);
-for(const n of ['p79ScheduleHasVerifiedPunch','p79VisibleRestKind','p79ScheduleDisplayContext','p79ScheduleDisplayDay','p79VisibleRestDayAudit','p79DailyRestCount','p79RestAutomaticExcludedDates','p79RestAutomaticPlan','p79RestQuotaAuditSnapshot','p79ScheduleRestCountCells'])vm.runInContext(extract(n),c);
+c.p79ScheduleRestLeaveDates=(m,id)=>Array.from({length:31},(_,i)=>day(i+1)).filter(d=>c.approvedLeaveForEmployee(id,d)).map(d=>id+'|'+d);
+vm.createContext(c);vm.runInContext(require('./schedule-display-fixture.js')(html),c);
+const quota=c.p79RestQuota,alloc=c.p79AllocateRestMonth;vm.runInContext(fs.readFileSync('assets/port79-rest-allocation.js','utf8'),c);c.p79RestQuota=quota;c.p79AllocateRestMonth=alloc;
+for(const n of ['p79ScheduleEmploymentDate','p79EmploymentEndDate','p79ScheduleHasVerifiedPunch','p79VisibleRestKind','p79ScheduleDisplayContext','p79ScheduleDisplayDay','p79VisibleRestDayAudit','p79DailyRestCount','p79RestAutomaticExcludedDates','p79RestAutomaticPlan','p79RestQuotaAuditSnapshot','p79ScheduleRestCountCells'])vm.runInContext(extract(n),c);
 let raw=c.p79DailyRestCount(employees[0],month,monthlyScheduleMeta.E0);
 a.equal(raw.counts.例,3,'daily counter must follow the displayed typhoon-leave override, not four hidden markers');
 let visible=c.p79VisibleRestDayAudit(employees[0],month,monthlyScheduleMeta.E0);
@@ -51,10 +53,10 @@ a(selected.例.includes(day(13)),'timed 例 must count');
 let totals=c.p79DailyRestCount(employees[0],month,monthlyScheduleMeta.E0);
 for(const kind of ['例','休','國'])a.equal(totals.counts[kind],selected[kind].length,'full-month '+kind+' must equal selected cells');
 c.scheduleEscapeHtml=x=>String(x||'');
-let cells=c.p79ScheduleRestCountCells(employees[0],month,monthlyScheduleMeta.E0,[],[],selected);
+let cells=c.p79ScheduleRestCountCells(employees[0],month,monthlyScheduleMeta.E0,[],[],selected,{typhoon:false,election:false});
 a.match(cells,/<span>2\/0<\/span>/,'國 should show 2/0, not 1/0');
 const normalRest=selected.休.length;
-cells=c.p79ScheduleRestCountCells(employees[0],month,monthlyScheduleMeta.E0,[day(8)],[],selected);
+cells=c.p79ScheduleRestCountCells(employees[0],month,monthlyScheduleMeta.E0,[day(8)],[],selected,{typhoon:true,election:false});
 a(cells.includes('<span>'+(normalRest-1)+'/'),'a 颱 day must not count again as 休');
 // Verify actual clock-in evidence cannot hide a timed visible holiday label.
 c.p79ScheduleRestClient=()=>({status:()=>({evidence:{complete:true,actualShifts:{['E0|'+day(1)]:'中'},days:{}}})});

@@ -37,8 +37,10 @@ function visibleCells(raw,meta,allocated){
  ctx.window=ctx;ctx.P79RestAttendance={state:()=> 'unknown'};
  ctx.P79ScheduleRestSummary={confirmedDates:()=>[]};
  vm.createContext(ctx);
+ vm.runInContext(fs.readFileSync('assets/port79-rest-allocation.js','utf8'),ctx);
+ ctx.p79ScheduleRestLeaveDates=()=>[];ctx.p79ScheduleRestClient=()=>({status:()=>({evidence:{complete:false}})});
  for(const name of ['p79VisibleRestKind','p79ScheduleDisplayDay','p79ScheduleRestCountCells'])
-  vm.runInContext(extract(name),ctx);
+  vm.runInContext((name==='p79ScheduleDisplayDay'?require('./schedule-display-fixture.js')(html):'')+extract(name),ctx);
  const view={
   automaticRestMeta:allocated.meta,restBalance:{ledger:[]},
   attendanceEvidence:{complete:false,actualShifts:{},actualWorkedMinutes:{}},
